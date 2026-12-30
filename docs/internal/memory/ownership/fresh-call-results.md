@@ -82,7 +82,8 @@ the path, and a second owner holds it: the receiver's field. The verdict stays
 - a base of a bulk array statement (`ArrayCopy` / `ArrayFill` / `ArrayMove`): the
   copy loop `array_idioms` folded indexed it, so folding must not change the verdict
   (`HirStmtKind::bulk_array_operands`);
-- a rename;
+- a rename, by a `let` or by a store on a line of its own (`out = doc;`), a
+  nullable widening included;
 - an argument whose callee provably does not keep it;
 - an argument of a new object stored back under the same name
   (`head = new Cell(t, head)`): the old value goes into the object the name
@@ -108,8 +109,14 @@ is not a transfer. A rename joins both names, so parking either parks both.
 `var a = new Node(1); a = new Node(2); return a;` returns the second
 allocation, which only `a` holds. `returns_fresh` keeps a rewritten local proven
 when each write is a plain `a = <value>` whose value is proven on its own
-(an allocation or a handing-over call) and does not read `a`; the verdict is the
-weakest of the initialiser and the stores.
+(an allocation, a handing-over call, another proven name) and does not read `a`;
+the verdict is the weakest of the initialiser and the stores.
+
+`out = doc;` reads as `let out = doc;` does: two names reach one storage, and the
+exit that hands `out` out keeps it, whichever name holds the release. `doc` proves
+only while nothing rewrites it. An array literal of pointers is an allocation too:
+it lowers to a block that binds a buffer, fills it and yields it
+(`literal_block::fills_a_buffer_it_allocated`).
 
 A value that reads `a` is usually a part of the old value (`a = a.next`), and
 is refused. The one exception is a new object whose every read of `a` is a bare
@@ -124,8 +131,8 @@ that argument (`ConstructorArgument::consumes_local`). A constructor that takes
 it without consuming it leaves the old value named by the new object and by the
 caller, so the name is parked.
 
-A compound write, `++`, an address taken, a store from a parameter, another
-local or a `match`, and any other self-reading value (`a = new Node(a.next)`)
+A compound write, `++`, an address taken, a store from a borrowed parameter or
+from an unproven local, and any other self-reading value (`a = new Node(a.next)`)
 leave the function `Unproven`: the caller then registers no release, the leak
 side. A transferred name keeps the stricter rule, no rewrite at all. Guards:
 `test_returns_fresh_local_rewritten_*`,

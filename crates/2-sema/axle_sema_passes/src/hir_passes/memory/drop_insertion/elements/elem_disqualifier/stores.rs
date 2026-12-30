@@ -80,6 +80,25 @@ impl Disqualifier<'_> {
         rebinds.then_some((*id, &a.value))
     }
 
+    /// Judge `value`, the buffer `id` takes over at its declaration or at a store.
+    ///
+    /// An array literal fills a temp of its own and yields it, so the temp's
+    /// slots become `id`'s: a slot of the literal filled with an object another
+    /// owner releases disqualifies `id` too. The temp is always disqualified: `id` is the
+    /// name that releases the slots.
+    pub(super) fn judge_taken_over(&mut self, id: LocalId, value: &HirExpr) {
+        let is_a_block = matches!(value.peel_casts().kind, HirExprKind::Block(_));
+        let filled = match self.bare_candidate(value) {
+            Some(temp) if is_a_block => temp,
+            Some(_) | None => return self.visit_expr(value),
+        };
+        self.visit_ahead_of_name(value);
+        if self.out.contains(&filled) {
+            self.out.insert(id);
+        }
+        self.out.insert(filled);
+    }
+
     /// A store whose own value goes nowhere: check condition 1, then walk the
     /// index and the value so a candidate read inside either is still seen.
     pub(super) fn note_discarded_store(&mut self, id: LocalId, a: &HirAssignExpr) {

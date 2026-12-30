@@ -223,6 +223,8 @@ fn test_disqualify_a_returned_literal_of_lent_objects_walks_nothing() {
         "return [ new Node(1), held(h) ];",
         "return [ held(h), fresh() ];",
         "let xs : Node[] = [ held(h) ]; return xs;",
+        "var xs : Node[] = [ new Node(1) ]; xs = [ held(h) ]; return xs;",
+        "var xs : Node[]; xs = [ held(h) ]; return xs;",
         "if (some) { return [ new Node(1) ]; } return [ held(h) ];",
     ] {
         assert_eq!(arrays_walked_by_the_caller(body), 0, "{body}");
@@ -234,6 +236,7 @@ fn test_disqualify_a_returned_literal_of_new_objects_walks_them() {
     for body in [
         "return [ new Node(1) ];",
         "return [ new Node(1), fresh() ];",
+        "let xs : Node[] = [ new Node(1), fresh() ]; return xs;",
         "if (some) { return [ new Node(1) ]; } return [ fresh(), fresh() ];",
     ] {
         assert_eq!(arrays_walked_by_the_caller(body), 1, "{body}");

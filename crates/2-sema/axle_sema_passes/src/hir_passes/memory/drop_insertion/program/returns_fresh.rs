@@ -548,9 +548,10 @@ mod tests {
         assert_eq!(returned_storage(&f), ReturnedStorage::Unproven);
     }
 
-    /// `m = other;` where `other` is a fresh local: two names for one block.
+    /// `m = other;` where `other` is a fresh local: two names for one block, which
+    /// the exit hands out under either.
     #[test]
-    fn test_returns_fresh_local_rewritten_from_another_local_is_unproven() {
+    fn test_returns_fresh_local_rewritten_from_another_fresh_local_is_fresh() {
         let other = HirExpr::new(
             HirNodeId::new(0),
             sp(),
@@ -560,6 +561,25 @@ mod tests {
         let f = owned_fn(vec![
             let_decl(0, heap_alloc()),
             let_decl(1, heap_alloc()),
+            reassign(0, other),
+            return_local(0),
+        ]);
+        assert_eq!(returned_storage(&f), ReturnedStorage::FreshAlloc);
+    }
+
+    /// `m = other;` where `other` is itself rewritten from a parameter.
+    #[test]
+    fn test_returns_fresh_local_rewritten_from_a_rewritten_local_is_unproven() {
+        let other = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            box_ty(),
+            HirExprKind::Local(LocalId::new(1)),
+        );
+        let f = owned_fn(vec![
+            let_decl(0, heap_alloc()),
+            let_decl(1, heap_alloc()),
+            reassign(1, param_read()),
             reassign(0, other),
             return_local(0),
         ]);
@@ -1235,6 +1255,53 @@ fn main() : i32 { return 0; }
     #[test]
     fn test_returns_fresh_null_or_new_is_fresh() {
         assert!(verdict_of(NULLABLE, "maybe").caller_solely_owns());
+    }
+
+    /// The names and literals the next tests ask about.
+    const NAMED: &str = r#"
+class Box { pub k : i64; Box(k : i64) { self.k = k; } }
+
+fn literal() : Box[] { let xs : Box[] = [new Box(1), new Box(2)]; return xs; }
+
+fn literalRewritten() : Box[] {
+    var xs : Box[] = [new Box(1)];
+    xs = [new Box(2)];
+    return xs;
+}
+
+fn maybe(refused : bool) : Box | null {
+    var out : Box | null = null;
+    if (!refused) { let made = new Box(1); out = made; }
+    return out;
+}
+
+fn borrowed(b : Box, taken : bool) : Box | null {
+    var out : Box | null = null;
+    if (taken) { let seen = b; out = seen; }
+    return out;
+}
+
+fn main() : i32 { return 0; }
+"#;
+
+    /// An array literal of objects lowers to a block over a buffer it allocates:
+    /// a name for it is as fresh as the literal.
+    #[test]
+    fn test_returns_fresh_named_array_literal_is_fresh() {
+        assert!(verdict_of(NAMED, "literal").caller_solely_owns());
+        assert!(verdict_of(NAMED, "literalRewritten").caller_solely_owns());
+    }
+
+    /// `out = made;` under a branch, through the widening to `Box | null`.
+    #[test]
+    fn test_returns_fresh_nullable_local_given_a_fresh_name_is_fresh() {
+        assert!(verdict_of(NAMED, "maybe").caller_solely_owns());
+    }
+
+    /// The name stored was read from a parameter: the caller still releases it.
+    #[test]
+    fn test_returns_fresh_nullable_local_given_a_borrowed_name_is_unproven() {
+        assert!(!verdict_of(NAMED, "borrowed").caller_solely_owns());
     }
 
     /// Every path null hands back nothing to release, which is no alias.

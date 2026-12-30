@@ -12,6 +12,7 @@ use axle_hir::expr::{
     HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirMatch, HirSpawn, StorageOrigin,
 };
 
+use axle_sema_facts::ownership::literal_block;
 use axle_sema_facts::ownership::provenance::Premises;
 use axle_sema_ownership::provenance::{MadeShape, StorageProvenance};
 
@@ -105,8 +106,15 @@ impl PathCtx<'_> {
     /// storage transferred in or handed over by a callee
     /// ([`SoleOwner`](ReturnedStorage::SoleOwner) at least), or nothing proven.
     ///
+    /// An array literal of pointers is asked ahead of the peel: it is a block
+    /// that binds a buffer, fills it and yields it, and the peel would leave the
+    /// buffer's bare name. Who owns the elements is the array's own question.
+    ///
     /// Every shape not listed is unproven, which leaks and never frees twice.
     pub(super) fn storage_of(&self, value: &HirExpr) -> ReturnedStorage {
+        if literal_block::fills_a_buffer_it_allocated(value.peel_casts()) {
+            return ReturnedStorage::FreshAlloc;
+        }
         let leaf = value.peel_transparent();
         if self.is_a_value_owned_whole(leaf) {
             return ReturnedStorage::FreshAlloc;

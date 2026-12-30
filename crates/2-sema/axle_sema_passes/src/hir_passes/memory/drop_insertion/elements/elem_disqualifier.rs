@@ -239,7 +239,7 @@ impl HirVisit for Disqualifier<'_> {
                 None => match self.rebinds_to_acquired(e) {
                     Some((id, value)) => {
                         self.rebound.insert(id);
-                        self.visit_expr(value);
+                        self.judge_taken_over(id, value);
                     }
                     None => self.visit_expr(e),
                 },
@@ -264,7 +264,11 @@ impl HirVisit for Disqualifier<'_> {
                         self.elem_alias.insert(d.local, arr);
                         self.visit_expr(idx);
                     }
-                    None => walk_hir_stmt(self, stmt),
+                    None => {
+                        if let Some(init) = &d.init {
+                            self.judge_taken_over(d.local, init);
+                        }
+                    }
                 }
             }
 
@@ -410,7 +414,7 @@ impl HirVisit for Disqualifier<'_> {
                 // this walk never examined.
                 if let HirLValue::Local(id) = &assign.target {
                     if self.deferred.contains(id) && (self.acquires)(&assign.value) {
-                        self.visit_expr(&assign.value);
+                        self.judge_taken_over(*id, &assign.value);
                         return;
                     }
                 }

@@ -12,8 +12,8 @@
 //! (seen through the casts that keep the object, a nullable widening among them)
 //! or a payload of the enum it hands back,
 //! the base of an index, a field access or a `.length`, a base of a bulk array
-//! statement (the loop it replaced indexed it), a `let` that only renames
-//! them, the operand of a `drop` (which ends the block rather than handing it
+//! statement (the loop it replaced indexed it), a `let` or a store that only
+//! renames them, the operand of a `drop` (which ends the block rather than handing it
 //! on, unless a rename gives the block a second name), the handle an `await` waits
 //! for (it reads the result, and keeps no handle), an argument the
 //! callee provably does not keep, or an argument a constructor takes when its
@@ -82,10 +82,30 @@ impl ParkedLocals {
     }
 }
 
-/// A `let` that only gives a binding a second name.
+/// A `let` or a store that only gives a binding a second name.
 struct Rename {
     alias: LocalId,
     origin: Binding,
+}
+
+impl Rename {
+    /// The rename `stmt` is: `let a = b;`, or `a = b;` on a line of its own. A
+    /// store written inside an expression also hands its value to whatever reads
+    /// it, so it renames nothing.
+    ///
+    /// A nullable widening keeps the object, so `b` is read through it.
+    fn of(stmt: &HirStmt) -> Option<Self> {
+        let (alias, value) = match &stmt.kind {
+            HirStmtKind::VariableDecl(decl) => (decl.local, decl.init.as_ref()?),
+            HirStmtKind::Expression(store) => match &store.kind {
+                HirExprKind::Assign(assign) => (assign.target.as_local()?, &*assign.value),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let origin = Binding::named_by(value.peel_object_casts())?;
+        Some(Self { alias, origin })
+    }
 }
 
 struct Scan<'a> {
@@ -105,8 +125,8 @@ impl Scan<'_> {
     ///
     /// The name is read through the casts that keep its object: `return l`
     /// into a `T | null` return is `l` wrapped in a nullable widening, and it
-    /// hands the caller the same block. Only the returned operand reads through
-    /// them; an argument or a rename keeps reading the bare name.
+    /// hands the caller the same block. A rename reads through them too; an
+    /// argument keeps reading the bare name.
     fn visit_returned(&mut self, value: &HirExpr) {
         let returned_name = |operand: &HirExpr| Binding::named_by(operand.peel_object_casts());
         match &value.kind {
@@ -222,16 +242,12 @@ impl Scan<'_> {
 
 impl HirVisit for Scan<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let Some(rename) = Rename::of(stmt) {
+            self.renames.push(rename);
+            return;
+        }
         match &stmt.kind {
             HirStmtKind::Return(Some(value)) => self.visit_returned(value),
-            HirStmtKind::VariableDecl(decl) => match decl.init.as_ref().and_then(Binding::named_by)
-            {
-                Some(origin) => self.renames.push(Rename {
-                    alias: decl.local,
-                    origin,
-                }),
-                None => walk_hir_stmt(self, stmt),
-            },
             HirStmtKind::Free(operand) if Binding::named_by(operand).is_some() => {
                 self.sole_names.extend(Binding::named_by(operand));
             }
@@ -439,6 +455,45 @@ mod tests {
                 returns(BUFFER),
             ],
             false,
+        );
+        assert!(found.contains(BUFFER));
+    }
+
+    /// `<target> = <value>;`
+    fn store_in_local(target: LocalId, value: HirExpr) -> HirExpr {
+        expr(HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(target),
+            value: Box::new(value),
+        }))
+    }
+
+    /// `alias = buffer;` names the block a second time, and parks neither name
+    /// until one of them is.
+    #[test]
+    fn test_parked_locals_a_store_of_a_name_renames_it() {
+        let rename = || statement(HirStmtKind::Expression(store_in_local(ALIAS, read(BUFFER))));
+        let only_renamed = parked(vec![rename(), returns(ALIAS)], false);
+        assert!(!only_renamed.contains(BUFFER));
+        assert!(!only_renamed.contains(ALIAS));
+
+        let parked_after = parked(
+            vec![rename(), store_in_field(ALIAS), returns(BUFFER)],
+            false,
+        );
+        assert!(parked_after.contains(BUFFER));
+        assert!(parked_after.contains(ALIAS));
+    }
+
+    /// `keep(alias = buffer)` hands the value on, so it is not a mere rename.
+    #[test]
+    fn test_parked_locals_a_store_inside_an_argument_parks_the_name() {
+        let passed = call(
+            HirCallTarget::Function(FunctionId::new(0)),
+            vec![store_in_local(ALIAS, read(BUFFER))],
+        );
+        let found = parked(
+            vec![statement(HirStmtKind::Expression(passed)), returns(BUFFER)],
+            true,
         );
         assert!(found.contains(BUFFER));
     }

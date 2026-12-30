@@ -107,7 +107,7 @@ fn go(n : i32) : i32 {
 
 pub(super) const THE_TARGET_RETURNED: Shape = Shape {
     answers: [1, 2, 2, 2, 2],
-    leaked: 10,
+    leaked: 5,
     source: r"
 fn inner(n : i32) : i32[] {
     var a = mk(1);
@@ -127,7 +127,7 @@ fn go(n : i32) : i32 {
 
 pub(super) const THE_TARGET_RETURNED_AHEAD_OF_THE_COPY: Shape = Shape {
     answers: [8, 8, 2, 2, 2],
-    leaked: 12,
+    leaked: 7,
     source: r"
 fn inner(n : i32) : i32[] {
     var a = mk(1);
@@ -150,7 +150,7 @@ fn go(n : i32) : i32 {
 
 pub(super) const THE_SOURCE_RETURNED_AHEAD_OF_THE_COPY: Shape = Shape {
     answers: [8, 8, 2, 2, 2],
-    leaked: 5,
+    leaked: 0,
     source: r"
 fn inner(n : i32) : i32[] {
     var a = mk(1);
