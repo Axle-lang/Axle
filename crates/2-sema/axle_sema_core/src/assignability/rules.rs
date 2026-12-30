@@ -267,21 +267,23 @@ fn nullable_absorbs(
 fn unit_verdict(from: &HirType, to: &HirType, ctx: AssignContext) -> Option<bool> {
     use HirType::Unit;
     match (ctx, from, to) {
-        // A `void` source is refused, or `let s : string = println();` reaches codegen
-        // as a printf whose declaration disagrees with the call. Error recovery does
-        // not need the absorb: `HirType::Error` absorbs above.
-        (AssignContext::VariableInit, Unit, _) => Some(false),
-
-        (AssignContext::CallArgument | AssignContext::MatchArm, Unit, _) => Some(true),
-        (AssignContext::CallArgument | AssignContext::MatchArm, _, Unit) => Some(true),
-
-        // Return: a `Unit` source reaching a value slot is `return f();` with a
-        // `void` `f`, which hands back nothing; a `Unit` target rejects, so
-        // `return 42;` in a void fn is diagnosed. `void` to `void` is accepted
-        // by the `from == to` rule before this table.
-        (AssignContext::Return, Unit, _) => Some(false),
-        (AssignContext::Return, _, Unit) => Some(false),
-
+        // A `void` call has no value to give any of them: accepted here, it would
+        // reach codegen as a call whose declaration disagrees with its use. Error
+        // recovery does not need the absorb: `HirType::Error` absorbs above. `void`
+        // to `void` is accepted by the `from == to` rule before this table.
+        (
+            AssignContext::VariableInit
+            | AssignContext::CallArgument
+            | AssignContext::MatchArm
+            | AssignContext::Return,
+            Unit,
+            _,
+        ) => Some(false),
+        (
+            AssignContext::CallArgument | AssignContext::MatchArm | AssignContext::Return,
+            _,
+            Unit,
+        ) => Some(false),
         // Each ternary branch must be real.
         _ => None,
     }

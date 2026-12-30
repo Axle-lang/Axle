@@ -143,24 +143,23 @@ pub enum AssignContext {
     VariableInit,
 
     /// Function / method call argument. Lossless numeric flow,
-    /// pointer-wrapper peel, User↔User, `Unit` absorbs both dirs.
+    /// pointer-wrapper peel, User↔User. `Unit` is refused both ways.
     CallArgument,
 
     /// `return e` where the function returns `T`. Lossless numeric flow,
     /// pointer-wrapper peel, User↔User, `Nullable` into `Nullable` only (the
-    /// reverse would strip the null guard), `Unit`-source absorbs but
-    /// `Unit`-target rejects (so
-    /// `fn f(): void { return 42; }` still diagnoses).
+    /// reverse would strip the null guard), and `Unit` is refused both ways (so
+    /// `fn f(): void { return 42; }` is diagnosed).
     Return,
 
     /// `cond ? a : b` — exact / lossless-numeric / User↔User only. No
-    /// pointer peel, no `Unit` absorb.
+    /// pointer peel.
     TernaryBranch,
 
     /// `match e { p => body, … }` arm body unification, `[a, b, c]`
     /// element unification, and equality / ordering operand checks — the
-    /// same rules for all three: exact / lossless-numeric / User↔User / `Unit`
-    /// both dirs.
+    /// same rules for all three: exact / lossless-numeric / User↔User,
+    /// `Unit` refused both ways.
     MatchArm,
 }
 
@@ -423,6 +422,22 @@ mod tests {
                 "i32 → f64 must stay accepted in {:?}",
                 ctx
             );
+        }
+    }
+
+    /// A `void` call has no value, so it fills no slot that expects one.
+    #[test]
+    fn test_void_source_into_a_value_slot_is_refused_in_every_context() {
+        let contexts = [
+            AssignContext::VariableInit,
+            AssignContext::CallArgument,
+            AssignContext::Return,
+            AssignContext::TernaryBranch,
+            AssignContext::MatchArm,
+        ];
+        for ctx in contexts {
+            assert!(!is_assignable(&Unit, &I32, ctx), "{ctx:?}");
+            assert!(!is_assignable(&Unit, &String, ctx), "{ctx:?}");
         }
     }
 

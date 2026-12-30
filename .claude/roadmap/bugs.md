@@ -55,7 +55,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1016` | A field assigned from a local array that then leaves scope is left dangling, with no diagnostic | 🟠 | sema · ownership (field store) |
 | `§1017` | `--target-cpu x86-64-v4`: a pivot search loop yields a garbage index | 🟠 | codegen · AVX-512 |
 | `§1018` | Two files of one package that import each other cannot see each other's struct fields (E0016) | 🟡 | sema · module resolution |
-| `§1072` | A `void` call is accepted as a call argument and as the arm of a value `match` | 🟠 | sema · assignability |
 | `§1073` | A `catch` of a pointer-like non-class type is accepted silently | 🟡 | sema · hir_checks/exceptions |
 | `§1019` | A module or directory named `f32` cannot appear in a `use` path | 🟢 | front-end · parser (same family as §281) |
 | `§1020` | Two owned fields of a class cannot be swapped (E0765) | 🟢 | sema · ownership |
@@ -1978,22 +1977,6 @@ MISSING FACT: either per-instance state (a handle through `native/handles.rs`, o
 **Where**: `crates/5-stdlib/axle_stdlib/build.rs`, `crates/5-stdlib/axle_stdlib/build_modules/`, `crates/2-sema/axle_sema/src/`, `crates/5-stdlib/axle_stdlib/src/lib.rs`
 **Size**: M
 **Source**: scout hunt of stdlib and runtime natives, third pass.
-
-### §1072 — A `void` call is accepted as a call argument and as the arm of a value `match` 🟠
-
-```axle
-fn touch() : void {}
-fn takes(x : i32) : i32 { return x; }
-fn main() : i32 { return takes(touch()); }   // sema accepts; codegen: "call arguments do not match the callee"
-```
-
-The assignability door absorbs a `void` source for the `CallArgument` and `MatchArm` contexts (`assignability/rules.rs`, `unit_verdict`), so a `void` value reaches codegen as an argument or types a value `match` from its other arm. The same root as §853 (a `void` parameter). A `void` value in a return, an index, an array count, a dereference, a negation and a `releaseSlot` index is refused already.
-
-**What blocks**: the stdlib runtime sources type some exception names as `Unit` when the exception policy degrades (`UnknownExceptionPolicy::Degrade`), so the absorb may be load-bearing; `Degrade` first has to yield an error-typed placeholder, then the absorb goes.
-**Repro**: the program above; for the arm, `let x : i32 = match (n) { 1 => touch(), _ => 2 };`.
-**Guard**: `compile_fail` `functions/void_call_as_an_argument.axle` and a value `match` with a `void` arm; a `compile_pass` statement `match` whose arms are all `void`.
-**Where**: `crates/2-sema/axle_sema_core/src/assignability/rules.rs`, `hir_builder/expr/ctrl/match_expr/mod.rs`.
-**Size**: M
 
 ### §1073 — A `catch` of a pointer-like non-class type is accepted silently 🟡
 
