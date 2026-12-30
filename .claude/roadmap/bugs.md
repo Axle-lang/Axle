@@ -17,7 +17,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§280` | An abandoned task handle leaks on copy by assignment and in a partially drained `Future<T>[]` | 🟡 | sema · handle_flow |
 | `§862` | An array field whose value enters a struct literal once no longer ever releases what a store moves | 🟡 | sema · drop_insertion (field plan) |
 | `§841` | A value stored after the fact in a field that a struct literal carries sometimes stays unreleased | 🟢 | sema · drop_insertion |
-| `§842` | The payload of an enum field of a struct is never released | 🟢 | sema · drop_insertion (field plan) × synth_destructors |
 | `§843` | The environment of a closure passed directly as an argument is never released at `-O 0` | 🟢 | sema · escape × drop_insertion (closures) |
 | `§580` | A native function that fills a buffer is held to `mut` only by its declaration | 🟢 | stdlib · native declarations |
 | `§641` | A checked `throw` of a local bound from a call is reported twice | 🟢 | sema · hir_checks/ownership |
@@ -1326,47 +1325,6 @@ once, at the maximum size.
 (b) is coded; for (a), a diagnostic test on the same shape.
 
 **Severity** : 🟡 (unbounded leak in a real program, never a double release).
-
-### §842 — The payload of an enum field of a struct is never released 🟢
-
-```axle
-class Log { pub n : i32 = 0; }
-class Node {
-    pub v : i32;
-    log : Shared<Log>;
-    Node(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
-    drop() { self.log.n = self.log.n + 1; }
-}
-enum Slot { Empty, Full(Node) }
-struct Pair { s : Slot, k : i32 }
-fn local_only(log : Shared<Log>) : i32 {
-    let p : Pair = Pair { s: Slot::Full(new Node(1, log)), k: 2 };
-    return p.k;
-}
-fn main() : i32 {
-    let log : Shared<Log> = share new Log();
-    let a : i32 = local_only(log);
-    return log.n + a - 3;
-}
-```
-
-**Repro** : `axle build repro.axle -O 0 --alloc-stats`, then run the binary → the `drop()` of the
-`Node` does not run (non-zero exit), one allocation without a release. The same happens when the
-literal is passed to an `own` constructor parameter (`self.p = own p`).
-
-**Cause** : `synth_destructors` writes the teardown of the enum field `Pair.s` as a candidate, and
-`enum_teardown::prune` removes it because the field plan does not prove it: a field becomes a
-candidate there only through a store (`self.f = …`), and a struct field is written only by literals
-(`fields/disqualifier.rs`, which does not count a literal as a store). An object field of the same
-struct is released, by contrast, through another path (`owned_field_cleanup`).
-
-**Lead** : make an enum field of a struct that only literals write a candidate when every literal
-takes it (`LiteralTakeover::taken`), and disqualify it as soon as a literal carries it.
-
-**Guard** : the form above as a sample in `compile_pass/memory/` with `EXPECTED_EXIT: 0`, held by
-`alloc_balanced`.
-
-**Severity** : 🟢 (leak, never a double release).
 
 ### §864 — A struct or a `pub(file)` method declared further down the file cannot be found 🟢
 

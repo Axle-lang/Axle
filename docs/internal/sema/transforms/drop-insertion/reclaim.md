@@ -88,14 +88,16 @@ A field is known by the class that placed it, whichever class of the hierarchy r
 writes it, so the proof of an inherited field sees every access under one key
 ([one key per field](../../lowering/ast-to-hir-contract.md#an-inherited-field-has-one-key)).
 
-A struct literal writes its fields too. A field it only **carries** (`Two { a: new Node(), b: named }`'s `b`)
+A struct literal writes its fields as a store does, so a field only literals write is a
+candidate too: that is what lets the destructor of `Pair { slot: Slot::Full(new Node(1)) }`
+release the payload ([an enum field](../../../memory/runtime/synthesised-destructors.md#an-enum-field)).
+A field it only **carries** (`Two { a: new Node(), b: named }`'s `b`)
 holds a value its own name keeps releasing. The plan keeps such a field apart: a later
 `two.b = V` releases what it displaces only behind the flag that says an earlier store took the field over
 ([a store into a carried field](../../../memory/ownership/aggregates.md#who-releases-the-value)).
 
 Which fields a literal carries is `Premises::takeover_of`, asked with the temps the release side asks
-the same literal with (`fields/disqualifier.rs`). The literal is not counted as a store, so a field only literals
-write never becomes a candidate.
+the same literal with (`fields/disqualifier.rs`).
 
 ### A field holding a struct
 

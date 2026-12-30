@@ -18,6 +18,8 @@ mod field_release;
 pub(super) mod field_store;
 #[cfg(test)]
 mod inside_view_tests;
+#[cfg(test)]
+mod literal_field_tests;
 mod snapshot;
 #[cfg(test)]
 mod store_order_tests;

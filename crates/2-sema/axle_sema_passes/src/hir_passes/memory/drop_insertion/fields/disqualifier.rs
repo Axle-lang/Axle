@@ -150,23 +150,23 @@ impl FieldDisqualifier<'_> {
         self.mark_read_in_place(iterable);
     }
 
-    /// A struct literal writes each of its fields as a store does, and a field
-    /// it only carries holds a value whose own owner keeps releasing it. Only
-    /// that first value is another's: what a later store puts there is the
-    /// struct's, so the field is recorded apart from the disqualified ones.
+    /// A struct literal writes each of its fields as a store does. A field it takes over
+    /// is stored a value nothing else owns. One it only carries holds a value whose own
+    /// owner keeps releasing it: only that first value is another's, what a later store
+    /// puts there is the struct's, so the field is recorded apart from the disqualified
+    /// ones.
     ///
     /// Asked with the temps the release side asks the same literal with
     /// (`bindings::value_positions`), so a field that side hands to the
-    /// literal is exactly a field this one keeps eligible. The literal is not
-    /// recorded as a store: that would make a field only literals write a
-    /// candidate, which is eligibility this walk has no proof for.
-    fn note_carried_fields(&mut self, literal: &HirStructInit) {
+    /// literal is exactly a field this one keeps eligible.
+    fn note_literal_fields(&mut self, literal: &HirStructInit) {
         let takeover = self.stored_values.takeover_of(literal);
-        let carried = takeover.carried().map(|index| FieldSlot {
+        let slot = |index| FieldSlot {
             origin: literal.ty,
             index,
-        });
-        self.carried.extend(carried);
+        };
+        self.stored.extend(takeover.taken().map(slot));
+        self.carried.extend(takeover.carried().map(slot));
     }
 
     /// `operand` is read as an array in place — indexed, measured or iterated —
@@ -391,7 +391,7 @@ impl HirVisit for FieldDisqualifier<'_> {
             for fld in &init.fields {
                 self.disqualify_escaping(&fld.value);
             }
-            self.note_carried_fields(init);
+            self.note_literal_fields(init);
         }
         if let HirExprKind::ArrayInit(elems) = &expr.kind {
             for el in elems {
