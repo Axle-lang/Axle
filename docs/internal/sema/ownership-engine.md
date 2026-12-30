@@ -783,9 +783,10 @@ The raising side is its own type: it never refuses and never names a flag or a
 join, and `decide_unwind` answers it from the constructor alone, for a caller
 that knows nothing yet of the normal path.
 
-`F` is the key of a field of the object the constructor builds (a flattened
-layout index in the compiler); the fields are those the class's teardown would
-release as sole holder, so the verdict is stamped once the field plan exists
+`F` is the key of a field of the object the constructor builds: in the compiler, the class
+that declares it and its index there (`FieldSlot`). The fields are those the class's teardown
+would give back, the ones of its base classes first: a value the field owns alone, or the
+count a `Shared<T>` field holds. The verdict is stamped once the field plan exists
 (`drop_insertion::program::unwind_owners`).
 
 A value a store takes out of the place it was written to is a site of its own,

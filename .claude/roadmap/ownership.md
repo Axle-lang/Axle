@@ -85,7 +85,7 @@ Most were measured while the branch moved: **measure again before working on one
 Rule since 2026-12-29: on this branch, only what **crashes or corrupts memory** is still
 fixed. A leak becomes an issue.
 
-Rows 1 to 4 therefore wait for a later merge request. The node a list pop takes off still
+Rows 1 to 3 therefore wait for a later merge request. The node a list pop takes off still
 leaks (`Decline::PartGivenAway`): emptying its `next` first would let it be released.
 
 | # | Work | Notes |
@@ -93,8 +93,7 @@ leaks (`Decline::PartGivenAway`): emptying its `next` first would let it be rele
 | 1 | #654: strings of a `string[]` carried by an enum variant | needs a stamp saying whether the array owned its strings |
 | 2 | #416: tie `ReleaseOwner::Counted` to `ClassSharing` | one corpus test, red when the `Counted` arm of `axle_sema_ownership/src/decide/rules.rs` goes, with a floor like `release_owner_verifier.rs`. `ClassFacts.sharing` is read by no release decision today: decide what to pin, or write why not. The other half (slot drop kinds ↔ decoders) is done |
 | 3 | Journal the holes of §8 | with Lot 8: every one leaks, none frees twice. A hole is stamped and journalled, never silent |
-| 4 | #738: a `Shared<T>` field written before its constructor throws keeps its count | leaks, never frees twice; `FieldPlan::sole_fields_of` names no counted field, so the raising path files no release for it |
-| 5 | Replay every probe folder, compare the IR, measure text memory | commands in the evidence folder |
+| 4 | Replay every probe folder, compare the IR, measure text memory | commands in the evidence folder |
 
 ---
 

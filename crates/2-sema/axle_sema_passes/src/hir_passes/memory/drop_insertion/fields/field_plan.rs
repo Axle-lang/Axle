@@ -126,6 +126,9 @@ pub(in super::super) struct FieldPlan {
     /// The fields that would be eligible if no literal carried another name's
     /// value in them, with the release of what a later store put there.
     once_taken_over: HashMap<FieldSlot, FieldRelease>,
+    /// The fields that hold a count, with what gives it back. A store that displaces one is
+    /// `refcount_balance`'s, so only a constructor that raises reads them here.
+    counted: HashMap<FieldSlot, FieldRelease>,
     /// The fields some literal carries another name's value in.
     carried: HashSet<FieldSlot>,
     /// The fields some function returns bare, eligible or not.
@@ -161,14 +164,19 @@ impl FieldPlan {
         self.carried.contains(&FieldSlot { origin, index })
     }
 
-    /// The eligible fields of `class`, by flattened index: the ones a
-    /// constructor of it may release itself, each being named by nothing else.
-    pub(in super::super) fn sole_fields_of(&self, class: TypeId) -> Vec<FieldIndex> {
-        let mut fields: Vec<FieldIndex> = self
-            .eligible
-            .keys()
+    /// What a constructor that raises once `field` is written releases there.
+    pub(super) fn release_on_raise(&self, field: FieldSlot) -> Option<&FieldRelease> {
+        let eligible = self.eligible.get(&field);
+        eligible.or_else(|| self.counted.get(&field))
+    }
+
+    /// The fields `class` declares that a constructor may release itself, in declaration order:
+    /// each is the only name of its value, or holds a count of its own.
+    pub(in super::super) fn fields_released_on_raise(&self, class: TypeId) -> Vec<FieldSlot> {
+        let released = self.eligible.keys().chain(self.counted.keys());
+        let mut fields: Vec<FieldSlot> = released
             .filter(|slot| slot.origin == class)
-            .map(|slot| slot.index)
+            .copied()
             .collect();
         fields.sort_unstable();
         fields
@@ -204,9 +212,14 @@ impl FieldPlan {
 
         let mut eligible = HashMap::new();
         let mut once_taken_over = HashMap::new();
+        let mut counted = HashMap::new();
         // The eligible fields whose release would walk their element slots.
         let mut owned_element_fields: HashSet<FieldSlot> = HashSet::new();
         for &field in &evidence.stored {
+            if let Some(release) = releases.of_counted_field(field) {
+                counted.insert(field, release);
+                continue;
+            }
             if !evidence.is_named_by_nothing_else(field) {
                 continue;
             }
@@ -227,6 +240,7 @@ impl FieldPlan {
         let mut plan = FieldPlan {
             eligible,
             once_taken_over,
+            counted,
             carried: evidence.carried,
             viewed: evidence.viewed,
         };

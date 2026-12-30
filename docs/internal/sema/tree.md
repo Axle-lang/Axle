@@ -1328,7 +1328,7 @@ src/
       return_type.rs                         123
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              88558  (546 files)
+  hir_passes/                              89008  (549 files)
     config.rs                                295
     mod.rs                                    67
     temp_local.rs                            151
@@ -1510,17 +1510,17 @@ src/
         mod.rs                                73
         rewrite.rs                           284
         transform.rs                         226
-    memory/                                55090  (350 files)
+    memory/                                55540  (353 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                            87
       arm_ends.rs                             79
       exception_message.rs                   325
       materialize_temps.rs                   397
       mod.rs                                  35
-      own_arg_temps.rs                       378
+      own_arg_temps.rs                       379
       owning_tuples.rs                       279
       param_keeps.rs                          46
-      param_keeps_tests.rs                   109
+      param_keeps_tests.rs                   116
       param_rc_convention.rs                 376
       payload_binder_move.rs                 440
       ptr_offset.rs                          261
@@ -1538,7 +1538,7 @@ src/
         reach.rs                             284
         view_life.rs                         195
         view_life_tests.rs                   132
-      drop_insertion/                      34625  (221 files)
+      drop_insertion/                      34752  (222 files)
         awaited_tests.rs                     375  [test]
         chosen_names_tests.rs                 75  [test]
         driver.rs                            156
@@ -1654,31 +1654,32 @@ src/
             tests.rs                         195  [test]
           unique_array_params/                 0  (1 files)
             tests.rs                         118  [test]
-        fields/                             2944  (24 files)
+        fields/                             3045  (25 files)
           accessor_views.rs                  326
           array_view_tests.rs                217  [test]
-          decline.rs                          40
+          decline.rs                          41
           disqualifier.rs                    324
           enum_view_tests.rs                 142  [test]
-          field_plan.rs                      381
-          field_release.rs                   161
+          field_plan.rs                      395
+          field_release.rs                   178
           field_store.rs                     419
           inside_view_tests.rs               150  [test]
           literal_field_tests.rs              99  [test]
           literal_view_tests.rs              104  [test]
           literal_views.rs                    71
           local_views.rs                     171
-          mod.rs                              41
+          mod.rs                              43
           object_view_tests.rs               194  [test]
           snapshot.rs                         64
           store_order_tests.rs               123  [test]
-          store_rule.rs                      193
+          store_rule.rs                      221
           struct_field_tests.rs               72  [test]
           taken_field.rs                     266
           taken_field_tests.rs               220  [test]
           whole_values.rs                    206
-          written_fields.rs                  281
-          written_fields_tests.rs            272  [test]
+          written_counted_fields_tests.rs    243  [test]
+          written_fields.rs                  320
+          written_fields_tests.rs            362  [test]
         handles/                             631  (4 files)
           abandoned.rs                       304
           mod.rs                              10
@@ -1704,7 +1705,7 @@ src/
           discarded_value.rs                  98
           mod.rs                              12
           store_site.rs                       11
-        program/                            3087  (15 files)
+        program/                            3109  (15 files)
           callee_returns.rs                  401
           closure_env.rs                     323
           collectors.rs                      217
@@ -1714,12 +1715,12 @@ src/
           mod.rs                              21
           owned_object.rs                    110
           path_verdict.rs                    318
-          program_facts.rs                   403
+          program_facts.rs                   407
           program_facts_tests.rs             282
           program_tables.rs                  255
           return_paths.rs                    129
           returns_fresh.rs                   222
-          unwind_owners.rs                    41
+          unwind_owners.rs                    59
         reclaim/                            3724  (21 files)
           alias_handoff.rs                    97
           aliasing.rs                        133
@@ -1754,7 +1755,7 @@ src/
           unwind_reach.rs                    181
           unwind_stamp.rs                     51
           unwind_withheld.rs                  98
-        walk/                               5376  (27 files)
+        walk/                               5380  (27 files)
           block_tail.rs                      169
           body_facts.rs                      313
           bound_storage.rs                   124
@@ -1778,7 +1779,7 @@ src/
           return_exit.rs                     169
           rewrite.rs                         184
           site_decision.rs                   291
-          stmt.rs                            275
+          stmt.rs                            279
           throw_exit.rs                       80
           walker.rs                          383
           walker_ops.rs                      342
@@ -1833,20 +1834,22 @@ src/
             launches.rs                      342
             mod.rs                           367
             tests.rs                         709  [test]
-      own_arg_temps/                        2533  (17 files)
+      own_arg_temps/                        2848  (19 files)
         emptied_slot.rs                       54
         emptied_slot_tests.rs                 82
         filled_in_place.rs                   144
         given_by_an_arm.rs                   120
-        held_handles.rs                      102
+        held_handles.rs                      138
         held_handles_tests.rs                147
+        held_objects.rs                       87
+        held_objects_tests.rs                165
         held_views.rs                        264
         held_views_tests.rs                  123
         in_place.rs                           87
         opened_block.rs                      241
-        opened_block_tests.rs                321
-        operand.rs                           117
-        operands.rs                          404
+        opened_block_tests.rs                332
+        operand.rs                           132
+        operands.rs                          405
         owned_value.rs                        39
         super_args.rs                         37
         unnamed.rs                           141
@@ -2069,7 +2072,7 @@ src/
     cursor.rs                                263
     mod.rs                                    31
     tests.rs                                 403  [test]
-  ownership/                                7175  (38 files)
+  ownership/                                7220  (39 files)
     huge_tier.rs                              67
     mod.rs                                    59
     provenance.rs                            285
@@ -2084,18 +2087,19 @@ src/
       released_elsewhere.rs                  256
       sole_use_params.rs                     168
       sole_use_params_tests.rs               187
-    param/                                  2064  (13 files)
-      keep.rs                                220
+    param/                                  2109  (14 files)
+      keep.rs                                229
       mod.rs                                  26
       receiver.rs                            136
-      store_away.rs                          438
+      store_away.rs                          381
       capture/                               656  (2 files)
         mod.rs                               299
         walk.rs                              357
-      store_away/                            588  (7 files)
+      store_away/                            681  (8 files)
         body_flows.rs                        206
         forward.rs                            71
         held_inside_tests.rs                 203  [test]
+        inheritance.rs                        93
         launch.rs                             45
         payload_transfer.rs                   34
         target.rs                             83

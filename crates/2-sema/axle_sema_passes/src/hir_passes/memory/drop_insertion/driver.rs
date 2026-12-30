@@ -59,7 +59,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     facts.check_refinement(program, errors);
     facts.settle_enum_teardowns(program, errors);
     facts.stamp_return_freshness(&mut program.functions);
-    facts.stamp_unwind_owners(&mut program.functions);
+    facts.stamp_unwind_owners(&mut program.functions, &program.types);
     facts.stamp_caller_elements(&mut program.functions);
     let tables = facts.tables(&program.types, &program.stdlib_handle_teardowns);
     tables.stamp_returned_arrays(&mut program.functions);

@@ -241,6 +241,8 @@ under **Breaking**.
 *Memory never freed.* These grew with each turn of a loop.
 
 - **A value replaced in a field is released in many more cases**: a field declared by a base class, filled by a struct literal, given its value by an `own` parameter or a function, walked by a `for`, tested against `null` first, or replaced in the arm of a `match`.
+- **A `Shared` or a `Weak` put in a field by a constructor that then throws is given back.** The object it named was never released.
+- **The fields of a base class are released when the derived constructor throws after `super(...)`.** Everything the base had built was lost.
 - **A field of a base class that the derived constructor sets again after `super(...)` releases its first value.** The object, the array, the text or the `Shared` the base had stored was lost.
 - **An array releases the objects it alone holds**, after it was passed to a function, filled from named objects, or replaced by a literal. So does a `T[N]`, nested or held in a struct.
 - **An object made in the middle of an expression is released**: in an argument, a struct literal, the arm of a `match`, a branch of `?:`, a constructor or a deferred call. It is released too when a later argument throws.

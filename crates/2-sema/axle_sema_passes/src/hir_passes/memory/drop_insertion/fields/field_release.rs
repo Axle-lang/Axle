@@ -82,6 +82,23 @@ impl<'a> FieldReleases<'a> {
         frees_only_its_own.then_some(release)
     }
 
+    /// What gives back the count `field` holds, `None` when its type counts nothing.
+    ///
+    /// The count is the field's own, raised by the store or handed to it, so no proof about
+    /// the other holders of the object is asked.
+    pub(super) fn of_counted_field(&self, field: FieldSlot) -> Option<FieldRelease> {
+        let release = self.by_its_destructor(field)?;
+        match &release.cleanup {
+            ReleaseShape::Shared(_) | ReleaseShape::Weak => Some(release),
+            ReleaseShape::Value(_)
+            | ReleaseShape::Array(_)
+            | ReleaseShape::Slots(_)
+            | ReleaseShape::Object(_)
+            | ReleaseShape::String
+            | ReleaseShape::Enum(_) => None,
+        }
+    }
+
     /// `true` when the teardown of a displaced `struct_ty` value releases nothing
     /// another name still reads: the value has no copy, and each field it releases
     /// is the one holder of what it holds.

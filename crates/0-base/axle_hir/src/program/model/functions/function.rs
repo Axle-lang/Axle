@@ -11,14 +11,14 @@ use std::collections::{BTreeMap, HashSet};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{CrateId, FunctionId, LocalId, ParamId};
 use axle_hir_core::naming::Visibility;
-use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::tables::atomics::AtomicLowering;
 use axle_hir_core::tables::intrinsics::IntrinsicLowering;
 use axle_hir_core::ty::{HirType, SlotWindow};
 use axle_hir_core::verdict::{
-    ArrayElementCleanup, CallConvention, FailureRecord, FpMode, FrameArrayDrop, FrameFieldDrop,
-    Heat, HirFunctionKind, InlineHint, InlineRequest, MachineForm, PointerNullability, Reach,
-    ResultAlias, Retention, SelfAbiKind, UnwindOwner, UpsertRole, ValueRelease, Wait,
+    ArrayElementCleanup, CallConvention, FailureRecord, FieldSlot, FpMode, FrameArrayDrop,
+    FrameFieldDrop, Heat, HirFunctionKind, InlineHint, InlineRequest, MachineForm,
+    PointerNullability, Reach, ResultAlias, Retention, SelfAbiKind, UnwindOwner, UpsertRole,
+    ValueRelease, Wait,
 };
 
 use crate::expr::ClosureEnvLayout;
@@ -136,7 +136,7 @@ pub struct HirFunction {
     /// [`Self::set_unwind_owner`]. `None` on any other function, and before the
     /// pass: no release, which leaks and never frees storage a copy still names.
     #[serde(skip)]
-    pub unwind_owner: Option<UnwindOwner<FieldIndex>>,
+    pub unwind_owner: Option<UnwindOwner<FieldSlot>>,
     /// Whether this function's signature may carry the failure transport — see
     /// [`FailureRecord`]. Stamped by `hir_analyses::failure_record` through
     /// [`Self::set_failure_record`], from [`Self::escapes`],

@@ -39,9 +39,8 @@ pub enum ConstructorRaising<F> {
     MayRaise {
         /// The constructor's retention of its receiver.
         receiver: Retention,
-        /// The fields the object's teardown would release as their sole
-        /// holder, so each is the constructor's to release once it has
-        /// written it, in declaration order.
+        /// The fields whose value, or whose count, is held by the field alone: each is the
+        /// constructor's to release once it has written it. In declaration order.
         sole_fields: Vec<F>,
     },
 }

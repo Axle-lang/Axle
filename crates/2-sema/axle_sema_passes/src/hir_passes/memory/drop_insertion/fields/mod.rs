@@ -36,6 +36,8 @@ pub(super) mod taken_field;
 #[cfg(test)]
 mod taken_field_tests;
 mod whole_values;
+#[cfg(test)]
+mod written_counted_fields_tests;
 pub(super) mod written_fields;
 #[cfg(test)]
 mod written_fields_tests;

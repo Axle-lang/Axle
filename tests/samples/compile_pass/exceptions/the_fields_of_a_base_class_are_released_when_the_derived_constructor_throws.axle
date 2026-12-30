@@ -1,0 +1,128 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: released 2
+// EXPECTED_STDOUT: released 1
+// EXPECTED_STDOUT: built 3
+// EXPECTED_STDOUT: released 2
+// EXPECTED_STDOUT: released 1
+// EXPECTED_STDOUT: threw 0
+// EXPECTED_STDOUT: released 13
+// EXPECTED_STDOUT: released 12
+// EXPECTED_STDOUT: released 11
+// EXPECTED_STDOUT: deep 0
+// EXPECTED_STDOUT: released 21
+// EXPECTED_STDOUT: base threw 0
+// EXPECTED_STDOUT: released 32
+// EXPECTED_STDOUT: released 31
+// EXPECTED_STDOUT: stored again 0
+//
+// `super(…)` completed, so the base class wrote its fields, and the derived constructor throws
+// after it. The object is not built: nothing else would release them.
+
+class Tag {
+    pub n : i32;
+
+    Tag(n : i32) {
+        self.n = n;
+    }
+    drop() {
+        println("released ${self.n}");
+    }
+}
+
+fn check(n : i32) : void ! Exception {
+    if (n < 0) {
+        throw Exception("negative");
+    }
+}
+
+class Base {
+    pub low : Tag;
+    pub none : Tag | null;
+    pub name : string;
+
+    Base(own low : Tag) {
+        self.low = low;
+        self.name = "base number ${self.low.n}, long enough to be on the heap";
+    }
+}
+
+class Derived extends Base {
+    pub high : Tag;
+
+    Derived(n : i32) ! Exception {
+        super(new Tag(1));
+        self.high = new Tag(2);
+        check(n);
+    }
+}
+
+class Middle extends Base {
+    pub shared : Shared<Tag>;
+
+    Middle() {
+        super(new Tag(11));
+        self.shared = share new Tag(12);
+    }
+}
+
+class Deep extends Middle {
+    pub last : Tag;
+
+    Deep(n : i32) ! Exception {
+        super();
+        self.last = new Tag(13);
+        check(n);
+    }
+}
+
+class Fragile {
+    pub kept : Tag;
+
+    Fragile(n : i32) ! Exception {
+        self.kept = new Tag(21);
+        check(n);
+    }
+}
+
+class OnFragile extends Fragile {
+    OnFragile(n : i32) ! Exception {
+        super(n);
+    }
+}
+
+class Again extends Base {
+    Again(n : i32) ! Exception {
+        super(new Tag(32));
+        self.low = new Tag(31);
+        check(n);
+    }
+}
+
+fn derived(n : i32) : i32 ! Exception {
+    let d = new Derived(n);
+    return d.low.n + d.high.n;
+}
+
+fn deep(n : i32) : i32 ! Exception {
+    let d = new Deep(n);
+    return d.last.n;
+}
+
+fn fragile(n : i32) : i32 ! Exception {
+    let f = new OnFragile(n);
+    return f.kept.n;
+}
+
+fn again(n : i32) : i32 ! Exception {
+    let a = new Again(n);
+    return a.low.n;
+}
+
+fn main() : i32 {
+    println("built ${derived(1) catch _ { 0; }}");
+    println("threw ${derived(-1) catch _ { 0; }}");
+    println("deep ${deep(-1) catch _ { 0; }}");
+    println("base threw ${fragile(-1) catch _ { 0; }}");
+    println("stored again ${again(-1) catch _ { 0; }}");
+    return 0;
+}
