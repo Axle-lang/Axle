@@ -23,14 +23,7 @@
 
 use crate::error::KernelError;
 
-/// How control leaves a loop body early.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Jump {
-    /// Leaves the loop: the state reaches its exit.
-    Break,
-    /// Starts the next turn: the state reaches its latch.
-    Continue,
-}
+pub use crate::graph::structured::Jump;
 
 /// Whether a recorded jump found a loop to leave.
 #[must_use]

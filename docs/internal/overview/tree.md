@@ -929,7 +929,7 @@ src/
     window.rs                                 76
     facts/                                     0  (1 files)
       tests.rs                               707  [test]
-  dataflow/                                 3430  (23 files)
+  dataflow/                                 3423  (23 files)
     conjunctive.rs                           136
     gfp.rs                                    93
     handler_entry.rs                         122
@@ -937,7 +937,7 @@ src/
     lattice.rs                               393
     loop_cycle.rs                             90
     loop_invariant.rs                        155
-    loop_jumps.rs                            155
+    loop_jumps.rs                            148
     mod.rs                                   367
     must_assigned.rs                          84
     tests.rs                                 617  [test]
