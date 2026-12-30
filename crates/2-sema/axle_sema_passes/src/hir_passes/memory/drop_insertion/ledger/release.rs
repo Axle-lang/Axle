@@ -335,13 +335,10 @@ impl Walker<'_> {
         }
     }
 
-    /// `true` when `name` is a local holding one count of a `Shared<T>`.
+    /// `true` when `name` is a local holding a count rather than the object.
     fn is_counted(&self, name: &Backed) -> bool {
         match name {
-            Backed::Local(local) => self
-                .local_tys
-                .get(local)
-                .is_some_and(|ty| ty.peel_nullable().is_strong_refcounted()),
+            Backed::Local(local) => self.release_is_a_count(*local),
             Backed::Param(_) | Backed::Field(..) => false,
         }
     }

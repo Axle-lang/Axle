@@ -27,7 +27,7 @@ pub(crate) fn share(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> 
     if inner.ty.is_dynamic_array() {
         return share_array_allocation(ctx, inner, span);
     }
-    if inner.ty.is_strong_refcounted() || inner.ty.is_weak_handle() {
+    if inner.ty.is_counted_handle() {
         return refuse_operand_tier(ctx, "share", "an owned object", &inner.ty, span);
     }
     // The payload's element type is the operand's type; the result is

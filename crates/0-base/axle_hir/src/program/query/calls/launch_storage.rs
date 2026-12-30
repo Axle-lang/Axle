@@ -23,9 +23,8 @@ impl HirProgram {
     /// value or a dynamic array — storage whose owner is not a count. A stdlib
     /// handle is a box address, not storage, and is not one.
     pub fn is_launch_object(&self, ty: &HirType) -> bool {
-        let counted = ty.is_strong_refcounted() || ty.is_weak_handle();
         let bare = ty.peel_nullable();
-        !counted && (self.is_pointer_represented(ty) || bare.is_dynamic_array())
+        !ty.is_counted_handle() && (self.is_pointer_represented(ty) || bare.is_dynamic_array())
     }
 }
 

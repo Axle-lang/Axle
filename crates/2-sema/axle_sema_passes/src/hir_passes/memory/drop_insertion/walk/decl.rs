@@ -298,9 +298,9 @@ impl Walker<'_> {
     /// an object alive the program let die: `let w = downgrade s;
     /// return w;` must still drop `s`, or `upgrade` recovers a payload
     /// that is supposed to be gone.
-    fn release_is_a_count(&self, local: LocalId) -> bool {
+    pub(in super::super) fn release_is_a_count(&self, local: LocalId) -> bool {
         self.local_tys
             .get(&local)
-            .is_some_and(|ty| ty.is_strong_refcounted() || matches!(ty, HirType::HeapWeak(_)))
+            .is_some_and(HirType::is_counted_handle)
     }
 }
