@@ -9,7 +9,7 @@ use axle_hir::expr::HirExpr;
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::Value;
 
-use crate::error::CodegenError;
+use crate::error::{msg, CodegenError};
 use crate::labels;
 use crate::ProgramCodegen;
 
@@ -20,7 +20,7 @@ pub(crate) fn tuple_init<'ctx, 'hir>(
 ) -> Result<Value<'ctx>, CodegenError> {
     let llvm_ty = cg.mcg.type_mapper.map(tuple_ty)?;
     let alloca = cg.entry_slot(llvm_ty, labels::LL_TUPLE_ALLOCA)?;
-    let struct_ty = downcast::expect_struct_type(llvm_ty, "a tuple type lowers to a struct")?;
+    let struct_ty = downcast::expect_struct_type(llvm_ty, msg::TUPLE_LOWERS_TO_A_STRUCT)?;
     for (i, e) in elements.iter().enumerate() {
         let v = cg.lower_expr(e)?;
         let gep = cg.ir().struct_gep(

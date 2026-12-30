@@ -5,7 +5,7 @@
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
-    HandedRelease, LentArguments, SlotDropKind, SlotOwnership, SpawnResult, SpawnRuntime,
+    HandedRelease, LentArguments, SlotOwnership, SpawnResult, SpawnRuntime, ValueRelease,
 };
 
 use crate::expr::{HirCallExpr, HirExpr, HirExprKind, UnwindEdge};
@@ -218,7 +218,7 @@ pub struct HirJoinCreate {
     /// release, and for a join whose [`Self::collected`] values are not its
     /// own — a leak on cancel, never a double free.
     #[serde(default)]
-    pub elem_drop: Option<SlotDropKind>,
+    pub elem_drop: Option<ValueRelease>,
     /// Whether the values the join collects are its own: `Owned` when every
     /// child is a launch the join's function can see and whose target is
     /// proven to hand its value over, `Borrowed` when any child may resolve to
@@ -246,7 +246,7 @@ impl HirJoinCreate {
 
     /// The one write door of [`Self::elem_drop`], called by the sema
     /// analysis that decides how the collector releases a discarded result.
-    pub fn set_elem_drop(&mut self, elem_drop: Option<SlotDropKind>) {
+    pub fn set_elem_drop(&mut self, elem_drop: Option<ValueRelease>) {
         self.elem_drop = elem_drop;
     }
 

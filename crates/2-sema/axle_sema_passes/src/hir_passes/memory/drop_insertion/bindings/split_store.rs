@@ -540,8 +540,9 @@ fn caller(n : i64) : i64 {
     a[0] = 1;
     let b : i64[] = a;
     if (n > 1) { a = new i64[2]; a[0] = 2; }
+    let read = a[0];
     if (n > 0) { sink(own b); }
-    return a[0];
+    return read;
 }
 ",
         );

@@ -26,8 +26,10 @@ const TLS_ERROR_MAX : i64 = 256;
 extern "C" fn tlsConnect(host : string, port : i32, timeoutMillis : i32) : i64;
 
 /**
- * Up to `max` decrypted bytes: the count, `0` at end of stream, `-1` on
- * failure. A null buffer or a non-positive `max` is also `-1`, never `0`.
+ * Up to `max` decrypted bytes: the count, `0` once the peer has ended the
+ * stream, `-1` on failure. A connection cut without close-notify is a failure:
+ * nothing authenticates a TCP close. A null buffer or a non-positive `max` is
+ * also `-1`, never `0`.
  */
 @link(symbol = "__axle_tls_read")
 extern "C" fn tlsRead(handle : i64, buf : ptr, max : i32) : i32;

@@ -93,7 +93,7 @@ fn frees_of(clause_class: &str, tag: &str) -> u64 {
 /// raised inside it is one that `try` accepts.
 ///
 /// `catch e : Other` accepts nothing `boom` raises, so the exception leaves
-/// `escapes` through the dispatch chain and nothing in that `try` reads `buf`
+/// `escapes` through the catch dispatch and nothing in that `try` reads `buf`
 /// again. Bounded at the `try` regardless, its release was emitted nowhere:
 /// the unmatched half released nothing where the matched half released the buffer.
 ///
@@ -245,7 +245,7 @@ fn test_a_clause_on_the_derived_class_does_not_receive_the_base_raise() {
 ///
 /// A `try` carrying a `finally` receives every class, so a raising site releases
 /// only what the `try` body declared. The release of the bindings below the
-/// floor cannot ride the edge *into* the dispatch chain: the `finally` of the
+/// floor cannot ride the edge *into* the catch dispatch: the `finally` of the
 /// `try` being left runs at the rethrow block that chain ends in, after it, and
 /// would read freed storage. The site instead registers that list with the
 /// exception, and the rethrow tail that has no scope left to hand the exception

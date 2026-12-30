@@ -104,6 +104,9 @@ impl Blocker {
             Blocker::ArgumentNotDuplicable => {
                 "bind the argument to a local first, and pass the local"
             }
+            Blocker::FloatModesDiffer => {
+                "give the caller and the callee the same `@float` mode"
+            }
             Blocker::BodyNotAnalysable => {
                 "nothing — a native body or a state machine has no shape to measure"
             }
@@ -381,6 +384,9 @@ impl Blocker {
             Blocker::ArgumentNotByValueScalar => {
                 "pass the callee scalars only, or read what it needs out of the aggregate into locals first"
             }
+            Blocker::ReturnedCallMayRaise => {
+                "return a call that cannot raise: catch the failure inside the callee"
+            }
             Blocker::QuotientTruncatedToIndex => {
                 "keep the quotient at its own width, or accept the hardware division under the truncating cast"
             }
@@ -494,7 +500,7 @@ impl Blocker {
                 "declare the name in the block that stores into it"
             }
             Blocker::TemporaryHasNoName => {
-                "bind the buffer to a name before it is read or lent"
+                "bind the value to a name before it is read or lent"
             }
             Blocker::HolderHasNoDestructor => {
                 "declare a `drop()` on the class that holds the field"
@@ -525,6 +531,9 @@ impl Blocker {
             }
             Blocker::DropFlagRefused => {
                 "hand the value on by statements of the block that declares it"
+            }
+            Blocker::ResultMayNameAnInput => {
+                "return a new value on every path, or `self` on every path"
             }
         }
     }
@@ -712,6 +721,7 @@ mod tests {
     fn test_what_would_unblock_call_shape_attribute_and_scope_blockers_are_distinct() {
         let blockers = [
             Blocker::ArgumentNotByValueScalar,
+            Blocker::ReturnedCallMayRaise,
             Blocker::QuotientTruncatedToIndex,
             Blocker::BranchOutsideAnyLoop,
             Blocker::ConditionNotTwoLoadedValues,

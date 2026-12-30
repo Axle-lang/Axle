@@ -292,3 +292,95 @@ fn test_release_journal_loops_that_release_everything_file_no_refusal() {
         );
     }
 }
+
+/// The refusals `f` earns for a value no name holds.
+fn unnamed_in_f(body: &str) -> usize {
+    let filed = Filed::of(&format!(
+        "fn read(n : Node) : i32 {{ return n.v; }}
+fn keep(own n : Node) : i32 {{ return n.v; }}
+fn f(c : i32) : i32 {{ {body} }}"
+    ));
+    filed
+        .refused_in("f")
+        .iter()
+        .filter(|line| line.outcome == Outcome::Declined(Blocker::TemporaryHasNoName))
+        .count()
+}
+
+#[test]
+fn test_release_journal_a_temporary_on_one_path_only_is_filed_as_unnamed() {
+    let shapes = [
+        "return c > 0 ? read(made(1)) : 0;",
+        "if (c > 0 && read(made(1)) == 1) { return 1; } return 0;",
+        "return match c { 0 => read(made(1)), _ => 0 };",
+        "var i = 0; while (i < read(made(3))) { i = i + 1; } return i;",
+        "return c > 0 ? made(1).v : 0;",
+    ];
+    for shape in shapes {
+        assert_eq!(unnamed_in_f(shape), 1, "{shape}");
+    }
+}
+
+#[test]
+fn test_release_journal_a_temporary_with_an_owner_files_nothing() {
+    let shapes = [
+        "return read(made(1));",
+        "return made(1).v;",
+        "made(1); return 0;",
+        "let n = made(1); return c > 0 ? read(n) : 0;",
+        "return c > 0 ? keep(made(1)) : 0;",
+    ];
+    for shape in shapes {
+        assert_eq!(unnamed_in_f(shape), 0, "{shape}");
+    }
+}
+
+/// The refusals filed on what the function `name` does with its inputs.
+fn input_flow_of(name: &str, source: &str) -> Vec<Blocker> {
+    let recording = recorder().expect("a fresh thread is not recording");
+    let program = analyze_code(&format!("{NODE}{source}")).expect("the fixture compiles");
+    let function = program
+        .functions
+        .iter()
+        .find(|f| f.name == name)
+        .map(|f| f.id)
+        .expect("the fixture declares the function");
+    recording
+        .take()
+        .into_iter()
+        .filter(|line| line.subject == Subject::InputFlow && line.function == Some(function))
+        .filter_map(|line| match line.outcome {
+            Outcome::Declined(blocker) => Some(blocker),
+            Outcome::Applied(_) | Outcome::PassChangedProgram => None,
+        })
+        .collect()
+}
+
+const HOLDER: &str = "class Holder { item : Node; Holder() { self.item = made(1); }
+    pub fn view(self) : Node { return self.item; }
+    pub fn same(self) : Holder { return self; } }";
+
+#[test]
+fn test_input_flow_journal_a_result_that_may_be_part_of_an_argument_is_filed() {
+    assert_eq!(
+        input_flow_of("Holder.view", HOLDER),
+        [Blocker::ResultMayNameAnInput]
+    );
+}
+
+#[test]
+fn test_input_flow_journal_a_result_with_a_known_origin_files_nothing() {
+    assert!(input_flow_of("made", "").is_empty());
+    assert!(input_flow_of("Holder.same", HOLDER).is_empty());
+}
+
+#[test]
+fn test_input_flow_journal_a_constructor_that_parks_its_object_is_filed() {
+    let parks = "class Hub { pub last : Child | null; Hub() { self.last = null; } }
+class Child { Child(mut hub : Hub) { hub.last = self; } }";
+    assert_eq!(
+        input_flow_of("Child::__ctor", parks),
+        [Blocker::ConstructorParksReceiver]
+    );
+    assert!(input_flow_of("Node::__ctor", parks).is_empty());
+}

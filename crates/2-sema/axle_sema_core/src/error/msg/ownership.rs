@@ -60,39 +60,38 @@ impl SemanticError {
     );
 
     def_error!(
-        mut_struct_param_in_constructor(name: &str, function: &str) = E0793,
-        "A constructor cannot take a `mut` struct (`{name}` of `{function}`): it receives \
-         a copy",
-        label = "constructor takes a `mut` struct parameter",
+        mut_value_param_in_constructor(name: &str, function: &str) = E0793,
+        "A constructor cannot take `{name}` of `{function}` as `mut`: it receives a copy",
+        label = "`mut` parameter of a constructor",
         hint = "Take `{name}` without `mut`, and keep what the object needs in a field: \
-                `new` gives the constructor a copy of each struct, so the caller would see \
-                no change."
+                `new` gives the constructor a copy of each struct and tuple, so the \
+                caller would see no change."
     );
 
     def_error!(
-        mut_struct_param_in_extern_fn(name: &str, function: &str) = E0793,
-        "An `extern \"C\"` function cannot take a `mut` struct (`{name}` of \
-         `{function}`): it receives a copy",
-        label = "`extern \"C\"` function takes a `mut` struct parameter",
-        hint = "Take a `ptr<T>` to write through, or return the new struct: C receives a \
+        mut_value_param_in_extern_fn(name: &str, function: &str) = E0793,
+        "An `extern \"C\"` function cannot take `{name}` of `{function}` as `mut`: it \
+         receives a copy",
+        label = "`mut` parameter of an `extern \"C\"` function",
+        hint = "Take a `ptr<T>` to write through, or return the new value: C receives a \
                 struct as a copy."
     );
 
     def_error!(
-        mut_struct_param_in_lambda(name: &str) = E0793,
-        "A lambda cannot take a `mut` struct (`{name}`): it receives a copy",
-        label = "lambda takes a `mut` struct parameter",
-        hint = "Take `{name}` without `mut` and return the new struct: a lambda always \
+        mut_value_param_in_lambda(name: &str) = E0793,
+        "A lambda cannot take `{name}` as `mut`: it receives a copy",
+        label = "`mut` parameter of a lambda",
+        hint = "Take `{name}` without `mut` and return the new value: a lambda always \
                 receives its arguments as copies."
     );
 
     def_error!(
-        mut_struct_param_spawned(function: &str, name: &str) = E0793,
+        mut_value_param_spawned(function: &str, name: &str) = E0793,
         "`{function}` cannot be spawned, because its `mut` parameter `{name}` changes the \
-         caller's struct",
+         caller's value",
         label = "spawned here",
         hint = "Use a function that takes `{name}` without `mut` and returns the new \
-                struct: a task works on a copy of its arguments, because it may run longer \
+                value: a task works on a copy of its arguments, because it may run longer \
                 than the function that launched it."
     );
 
@@ -101,6 +100,13 @@ impl SemanticError {
         "`{name}` is used after it was given away to an `own` parameter",
         label = "used here, after it was given away",
         hint = "Use `{name}` before that call, or make a copy first and give the copy away."
+    );
+
+    def_error!(
+        use_after_gift_of(name: &str, given: &str) = E0501,
+        "`{name}` is used after the object it names was given away through `{given}`",
+        label = "used here, after the object was given away through `{given}`",
+        hint = "Use `{name}` before the object is given away, or give away a copy."
     );
 
     def_error!(

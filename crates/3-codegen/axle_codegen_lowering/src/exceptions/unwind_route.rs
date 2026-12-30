@@ -1,5 +1,5 @@
 //! Where a taken post-call failure goes: into the enclosing `try` scope's
-//! dispatch chain, or out of the frame.
+//! catch dispatch, or out of the frame.
 //!
 //! Entry: the guard is split and the builder sits in the cold arm. Exit: the
 //! block is terminated by the scope's receive or by the propagation terminator.
@@ -22,7 +22,7 @@ use crate::stmt::dispatcher;
 use crate::ProgramCodegen;
 
 impl<'ctx> ProgramCodegen<'ctx, '_> {
-    /// Hand the exception to the enclosing `try`'s dispatch chain — the same shape
+    /// Hand the exception to the enclosing `try`'s catch dispatch — the same shape
     /// a direct in-scope `throw` takes through `TryScope::receive`.
     ///
     /// `replay.stmts` are the owned locals the `try` body declared and still holds at

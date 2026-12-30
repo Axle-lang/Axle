@@ -63,6 +63,10 @@ pub enum Subject {
     /// value and its environment), and every allocation, field or name the
     /// release walk leaves unreleased.
     NameRelease,
+    /// What a function lets its callers conclude about the inputs they hand it:
+    /// whether its result may name one, whether a constructor keeps the object
+    /// it builds. Every release a caller owes around the call rests on it.
+    InputFlow,
     /// What a call to a function may write of its caller's memory.
     CalleeWrites,
     /// Did this pass change anything a later stage reads.
@@ -139,6 +143,7 @@ impl Subject {
             Subject::ParameterRefcountConvention => "parameter refcount convention",
             Subject::AliasRefcountPair => "alias refcount pair",
             Subject::NameRelease => "name release",
+            Subject::InputFlow => "input flow",
             Subject::CalleeWrites => "callee writes",
             Subject::PassEffect => "pass effect",
             Subject::RemainderFold => "remainder fold",
@@ -160,7 +165,7 @@ impl Subject {
     }
 
     /// Every subject, for a caller listing what can be asked about.
-    pub const ALL: [Subject; 37] = [
+    pub const ALL: [Subject; 38] = [
         Subject::BoundsCheck,
         Subject::DivGuard,
         Subject::AllocationTier,
@@ -181,6 +186,7 @@ impl Subject {
         Subject::ParameterRefcountConvention,
         Subject::AliasRefcountPair,
         Subject::NameRelease,
+        Subject::InputFlow,
         Subject::CalleeWrites,
         Subject::PassEffect,
         Subject::RemainderFold,
@@ -242,7 +248,8 @@ mod tests {
             Subject::ObjectSharing => Some(Subject::ParameterRefcountConvention),
             Subject::ParameterRefcountConvention => Some(Subject::AliasRefcountPair),
             Subject::AliasRefcountPair => Some(Subject::NameRelease),
-            Subject::NameRelease => Some(Subject::CalleeWrites),
+            Subject::NameRelease => Some(Subject::InputFlow),
+            Subject::InputFlow => Some(Subject::CalleeWrites),
             Subject::CalleeWrites => Some(Subject::PassEffect),
             Subject::PassEffect => Some(Subject::RemainderFold),
             Subject::RemainderFold => Some(Subject::ReallocFusion),

@@ -17,7 +17,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
-use axle_hir_core::ty::HirType;
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, SlotOwnership};
 
 use axle_hir::program::{HirFunction, HirTypeDef};
 
@@ -154,6 +155,38 @@ impl<'a> ProgramTables<'a> {
             types: self.types,
             handle_classes: self.handle_classes,
         }
+    }
+
+    /// Stamp each function that hands its caller an array with what the array's
+    /// slots are owed.
+    pub(in super::super) fn stamp_returned_arrays(&self, functions: &mut [HirFunction]) {
+        // A function without a body was given no return path to prove it under.
+        for f in functions.iter_mut().filter(|f| !f.is_native) {
+            f.set_returned_array_cleanup(self.returned_array_cleanup(f));
+        }
+    }
+
+    /// What the slots of the array `f` returns are owed by a caller left alone
+    /// with it: the release of an awaited result, under the same two proofs.
+    fn returned_array_cleanup(&self, f: &HirFunction) -> Option<ArrayElementCleanup> {
+        let HirType::Array {
+            size: ArraySize::Dynamic,
+            elem,
+        } = f.return_type.peel_nullable()
+        else {
+            return None;
+        };
+        if !self.results.callees.leaves_a_sole_owner(f.id) {
+            return None;
+        }
+        let slots = match self.owned_arrays.contains(f.id) {
+            true => SlotOwnership::Owned,
+            false => SlotOwnership::Borrowed,
+        };
+        Some(
+            self.slots()
+                .cleanup_of(elem, ElementOwnership::of_every_slot(slots)),
+        )
     }
 
     /// `true` for a value that lies in its binding's slot and owns storage

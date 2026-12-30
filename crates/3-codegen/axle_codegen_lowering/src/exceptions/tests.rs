@@ -1,4 +1,4 @@
-//! IR-shape tests for the exception lowering — the dispatch chain,
+//! IR-shape tests for the exception lowering — the catch dispatch,
 //! the empty-catch rethrow routing, and the `finally`-on-every-exit
 //! contract. These verify the *form* of the emitted IR (block names,
 //! `module.verify()` acceptance) that the end-to-end samples in
@@ -74,7 +74,7 @@ fn unit_fn(name: &str) -> axle_hir::program::HirFunction {
 
 /// The pointer-shaped class type a catch clause carries. Maps to an
 /// opaque LLVM pointer, so no type-table registration is needed —
-/// the dispatch chain only reads the id via `peel_class_id`.
+/// the catch dispatch only reads the id via `peel_class_id`.
 fn owned_class_ty(raw: u32) -> HirType {
     HirType::HeapOwned(Box::new(HirType::User(TypeId::new(raw))))
 }
@@ -538,25 +538,41 @@ fn test_post_call_unwind_out_of_a_handler_clears_exception_before_finally() {
     );
 }
 
-/// A `catch` on a base class must match the whole sema-stamped
-/// subclass closure, not only the base id: the dispatch chain emits
-/// one `icmp eq` per member of `subclass_closure[Base]`, reduced with
-/// `or` into a single branch condition.
-#[test]
-fn test_match_any_id_unions_subclass_ids() {
-    // Sema stamps subclass_closure[Base(9)] = [Base(9), Derived(11)];
-    // codegen only reads the stamped union.
-    let mut hir = HirProgram::new();
-    hir.subclass_closure
-        .insert(TypeId::new(9), vec![TypeId::new(9), TypeId::new(11)]);
-    let try_stmt = HirTryCatchStmt {
+/// The handler each class id is sent to by the one `switch` of a `try`.
+fn handler_routes(ir: &str) -> Vec<(u32, usize)> {
+    ir.lines()
+        .filter_map(|line| {
+            let (class, handler) = line
+                .trim()
+                .strip_prefix("i32 ")?
+                .split_once(", label %try.handler.")?;
+            Some((class.parse().ok()?, handler.parse().ok()?))
+        })
+        .collect()
+}
+
+/// A `try` with an empty body and these clauses, that may rethrow.
+fn try_with(catches: Vec<HirCatchClause>) -> HirTryCatchStmt {
+    HirTryCatchStmt {
         try_block: block(vec![]),
-        catches: vec![catch_clause(owned_class_ty(9), block(vec![]))],
+        catches,
         finally_block: None,
         rethrow: Default::default(),
-    };
+    }
+}
+
+/// A `catch` on a base class takes the whole closure sema stamped, not only the
+/// class it names, and a class no clause takes goes to the rethrow tail.
+#[test]
+fn test_catch_dispatch_sends_every_subclass_to_the_clause() {
+    let mut hir = HirProgram::new();
+    hir.subclass_closure.insert(
+        TypeId::new(9),
+        vec![TypeId::new(9), TypeId::new(11), TypeId::new(12)],
+    );
+    let on_the_base = try_with(vec![catch_clause(owned_class_ty(9), block(vec![]))]);
     let stmts = vec![
-        HirStmt::new(HirStmtKind::TryCatch(try_stmt), sp()),
+        HirStmt::new(HirStmtKind::TryCatch(on_the_base), sp()),
         HirStmt::new(HirStmtKind::Return(Some(int_lit(0))), sp()),
     ];
     hir.push_function(fn_from_stmts("f", HirType::I32, stmts));
@@ -567,21 +583,9 @@ fn test_match_any_id_unions_subclass_ids() {
     module.verify().expect("emitted IR must verify");
     let ir = module.ir_text();
 
-    let base_cmp = ir_line_with(&ir, &labels::ll_try_dispatch_cmp_sub(0, 0));
-    assert!(
-        base_cmp.contains("icmp eq i32") && base_cmp.trim_end().ends_with(", 9"),
-        "the base id (9) must be compared — line: {base_cmp}\nIR:\n{ir}"
-    );
-    let sub_cmp = ir_line_with(&ir, &labels::ll_try_dispatch_cmp_sub(0, 1));
-    assert!(
-        sub_cmp.contains("icmp eq i32") && sub_cmp.trim_end().ends_with(", 11"),
-        "the subclass id (11) must be compared too, not only the base id — \
-         line: {sub_cmp}\nIR:\n{ir}"
-    );
-    assert!(
-        ir.contains(&labels::ll_try_dispatch_or(0, 1)),
-        "the per-id compares must be or-reduced into one dispatch condition — IR:\n{ir}"
-    );
+    assert_eq!(handler_routes(&ir), [(9, 0), (11, 0), (12, 0)], "{ir}");
+    let switch = ir_line_with(&ir, "switch i32");
+    assert!(switch.contains("label %try.rethrow"), "{switch}");
 }
 
 /// A call that throws into a `try` of the **same** frame replays the owned-local
@@ -738,7 +742,7 @@ impl ExitReleaseScene {
 
 /// The releases sema withheld below a `try` run at the rethrow that leaves the
 /// frame — in the block for the site that registered them — and not on the edge
-/// into the dispatch chain.
+/// into the catch dispatch.
 ///
 /// The site's own list is empty here, so the only call to `cleanup_marker` the
 /// program can contain is the exit release's; its position after the site's
@@ -1064,115 +1068,35 @@ fn test_throw_out_of_frame_routes_a_stdlib_exception_by_name_and_others_by_id() 
     );
 }
 
-/// Clauses are tested in declaration order, each compared against the id it
-/// accepts. The first clause's compare must carry its own id, so a clause cannot
-/// be tested ahead of the one declared before it.
+/// A class two clauses accept belongs to the one declared first.
 #[test]
-fn test_dispatch_chain_tests_clauses_in_declaration_order() {
-    let try_stmt = HirTryCatchStmt {
-        try_block: block(vec![]),
-        catches: vec![
-            catch_clause(owned_class_ty(1), block(vec![])),
-            HirCatchClause {
-                variable: LocalId::new(1),
-                ..catch_clause(owned_class_ty(2), block(vec![]))
-            },
-        ],
-        finally_block: None,
-        rethrow: Default::default(),
+fn test_catch_dispatch_gives_a_class_to_the_first_clause_that_accepts_it() {
+    let again = HirCatchClause {
+        variable: LocalId::new(1),
+        exception_types: vec![owned_class_ty(1), owned_class_ty(2)],
+        ..catch_clause(owned_class_ty(1), block(vec![]))
     };
-    let ir = compile_try(try_stmt);
-    let first = ir_line_with(&ir, &labels::ll_try_dispatch_cmp_sub(0, 0));
-    assert!(
-        first.trim_end().ends_with(", 1"),
-        "the first clause must test its own id (1) first — line: {first}\nIR:\n{ir}"
-    );
-    let second = ir_line_with(&ir, &labels::ll_try_dispatch_cmp_sub(1, 0));
-    assert!(
-        second.trim_end().ends_with(", 2"),
-        "the second clause must test its own id (2) — line: {second}\nIR:\n{ir}"
-    );
+    let first = catch_clause(owned_class_ty(1), block(vec![]));
+    let ir = compile_try(try_with(vec![first, again]));
+    assert_eq!(handler_routes(&ir), [(1, 0), (2, 1)], "{ir}");
 }
 
-/// A multi-catch `X | Y` accepts a class from either member's closure, so each
-/// member id gets its own compare and the two are or-reduced into one condition.
+/// A multi-catch `X | Y` accepts a class from either member's closure.
 #[test]
-fn test_multi_catch_compares_every_member_id() {
+fn test_catch_dispatch_sends_every_member_of_a_multi_catch_to_its_handler() {
     let union = HirCatchClause {
         exception_types: vec![owned_class_ty(1), owned_class_ty(2)],
         ..catch_clause(owned_class_ty(1), block(vec![]))
     };
-    let try_stmt = HirTryCatchStmt {
-        try_block: block(vec![]),
-        catches: vec![union],
-        finally_block: None,
-        rethrow: Default::default(),
-    };
-    let ir = compile_try(try_stmt);
-    let first = ir_line_with(&ir, &labels::ll_try_dispatch_cmp_sub(0, 0));
-    assert!(
-        first.trim_end().ends_with(", 1"),
-        "the first member id (1) must be compared — line: {first}\nIR:\n{ir}"
-    );
-    let second = ir_line_with(&ir, &labels::ll_try_dispatch_cmp_sub(0, 1));
-    assert!(
-        second.trim_end().ends_with(", 2"),
-        "the second member id (2) must be compared, not only the first — line: {second}\nIR:\n{ir}"
-    );
-    assert!(
-        ir.contains(&labels::ll_try_dispatch_or(0, 1)),
-        "the member compares must be or-reduced into one dispatch condition — IR:\n{ir}"
-    );
-}
-
-/// A catch on a class with three subclass members or-reduces the compares from the
-/// second member onward: the first compare stands alone, so no `or` is named for
-/// index zero, and the third member is reached through the `or` at index two.
-#[test]
-fn test_match_any_id_or_reduces_from_the_second_member() {
-    let mut hir = HirProgram::new();
-    hir.subclass_closure.insert(
-        TypeId::new(9),
-        vec![TypeId::new(9), TypeId::new(11), TypeId::new(12)],
-    );
-    let try_stmt = HirTryCatchStmt {
-        try_block: block(vec![]),
-        catches: vec![catch_clause(owned_class_ty(9), block(vec![]))],
-        finally_block: None,
-        rethrow: Default::default(),
-    };
-    let stmts = vec![
-        HirStmt::new(HirStmtKind::TryCatch(try_stmt), sp()),
-        HirStmt::new(HirStmtKind::Return(Some(int_lit(0))), sp()),
-    ];
-    hir.push_function(fn_from_stmts("f", HirType::I32, stmts));
-    let ctx = Context::new();
-    let module =
-        compile_hir_to_module(&hir, &ctx, "t").expect("catch on a base class must compile");
-    module.verify().expect("emitted IR must verify");
-    let ir = module.ir_text();
-
-    assert!(
-        !ir.contains(&labels::ll_try_dispatch_or(0, 0)),
-        "the first compare stands alone, so no `or` is named for index 0 — IR:\n{ir}"
-    );
-    assert!(
-        ir.contains(&labels::ll_try_dispatch_or(0, 1))
-            && ir.contains(&labels::ll_try_dispatch_or(0, 2)),
-        "each later member must be or-reduced into the condition — IR:\n{ir}"
-    );
-    let third = ir_line_with(&ir, &labels::ll_try_dispatch_cmp_sub(0, 2));
-    assert!(
-        third.trim_end().ends_with(", 12"),
-        "the third member id (12) must be compared — line: {third}\nIR:\n{ir}"
-    );
+    let ir = compile_try(try_with(vec![union]));
+    assert_eq!(handler_routes(&ir), [(1, 0), (2, 0)], "{ir}");
 }
 
 /// A `try` sema proved rethrows nothing has no rethrow tail, so its last clause
 /// is entered without a test: whatever arrives is some clause's, and a compare for
 /// the last clause would repeat a decision sema already made.
 #[test]
-fn test_dispatch_chain_without_rethrow_enters_last_clause_untested() {
+fn test_catch_dispatch_without_rethrow_enters_the_last_clause_untested() {
     let try_stmt = HirTryCatchStmt {
         try_block: block(vec![]),
         catches: vec![
@@ -1186,13 +1110,11 @@ fn test_dispatch_chain_without_rethrow_enters_last_clause_untested() {
         rethrow: Rethrow::Never,
     };
     let ir = compile_try(try_stmt);
+    assert_eq!(handler_routes(&ir), [(1, 0)], "{ir}");
+    let switch = ir_line_with(&ir, "switch i32");
     assert!(
-        ir.contains(&labels::ll_try_dispatch_cmp_sub(0, 0)),
-        "the first clause must still be tested — IR:\n{ir}"
-    );
-    assert!(
-        !ir.contains(&labels::ll_try_dispatch_cmp_sub(1, 0)),
-        "the last clause of a no-rethrow try must be entered without a compare — IR:\n{ir}"
+        switch.contains("label %try.handler.1"),
+        "whatever the first clause leaves is the last one's: {switch}"
     );
 }
 

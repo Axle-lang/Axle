@@ -39,17 +39,17 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 
-use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
 use axle_hir_core::verdict::HirAllocStrategy;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::pretty::pretty_stored_type;
-use axle_hir::program::{HirFunction, HirLocal};
+use axle_hir::program::{HirFunction, HirLocal, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
-use axle_sema_decisions::{Decision, Outcome, Subject};
+use axle_sema_decisions::{Blocker, Decision, Outcome, Subject};
 
 use crate::compile::Unit;
 use crate::envelope::{Envelope, Verdict};
@@ -94,6 +94,9 @@ struct Life {
     /// The nodes a release verdict about this binding is filed on: what it is
     /// declared with and each store into it.
     nodes: Vec<HirNodeId>,
+    /// The functions whose result it was declared with: what one of them says
+    /// of its inputs decides whether this binding may be released.
+    made_by: Vec<FunctionId>,
 }
 
 /// Whether a binding owns storage a release would have to reclaim.
@@ -126,11 +129,12 @@ fn names_local(e: &HirExpr) -> Option<LocalId> {
 }
 
 /// Walks one function body and records what happened to each binding.
-struct LifeWalk {
+struct LifeWalk<'a> {
+    program: &'a HirProgram,
     lives: BTreeMap<LocalId, Life>,
 }
 
-impl LifeWalk {
+impl LifeWalk<'_> {
     fn life(&mut self, id: LocalId) -> &mut Life {
         self.lives.entry(id).or_default()
     }
@@ -145,7 +149,7 @@ impl LifeWalk {
     }
 }
 
-impl HirVisit for LifeWalk {
+impl HirVisit for LifeWalk<'_> {
     // The wildcard makes this a *view* rather than a second copy of the
     // statement taxonomy: the arms below name the release kinds and the
     // declaration, every other statement is walked without comment. The cost
@@ -161,6 +165,10 @@ impl HirVisit for LifeWalk {
             HirStmtKind::VariableDecl(d) => {
                 if let Some(init) = &d.init {
                     self.life(d.local).nodes.push(init.peel_casts().id);
+                    let maker = init
+                        .produced_by_call()
+                        .and_then(|made| self.program.resolve_call_fid(&made.call.target));
+                    self.life(d.local).made_by.extend(maker);
                     if let Some(src) = names_local(init) {
                         self.life(d.local).aliases.insert(src);
                         self.life(src).aliased_by.insert(d.local);
@@ -218,7 +226,7 @@ impl HirVisit for LifeWalk {
     }
 }
 
-impl LifeWalk {
+impl LifeWalk<'_> {
     fn note_release(&mut self, target: &HirExpr, tag: &'static str) {
         if let Some(id) = names_local(target) {
             self.life(id).released_by.push(Release { tag });
@@ -268,12 +276,42 @@ fn sharing_of(unit: &Unit, ty: &axle_hir_core::ty::HirType) -> Value {
         .map_or(Value::Null, |facts| json!(facts.sharing.label()))
 }
 
+/// One refusal of the journal, as the report spells it; `None` for a line that
+/// refuses nothing.
+fn refusal(d: &Decision) -> Option<Value> {
+    match d.outcome {
+        Outcome::Declined(blocker) => Some(json!({
+            "why": format!("{blocker:?}"),
+            "unblock": blocker.what_would_unblock(),
+            "detail": d.detail,
+        })),
+        Outcome::Applied(_) | Outcome::PassChangedProgram => None,
+    }
+}
+
+/// The values `f` computes and never releases because no name holds them. They
+/// belong to no binding, so the per-binding list cannot show them.
+fn unnamed_in(log: &[Decision], f: &HirFunction) -> Vec<Value> {
+    log.iter()
+        .filter(|d| d.function == Some(f.id))
+        .filter(|d| d.outcome == Outcome::Declined(Blocker::TemporaryHasNoName))
+        .filter_map(refusal)
+        .collect()
+}
+
 /// The refusals the journal filed about one binding of `f`: the lines on a node
-/// its value goes through, and the lines of `f` that name it.
+/// its value goes through, the lines of `f` that name it, and what the function
+/// it came from could not say of its inputs.
 fn refusals_of(log: &[Decision], f: &HirFunction, l: &HirLocal, life: &Life) -> Vec<Value> {
     log.iter()
-        .filter(|d| d.subject == Subject::NameRelease)
         .filter(|d| {
+            let its_maker = d.function.is_some_and(|made| life.made_by.contains(&made));
+            if d.subject == Subject::InputFlow {
+                return its_maker;
+            }
+            if d.subject != Subject::NameRelease {
+                return false;
+            }
             // A synthesised node shares one id, which places nothing.
             let on_its_node = d
                 .node
@@ -281,14 +319,7 @@ fn refusals_of(log: &[Decision], f: &HirFunction, l: &HirLocal, life: &Life) -> 
             let names_it = d.function == Some(f.id) && d.is_about_name(&l.name);
             on_its_node || names_it
         })
-        .filter_map(|d| match d.outcome {
-            Outcome::Declined(blocker) => Some(json!({
-                "why": format!("{blocker:?}"),
-                "unblock": blocker.what_would_unblock(),
-                "detail": d.detail,
-            })),
-            Outcome::Applied(_) | Outcome::PassChangedProgram => None,
-        })
+        .filter_map(refusal)
         .collect()
 }
 
@@ -333,6 +364,7 @@ fn function_report(
     filter: &Filter<'_>,
 ) -> Option<Value> {
     let mut w = LifeWalk {
+        program: &unit.hir,
         lives: BTreeMap::new(),
     };
     visitor::walk_hir_block(&mut w, &f.body);
@@ -352,10 +384,15 @@ fn function_report(
         .map(|l| local_report(unit, log, f, l, w.lives.get(&l.id)))
         .collect();
 
-    if locals.is_empty() {
+    // A value with no name matches no name asked for.
+    let unnamed = match filter.local {
+        Some(_) => Vec::new(),
+        None => unnamed_in(log, f),
+    };
+    if locals.is_empty() && unnamed.is_empty() {
         return None;
     }
-    Some(json!({ "function": f.name, "locals": locals }))
+    Some(json!({ "function": f.name, "locals": locals, "unnamed": unnamed }))
 }
 
 /// Emit the ownership view for the whole program, or the slice `filter` names.
@@ -370,20 +407,23 @@ pub fn render(unit: &Unit, log: &[Decision], filter: &Filter<'_>) -> Envelope {
 
     if functions.is_empty() {
         let what = match (filter.function, filter.local, filter.unreleased_only) {
-            (_, _, true) => "no owning binding is left unreleased".to_string(),
+            (_, _, true) => "no owned value is left unreleased".to_string(),
             (Some(f), None, _) => format!("no bindings in `{f}`"),
             (_, Some(l), _) => format!("no binding matching `{l}`"),
             _ => "no bindings".to_string(),
         };
         return Envelope::new(Verdict::Empty, what);
     }
-    let total: usize = functions
-        .iter()
-        .filter_map(|f| f.get("locals").and_then(Value::as_array).map(Vec::len))
-        .sum();
+    let count = |list: &str| -> usize {
+        functions
+            .iter()
+            .filter_map(|f| f.get(list).and_then(Value::as_array).map(Vec::len))
+            .sum()
+    };
+    let (total, unnamed) = (count("locals"), count("unnamed"));
     let headline = if filter.unreleased_only {
         format!(
-            "{total} owning binding(s) with no release, across {} function(s)",
+            "{total} owning binding(s) with no release and {unnamed} value(s) no name holds, across {} function(s)",
             functions.len()
         )
     } else {

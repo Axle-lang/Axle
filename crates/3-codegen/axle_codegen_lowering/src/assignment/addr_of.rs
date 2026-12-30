@@ -13,7 +13,7 @@ use super::lvalue::{self, FieldRef};
 use crate::ctx::resolve::ctx_hint;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use crate::mem::IndexAccess;
+use crate::mem::{self, GepLabels, IndexAccess};
 use crate::ProgramCodegen;
 
 /// Lowers `&operand` to the address of the operand's storage; a by-value
@@ -57,6 +57,13 @@ pub(crate) fn addr_of<'ctx, 'hir>(
             };
             lvalue::field_place_ptr(cg, &f.receiver, field).map(|p| p.ptr().into())
         }
+        HirExprKind::TupleAccess { base, index } => {
+            let labels = GepLabels {
+                spill: labels::LL_LV_RECV_TMP,
+                index_gep: labels::LL_LV_IDX,
+            };
+            mem::tuple_element_place(cg, base, *index, labels).map(|p| p.ptr().into())
+        }
         // `&*p` is `p`: the operand already *is* the address, so
         // re-loading through it would hand back the pointee.
         HirExprKind::Deref(inner) => {
@@ -97,7 +104,6 @@ pub(crate) fn addr_of<'ctx, 'hir>(
         | HirExprKind::ArrayRepeat { .. }
         | HirExprKind::ArrayConcat { .. }
         | HirExprKind::TupleInit(_)
-        | HirExprKind::TupleAccess { .. }
         | HirExprKind::Block(_)
         | HirExprKind::Ternary(_)
         | HirExprKind::Match(_)

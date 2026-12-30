@@ -74,7 +74,7 @@ and spuriously unwind. They then diverge:
   declared before the `try`), run the cleanups registered *inside* the try body
   (`emit_cleanups_above_depth(scope.cleanup_depth)` — a `synchronized`
   lock pushed inside the try must not leak), and route into the
-  dispatch chain via `TryScope::receive` with the SSA
+  catch dispatch via `TryScope::receive` with the SSA
   `(ptr, class)`.
 - **No enclosing try.** Re-emit the owned-local cleanups sema stamped on the raising
   node's own unwind edge (`emit_call_site_unwind_cleanups` re-lowers
@@ -155,7 +155,7 @@ direction is a keeping edit that reached one site and not its twins; the cleanup
 count the arm records catches a length divergence and nothing else.
 
 **The frame around the cleanups must be the same.** `frame_allows_shared_arm` (`exceptions/unwind_arm.rs`) requires no
-enclosing `try` (its dispatch chain carries that scope's floors), no active
+enclosing `try` (its catch dispatch carries that scope's floors), no active
 `finally` (arbitrary user code), and an empty `cleanup::steps` chain — the
 `synchronized` unlocks, owned FFI strings, caught objects and arena rewind are
 all named by *this* site's scopes. A site where any of the three is present
@@ -177,5 +177,5 @@ emits no debug info.
 ## See also
 
 - [`exceptions.md`](exceptions.md) — the two transports, and the post-call check whose unwind branch this page describes.
-- [`catch-and-finally.md`](catch-and-finally.md) — the dispatch chain a routed exception enters, and the `finally` bodies an edge runs first.
+- [`catch-and-finally.md`](catch-and-finally.md) — the catch dispatch a routed exception enters, and the `finally` bodies an edge runs first.
 - [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md) — `may_throw`, which decides whether a site needs an edge at all.

@@ -273,15 +273,9 @@ fn lower_by_shape(
             }
             expr::convert_expression(ctx, e)
         }
-        // `let g : f32 = c ? 0.0 : 1.0;` — a choice between float constants is
-        // typed by the slot as one constant is.
-        AstExprKind::Ternary { .. } => {
-            let mut value = expr::convert_expression(ctx, e);
-            if let Some(declared) = declared_ty {
-                value.adopt_float_width(declared);
-            }
-            value
-        }
+        // `let g : f32 = c ? 0.0 : 1.0;` — a choice between constants is typed by
+        // the slot as one constant is.
+        AstExprKind::Ternary { .. } => lower_adopting_width(ctx, e, declared_ty),
         _ => expr::convert_expression(ctx, e),
     }
 }
@@ -341,11 +335,21 @@ fn const_int_or_value(
             return typed;
         }
     }
+    lower_adopting_width(ctx, e, declared_ty)
+}
+
+/// Lower `e`, then let the slot give its width to a constant that has none: a
+/// float constant expression (`1.0 / 3.0` is `f32` arithmetic in an `f32` slot)
+/// and a literal shifted by a variable.
+fn lower_adopting_width(
+    ctx: &mut LowerCtx,
+    e: &AstExpression,
+    declared_ty: Option<&HirType>,
+) -> HirExpr {
     let mut value = expr::convert_expression(ctx, e);
-    // A float constant expression (`1.0 / 3.0`) is typed by the slot as a
-    // single float literal is: an `f32` slot makes it `f32` arithmetic.
     if let Some(declared) = declared_ty {
         value.adopt_float_width(declared);
+        value.adopt_shifted_width(declared);
     }
     value
 }

@@ -155,16 +155,16 @@ src/
   strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             19017  (136 files)
+  concurrency/                             19057  (137 files)
     frame_pool.rs                            196
     refusal.rs                               210
-    result_drop.rs                           127
+    result_drop.rs                           152
     resume_cells.rs                           34
     shard.rs                                  40
     synchronized.rs                           65
-    blocker/                                 330  (5 files)
-      call.rs                                168
-      call_tests.rs                          192  [test]
+    blocker/                                 293  (5 files)
+      call.rs                                131
+      call_tests.rs                          221  [test]
       handoff.rs                              99
       mod.rs                                  63
       tests.rs                               595  [test]
@@ -188,36 +188,37 @@ src/
       send.rs                                105
       state.rs                               138
       tests.rs                               419  [test]
-    coro/                                   4522  (28 files)
+    coro/                                   4574  (29 files)
       consume.rs                             253
-      create.rs                              212
+      create.rs                              213
       deadline_tests.rs                      212  [test]
+      future_word.rs                          49
       holder.rs                               53
       idle_park.rs                           176
-      io.rs                                  111
+      io.rs                                  118
       io_abandon.rs                          334
       io_poller.rs                           362
       io_poller_contract_tests.rs            792
       join.rs                                340
-      mod.rs                                  85
-      primitive_wait.rs                       74
+      mod.rs                                  89
+      primitive_wait.rs                       87
       primitive_wait_tests.rs                334  [test]
       round.rs                               177
       scheduler.rs                            40
       settlement.rs                          144
       task_wait_tests.rs                     247  [test]
-      tests.rs                              1067  [test]
-      types.rs                               298
+      tests.rs                              1134  [test]
+      types.rs                               277
       offload/                               710  (4 files)
         gate.rs                               54
         mod.rs                               119
         outcome.rs                           157
         pool.rs                              380
-      scheduler/                             361  (5 files)
-        capture.rs                            88
+      scheduler/                             360  (5 files)
+        capture.rs                            86
         look_budget.rs                        50
         messages.rs                           24
-        reactor_advance.rs                   178
+        reactor_advance.rs                   179
         registration.rs                       21
     distribute/                              934  (4 files)
       loan.rs                                207
@@ -322,7 +323,7 @@ src/
     slot.rs                                  140
     stash.rs                                  82
     verbose.rs                                37
-  ffi/                                      5932  (38 files)
+  ffi/                                      5957  (38 files)
     contract_tests.rs                        167
     ffi.rs                                    97
     os_env.rs                                284
@@ -350,11 +351,11 @@ src/
         query.rs                             124
         walk.rs                               84
         wide.rs                              258
-    marshal/                                 953  (8 files)
+    marshal/                                 978  (8 files)
       byte_at.rs                              60
       char_count.rs                           61
       exception.rs                           197
-      mod.rs                                 342
+      mod.rs                                 367
       string_clone.rs                         60
       string_concat.rs                        64
       string_free.rs                         115
@@ -459,7 +460,7 @@ src/
   error.rs                                    71
   handles.rs                                 102
   lib.rs                                     160
-  stream.rs                                  173
+  stream.rs                                  170
 ```
 
 `axle_reactor`:

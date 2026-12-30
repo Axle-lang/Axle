@@ -23,7 +23,7 @@ use axle_hir::stmt::{HirStmt, HirStmtKind};
 /// value is the buffer's only holder. Any other statement could hand the
 /// buffer to a second one — `{ let t = new T[n]; keep.buf = t; t }` — so a
 /// block holding one answers `false`.
-pub(crate) fn fills_a_buffer_it_allocated(value: &HirExpr) -> bool {
+pub fn fills_a_buffer_it_allocated(value: &HirExpr) -> bool {
     let HirExprKind::Block(block) = &value.kind else {
         return false;
     };

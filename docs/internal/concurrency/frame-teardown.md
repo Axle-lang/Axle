@@ -144,8 +144,9 @@ runtime has no primitive for an array (the element walk and the buffer's
 header and allocator tier are the compiler's), so the entry is
 `FrameArrayDrop` (the function's `frame_array_drops`), carrying the body's own `FreeArray` / `DropArray`, and
 the descriptor's destructor word points at the emitted function
-(`SLOT_DROP_ARRAY`). A result or a join element of array type stays
-unclassified: no statement in a frame says how its release was chosen.
+(`SLOT_DROP_ARRAY`). A result or a join element of array type goes through the
+same function, its release being a `ValueRelease::Array`
+([`task-and-thread-results.md`](../memory/runtime/task-and-thread-results.md#an-array-nobody-awaits)).
 A field two statements release differently (a hand `drop` on one path, the scope's
 slot walk on another) is filed once, as the slot walk, when the hand `drop` is one
 the walk repeats: a buffer with a header and a tier that tracks no size. The walk

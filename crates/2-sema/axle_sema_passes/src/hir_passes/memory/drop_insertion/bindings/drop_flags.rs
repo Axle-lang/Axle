@@ -705,8 +705,9 @@ fn caller(n : i64) : i64 {
     let b : i64[] = a;
     if (n > 1) { a = new i64[2]; }
     let d : i64[] = a;
+    let read = b[0];
     sink(own d);
-    return b[0];
+    return read;
 }",
             ),
             (
@@ -860,13 +861,15 @@ fn caller(n : i64) : i64 {
             (
                 "stored under a branch",
                 "    if (n > 1) { a = new i64[2]; }
+    let read = a[0];
     sink(own b);",
             ),
             (
                 "stored twice",
                 "    a = new i64[2];
     a = new i64[3];
-    sink(own b);",
+    sink(own b);
+    let read = a[0];",
             ),
         ];
         let unflagged: Vec<&str> = cases
@@ -879,7 +882,7 @@ fn caller(n : i64) : i64 {
     let b : i64[] = a;
     sleep(1);
 {stores}
-    return a[0];
+    return read;
 }}
 "
                 ));

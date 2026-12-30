@@ -1,23 +1,23 @@
 # Catch and finally lowering — dispatch, the caught object, every exit from a try
 
-**What.** How a `try … catch … finally` site is lowered: the dispatch chain that matches a pending exception to a clause, the release of the caught object, and the `finally` bodies that run on every path out of the construct.
+**What.** How a `try … catch … finally` site is lowered: the catch dispatch that matches a pending exception to a clause, the release of the caught object, and the `finally` bodies that run on every path out of the construct.
 
 **Why.** A catch decides who owns the thrown object and which exits must free it or run user code. Those choices are a question of their own, apart from how a throw reaches the frame that catches it.
 
-**How.** The dispatch chain compares the thrown class id against the subclass closure of each clause. The handler owns the caught object while its binding is live, and every exit that abandons the handler releases it. Abrupt exits run the `finally` bodies they leave, innermost first.
+**How.** The catch dispatch compares the thrown class id against the subclass closure of each clause. The handler owns the caught object while its binding is live, and every exit that abandons the handler releases it. Abrupt exits run the `finally` bodies they leave, innermost first.
 
 ## Catch dispatch
 
 `try { stmts } catch e : X { handler }` lowers to a value-slot, a
-class-slot, and a chain of `i32` compares. The expected class id of
+class-slot, and one `switch` on the class id. The expected class id of
 each catch clause is resolved statically via
 `HirType::peel_class_id` (the same predicate `thrown_class` is
 stamped from), and the subclass closure cached on `HirProgram`
 turns the per-class base-class lookup into an O(1) HashMap hit. A
 multi-catch clause (`catch e : X | Y`) carries several types in
 `HirCatchClause::exception_types`; the dispatch simply **unions** the
-subclass closure of every member into one id-set before the compare
-chain:
+subclass closure of every member. Every accepted class is one case of a single
+`switch`, and a class two clauses accept belongs to the first:
 
 ```
 try.body:
@@ -26,12 +26,11 @@ try.body:
 
 try.dispatch:                        ; reached via in-scope throw or post-call poll
   %cls = load i32, ptr %class_slot
-  %eq0 = icmp eq i32 %cls, <expected_id_0>
-  br i1 %eq0, label %catch.0, label %try.dispatch.next.0
-
-try.dispatch.next.0:
-  %eq1 = icmp eq i32 %cls, <expected_id_1>
-  br i1 %eq1, label %catch.1, label %try.rethrow
+  switch i32 %cls, label %try.rethrow [
+    i32 <id clause 0 accepts>, label %catch.0
+    i32 <another one>,         label %catch.0
+    i32 <id clause 1 accepts>, label %catch.1
+  ]
 
 catch.0:
   %e = load ptr, ptr %value_slot
@@ -53,12 +52,12 @@ try.rethrow:                         ; no catch matched
 its clauses). Codegen then allocates no `try.rethrow` block, tests only the
 clauses before the last, and enters the last one unconditionally; a `try` with a
 single clause reads no class at all. Absent a verdict the default is `Possible`
-and the chain is the one above — the asymmetric mistake is `Never`, which would
+and the `switch` is the one above — the asymmetric mistake is `Never`, which would
 run a clause on an object of another class.
 
-Subclass dispatch is wired through the closure: each catch arm
-compares against `HirProgram::catch_closure(expected)` — `expected` plus
-every transitive subclass — so `catch e : Base` matches `Base` and every
+Subclass dispatch is wired through the closure: each class of
+`HirProgram::catch_closure(expected)` — `expected` plus every transitive
+subclass — is a case of the `switch` that leads to the clause's handler, so `catch e : Base` matches `Base` and every
 exception whose base chain reaches it.
 
 ### Catch-binding ownership (freeing the caught object)
@@ -173,7 +172,7 @@ placeholder is never freed and a re-stashed (propagated) exception never is.
 **Throws raised inside a nested function call are caught too.** The callee
 stashes the exception in the thread-local slot; the post-call
 `axle_has_exception` poll detects it and branches to the enclosing try's
-dispatch chain, where the same id-set compare runs. The only requirement is
+catch dispatch, where the same ids are matched. The only requirement is
 that the thrown value's class id be statically known at the throw site
 (stamped on `thrown_class`); a non-class throw carries `None` and matches no
 arm.
@@ -236,7 +235,7 @@ catch frame, so an uncaught checked throw there is **E0005**.
 
 - Releasing on the entry edge, the shape the floor was chosen against, frees
   the buffer before the `finally` that reads it has run.
-- The release rides the edge *into* the dispatch chain, and the `finally` of
+- The release rides the edge *into* the catch dispatch, and the `finally` of
   the `try` being left runs at the rethrow block that chain ends in, so the
   buffer is freed under the `finally` that goes on to read it.
 - The release must run **after** the `finally`, on the frame-exit path.
@@ -253,7 +252,7 @@ catch frame, so an uncaught checked throw there is **E0005**.
 
 **Three shapes, and what each costs.**
 
-- **Duplicate the dispatch chain and the `finally` per site.**
+- **Duplicate the catch dispatch and the `finally` per site.**
   - Each raising site gets its own rethrow: its `finally`, its withheld
     release, its propagation.
   - Plain CFG, no new ABI.
@@ -262,7 +261,7 @@ catch frame, so an uncaught checked throw there is **E0005**.
     O(N·(C+1)) blocks where the shared chain writes O(C).
 - **A selector at the rethrow.**
   - A selector slot beside each `try`'s value/class slots: each raising site
-    stores its own index before branching into the dispatch chain, and the
+    stores its own index before branching into the catch dispatch, and the
     rethrow, after the `finally`, switches on it (`selector == k → %site_k`,
     any other value rejoining), with `%site_k` running that site's withheld
     release before rejoining.
@@ -339,6 +338,6 @@ and lives in `hir_passes::memory::drop_insertion`: the **withheld levels**.
 
 ## See also
 
-- [`exceptions.md`](exceptions.md) — the transport and the `throw` lowering that feed a dispatch chain.
-- [`unwind-edges.md`](unwind-edges.md) — the edge a poll takes into a try scope, which hands the exception to the chain above.
-- [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md) — `may_throw`, which decides which calls a dispatch chain must poll for.
+- [`exceptions.md`](exceptions.md) — the transport and the `throw` lowering that feed a catch dispatch.
+- [`unwind-edges.md`](unwind-edges.md) — the edge a poll takes into a try scope, which hands the exception to the dispatch above.
+- [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md) — `may_throw`, which decides which calls a catch dispatch must poll for.

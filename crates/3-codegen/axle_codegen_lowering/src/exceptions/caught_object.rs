@@ -1,7 +1,7 @@
 //! The exception object a `catch` handler owns: binding it into the handler's
 //! storage and releasing it on every exit that abandons the handler.
 //!
-//! Entry: a dispatch chain has matched a clause and holds the caught pointer.
+//! Entry: a catch dispatch has matched a clause and holds the caught pointer.
 //! Exit: the binding is readable, or the object has been handed to
 //! `axle_exception_free`.
 

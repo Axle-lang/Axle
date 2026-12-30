@@ -343,6 +343,19 @@ unwinding across the `extern "C"` boundary. The shipped archives are built
 with `-Cpanic=immediate-abort`, where no panic is caught: it ends the process.
 The wrapper is a property of the profile, not a promise to a compiled program.
 
+What an ended operation brought back may belong to nobody: a deadline can pass
+between the round that settled the row and the `await` that would take it. Each
+kind of wait says how its result is released, and the row carries the answer:
+
+| The row is settled by | The release comes from | Example |
+|---|---|---|
+| `settle_io` | `IoPollable::unclaimed`, nothing by default | a parked `accept` closes the connection |
+| a look of `register_wait` | `FutureWord::UNCLAIMED` of the look's type | a `read` counted by a worker frees its text |
+| `insert_settled` of an offload | the `OffloadOutcome` constructor the job used | `ok_string` |
+
+A native that hands out a handle answers `Handed<T>`, whose word knows the `T`
+behind it; a bare `i64` is a number and releases nothing.
+
 No drain-all, no per-round rescan: the round touches only the fds that fired.
 
 ### Park (idle)

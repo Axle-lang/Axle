@@ -26,7 +26,9 @@ its block. A release is a `close()` call on it, a `defer` that closes it, a
 `try (f : T = init) { … }` resource, returning it (including as the implicit tail
 of a function), passing it to an `own` parameter, or storing it into a field. A
 `close()` on one branch, or inside a loop that may run zero times, leaves the
-other path open and is **E0511**. A compiler-named temporary, a stdlib handle class with a registered teardown, a counted handle and a view of an argument are not tracked either. A borrowed parameter is not tracked: the
+other path open and is **E0511**. A variable declared without a value or at
+`null`, or set back to `null`, holds nothing to close until it is given a resource;
+`if (p != null) { p.close(); }` closes it on every path. A compiler-named temporary, a stdlib handle class with a registered teardown, a counted handle and a view of an argument are not tracked either. A borrowed parameter is not tracked: the
 caller that passed the handle in stays responsible for closing it; an `own`
 parameter is, and the callee must close it on every path. So is a local bound to
 a call that hands back a view of its own argument — an accessor returning a

@@ -19,11 +19,6 @@ pub fn throw_operand_not_pointer(ty: impl Debug) -> String {
 pub const CATCH_NON_CLASS_TYPE: &str =
     "catch clause's exception type is not a class — sema must reject this";
 
-/// `match_any_id` received an empty id set, though `catch_closure` always
-/// returns at least the `expected_id`.
-pub const CATCH_CLOSURE_EMPTY: &str =
-    "catch dispatch reached an empty id closure — catch_closure must return at least expected_id";
-
 /// A `?.` whose field index names no field of the type it was resolved
 /// against, though sema resolved it off that same declaration.
 pub fn safe_field_unknown_field(origin: impl Debug, index: impl Display) -> String {
@@ -210,9 +205,7 @@ mod tests {
     }
 
     #[test]
-    fn test_catch_non_class_type_and_catch_closure_empty_are_distinct() {
-        assert_ne!(CATCH_NON_CLASS_TYPE, CATCH_CLOSURE_EMPTY);
+    fn test_catch_non_class_type_names_the_refusal() {
         assert!(CATCH_NON_CLASS_TYPE.contains("not a class"));
-        assert!(CATCH_CLOSURE_EMPTY.contains("empty id closure"));
     }
 }

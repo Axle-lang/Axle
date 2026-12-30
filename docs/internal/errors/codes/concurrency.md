@@ -112,15 +112,19 @@ E0769 refuses the handle that **leaves** the function instead:
 | E0769 | A handle that leaves the function for a task that borrows one of its locals | `` The task uses `{name}`, which this function releases, but the function returns before the task ends `` | `error/msg/launches.rs` (`task_borrows_a_value_its_frame_frees`) | `tests/samples/compile_fail/concurrency/task_borrowing_a_freed_local_returned_is_e0769.axle` |
 | E0769 | A handle that dies with the function unread: some path out reaches the end without the binding read since | `` The task uses `{name}`, which this function releases, and some path never awaits it `` | `error/msg/launches.rs` (`task_handle_abandoned_while_borrowing`) | `tests/samples/compile_fail/concurrency/abandoned_task_handle_borrowing_a_local_is_e0769.axle` |
 
-The check reads the launch's handover stamp, not a release statement:
-`drop_insertion` withholds a lent argument's release while a handle that may
-name it escapes the function, so an abandoned handle leaks rather than frees
-under a live task. Keying on a release statement would silence the check exactly
-where it is needed. The handles are traced through locals, elements, branches and
-joins by the walk `concurrency::handle_origins` runs
-(`hir_checks/concurrency/handle_origins.rs`), flow-insensitively: a local that once
-held such a handle and is returned holding another is refused too. One diagnostic
-per leaving site and lent local, at the leaving value.
+The check reads the launch's handover stamp, not a release statement: `drop_insertion` withholds a
+lent argument's release while a handle that may name it escapes the function, so an abandoned handle
+leaks rather than frees under a live task.
+
+Keying on a release statement would silence the check exactly where it is needed.
+
+The handles are traced through locals, elements, branches and joins by the walk
+`concurrency::handle_origins` runs (`hir_checks/concurrency/handle_origins.rs`), flow-insensitively:
+a local that once held such a handle and is returned holding another is refused too.
+
+An argument the target declares `own` is no loan: the target releases it, so the handle may leave.
+
+One diagnostic per leaving site and lent local, at the leaving value.
 
 **Fix:** declare the target's parameter `own`, or `await` the handle before
 returning. Samples: `tests/samples/compile_fail/concurrency/task_borrowing_a_freed_local_returned_is_e0769.axle`

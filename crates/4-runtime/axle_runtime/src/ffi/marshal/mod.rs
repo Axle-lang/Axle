@@ -107,8 +107,33 @@ pub use string_concat::axle_string_concat_n;
 mod string_clone;
 pub use string_clone::axle_string_clone;
 
-/// The `IllegalStateException` text when the allocator refuses a string buffer.
-const OUT_OF_MEMORY_MESSAGE: &str = "AxleString: out of memory";
+/// Why a string buffer was not allocated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BufferRefusal {
+    /// The payload, with its header and NUL, is more than one allocation may hold
+    /// on any machine.
+    TooLong,
+    /// This machine had no block to give.
+    OutOfMemory,
+}
+
+impl BufferRefusal {
+    /// The `IllegalStateException` text of the refusal.
+    fn message(self) -> &'static str {
+        match self {
+            Self::TooLong => "AxleString: the text is longer than a string can hold",
+            Self::OutOfMemory => "AxleString: out of memory",
+        }
+    }
+
+    /// Raise it, and answer the null every caller hands back beside the raise.
+    /// Null rather than [`AxleString::empty`], which allocates: a second refusal
+    /// would clobber the exception about to be caught.
+    fn raise(self) -> *const c_char {
+        raise(exception_name::ILLEGAL_STATE, self.message());
+        ptr::null()
+    }
+}
 
 /// The `IllegalArgumentException` text for a payload holding a NUL byte, which
 /// would cut the C-string view short. Public so a shim that owns a buffer the
@@ -126,23 +151,17 @@ const HEADER: usize = limits::STRING_HEADER_SIZE as usize;
 /// `base + HEADER`, so the byte length is an O(1) `i64` load at `ptr - 8`
 /// and [`axle_string_free`] recovers the libc base by subtracting the
 /// header. The trailing NUL keeps the payload usable as a C string
-/// (`printf %s`, libc). Returns null after raising on OOM.
+/// (`printf %s`, libc). Returns null after raising a [`BufferRefusal`].
 ///
 /// # Safety
 /// The caller takes ownership of the returned buffer; it must be released
 /// exactly once via [`axle_string_free`] (never `libc::free` on the data
 /// pointer, which would miss the header). `bytes` must not be retained.
 pub(crate) unsafe fn alloc_string(bytes: &[u8]) -> *const c_char {
-    let ptr = alloc_string_raw(bytes);
-    if ptr.is_null() {
-        // Surface OOM as a catchable Axle exception (matching the arena /
-        // shared allocators) rather than returning garbage.
-        raise(exception_name::ILLEGAL_STATE, OUT_OF_MEMORY_MESSAGE);
-    }
-    ptr
+    copy_into_fresh(bytes).unwrap_or_else(BufferRefusal::raise)
 }
 
-/// Layout-only variant of [`alloc_string`] that returns null on OOM
+/// Layout-only variant of [`alloc_string`] that returns null on a refusal
 /// **without** raising. Used by the exception-throw bridge, where raising
 /// would recurse back into the throw path. The header / NUL layout is
 /// identical, so the buffer is released the same way: through
@@ -153,30 +172,35 @@ pub(crate) unsafe fn alloc_string(bytes: &[u8]) -> *const c_char {
 /// # Safety
 /// Same contract as [`alloc_string`].
 pub(crate) unsafe fn alloc_string_raw(bytes: &[u8]) -> *const c_char {
-    let data = alloc_string_uninit(bytes.len());
-    if data.is_null() {
-        return ptr::null();
-    }
+    copy_into_fresh(bytes).unwrap_or(ptr::null())
+}
+
+/// A fresh buffer holding `bytes`.
+///
+/// # Safety
+/// Same contract as [`alloc_string`].
+unsafe fn copy_into_fresh(bytes: &[u8]) -> Result<*const c_char, BufferRefusal> {
+    let data = alloc_string_uninit(bytes.len())?;
     ptr::copy_nonoverlapping(bytes.as_ptr(), data, bytes.len());
-    data as *const c_char
+    Ok(data as *const c_char)
 }
 
 /// Allocate a string buffer of exactly `len` payload bytes and return a
 /// pointer to its (uninitialised) payload, with the length header and the
 /// trailing NUL already written. The caller MUST fill all `len` bytes
-/// before the string is observed. Returns null on OOM. The single owner of
-/// the `[ i64 len | bytes | NUL ]` layout — both [`alloc_string_raw`] (copy
-/// from a slice) and [`AxleString::build`] (fill in place) go through it.
+/// before the string is observed. The single owner of the
+/// `[ i64 len | bytes | NUL ]` layout — both [`copy_into_fresh`] (from a slice)
+/// and [`AxleString::build`] (fill in place) go through it.
 ///
 /// # Safety
 /// Same contract as [`alloc_string`]: the result is freed exactly once via
 /// [`axle_string_free`]; the `len` payload bytes are written before any read.
-pub(crate) unsafe fn alloc_string_uninit(len: usize) -> *mut u8 {
+unsafe fn alloc_string_uninit(len: usize) -> Result<*mut u8, BufferRefusal> {
     // Reject a `len` whose header + NUL would overflow `usize` before it wraps
     // to a tiny malloc the NUL write then overruns. The bound lives in
     // `axle_common::limits` because codegen's inlined clone fast path shares it.
     if len as u64 > limits::STRING_MAX_PAYLOAD_BYTES {
-        return ptr::null_mut();
+        return Err(BufferRefusal::TooLong);
     }
     // `HEADER + len + 1`, spelled once in `axle_common::limits`: this total is
     // the recycler's size class, and a site that computes it a byte differently
@@ -184,17 +208,17 @@ pub(crate) unsafe fn alloc_string_uninit(len: usize) -> *mut u8 {
     let total = len + limits::STRING_ALLOC_OVERHEAD_BYTES as usize;
     // The thread-local recycler, not `libc::malloc`: this is the string
     // layout's only allocation site and `axle_string_free` its only release,
-    // so both ends key the same size class. Null on failure keeps OOM raised.
+    // so both ends key the same size class.
     let base = string_cache::axle_string_pool_alloc(total);
     if base.is_null() {
-        return ptr::null_mut();
+        return Err(BufferRefusal::OutOfMemory);
     }
     // Native-endian `i64` length header — read back as a plain `i64` load
     // at `ptr - 8` by codegen and by [`AxleString::len`].
     *(base as *mut i64) = len as i64;
     let data = base.add(HEADER);
     *data.add(len) = 0;
-    data
+    Ok(data)
 }
 
 /// FFI string handle — a single pointer to the first byte of a
@@ -261,13 +285,14 @@ impl AxleString {
         // writes exactly `len` bytes into the payload slice before the
         // string is observed, and ownership of the buffer transfers here.
         unsafe {
-            let data = alloc_string_uninit(len);
-            if data.is_null() {
-                // Null directly: `empty()` allocates and a second OOM would
-                // clobber the exception about to be caught.
-                raise(exception_name::ILLEGAL_STATE, OUT_OF_MEMORY_MESSAGE);
-                return Self { ptr: ptr::null() };
-            }
+            let data = match alloc_string_uninit(len) {
+                Ok(data) => data,
+                Err(refusal) => {
+                    return Self {
+                        ptr: refusal.raise(),
+                    }
+                }
+            };
             fill(slice::from_raw_parts_mut(data, len));
             Self {
                 ptr: data as *const c_char,
@@ -345,6 +370,7 @@ mod tests {
     use std::mem;
 
     use super::*;
+    use crate::exception::take_pending_exception_pair;
 
     #[test]
     fn axle_string_roundtrips_through_from_rust() {
@@ -409,6 +435,20 @@ mod tests {
         // replacement that masquerades as content.
         let s = AxleString::build(1, |buf| buf[0] = 0xFF);
         assert_eq!(s.as_str(), "");
+    }
+
+    /// A length no allocation can hold is named as such, before anything is asked of
+    /// the allocator, and the null sentinel comes back beside the raise.
+    #[test]
+    fn test_build_past_the_payload_bound_raises_the_length_not_the_memory() {
+        let too_long = limits::STRING_MAX_PAYLOAD_BYTES as usize + 1;
+        let refused = AxleString::build(too_long, |_| unreachable!("nothing to fill"));
+        assert!(refused.ptr.is_null());
+        // SAFETY: takes this thread's own exception slot.
+        let raised = unsafe { take_pending_exception_pair() };
+        let (_, message) = raised.expect("the refusal is raised");
+        assert_eq!(message, BufferRefusal::TooLong.message());
+        assert_ne!(message, BufferRefusal::OutOfMemory.message());
     }
 
     #[test]

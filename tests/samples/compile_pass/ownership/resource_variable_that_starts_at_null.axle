@@ -1,0 +1,68 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: never opened
+// EXPECTED_STDOUT: close 1
+// EXPECTED_STDOUT: close 2
+// EXPECTED_STDOUT: close 3
+// EXPECTED_STDOUT: close 4
+// EXPECTED_STDOUT: close 5
+// EXPECTED_STDOUT: close 6
+// ALLOC_BALANCED
+//
+// A variable at `null` holds nothing to close: declared there, or set back to it. It owes a
+// `close()` for each resource it is given.
+
+class Port : Closeable {
+    id : i32;
+    Port(id : i32) { self.id = id; }
+    pub fn close(self) : void { println("close ${self.id}"); }
+}
+
+fn never_opened() : void {
+    var port : Port | null = null;
+    println("never opened");
+}
+
+fn opened_later() : void {
+    var port : Port | null = null;
+    port = new Port(1);
+    if (port != null) { port.close(); }
+}
+
+fn set_back_to_null() : void {
+    var port : Port | null = null;
+    port = new Port(2);
+    if (port != null) { port.close(); }
+    port = null;
+}
+
+fn opened_on_each_turn() : void {
+    var port : Port | null = null;
+    for i of 3..5 {
+        port = new Port(i);
+        if (port != null) { port.close(); }
+    }
+}
+
+fn left_when_never_opened(id : i32) : void {
+    var port : Port | null = null;
+    if (id > 5) { port = new Port(id); }
+    if (port == null) { return; }
+    port.close();
+}
+
+fn closed_where_it_is_not_null(id : i32) : void {
+    var port : Port | null = null;
+    if (id > 4) { port = new Port(id); }
+    if (!(port == null)) { port.close(); }
+}
+
+fn main() : i32 {
+    never_opened();
+    opened_later();
+    set_back_to_null();
+    opened_on_each_turn();
+    closed_where_it_is_not_null(5);
+    left_when_never_opened(6);
+    left_when_never_opened(1);
+    return 0;
+}

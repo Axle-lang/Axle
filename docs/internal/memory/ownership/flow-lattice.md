@@ -77,6 +77,7 @@ partially dropped is reported at that read, and its exit report is withheld.
 | Code | Trigger |
 |---|---|
 | E0501 | `own<T>` consumed on multiple paths (branch-aware). Includes collection-element moves: `HashMap.put` / `HashSet.add` / `ArrayList.add` with `string` / owned / `Weak<U>` args consume like `own` params. `string` arguments are cloned first (`__string_clone` in `string_acquire`), so `m.put(s, v); s.length` does not consume. Includes a store that outlives the source — a constructor parking the value in a field, `h.w = mine` written by hand, and a read of the vacated field of a live object. Includes one binding given to two consuming positions of the same call or constructor (`pair(b, b)`, `new Pair(b, b)`): every argument is read against the entry state, so the site itself remembers the binding it already took and reports the second hand-over at its operand. Includes the loop variable of a slot-cursor `for … of` (`flow/element_views.rs`), dead after a call that may write the iterated container, since it views an element the call can release |
+| E0501 | Another name of an object already given away: read after a new owner released it, or given a second time ([a given object has other names](#a-given-object-has-other-names)) |
 | E0502 | A field's value handed to a new owner while the object it was read out of still releases that field at teardown — two owners of one allocation, released twice. Raised once per still-charged field when its object's binding is torn down (block end, loop turn, `return`, end of body), at the span of the transfer. The transfer is keyed on the **field chain** (`h.buf`, `p.l.buf` ≠ `p.r.buf`), so the object stays readable and a refilled field is cleared; a read of the vacated field afterwards is E0501. A local that is another name for the field (`let c = h.buf;` or `c = h.buf;`, `flow/dependents/`) charges the field when it is handed on, as `drop c` releases it |
 | E0504 | `own<T>` argument transferred from a borrowed binding, or from another name of the object it lends: `let b = p;`, `b = p;`, a chain of either, one branch of a value, a method that returns `self` (`flow/dependents/`, `Dependents::names_of`). Same guard for `Consumes` container params |
 | E0505 | Conditional consume — one path taken, another bypassed, later read merges to `MaybeConsumed` |
@@ -85,6 +86,33 @@ partially dropped is reported at that read, and its exit report is withheld.
 | E0521 | `share x` of a value the function does not own whole: a parameter it only borrows (`self` included, read through `Tracker::lent_param`, the test E0514 reads), a local naming such a parameter's storage or held inside another binding (`flow/dependents/mod.rs`), a field or an element. Also `unshare s` of a reference the function does not hold: a parameter, `own` included (`Tracker::param`), a field or an element. The refused operand is not consumed. Detail: [`transitions.md`](transitions.md#the-right-to-share), [`transitions.md`](transitions.md#the-right-to-unshare) |
 
 **Reserved in the same range, never minted**: E0503, E0507 and E0508. The slots are held because the refcount nodes they would count are inserted after this walk, so the walk cannot see them. The authoritative source is `axle_sema_core::error::code::ErrorCode` (`crates/2-sema/axle_sema_core/src/error/code.rs`, mirrored in [`../../errors/catalogue.md`](../../errors/catalogue.md)).
+
+## A given object has other names
+
+`eat(own a)` ends `a`. When `eat` also **releases** the object, every other name
+of it reads freed memory, so those names end with it. When the new owner keeps
+the object alive, they stay readable.
+
+```text
+ let b = a;
+ eat(own a);      eat releases n        a, b end      b.v  ─► E0501
+ list.add(own a); the list keeps n      a ends        b.v  ─► accepted
+```
+
+| Who takes the object | The other names |
+|---|---|
+| a callee proven to release its parameter (`OwnershipFacts::releases_arg`) | end at the call |
+| `share a`, which moves the object into a counted block | end at the `share` |
+| a callee that stores it, returns it, launches with it, or puts it where the scan does not follow | stay readable |
+| a callee nobody can name | stay readable |
+| a store into a field or an element | stay readable |
+
+A second gift is refused in **every** row: two owners would release one object.
+`pair(own a, own b)` with `b` another name of `a` is one site giving it twice.
+
+The rule is `flow/gifts.rs`; the names come from `Dependents::names_ended_with`,
+which also returns the names of a field read out of the object. The message
+names both: the one that was read and the one that was given.
 
 ## `defer` semantics
 

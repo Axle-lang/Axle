@@ -8,7 +8,7 @@ use super::Blocker;
 
 impl Blocker {
     /// Every refusal, in declaration order.
-    pub const ALL: [Blocker; 178] = [
+    pub const ALL: [Blocker; 181] = [
         Blocker::NoUpperRelation,
         Blocker::IndexNotProvenNonNegative,
         Blocker::ObligationNeverPosed,
@@ -46,6 +46,7 @@ impl Blocker {
         Blocker::DeclaredNeverInline,
         Blocker::CalleeIsNotAFactory,
         Blocker::ArgumentNotDuplicable,
+        Blocker::FloatModesDiffer,
         Blocker::EscapesFrame,
         Blocker::OutlivesItsSlot,
         Blocker::SharesAHeapSlot,
@@ -139,6 +140,7 @@ impl Blocker {
         Blocker::SomePathLeavesNormally,
         Blocker::BothArmsLeaveColdly,
         Blocker::ArgumentNotByValueScalar,
+        Blocker::ReturnedCallMayRaise,
         Blocker::QuotientTruncatedToIndex,
         Blocker::BranchOutsideAnyLoop,
         Blocker::ConditionNotTwoLoadedValues,
@@ -187,6 +189,7 @@ impl Blocker {
         Blocker::PassedReleaseRefused,
         Blocker::NoReaderTookTheValue,
         Blocker::DropFlagRefused,
+        Blocker::ResultMayNameAnInput,
     ];
 }
 
@@ -239,7 +242,8 @@ mod tests {
             Blocker::DeclaredCold => Some(Blocker::DeclaredNeverInline),
             Blocker::DeclaredNeverInline => Some(Blocker::CalleeIsNotAFactory),
             Blocker::CalleeIsNotAFactory => Some(Blocker::ArgumentNotDuplicable),
-            Blocker::ArgumentNotDuplicable => Some(Blocker::EscapesFrame),
+            Blocker::ArgumentNotDuplicable => Some(Blocker::FloatModesDiffer),
+            Blocker::FloatModesDiffer => Some(Blocker::EscapesFrame),
             Blocker::EscapesFrame => Some(Blocker::OutlivesItsSlot),
             Blocker::OutlivesItsSlot => Some(Blocker::SharesAHeapSlot),
             Blocker::SharesAHeapSlot => Some(Blocker::ChoiceMixesOwners),
@@ -334,7 +338,8 @@ mod tests {
             Blocker::CalleeMayFree => Some(Blocker::SomePathLeavesNormally),
             Blocker::SomePathLeavesNormally => Some(Blocker::BothArmsLeaveColdly),
             Blocker::BothArmsLeaveColdly => Some(Blocker::ArgumentNotByValueScalar),
-            Blocker::ArgumentNotByValueScalar => Some(Blocker::QuotientTruncatedToIndex),
+            Blocker::ArgumentNotByValueScalar => Some(Blocker::ReturnedCallMayRaise),
+            Blocker::ReturnedCallMayRaise => Some(Blocker::QuotientTruncatedToIndex),
             Blocker::QuotientTruncatedToIndex => Some(Blocker::BranchOutsideAnyLoop),
             Blocker::BranchOutsideAnyLoop => Some(Blocker::ConditionNotTwoLoadedValues),
             Blocker::ConditionNotTwoLoadedValues => Some(Blocker::ConditionFedByItsOwnResult),
@@ -384,7 +389,8 @@ mod tests {
             Blocker::StorageOriginUnstated => Some(Blocker::PassedReleaseRefused),
             Blocker::PassedReleaseRefused => Some(Blocker::NoReaderTookTheValue),
             Blocker::NoReaderTookTheValue => Some(Blocker::DropFlagRefused),
-            Blocker::DropFlagRefused => None,
+            Blocker::DropFlagRefused => Some(Blocker::ResultMayNameAnInput),
+            Blocker::ResultMayNameAnInput => None,
         }
     }
 

@@ -137,7 +137,8 @@ is tracked as a second resource that would demand its own `close()`. The
 inline stream belongs wholly to the reader, so one `defer reader.close()`
 covers both.
 
-`readLine()` strips the trailing newline and returns `""` at end of stream.
+`readLine()` strips the trailing newline and returns `""` at end of stream. A
+read that fails raises an `IOException`; it is never reported as the end.
 A blank line in the middle of a file also reads as `""`, so count files that
 contain blank lines another way, for example with `Path::readText` and a
 newline scan.

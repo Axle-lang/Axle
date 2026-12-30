@@ -10,7 +10,7 @@
 //! * E0712 — `spawn new T(...)` where `T` is a stdlib handle class
 //! * E0713 — `spawn` target that is not a direct call / `new` (builtin, trait
 //!   method, lambda, import, constructor, …)
-//! * E0792 — a function with a `mut` struct parameter named as a function value
+//! * E0792 — a function with a `mut` value parameter named as a function value
 
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::verdict::ParamPassing;

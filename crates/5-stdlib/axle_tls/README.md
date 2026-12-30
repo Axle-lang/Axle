@@ -24,7 +24,7 @@ Five entry points, all handle-based, declared on the Axle side in
 | symbol | answers |
 |---|---|
 | `__axle_tls_connect(host, port, timeout_millis)` | a handle, or `0` |
-| `__axle_tls_read(handle, buf, max)` | bytes read, `0` at end of stream, `-1` on failure |
+| `__axle_tls_read(handle, buf, max)` | bytes read, `0` once the peer ended the stream, `-1` on failure, a connection cut without close-notify included |
 | `__axle_tls_write(handle, buf, len)` | bytes taken, or `-1` |
 | `__axle_tls_close(handle)` | — |
 | `__axle_tls_last_error(buf, max)` | the length of this thread's last error |

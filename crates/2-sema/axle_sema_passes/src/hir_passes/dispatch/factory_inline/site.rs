@@ -15,6 +15,7 @@ use std::mem;
 use axle_common::Mutability;
 use axle_hir_core::ids::{FunctionId, LocalId, MethodId, TypeId};
 use axle_hir_core::stamp::Reason;
+use axle_hir_core::verdict::FpMode;
 
 use axle_hir::build::{splice_expr, splice_stmts, LocalRename, PositionalArgs};
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
@@ -24,6 +25,7 @@ use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 
 use axle_sema_decisions::{record, Decision, Outcome, Subject};
 
+use super::super::float_mode::OpenedSite;
 use super::shape::{ArgumentPassing, BuiltObject, Factory, FactoryShape, ReturnedAllocation};
 use crate::hir_passes::LocalMinter;
 
@@ -33,6 +35,8 @@ pub(super) struct Splicer<'a> {
     /// The `(class, slot)` pairs that name a factory, so a method call resolves
     /// while the program's own table is held mutably.
     pub slots: &'a HashMap<(TypeId, MethodId), FunctionId>,
+    /// The float mode of the function being walked.
+    pub caller_mode: FpMode,
     pub ids: &'a mut NodeIdAllocator,
     /// Mints the caller's locals for the callee's bindings.
     pub minter: &'a mut LocalMinter,
@@ -104,6 +108,15 @@ impl Splicer<'_> {
         let factories = self.factories;
         let factory = factories.get(&self.callee_of(&call.target)?)?;
         let passing = factory.passing(init.id, &call.args)?;
+        let site = OpenedSite {
+            pass: "factory_inline",
+            node: init.id,
+            caller_mode: self.caller_mode,
+        };
+        if let Err(refusal) = site.keeps_the_floats_of(factory.float_mode) {
+            refusal.file();
+            return None;
+        }
         let (args, bound_args) = self.pass_arguments(&call.args, &passing);
         let frame = CallFrame {
             args: &args,

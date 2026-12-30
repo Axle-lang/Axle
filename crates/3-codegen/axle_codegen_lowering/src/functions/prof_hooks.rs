@@ -2,7 +2,7 @@
 //!
 //! Pipeline role: called from [`super::emit_body`] at the top of a function's
 //! entry block, from [`crate::exit`] on the clean-exit chain, and
-//! from the start of a `try`'s dispatch chain.
+//! from the start of a `try`'s catch dispatch.
 //! Entry: a function about to be lowered. Exit: three calls, or nothing at all.
 //!
 //! # Emitted before the optimiser, which is the whole point
@@ -74,7 +74,7 @@ pub(crate) fn emit_exit(cg: &mut ProgramCodegen<'_, '_>) -> Result<(), CodegenEr
     emit_with_depth(cg, symbol::PROF_EXIT, LL_PROF_EXIT)
 }
 
-/// Emit `__axle_prof_catch(depth)` where a `try`'s dispatch chain begins.
+/// Emit `__axle_prof_catch(depth)` where a `try`'s catch dispatch begins.
 ///
 /// An exception reaches a handler without any exit hook having run for the
 /// callees it left, so their frames are still on the shadow stack; everything

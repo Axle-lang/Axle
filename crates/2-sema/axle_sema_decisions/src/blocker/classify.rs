@@ -95,6 +95,7 @@ impl Blocker {
             | Blocker::DeclaredNeverInline
             | Blocker::CalleeIsNotAFactory
             | Blocker::ArgumentNotDuplicable
+            | Blocker::FloatModesDiffer
             | Blocker::EscapesFrame
             | Blocker::OutlivesItsSlot
             | Blocker::SharesAHeapSlot
@@ -177,6 +178,7 @@ impl Blocker {
             | Blocker::CalleeMayFree
             | Blocker::SomePathLeavesNormally
             | Blocker::ArgumentNotByValueScalar
+            | Blocker::ReturnedCallMayRaise
             | Blocker::QuotientTruncatedToIndex
             | Blocker::ConditionNotTwoLoadedValues
             | Blocker::ConditionFedByItsOwnResult
@@ -203,7 +205,8 @@ impl Blocker {
             | Blocker::StorageOriginUnstated
             | Blocker::PassedReleaseRefused
             | Blocker::NoReaderTookTheValue
-            | Blocker::DropFlagRefused => RepairClass::Premise,
+            | Blocker::DropFlagRefused
+            | Blocker::ResultMayNameAnInput => RepairClass::Premise,
         }
     }
 

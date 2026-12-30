@@ -86,7 +86,8 @@ impl Walker<'_> {
             return false;
         }
         let read = self.held_with(self.reads_through(value));
-        let is_copied_out_of_a_name = !read.is_empty() && value.ty.is_value_primitive();
+        let is_copied_out_of_a_name =
+            !read.is_empty() && self.tables.exit_retention.leaves_as_plain_data(value);
         is_copied_out_of_a_name || released.iter().any(|name| read.contains(name))
     }
 
@@ -150,13 +151,13 @@ impl Walker<'_> {
         }
     }
 
-    /// The names whose storage leaves with `value`: none for a number, which is
+    /// The names whose storage leaves with `value`: none for plain data, which is
     /// copied.
     ///
     /// A string accumulator stays only when it *is* the value. Every other read of one
     /// copies its bytes (`reclaim::string_reclaim`), and names none of its storage.
     fn kept_alive_by(&self, value: &HirExpr) -> HashSet<LocalId> {
-        if value.ty.is_value_primitive() {
+        if self.tables.exit_retention.leaves_as_plain_data(value) {
             return HashSet::new();
         }
         let yielded = value.reads_local();

@@ -107,6 +107,26 @@ the kernel's `propagate`. A parameter inherits the retention of every position
 it reaches; the edge runs from the callee's parameter to the caller's, because
 inheritance flows that way.
 
+## Not kept is not the same as released
+
+The table answers its first reader, the caller that wants to release a borrowed
+argument. The flow check asks the opposite question of an `own` parameter: **did
+the object die in the call?** A value the scan does not follow is safe for the
+first and wrong for the second, so it has a rung of its own.
+
+| Rung | The body… | `retains()` | Proven dead |
+|---|---|---|---|
+| `Nothing` | only reads the parameter | no | yes |
+| `Unfollowed` | puts it in an enum, a struct, a tuple, an array literal or a closure, throws it, or returns it | no | no |
+| `Retained` | keeps it past the call | yes | no |
+| `Sole` | keeps it as the only owner | yes | no |
+
+`param/store_away/unfollowed.rs` finds the second rung by listing the positions
+that only read a value or that the scan already records, and raising every
+parameter met elsewhere. It runs on the bodies that take an `own` parameter. The
+rung travels along the forwarding edges like the others, and crosses to an importing
+program as `BodyKeep::Unfollowed`.
+
 ## A body compiled elsewhere
 
 A stdlib method with an Axle body is compiled once, by the stdlib build, and

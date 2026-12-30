@@ -30,7 +30,7 @@ use super::rebinding::Rebinding;
 use super::subst::substitute;
 use super::{match_type_fold, respecialise};
 use crate::error::SemanticError;
-use crate::hir_builder::ctx::{InstantiationKey, LowerCtx};
+use crate::hir_builder::ctx::{GenericOwner, InstantiationKey, LowerCtx};
 
 /// Monomorphise a call to the generic free function `template_fid`: infer the
 /// concrete type arguments from `hir_args`, then return the specialised
@@ -69,7 +69,7 @@ pub(in crate::hir_builder) fn monomorphise_call(
         ));
         return None;
     }
-    Some(instantiate(ctx, template_fid, &concrete))
+    Some(instantiate(ctx, template_fid, &concrete, span))
 }
 
 /// Whether `ty` names a class that is an abstract instance — a generic class
@@ -121,6 +121,7 @@ pub(super) fn instantiate(
     ctx: &mut LowerCtx,
     template_fid: FunctionId,
     concrete: &[HirType],
+    span: Span,
 ) -> FunctionId {
     let key = (template_fid, InstantiationKey::of(concrete));
     if let Some(fid) = ctx.generics.cached_free_fn(&key) {
@@ -128,10 +129,12 @@ pub(super) fn instantiate(
     }
     let abstract_args = concrete.iter().any(HirType::contains_type_param);
     let mut f = ctx.program.function(template_fid).clone();
+    let rebinding =
+        Rebinding::of_template(ctx, GenericOwner::Function(template_fid), concrete, span);
     for p in &mut f.params {
-        p.ty = substitute(&p.ty, concrete);
+        p.ty = rebinding.ty(&substitute(&p.ty, concrete));
     }
-    f.return_type = substitute(&f.return_type, concrete);
+    f.return_type = rebinding.ty(&substitute(&f.return_type, concrete));
 
     // Substitute the body's carried types and re-allocate its node ids. A free
     // function has no template class to remap, so `template_id == instance_id`
@@ -143,15 +146,12 @@ pub(super) fn instantiate(
         .first()
         .map(|(id, _)| *id)
         .unwrap_or_else(|| TypeId::new(1));
-    // A free function names no abstract instance of its own: a call that would
-    // is refused in `monomorphise_call`.
-    let no_rebinding = Rebinding::default();
     let failures = ctx.with_node_ids(|ids| {
         let mut subst = BodySubstituter {
             args: concrete,
             template_id: identity,
             instance_id: identity,
-            rebinding: &no_rebinding,
+            rebinding: &rebinding,
             ids: &mut *ids,
             failures: Vec::new(),
         };
@@ -176,6 +176,9 @@ pub(super) fn instantiate(
     f.link_symbol = None;
     f.name = format!("{}$mono{}", f.name, ctx.generics.free_fn_count());
     let fid = ctx.program.push_function(f);
+    if still_abstract {
+        rebinding.carry_uses(ctx, GenericOwner::Function(template_fid), fid);
+    }
     // Cached before the body is walked below: a generic function that calls
     // itself re-specialises through this same key, and the walk must find it.
     ctx.generics.remember_free_fn(key, fid);

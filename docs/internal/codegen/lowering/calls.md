@@ -126,7 +126,7 @@ Two sites thread a receiver separately and use `lower_args_prepended` instead:
 | `CallEffect::preserves_caller_locals` | when false, the local load cache is cleared after the call, once its arguments are lowered (a load recorded while lowering them must not survive the callee) |
 | `CallEffect::caller_buffers()` | on that clear, `Stay` keeps the cached buffer pointers and drops only the values (`invalidate_loads_through_buffer`); `MayMove` drops every cache |
 | `CallEffect::arg_range(i)` | the interval proved for argument `i`, announced as an `llvm.assume` bound |
-| `CallEffect::tail_position` | `TailPosition::Tail` marks the direct site `tail` only when the callee takes no failure record (`fail == FailShape::None` in `lower_llvm_call`) and cannot throw |
+| `CallEffect::tail_position` | `TailPosition::Tail` marks the site `tail`, direct or through a function value. Sema has already ruled out [a call that needs the frame afterwards](../../sema/analyses/tail-call-inline.md) |
 | `CallEffect::never_returns()` | the block is capped with `unreachable` right after the call (`exit`, `panicMsg`) |
 | `CallEffect::unwind_cleanups()` | what the post-call unwind check runs |
 | callee `may_throw` | when sema proved the callee cannot throw, the post-call poll is skipped |
@@ -135,7 +135,7 @@ Two sites thread a receiver separately and use `lower_args_prepended` instead:
 
 Details of the longer rows:
 
-- `CallEffect::tail_position`: a tail call ends this frame, and both the record pointer and the post-call exception poll name it.
+- `CallEffect::tail_position`: a tail call ends this frame, and both the record pointer and the post-call exception poll name it, so sema stamps no call that may raise.
 - `CallEffect::never_returns()`: so a value `match` arm or `catch` tail that ends this way stores nothing into the result slot and branches nowhere; an assignment whose value ended the block skips its store.
 
 The withhold decision is made by `ProvenRange::to_announce` on the call node,
@@ -236,6 +236,6 @@ promoted is not a call at all, it is a `HirExprKind::StackAlloc`.
 
 | item | state | where it would plug in |
 |---|---|---|
-| indirect call sites never carry the `tail` qualifier | not wired: `lower_indirect_call` does not read `tail_position` | `expr/calls.rs`, beside the direct `mark_tail_call` |
-| `musttail` is never emitted | the direct site gets the `tail` permission only; `musttail` waits for a pass that can verify the ABI match (`expr/calls.rs`, the comment above `mark_tail_call`) | an ABI-match check before the marker |
+| a closure called in tail position keeps its frame | a fat value may hold a closure that raises, and no fact says which do not, so the check after the call reads the frame | an effect set on the function type |
+| `musttail` is never emitted | a site gets the `tail` permission only; `musttail` waits for a pass that can verify the ABI match (`expr/calls.rs`, the comment on `allow_tail_call`) | an ABI-match check before the marker |
 | `HirCallTarget::Import` | reaches codegen as an `unsupported` error | link-time symbol resolution, not yet built |

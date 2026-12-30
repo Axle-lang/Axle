@@ -73,7 +73,7 @@ pub(crate) fn join_create<'ctx, 'hir>(
 
     // The collector takes the buffer and the element's release: from here on
     // the join owns both, whichever way it ends.
-    let element = ReleaseWords::of(cg, jc.elem_drop)?;
+    let element = ReleaseWords::of(cg, jc.elem_drop.as_ref())?;
     let begin_fn = cg.declare_runtime(symbol::JOIN_BEGIN)?;
     let begin_site = cg.ir().call(
         begin_fn,

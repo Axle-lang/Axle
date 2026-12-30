@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0501
+// Which of the two names is written at the gift changes nothing: the object is
+// gone for both.
+
+class Node {
+    pub v : i32[];
+
+    Node(n : i32) {
+        self.v = new i32[n];
+    }
+}
+
+fn eat(own n : Node) : i32 {
+    return n.v[1];
+}
+
+fn main() : i32 {
+    let a = new Node(4);
+    let b = a;
+    eat(own b);
+    return a.v[1];
+}

@@ -10,7 +10,7 @@ use axle_hir_core::ids::{FunctionId, TypeId};
 
 use crate::program::ClassFacts;
 
-use crate::program::model::type_def::{DeclaredKind, HirField, HirTypeDef};
+use crate::program::model::type_def::{DeclaredKind, HirField, HirTraitMethod, HirTypeDef};
 
 impl HirTypeDef {
     /// The word that opens the declaration of a type whose header lists traits
@@ -187,6 +187,31 @@ impl HirTypeDef {
             | HirTypeDef::Class { fields, .. }
             | HirTypeDef::Exception { fields, .. } => fields,
             HirTypeDef::Trait { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => &[],
+        }
+    }
+
+    /// The methods a trait asks its implementors for, in the order its slots are numbered.
+    /// Empty for every other definition, which declares bodies and no contract.
+    pub fn contract_methods(&self) -> &[HirTraitMethod] {
+        match self {
+            HirTypeDef::Trait { methods, .. } => methods,
+            HirTypeDef::Struct { .. }
+            | HirTypeDef::Class { .. }
+            | HirTypeDef::Exception { .. }
+            | HirTypeDef::Enum { .. }
+            | HirTypeDef::Alias { .. } => &[],
+        }
+    }
+
+    /// [`Self::contract_methods`], for writing.
+    pub fn contract_methods_mut(&mut self) -> &mut [HirTraitMethod] {
+        match self {
+            HirTypeDef::Trait { methods, .. } => methods,
+            HirTypeDef::Struct { .. }
+            | HirTypeDef::Class { .. }
+            | HirTypeDef::Exception { .. }
+            | HirTypeDef::Enum { .. }
+            | HirTypeDef::Alias { .. } => &mut [],
         }
     }
 

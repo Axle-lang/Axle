@@ -59,7 +59,7 @@ pub enum HirTypeExportKind {
     /// round-trip into a user compilation unit.
     Enum {
         backing: HirTypeRef,
-        variants: Vec<(String, i64)>,
+        variants: Vec<(String, i128)>,
     },
     /// Type alias to another type.
     Alias { target: HirTypeRef },

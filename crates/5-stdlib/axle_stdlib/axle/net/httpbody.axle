@@ -108,10 +108,14 @@ fn readSizedBody(inp : Wire, spill : i8[], have : i64, length : i64) : HttpBody 
  * Nothing can follow such a body, so its spill is empty by construction
  * rather than by omission.
  *
+ * The end of the stream is the only thing that says the body is whole, so over
+ * TLS it has to be the peer's own: the transport raises when the connection is
+ * cut without one.
+ *
  * @param inp    stream positioned at the first body byte not in `spill`
  * @param spill  body bytes already read while locating the head
  * @param have   valid byte count in `spill`
- * @throws IOException if the body grows past `maxBodyBytes`.
+ * @throws IOException if the body grows past `maxBodyBytes`, or the read fails.
  */
 fn readEofBody(inp : Wire, spill : i8[], have : i64) : HttpBody ! IOException {
     // One past the bound: a body of exactly `maxBodyBytes()` is accepted, as

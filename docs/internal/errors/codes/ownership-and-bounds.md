@@ -23,7 +23,7 @@ The codes group by the mistake a user makes:
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0281 | A `mut` parameter is never mutated | `` `{name}` is declared `mut` but is never changed `` | `hir_checks/ownership/mutate.rs`, `error/msg/ownership.rs` (`mut_param_never_mutated`) | `compile_fail/ownership/mut_param_never_mutated.axle` |
+| E0281 | A `mut` parameter is never mutated; a write through a nullable parameter once it is tested counts | `` `{name}` is declared `mut` but is never changed `` | `hir_checks/ownership/mutate.rs`, `error/msg/ownership.rs` (`mut_param_never_mutated`) | `compile_fail/ownership/mut_param_never_mutated.axle` |
 | E0283 | A read-only `self` receiver or struct parameter is written through, or a `mut self` / `own self` method is called on it | `` `{in_method}` changes the object, but takes a read-only `self` `` and `` Cannot write through the read-only parameter `{name}` in `{in_function}` `` (write), with call-form factories (`receiver_readonly_call`, `param_readonly_call`) | `hir_checks/ownership/receiver_mut.rs`, `error/msg/ownership.rs` | `compile_fail/oop/self_readonly_write.axle`, `compile_fail/functions/param_readonly_struct_field_write.axle` |
 
 **E0283 holds for every parameter type.** `fn reset(c : Counter) { c.n = 0; }`
@@ -91,13 +91,13 @@ paths). The branch-blind counter gave false positives, and the flow walker
 [E0501](#ownership-flow-lattice-e0501-e0514) replaced it. The slot is not reused.
 
 
-## A `mut` struct parameter with no caller storage (E0793)
+## A `mut` value parameter with no caller storage (E0793)
 
 | Code | Meaning | Emitted by | Held by sample |
 |---|---|---|---|
-| E0793 | A `mut` struct parameter of a constructor, an `extern "C"` function or a lambda, or a `spawn` whose target declares one | `hir_checks/ownership/mut_struct.rs`, `error/msg/ownership.rs` (`mut_struct_param_in_constructor`, `mut_struct_param_in_extern_fn`, `mut_struct_param_in_lambda`, `mut_struct_param_spawned`) | `compile_fail/ownership/mut_struct_param_in_a_constructor.axle`, `mut_struct_param_of_a_spawned_function.axle` |
+| E0793 | A `mut` struct or tuple parameter of a constructor, an `extern "C"` function or a lambda, or a `spawn` whose target declares one | `hir_checks/ownership/mut_value.rs`, `error/msg/ownership.rs` (`mut_value_param_in_constructor`, `mut_value_param_in_extern_fn`, `mut_value_param_in_lambda`, `mut_value_param_spawned`) | `compile_fail/ownership/mut_struct_param_in_a_constructor.axle`, `mut_struct_param_of_a_spawned_function.axle` |
 
-`mut p : S` on a struct is the caller's own storage. These functions are handed
+`mut p : S` on a struct, a tuple or a `T[N]` is the caller's own storage. These functions are handed
 a copy of every argument (the allocation site, the coroutine frame, the C
 convention, a function value's signature, the task), so the body would write a
 copy and the caller's value would stay as it was, with nothing said.
@@ -213,7 +213,7 @@ the live spelling of the old "consumed twice" rule.
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0501 | An `own` value is consumed on more than one path, or read after an `own` argument consumed it earlier on this path. Also fires after a move into an owning collection, and after a `match` binder moved an enum local's payload out (the slot is cleared, so a second match or a pass by value would carry null) | `` `{name}` is used after it was given away to an `own` parameter `` / `` `{name}` is used after it was stored in another object, which owns it now `` / `` `{name}` is used after a `match` took its content `` | `error/msg/ownership.rs` (`use_after_consume`, `use_after_store`, `payload_moved_out`) | `compile_fail/ownership/double_consume_linear.axle`, `compile_fail/ownership/both_branches_consume.axle`, `compile_fail/ownership/match_payload_binder_scrutinee_moved_twice.axle` |
+| E0501 | An `own` value is consumed on more than one path, or read after an `own` argument consumed it earlier on this path. Also fires after a move into an owning collection, and after a `match` binder moved an enum local's payload out (the slot is cleared, so a second match or a pass by value would carry null), and on another name of an object a new owner released, or that is given a second time | `` `{name}` is used after it was given away to an `own` parameter `` / `` `{name}` is used after it was stored in another object, which owns it now `` / `` `{name}` is used after a `match` took its content `` / `` `{name}` is used after the object it names was given away through `{given}` `` | `error/msg/ownership.rs` (`use_after_consume`, `use_after_store`, `payload_moved_out`, `use_after_gift_of`) | `compile_fail/ownership/double_consume_linear.axle`, `compile_fail/ownership/both_branches_consume.axle`, `compile_fail/ownership/match_payload_binder_scrutinee_moved_twice.axle`, `compile_fail/ownership/own_argument_then_read_through_another_name.axle`, `compile_fail/ownership/one_object_given_twice_under_two_names.axle` |
 | E0502 | A field's value is handed to a new owner, directly or through a local bound from the field, while the object it was read out of still releases that field at teardown | `` `{place}` is given to a new owner, but the object it belongs to still owns it `` | `error/msg/ownership.rs` (`field_transferred_while_owned`) | `compile_fail/ownership/field_handed_on_inside_a_loop_body.axle`, `compile_fail/ownership/field_handed_on_inside_a_scoped_block.axle`, `compile_fail/ownership/field_handed_on_in_an_arm_that_returns.axle`, `compile_fail/ownership/field_handed_on_then_its_sibling_refilled.axle`, `compile_fail/ownership/field_handed_on_while_its_object_still_releases_it.axle`, `compile_fail/ownership/object_read_from_a_field_then_handed_over_is_refused.axle`, `compile_fail/ownership/enum_payload_read_from_a_field_then_handed_to_an_own_parameter_is_refused.axle` |
 | E0504 | An `own` argument is transferred from a binding the caller only borrowed, or an `own self` method is called through a `Shared<T>` handle | `` `{name}` cannot be given away: this function only borrows it `` | `error/msg/ownership.rs` (`own_from_borrow`), `hir_builder/expr/dispatch/calls/method/shared_receiver.rs` | `compile_fail/ownership/own_from_borrow.axle` |
 | E0505 | A conditional consume: one branch consumed the binding, another reached past it, and a later read merges them. A loop header whose test reads a binding some turn consumed reaches the read in both states, so the same code reports it | `` `{name}` is used here, but one branch above gave it away `` | `error/msg/ownership.rs` (`conditional_consume`) | `compile_fail/ownership/conditional_consume.axle`, `compile_fail/ownership/loop_condition_consumes_its_binding.axle` |

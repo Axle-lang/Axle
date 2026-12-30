@@ -14,7 +14,6 @@ use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir_core::ty::HirType;
 
 use axle_ast::declaration::{EnumDecl, EnumVariant};
-use axle_ast::expression::{BinaryOp, Expression, ExpressionKind, UnaryOp};
 use axle_hir::program::{HirEnumVariant, HirTypeDef};
 
 use crate::error::SemanticError;
@@ -88,11 +87,7 @@ pub(in crate::hir_builder) fn enum_def(
         variants.push(HirEnumVariant {
             name: v.name.clone(),
             fields,
-            // Narrowed, not widened: the field is stamped at the backing type's width,
-            // and `admits_integer` above proved the value fits a backing type no wider than
-            // `i64`. A value that still does not convert has already been reported, so `0`
-            // stands in for a variant the program will not compile with.
-            discriminant: i64::try_from(discriminant).unwrap_or(0),
+            discriminant,
             span: v.span,
         });
     }
@@ -129,7 +124,7 @@ pub(in crate::hir_builder) fn enum_def(
 /// `class_method_decl_fids`), producing the method-id list (`MethodId`
 /// indexes it) and the name → `MethodEntry` overload table method
 /// resolution consults. Mirrors the struct path's `build_struct_method_table`.
-pub(in crate::hir_builder) fn build_enum_method_table(
+fn build_enum_method_table(
     ctx: &LowerCtx,
     id: TypeId,
     decl: &EnumDecl,
@@ -183,6 +178,10 @@ fn resolve_backing(ctx: &mut LowerCtx, decl: &EnumDecl, span: Span) -> HirType {
 /// The discriminant for one variant: the const-folded explicit initializer
 /// when present (a non-const initializer is an error and falls back to the
 /// auto value), else the running auto-increment counter.
+///
+/// The expression is computed wider than any representation, and only its result
+/// is held to the enum's: the tag is that result, and nothing computes the
+/// expression again at run time.
 fn resolve_discriminant(
     ctx: &mut LowerCtx,
     decl: &EnumDecl,
@@ -191,7 +190,7 @@ fn resolve_discriminant(
 ) -> i128 {
     match &variant.discriminant {
         None => auto,
-        Some(expr) => match eval_const_int(expr) {
+        Some(expr) => match expr.const_int() {
             Some(value) => value,
             None => {
                 ctx.err(SemanticError::enum_discriminant_not_const(
@@ -202,60 +201,6 @@ fn resolve_discriminant(
                 auto
             }
         },
-    }
-}
-
-/// Fold a discriminant initializer to a constant `i64`. Mirrors
-/// `int_eval::try_eval` but operates on the **AST** (enum lowering runs in
-/// the type-def phase, before expressions are lowered to HIR and with no
-/// function context). Returns `None` for anything non-constant or an
-/// arithmetic/shift overflow — the caller reports it.
-///
-/// **Width policy (deliberate):** the whole expression is evaluated in
-/// `i64`, then the caller (`enum_def`) validates the *final* value against
-/// the backing width via `HirType::admits_integer`. Intermediate sub-terms are **not**
-/// reduced to the backing width. This differs from `int_eval`'s runtime-
-/// wrap semantics but is sound here because the discriminant *is* the
-/// constant baked into the tag — there is no runtime re-evaluation of the
-/// expression that could diverge, so a narrow-backing enum whose sub-terms
-/// overflow the backing (but whose final value fits) is accepted with its
-/// i64-computed value by design.
-fn eval_const_int(expr: &Expression) -> Option<i128> {
-    match &expr.kind {
-        ExpressionKind::IntLiteral(v) => Some(*v),
-        ExpressionKind::Unary { op, operand } => {
-            let v = eval_const_int(operand)?;
-            match op {
-                UnaryOp::Negate => v.checked_neg(),
-                UnaryOp::BitNot => Some(!v),
-                UnaryOp::LogicalNot => None,
-            }
-        }
-        ExpressionKind::Binary { left, op, right } => {
-            let l = eval_const_int(left)?;
-            let r = eval_const_int(right)?;
-            apply_bin(op, l, r)
-        }
-        _ => None,
-    }
-}
-
-/// Constant-fold one binary op over two evaluated integers, with the same
-/// checked discipline as `int_eval` (overflow / div-by-zero / out-of-range
-/// shift → `None`). Non-integer ops (comparison, logical, range) → `None`.
-fn apply_bin(op: &BinaryOp, l: i128, r: i128) -> Option<i128> {
-    match op {
-        BinaryOp::Add => l.checked_add(r),
-        BinaryOp::Sub => l.checked_sub(r),
-        BinaryOp::Mul => l.checked_mul(r),
-        BinaryOp::Div if r != 0 => l.checked_div(r),
-        BinaryOp::Mod if r != 0 => l.checked_rem(r),
-        BinaryOp::BitAnd => Some(l & r),
-        BinaryOp::BitOr => Some(l | r),
-        BinaryOp::BitXor => Some(l ^ r),
-        BinaryOp::ShiftLeft => u32::try_from(r).ok().and_then(|s| l.checked_shl(s)),
-        BinaryOp::ShiftRight => u32::try_from(r).ok().and_then(|s| l.checked_shr(s)),
-        _ => None,
     }
 }
 
@@ -323,7 +268,7 @@ mod tests {
         let src = "enum Level as i32 { Lo = 5, Mid, Hi }\n";
         let hir = analyze_code(src).expect("seeded auto-increment enum compiles");
         let vs = variants(enum_def(&hir, "Level"));
-        let discs: Vec<(String, i64)> = vs
+        let discs: Vec<(String, i128)> = vs
             .iter()
             .map(|v| (v.name.clone(), v.discriminant))
             .collect();

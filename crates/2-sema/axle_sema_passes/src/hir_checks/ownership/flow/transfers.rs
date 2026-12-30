@@ -18,18 +18,21 @@
 //! scrutinee so every later read of it is refused.
 
 use axle_diagnostics::Span;
+use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{Binding, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, PlaceRef};
 use axle_hir::pattern::HirPattern;
 
 use super::diagnostics::{field_path_of, key_of, FieldPath};
+use super::gifts::{end_other_names, reject_second_gift, Gift, NewOwner};
 use super::state::{BindingKey, BindingState, State};
 use super::tracker::Tracker;
 use crate::error::SemanticError;
 
-/// `f(arg)` — for every argument the callee takes, transition the matching
-/// binding to `Consumed` (or emit a diagnostic if the argument is currently
-/// borrowed). Arguments the callee only reads keep their state.
+/// `f(arg)`, whose value is typed `result` — for every argument the callee
+/// takes, transition the matching binding to `Consumed` (or emit a diagnostic if
+/// the argument is currently borrowed). Arguments the callee only reads keep
+/// their state.
 ///
 /// The verdict is [`OwnershipFacts::consumes_arg`], which merges what the callee
 /// declares with what its body does; a second reading would drift.
@@ -38,6 +41,7 @@ use crate::error::SemanticError;
 pub(super) fn apply_call_consume(
     t: &mut Tracker<'_>,
     c: &HirCallExpr,
+    result: &HirType,
     span: Span,
     state: &mut State,
 ) {
@@ -53,9 +57,10 @@ pub(super) fn apply_call_consume(
             charged.transfer(
                 t,
                 source,
-                TransferSite {
+                Gift {
                     at: span,
                     value: arg.span,
+                    new_owner: NewOwner::from_release(t.facts.releases_arg(&c.target, i, result)),
                 },
                 state,
             );
@@ -84,9 +89,10 @@ pub(super) fn apply_alloc_consume(
             charged.transfer(
                 t,
                 source,
-                TransferSite {
+                Gift {
                     at: span,
                     value: arg.value.span,
+                    new_owner: NewOwner::from_release(arg.released_by_constructor()),
                 },
                 state,
             );
@@ -131,24 +137,13 @@ pub(super) fn apply_store_consume(
     apply_transfer(
         t,
         source,
-        TransferSite {
+        Gift {
             at: span,
             value: value.span,
+            new_owner: NewOwner::MayKeep,
         },
         state,
     );
-}
-
-/// The two source locations a transfer names.
-///
-/// `at` is the expression performing the transfer (call, allocation, store) and
-/// is what a transferred **binding** reports. `value` is the operand read from
-/// and is what a transferred **field** reports, so the diagnostic is about the
-/// value that went, not the allocation that received it.
-#[derive(Clone, Copy)]
-struct TransferSite {
-    at: Span,
-    value: Span,
 }
 
 /// Where a transferred value is taken from.
@@ -227,7 +222,7 @@ impl ChargedByThisSite {
         &mut self,
         t: &mut Tracker<'_>,
         source: TransferSource,
-        site: TransferSite,
+        site: Gift,
         state: &mut State,
     ) {
         let TransferSource::Binding(key) = source else {
@@ -247,19 +242,22 @@ impl ChargedByThisSite {
     }
 }
 
-/// Charge the transfer to the place it came from.
-fn apply_transfer(
-    t: &mut Tracker<'_>,
-    source: TransferSource,
-    site: TransferSite,
-    state: &mut State,
-) {
+/// Charge the transfer to the place it came from, then to the object's other
+/// names when its new owner releases it.
+fn apply_transfer(t: &mut Tracker<'_>, source: TransferSource, site: Gift, state: &mut State) {
     match source {
         TransferSource::Binding(key) => {
+            if reject_second_gift(t, key, site, state) {
+                return;
+            }
             consume_binding(t, key, site.at, state);
             charge_fields_named_by(key, site, state);
+            end_other_names(t, key, site, state);
         }
-        TransferSource::Field(path) => charge_field(path.place, site.value, state),
+        TransferSource::Field(path) => {
+            charge_field(path.place, site.value, state);
+            end_other_names(t, path.place, site, state);
+        }
         TransferSource::UnkeyedField(_) => {}
     }
 }
@@ -274,7 +272,7 @@ fn apply_transfer(
 /// The field is charged only when this site took the binding. One already
 /// consumed or dropped was reported at its read, and charging its field too would
 /// say one misuse twice.
-fn charge_fields_named_by(key: BindingKey, site: TransferSite, state: &mut State) {
+fn charge_fields_named_by(key: BindingKey, site: Gift, state: &mut State) {
     let taken_here = matches!(state.get(key), Some(BindingState::Consumed { at }) if at == site.at);
     if !taken_here {
         return;

@@ -37,11 +37,13 @@
 use std::collections::BTreeMap;
 
 use axle_hir_core::ids::FunctionId;
+use axle_hir_core::verdict::ResultAlias;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{DeclaredNativeResult, HirFunction, HirProgram};
 use axle_hir::query::CallResult;
 
+use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_ownership::decide::{ResultAliasTable, ReturnShape, ReturnSource};
 
@@ -71,8 +73,27 @@ pub(crate) fn run(program: &mut HirProgram) {
     let table = ResultAliasTable::solve(&shapes);
     for f in program.functions.iter_mut() {
         let verdict = table.get(&f.id);
+        note_unproven(f, verdict);
         f.set_result_alias(verdict);
     }
+}
+
+/// File that the callers of `f` may not take its result for their own.
+///
+/// Only for a body this build walks: a native's verdict was concluded, and
+/// filed, by the build that compiled it.
+fn note_unproven(f: &HirFunction, verdict: ResultAlias) {
+    if verdict != ResultAlias::AnyInput || !f.is_rewritable_body() {
+        return;
+    }
+    record(|| Decision {
+        pass: "result_alias",
+        function: Some(f.id),
+        node: None,
+        subject: Subject::InputFlow,
+        outcome: Outcome::Declined(Blocker::ResultMayNameAnInput),
+        detail: format!("what `{}` returns may be part of an argument", f.name),
+    });
 }
 
 /// What a native states to the solve, from the stdlib's export: a result that

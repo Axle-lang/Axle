@@ -26,6 +26,8 @@ mod jumps;
 #[cfg(test)]
 mod tests;
 
+use axle_hir_core::ty::HirType;
+
 use crate::expr::{HirExpr, HirExprKind};
 use crate::stmt::{HirBlock, HirElseRef, HirStmt, HirStmtKind};
 
@@ -59,12 +61,13 @@ impl HirBlock {
     }
 
     /// Whether the tail expression (`self.result`) leaves the function: as the
-    /// implicit return value when `tail` says so, or because it diverges.
+    /// implicit return value when `tail` says so, or because it diverges. A tail
+    /// typed `void` (`println("x")` ending an `i32` function) is no return value.
     fn tail_exits(&self, tail: TailExpression) -> bool {
         let Some(result) = self.result.as_deref() else {
             return false;
         };
-        let is_implicit_return = tail == TailExpression::Exits;
+        let is_implicit_return = tail == TailExpression::Exits && result.ty != HirType::Unit;
         is_implicit_return || result.diverges()
     }
 }
@@ -201,6 +204,16 @@ impl HirStmt {
 }
 
 impl HirExpr {
+    /// Whether this function tail has no value to return: it is typed `void` and
+    /// every path through it leaves the function, as a `match` whose arms all
+    /// `return` does. Such a tail is a statement, so nothing converts or returns it.
+    ///
+    /// Both halves count. A `void` tail that can fall through is a missing return,
+    /// which is a refusal and not a statement to run.
+    pub fn is_tail_without_value(&self) -> bool {
+        self.ty == HirType::Unit && self.diverges()
+    }
+
     /// `true` when evaluating `expr` never yields control back — every path through
     /// it exits the function.
     ///

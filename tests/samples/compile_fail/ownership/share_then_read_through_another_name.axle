@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0501
+// `share a` moves the object into a counted block, and `b` still names the one
+// it left.
+
+class Node {
+    pub v : i32[];
+
+    Node(n : i32) {
+        self.v = new i32[n];
+    }
+}
+
+fn main() : i32 {
+    let a = new Node(4);
+    let b = a;
+    let s = share a;
+    return b.v[1] + s.v[1];
+}

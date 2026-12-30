@@ -1,16 +1,17 @@
 //! Return-expression type compatibility.
 //!
-//! **E0001 return-expression type mismatch** — a `return expr;`
-//! whose expression type isn't assignable to the function's
+//! **E0001 return-expression type mismatch** — a `return expr;`, or the
+//! expression a body ends on, whose type isn't assignable to the function's
 //! declared return type. Uses the canonical
 //! `assignability::is_assignable_checked` so `User↔User`
 //! honours the class `base` chain.
 
 use axle_hir_core::ty::HirType;
 
+use axle_hir::expr::HirExpr;
 use axle_hir::pretty::pretty_type;
 use axle_hir::program::HirProgram;
-use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 
 use crate::assignability::{is_assignable_in_program, AssignContext};
@@ -24,7 +25,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             program,
             errors,
         }
-        .visit_block(&f.body);
+        .check_body(&f.body);
     });
 }
 
@@ -38,6 +39,47 @@ struct ReturnTypeChecker<'a> {
 }
 
 impl<'a> ReturnTypeChecker<'a> {
+    /// Check every `return` of `body`, and the expression it ends on.
+    fn check_body(&mut self, body: &HirBlock) {
+        self.visit_block(body);
+        if let Some(tail) = body.result.as_deref() {
+            self.check_tail(tail);
+        }
+    }
+
+    /// Hold the expression a body ends on to the declared type, as a `return` of it
+    /// would be. A `void` function discards it, and a `void` tail in any other is
+    /// the missing return `reachable_return` reports.
+    fn check_tail(&mut self, tail: &HirExpr) {
+        if *self.expected == HirType::Unit || tail.ty == HirType::Unit {
+            return;
+        }
+        self.check_value(tail);
+    }
+
+    /// Report `value` when it cannot be returned as the declared type. Between two
+    /// user types the class `base` chain decides, so a subclass instance is accepted
+    /// and an unrelated class is not.
+    fn check_value(&mut self, value: &HirExpr) {
+        let program = self.program;
+        let fits = self.is_coercion_box_for(&value.ty, self.expected)
+            || is_assignable_in_program(program, &value.ty, self.expected, AssignContext::Return);
+        if fits {
+            return;
+        }
+        let found = pretty_type(&program.types, &value.ty);
+        let expected = pretty_type(&program.types, self.expected);
+        // A float into an integer slot is the lossy conversion the surface `as`
+        // cast rejects: the same diagnostic keeps the two paths consistent.
+        self.errors
+            .push(match value.ty.is_float_into_integer(self.expected) {
+                true => {
+                    SemanticError::implicit_float_to_int_forbidden(&found, &expected, value.span)
+                }
+                false => SemanticError::return_expr_type_mismatch(&expected, &found, value.span),
+            });
+    }
+
     /// `true` when `found` is a primitive→trait coercion box (`HeapOwned<box>`
     /// or `User(box)`) whose recorded dispatch row matches the trait
     /// `expected` (`User(trait)`). Such a box is built by the return-site
@@ -73,25 +115,7 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
                 walk_hir_stmt(self, stmt);
                 return;
             }
-            // When both sides are user types, walk the class `base`
-            // chain so `return subclass_instance;` into a superclass
-            // slot is accepted but unrelated classes are rejected.
-            let program = self.program;
-            let ok = self.is_coercion_box_for(&e.ty, self.expected)
-                || is_assignable_in_program(program, &e.ty, self.expected, AssignContext::Return);
-            if !ok {
-                let found = pretty_type(&self.program.types, &e.ty);
-                let expected = pretty_type(&self.program.types, self.expected);
-                // `return <float>;` into an integer slot is the lossy conversion
-                // the surface `as` cast rejects: give it the dedicated diagnostic
-                // so the implicit and explicit paths stay consistent.
-                let err = if e.ty.is_float_into_integer(self.expected) {
-                    SemanticError::implicit_float_to_int_forbidden(&found, &expected, e.span)
-                } else {
-                    SemanticError::return_expr_type_mismatch(&expected, &found, e.span)
-                };
-                self.errors.push(err);
-            }
+            self.check_value(e);
         }
         walk_hir_stmt(self, stmt);
     }
@@ -103,9 +127,8 @@ mod tests {
     use axle_hir_core::ids::{HirNodeId, StringId, TypeId};
     use axle_hir_core::verdict::HirAllocStrategy;
 
-    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::expr::HirExprKind;
     use axle_hir::program::HirTypeDef;
-    use axle_hir::stmt::{HirBlock, HirStmt};
 
     use super::*;
     use crate::error::ErrorCode;
@@ -161,7 +184,7 @@ mod tests {
             program: &program,
             errors: &mut errors,
         }
-        .visit_block(body);
+        .check_body(body);
         errors
     }
 
@@ -178,6 +201,24 @@ mod tests {
         let errs = run(&HirType::I32, &body, &[]);
         assert_eq!(errs.len(), 1);
         assert_eq!(errs[0].code, ErrorCode::E0001);
+    }
+
+    /// The expression a body ends on is returned, so it is held to the same rule.
+    #[test]
+    fn test_tail_string_into_i32_reports_mismatch_and_void_function_discards_it() {
+        let text = HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::String,
+            HirExprKind::StringLiteral(StringId::new(0)),
+        );
+        let body = HirBlock::with_result(vec![], text, sp());
+
+        let errs = run(&HirType::I32, &body, &[]);
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code, ErrorCode::E0001);
+        assert!(run(&HirType::Unit, &body, &[]).is_empty());
+        assert!(run(&HirType::String, &body, &[]).is_empty());
     }
 
     /// The valid contrast: `return share new Report(...)` lowers to a

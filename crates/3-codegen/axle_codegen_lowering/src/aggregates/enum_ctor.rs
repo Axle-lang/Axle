@@ -74,11 +74,8 @@ fn build_enum_value<'ctx, 'hir>(
     // `const_exact` refuses a discriminant the backing width cannot hold; this
     // side decides the tag word, whereas the read path's `const_bits` only
     // reproduces a bit pattern.
-    cg.ir().store_at(
-        tag_ptr,
-        cg.ir()
-            .const_exact(tag_ty, i128::from(variant.discriminant))?,
-    )?;
+    cg.ir()
+        .store_at(tag_ptr, cg.ir().const_exact(tag_ty, variant.discriminant)?)?;
 
     if !payload.is_empty() {
         let storage_ptr =

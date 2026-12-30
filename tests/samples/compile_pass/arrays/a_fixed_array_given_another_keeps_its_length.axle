@@ -1,0 +1,61 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: read 2
+// EXPECTED_STDOUT: write 10
+// EXPECTED_STDOUT: chosen 4 8
+// EXPECTED_STDOUT: summed 16
+// EXPECTED_STDOUT: refill 8 7
+// A fixed array given another one keeps the length of its type: each access is checked
+// against it, in a read, in a store, in a loop and through a `mut` parameter.
+@inline(never)
+fn read(i : i32) : i32 {
+    let g = [1, 2];
+    var k = [5, 6];
+    k = g;
+    return k[i];
+}
+
+@inline(never)
+fn write(i : i32) : i32 {
+    let g = [1, 2];
+    var k = [5, 6];
+    k = g;
+    k[i] = 9;
+    return k[0] + k[1];
+}
+
+@inline(never)
+fn chosen(i : i32, first : bool) : i32 {
+    let g = [1, 2];
+    var k = [5, 6];
+    if (first) { k = g; }
+    return k[i] + k.length as i32;
+}
+
+@inline(never)
+fn summed(turns : i32) : i32 {
+    var k = [1, 1];
+    var t = 0;
+    for (i of 0..turns) {
+        k = [k[1], k[0] + k[1]];
+        for (j of 0..2) {
+            t = t + k[j];
+        }
+    }
+    return t;
+}
+
+@inline(never)
+fn refill(mut k : i32[2], i : i32) : i32 {
+    k = [7, 8];
+    return k[i];
+}
+
+fn main() : i32 {
+    println("read ${read(1)}");
+    println("write ${write(1)}");
+    println("chosen ${chosen(1, true)} ${chosen(1, false)}");
+    println("summed ${summed(3)}");
+    var k = [0, 0];
+    println("refill ${refill(mut k, 1)} ${k[0]}");
+    return 0;
+}

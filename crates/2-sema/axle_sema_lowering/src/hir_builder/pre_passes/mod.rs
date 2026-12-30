@@ -23,6 +23,8 @@
 //! - **Pass 2.7.** [`preregister_inheritance`] resolves every class's and exception's
 //!    `: Base, Trait` clause onto its reserved slot, so a body lowered before a
 //!    later class still sees what that class extends and declares.
+//! - **Pass 2.8.** [`define_enums`] writes every enum's definition, so a body lowered
+//!    before a later enum builds and matches its variants.
 //! - **Pass 3.** [`lower_declarations`] builds each `HirFunction` / `HirTypeDef`,
 //!    overwriting the placeholders from pass 1.
 //!
@@ -39,6 +41,7 @@ use super::tables;
 pub(crate) mod annotation_check;
 mod class_statics;
 pub(crate) mod declared_bindings;
+mod enum_definitions;
 mod field_layouts;
 mod folded_const;
 mod global_const_eval;
@@ -142,6 +145,13 @@ pub(crate) fn preregister_signatures(ctx: &mut LowerCtx, ast: &Program) {
 /// any body lowers. See [`inheritance_clause`].
 pub(crate) fn preregister_inheritance(ctx: &mut LowerCtx, ast: &Program) {
     let mut v = inheritance_clause::InheritanceClauseVisitor;
+    declaration_visitor::walk_declarations(ctx, ast, &mut v);
+}
+
+/// Pass 2.8 — write every enum's definition before any body lowers. See
+/// [`enum_definitions`].
+pub(crate) fn define_enums(ctx: &mut LowerCtx, ast: &Program) {
+    let mut v = enum_definitions::EnumDefinitionVisitor;
     declaration_visitor::walk_declarations(ctx, ast, &mut v);
 }
 

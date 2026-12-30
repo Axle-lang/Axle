@@ -887,19 +887,20 @@ fn prediscover_stdlib_classes(
                         .as_ref()
                         .map(ast_type_to_shallow_ref)
                         .unwrap_or(HirTypeRef::I32);
-                    let mut variants: Vec<(String, i64)> = Vec::with_capacity(e.variants.len());
+                    let mut variants: Vec<(String, i128)> = Vec::with_capacity(e.variants.len());
                     let mut next: i128 = 0;
                     for v in &e.variants {
                         let disc = match &v.discriminant {
-                            Some(expr) => eval_enum_discriminant(expr).unwrap_or(next),
+                            Some(expr) => expr.const_int().unwrap_or_else(|| {
+                                panic!(
+                                    "the discriminant of `{}::{}` is not an integer constant",
+                                    e.name, v.name
+                                )
+                            }),
                             None => next,
                         };
                         next = next_enum_discriminant(disc);
-                        // Folded at the literal's width to match sema; a
-                        // discriminant no `i64` can name fits no backing type
-                        // either — sema reports it, and `0` keeps the table's
-                        // shape rather than dropping a variant.
-                        variants.push((v.name.clone(), i64::try_from(disc).unwrap_or(0)));
+                        variants.push((v.name.clone(), disc));
                     }
                     enums.push(HirTypeExport {
                         name: e.name.clone(),
@@ -1416,44 +1417,6 @@ fn const_default(expr: &Expression) -> Option<ConstDefault> {
             ConstDefault::Float(v) => Some(ConstDefault::Float(-v)),
             ConstDefault::Bool(_) | ConstDefault::Text(_) => None,
         },
-        _ => None,
-    }
-}
-
-/// Const-fold an enum discriminant initializer at prediscovery
-/// time. Mirrors `axle_sema`'s enum-lowering `eval_const_int` (AST-level,
-/// no context) so a cross-module enum synthesised from this metadata
-/// carries the same tags as the owning module's sema lowering. Returns
-/// `None` for a non-constant initializer (the caller auto-increments).
-fn eval_enum_discriminant(expr: &Expression) -> Option<i128> {
-    use axle_ast::expression::{BinaryOp, ExpressionKind, UnaryOp};
-    match &expr.kind {
-        ExpressionKind::IntLiteral(v) => Some(*v),
-        ExpressionKind::Unary { op, operand } => {
-            let v = eval_enum_discriminant(operand)?;
-            match op {
-                UnaryOp::Negate => v.checked_neg(),
-                UnaryOp::BitNot => Some(!v),
-                UnaryOp::LogicalNot => None,
-            }
-        }
-        ExpressionKind::Binary { left, op, right } => {
-            let l = eval_enum_discriminant(left)?;
-            let r = eval_enum_discriminant(right)?;
-            match op {
-                BinaryOp::Add => l.checked_add(r),
-                BinaryOp::Sub => l.checked_sub(r),
-                BinaryOp::Mul => l.checked_mul(r),
-                BinaryOp::Div if r != 0 => l.checked_div(r),
-                BinaryOp::Mod if r != 0 => l.checked_rem(r),
-                BinaryOp::BitAnd => Some(l & r),
-                BinaryOp::BitOr => Some(l | r),
-                BinaryOp::BitXor => Some(l ^ r),
-                BinaryOp::ShiftLeft => u32::try_from(r).ok().and_then(|s| l.checked_shl(s)),
-                BinaryOp::ShiftRight => u32::try_from(r).ok().and_then(|s| l.checked_shr(s)),
-                _ => None,
-            }
-        }
         _ => None,
     }
 }

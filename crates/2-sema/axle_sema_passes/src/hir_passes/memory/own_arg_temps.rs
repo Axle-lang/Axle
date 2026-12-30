@@ -9,6 +9,7 @@
 //! vocabulary it widens) and after `ownership`.
 
 mod operands;
+mod unnamed;
 
 use std::mem;
 
@@ -17,11 +18,12 @@ use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, StorageOrigin};
+use axle_hir::expr::{HirExpr, HirExprKind, StorageOrigin};
 use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
 
+use axle_sema_facts::ownership::reclaim::ctor_alloc_args;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
@@ -47,6 +49,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         let Some(f) = program.functions.get_mut(index) else {
             continue;
         };
+        let function = f.id;
         let mut minter = LocalMinter::for_function(f);
         let mut body = mem::take(&mut f.body);
         let address_taken = addr_taken::collect(&body);
@@ -58,6 +61,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             program,
         };
         binder.rewrite_block(&mut body);
+        binder.note_unnamed(function, &body);
         if let Some(f) = program.functions.get_mut(index) {
             f.body = body;
             minter.commit_to(f);
@@ -121,24 +125,19 @@ impl Binder<'_> {
     /// its count, and nothing else names the caller's own end.
     fn root_args(expr: &mut HirExpr) -> Option<(&mut Vec<HirExpr>, ArgsOwner)> {
         match &mut expr.kind {
-            HirExprKind::Call(c) => {
-                let owner = match c.target {
-                    HirCallTarget::Method { .. } | HirCallTarget::TraitMethod { .. } => {
-                        ArgsOwner::Method
-                    }
-                    HirCallTarget::Function(_)
-                    | HirCallTarget::Builtin(_)
-                    | HirCallTarget::Constructor(_)
-                    | HirCallTarget::VectorBuiltin { .. }
-                    | HirCallTarget::Indirect(_)
-                    | HirCallTarget::Import(_) => ArgsOwner::Call,
-                };
-                Some((&mut c.args, owner))
-            }
+            HirExprKind::Call(c) => Some((&mut c.args, ArgsOwner::of_target(&c.target))),
             HirExprKind::StackAlloc(a)
             | HirExprKind::HeapAlloc(a)
             | HirExprKind::SharedAlloc(a) => Some((&mut a.args, ArgsOwner::Constructor)),
             _ => None,
+        }
+    }
+
+    /// [`Self::root_args`] of an expression the caller only reads.
+    fn args_of(expr: &HirExpr) -> Option<(&[HirExpr], ArgsOwner)> {
+        match &expr.kind {
+            HirExprKind::Call(c) => Some((&c.args, ArgsOwner::of_target(&c.target))),
+            _ => ctor_alloc_args(expr).map(|args| (args, ArgsOwner::Constructor)),
         }
     }
 
@@ -390,6 +389,18 @@ mod tests {
         assert!(
             held.is_inert_operand(),
             "the address of a name moves past nothing"
+        );
+        let element_of = |base: HirExpr| {
+            let element = HirExprKind::TupleAccess {
+                base: Box::new(base),
+                index: FieldIndex::new(0),
+            };
+            lent(node(element, HirType::I64))
+        };
+        let tuple = node(HirExprKind::Local(LocalId::new(0)), HirType::I64);
+        assert!(
+            !ArgsOwner::Call.owes_release_for(&element_of(tuple)),
+            "an element is owned by whoever owns its tuple"
         );
         let temporary = lent(a_call(Vec::new(), HirType::I64));
         assert!(ArgsOwner::Call.owes_release_for(&temporary));

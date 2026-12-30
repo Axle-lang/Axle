@@ -49,6 +49,7 @@ pub(crate) fn check(
     // the shifted type changes no answer and spares the count a conversion.
     match op {
         BitOp::And | BitOp::Or | BitOp::Xor => {
+            super::adopt_shifted_literal_width(&mut lhs, &mut rhs);
             super::adopt_unsigned_literal_type(&mut lhs, &mut rhs);
         }
         BitOp::Shl | BitOp::Shr | BitOp::Ushr => {

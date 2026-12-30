@@ -84,24 +84,30 @@ pub(crate) fn normalize_exit_code(code: Option<i32>) -> Option<i32> {
     code.map(|c| c & 0xFF)
 }
 
+/// The comment and blank lines a sample opens with: where every header is.
+fn header_lines(source: &str) -> impl Iterator<Item = &str> {
+    source
+        .lines()
+        .map(str::trim_start)
+        .take_while(|line| line.is_empty() || line.starts_with("//"))
+}
+
+/// What each `// <name>: <value>` header of a sample says, in order.
+fn header_values<'s>(source: &'s str, name: &'s str) -> impl Iterator<Item = &'s str> {
+    header_lines(source)
+        .filter_map(move |line| line.strip_prefix("//")?.trim_start().strip_prefix(name))
+        .filter_map(|rest| rest.strip_prefix(':'))
+        .map(str::trim)
+}
+
+/// Extract the `// EXPECTED_EXIT: <code>` header. `None` as well for a
+/// `// UNIX_ONLY` sample on Windows, which has nothing to run there.
 pub(crate) fn expected_exit_code(source: &str) -> Option<i32> {
-    let mut unix_only = false;
-    let mut exit_code: Option<i32> = None;
-    for line in source.lines() {
-        let trimmed = line.trim_start();
-        if trimmed == "// UNIX_ONLY" {
-            unix_only = true;
-        } else if let Some(rest) = trimmed.strip_prefix("// EXPECTED_EXIT:") {
-            exit_code = rest.trim().parse::<i32>().ok();
-        }
-        if !(trimmed.is_empty() || trimmed.starts_with("//")) {
-            break;
-        }
-    }
+    let unix_only = header_lines(source).any(|line| line == "// UNIX_ONLY");
     if unix_only && cfg!(windows) {
         return None;
     }
-    exit_code
+    header_values(source, "EXPECTED_EXIT").last()?.parse().ok()
 }
 
 /// Extract the optional `// EXPECTED_STDERR: <text>` header.
@@ -115,16 +121,20 @@ pub(crate) fn expected_exit_code(source: &str) -> Option<i32> {
 /// The text is matched as a substring of stderr, so a sample names the part
 /// that identifies its guard rather than the whole message.
 pub(crate) fn expected_stderr(source: &str) -> Option<String> {
-    for line in source.lines() {
-        let trimmed = line.trim_start();
-        if let Some(rest) = trimmed.strip_prefix("// EXPECTED_STDERR:") {
-            return Some(rest.trim().to_string());
-        }
-        if !(trimmed.is_empty() || trimmed.starts_with("//")) {
-            break;
-        }
-    }
-    None
+    header_values(source, "EXPECTED_STDERR")
+        .next()
+        .map(str::to_string)
+}
+
+/// Extract the `// EXPECTED_STDOUT: <line>` headers, one per line the program
+/// prints, in order. Empty for a sample that declares no output.
+///
+/// A sample that prints what it computes and returns 0 proves nothing by its exit
+/// code: the lines are the assertion.
+pub(crate) fn expected_stdout(source: &str) -> Vec<String> {
+    header_values(source, "EXPECTED_STDOUT")
+        .map(str::to_string)
+        .collect()
 }
 
 /// Extract the optional `// EXPECT_ERROR: <CODE>` header from an
@@ -140,16 +150,9 @@ pub(crate) fn expected_stderr(source: &str) -> Option<String> {
 /// parse error) breaks the build instead of silently passing the
 /// `is_err()` check.
 pub(crate) fn expected_error_code(source: &str) -> Option<String> {
-    for line in source.lines() {
-        let trimmed = line.trim_start();
-        if let Some(rest) = trimmed.strip_prefix("// EXPECT_ERROR:") {
-            return Some(rest.trim().to_string());
-        }
-        if !(trimmed.is_empty() || trimmed.starts_with("//")) {
-            break;
-        }
-    }
-    None
+    header_values(source, "EXPECT_ERROR")
+        .next()
+        .map(str::to_string)
 }
 
 /// Compile `source` to a fresh executable in a per-sample temp dir and

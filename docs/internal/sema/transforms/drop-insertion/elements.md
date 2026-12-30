@@ -25,8 +25,8 @@ per slot, on that slot's address (`walk/inline_elements.rs`).
 A slot of a local **`T[][]`** holds a buffer, and owes the same release once the
 binding is proven the one route to it (`ArrayElementCleanup::FreeBuffer`, under
 `ElementOwnership::buffers`): the teardown frees each non-null inner buffer, and an
-overwriting store frees the one it displaces. A fresh `new U[n]` is the unique owner
-a slot takes; the inner buffer's own slots are judged with no evidence, so a
+overwriting store frees the one it displaces. A fresh `new U[n]` or an array literal
+is the unique owner a slot takes; the inner buffer's own slots are judged with no evidence, so a
 `Shared<V>[][]` keeps no walk. A class field or an enum payload never grants the
 evidence: a `drop()` may free its rows by hand.
 

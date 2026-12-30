@@ -166,6 +166,48 @@ fn test_loop_hoist_continue_before_the_access_keeps_the_guard() {
     assert_eq!(h.guards, vec![CHECKED]);
 }
 
+/// The hoist state of a loop that runs `before`, reads `a[i]`, then runs `after`.
+fn hoist_of_a_loop_around(before: &str, after: &str) -> Hoist {
+    let source = format!(
+        "fn f(a : i32[], n : i32) : i32 {{ var total : i32 = 0; \
+         for (i of 0..n) {{ {before} total = total + a[i]; {after} }} return total; }}"
+    );
+    hoist(&source, "f")
+}
+
+/// An exit counts wherever it is written: in an arm of a `match`, and in one whose value
+/// something reads.
+#[test]
+fn test_loop_hoist_an_exit_in_a_match_arm_keeps_the_guard() {
+    let around = [
+        ("match i { 4 => { return total; }, _ => { }, }", ""),
+        ("match i { 4 => { break; }, _ => { }, }", ""),
+        ("match i { 4 => { continue; }, _ => { }, }", ""),
+        ("", "match i { 3 => { return total; }, _ => { }, }"),
+        ("let k = match i { 4 => { return total; }, _ => 1, };", ""),
+        ("let k = match i { 4 => { break; }, _ => 1, };", ""),
+        (
+            "total = total + match i { 4 => { return total; }, _ => 1, };",
+            "",
+        ),
+    ];
+    for (before, after) in around {
+        let h = hoist_of_a_loop_around(before, after);
+        assert!(h.prechecks.is_empty(), "{before} {after}");
+        assert_eq!(h.guards, vec![CHECKED], "{before} {after}");
+    }
+}
+
+/// The twin: arms that all go on to the rest of the iteration leave the loop its hoist.
+#[test]
+fn test_loop_hoist_a_match_no_arm_leaves_elides_the_guard() {
+    let choice = "match i { 4 => { total = total + 2; }, _ => { }, }";
+    for (before, after) in [(choice, ""), ("", choice)] {
+        let h = hoist_of_a_loop_around(before, after);
+        assert_eq!(h.prechecks.len(), 1, "{before} {after}");
+    }
+}
+
 /// A `return` on the top level of the body ends the loop after its first
 /// iteration, so the loop does not run the iterations its header promises.
 #[test]

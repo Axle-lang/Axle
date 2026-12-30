@@ -11,7 +11,13 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{ArraySize, HirType};
-use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, HandedRelease};
+use axle_hir_core::verdict::{
+    ArrayElementCleanup, ElementOwnership, HandedRelease, SlotDropKind, ValueRelease,
+};
+
+use axle_hir::program::HirFunction;
+
+use super::proofs::ResultOwner;
 
 /// The type tables [`release_of`] reads, borrowed.
 #[derive(Clone, Copy)]
@@ -60,6 +66,25 @@ pub(crate) fn release_of(ty: &HirType, shapes: ReleaseShapes<'_>) -> Option<Hand
         }
         other => trait_release(other, shapes),
     }
+}
+
+/// The release owed to a `value` that `callee` returned and nobody consumed;
+/// `None` when it may still be somebody else's, or needs no release.
+///
+/// An array answers through the callee's own stamp, which carries the proof
+/// about its slots beside the one about its buffer. Every other type is read
+/// against `owner`.
+pub(crate) fn release_of_result(
+    value: &HirType,
+    owner: ResultOwner,
+    callee: Option<&HirFunction>,
+    handles: &HashSet<TypeId>,
+) -> Option<ValueRelease> {
+    let returned_array = callee.and_then(HirFunction::returned_array_release);
+    returned_array.or_else(|| match owner {
+        ResultOwner::Consumer => SlotDropKind::of_value(value, handles).map(ValueRelease::Slot),
+        ResultOwner::Unproven => None,
+    })
 }
 
 /// The release of a value typed by a trait, applied (`TraitObject`) or bare

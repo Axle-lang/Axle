@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0001
+// `2 << 127` shifts its only bit out, so the variant has no value to be: folding
+// it to 0 would give `A` the tag of a variant numbered from 0.
+enum Flag as i64 {
+    A = 2 << 127,
+    B,
+}
+
+fn main() : i32 {
+    return 0;
+}

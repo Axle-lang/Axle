@@ -111,6 +111,10 @@ fn test_widen_narrow_portable_types_round_trip_to_input_llvm_type() {
         HirType::HeapWeak(Box::new(HirType::I32)),
         HirType::Borrow(Box::new(HirType::I32)),
         HirType::ArenaRef(Box::new(HirType::I32), ArenaId::new(0)),
+        HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Dynamic,
+        },
         // Boxed composites: the widen side allocates the result box,
         // the narrow side loads + frees it — the round-trip must still
         // reproduce the composite LLVM type exactly.
@@ -345,6 +349,13 @@ fn test_abi64_encoding_of_classifies_each_portable_type() {
         (HirType::Ptr(None), Abi64Encoding::Pointer),
         (
             HirType::HeapOwned(Box::new(HirType::I32)),
+            Abi64Encoding::Pointer,
+        ),
+        (
+            HirType::Array {
+                elem: Box::new(HirType::I32),
+                size: ArraySize::Dynamic,
+            },
             Abi64Encoding::Pointer,
         ),
         (

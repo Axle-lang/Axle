@@ -24,10 +24,9 @@
 //! codegen lowers the arms (each emitting its own `ret i32`) and then routes
 //! the tail's `Unit` into the function's `ret`, which is `ret i8` against an
 //! `i32` signature: a module LLVM refuses. Stamped `false`, the tail is
-//! lowered as the statement it is, and the arms' returns are the only exits —
-//! or, for a tail that yields nothing *and* does not diverge, the fall-through
-//! reaches `emit_default_return` and its `unreachable`, which is the honest
-//! answer for a function that runs off the end without a value.
+//! lowered as the statement it is, and the arms' returns are the only exits. A
+//! `void` tail that can fall through never reaches this pass: it is a missing
+//! return (E0009).
 //!
 //! Codegen's `lower_body` reads the field instead of re-deriving the
 //! shape — "sema decides, codegen reads" (CONV-001).
@@ -42,22 +41,7 @@
 
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::HirExpr;
 use axle_hir::program::HirProgram;
-
-/// `true` when this tail hands nothing back — its type is `Unit` **and** every
-/// path through it exits the function.
-///
-/// Both halves. A `Unit` type alone is not enough: a `match` with one arm that
-/// returns and one that yields a value is typed `Unit` too, and it does have a
-/// value on the second arm. Reading only the type would make that one a
-/// statement and drop the value — trading a build that stops for a program that
-/// runs off the end of a function, which is the wrong direction to be wrong in.
-/// Divergence alone is not enough either: a tail that both diverges and is
-/// typed by a value arm has a value to route.
-fn yields_nothing(tail: &HirExpr) -> bool {
-    matches!(tail.ty, HirType::Unit) && tail.diverges()
-}
 
 /// Stamp `tail_expr_returns` on every function in `program`.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -66,7 +50,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             .body
             .result
             .as_ref()
-            .is_some_and(|tail| !yields_nothing(tail))
+            .is_some_and(|tail| !tail.is_tail_without_value())
             && !matches!(f.return_type, HirType::Unit)
             && !matches!(f.effective_return_type, HirType::Unit);
         f.set_tail_expr_returns(returns);

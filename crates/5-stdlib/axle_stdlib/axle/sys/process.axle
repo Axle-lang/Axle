@@ -25,13 +25,10 @@
  * `use std::sys::process::…;`.
  */
 
+use std::ffi::args::{argAtInto, argCount, ARG_BYTES, ARG_DOES_NOT_FIT};
+use std::ffi::env::{envGet, envIsSet, ENV_DOES_NOT_FIT, ENV_VALUE_BYTES, ENV_VALUE_MAX_BYTES};
 use std::ffi::libc::libcAbort;
-use std::ffi::args::{argAtInto, argCount};
-use std::ffi::env::{envGet, envIsSet};
-use std::ffi::path::{getCwd, setCwd};
-use std::ffi::args::ARG_BYTES;
-use std::ffi::path::{CWD_MOVED, PATH_BYTES};
-use std::ffi::env::{ENV_DOES_NOT_FIT, ENV_VALUE_BYTES, ENV_VALUE_MAX_BYTES};
+use std::ffi::path::{getCwd, setCwd, CWD_MOVED, PATH_BYTES};
 use std::text::{addrAsPtr, bufferAddr, bytesToString};
 
 // ─── Working directory ─────────────────────────────────────
@@ -82,17 +79,37 @@ fn argc() : i32 {
 }
 
 /**
- * The argument at `index`, or `""` when there is none or it outruns the
- * scratch buffer. Private: `argAt` is the checked form and is what
- * source calls, so the sentinel never reaches a caller who did not ask
- * for it.
+ * The argument at `index`, or `""` when there is none. Private: `argAt` is the
+ * checked form and is what source calls, so the sentinel never reaches a caller
+ * who did not ask for it.
  * @param index  position in argv; `0` is the program name
  */
 fn __argAt(index : i32) : string {
     let buf : i8[] = new i8[ARG_BYTES];
     let n : i64 = argAtInto(index, addrAsPtr(bufferAddr(buf)), ARG_BYTES);
+    if (n == ARG_DOES_NOT_FIT) { return __longArgAt(index); }
     if (n <= 0) { return ""; }
     return bytesToString(buf, n);
+}
+
+/**
+ * An argument the first buffer does not hold: the buffer doubles until it fits. A
+ * cut argument would match a flag it is not, and an empty one would hide a flag
+ * that is there.
+ *
+ * A cold function of its own, so that a caller of `argAt` does not carry the loop.
+ * @param index  position in argv; `0` is the program name
+ */
+@heat(cold)
+fn __longArgAt(index : i32) : string {
+    var size : i64 = ARG_BYTES * 2;
+    while (true) {
+        let buf : i8[] = new i8[size];
+        let n : i64 = argAtInto(index, addrAsPtr(bufferAddr(buf)), size);
+        if (n > 0) { return bytesToString(buf, n); }
+        if (n != ARG_DOES_NOT_FIT) { return ""; }
+        size = size * 2;
+    }
 }
 
 /**

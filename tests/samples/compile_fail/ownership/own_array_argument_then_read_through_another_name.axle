@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0501
+// An array has names like an object does.
+
+fn eat(own xs : i32[]) : i32 {
+    return xs[1];
+}
+
+fn main() : i32 {
+    let xs = new i32[4];
+    let ys = xs;
+    eat(own xs);
+    return ys[1];
+}

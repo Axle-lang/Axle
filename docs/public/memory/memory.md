@@ -363,9 +363,11 @@ contract is what lets escape analysis work:
 - **`mut`** allows in-place mutation but does not transfer
   ownership — same non-retention guarantee as a borrow.
 - **`own`** consumes the value; using it after the call is a
-  compile-time error. Moving a value *into a field* also requires
-  `own` — storing a user object or enum value into a field needs
-  ownership, so a borrowed parameter cannot be stored (**E0513**). A
+  compile-time error. So is using another name of the same object
+  (`let b = a; eat(own a); b.v`) when the call releases it. Moving a
+  value *into a field* also requires `own` — storing a user object or
+  enum value into a field needs ownership, so a borrowed parameter
+  cannot be stored (**E0513**). A
   `Shared<T>` handle is the exception: storing or returning one takes a
   counted reference of its own, so a borrowed `Shared<T>` parameter may
   be stored into a field or returned.

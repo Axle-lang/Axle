@@ -105,6 +105,87 @@ fn main() : i32 { return 0; }
     }
 }
 
+/// Every value a name holds in place is lent, from whatever place the caller names: a
+/// binding, a field, a slot, a row, an element of a tuple.
+#[test]
+fn test_param_passing_mut_tuple_and_fixed_array_are_lent_from_any_place() {
+    let program = analyze_code_uninlined(
+        "\
+struct Row { xs : i32[3]; pair : (i32, i32); }
+fn set(mut a : i32[3]) : void { a[0] = 9; }
+fn both(mut p : (i32, i32)) : void { p = (9, 9); }
+fn relay(mut a : i32[3]) : void { set(mut a); }
+fn main() : i32 {
+    var row = Row { xs: [1, 2, 3], pair: (1, 1) };
+    var rows = [[1, 2, 3], [4, 5, 6]];
+    var mixed = ([1, 2, 3], 4);
+    set(mut row.xs);
+    set(mut rows[1]);
+    set(mut mixed.0);
+    both(mut row.pair);
+    return 0;
+}
+",
+    );
+    for function in ["set", "both", "relay"] {
+        assert_eq!(passing_of(&program, function), [ParamPassing::ByAddress]);
+    }
+
+    let lent = [("main", "set", 3), ("main", "both", 1), ("relay", "set", 1)];
+    for (caller, callee, calls) in lent {
+        let found = arguments_of_calls(&program, caller, callee);
+        assert_eq!(found.len(), calls, "`{callee}` in `{caller}`");
+        for argument in found.iter().flatten() {
+            assert!(
+                matches!(argument.kind, HirExprKind::AddrOf(_)),
+                "`{caller}` hands `{callee}` a place: {argument:?}"
+            );
+        }
+    }
+}
+
+/// A `T[N]` crosses as a pointer whatever the convention, so a constructor and an
+/// `extern "C"` function write the caller's array where a tuple would be a copy.
+#[test]
+fn test_param_passing_a_constructor_takes_the_callers_fixed_array() {
+    let program = analyze_code_uninlined(
+        "\
+class Holder {
+    pub n : i32;
+    Holder(mut a : i32[3]) { a[0] = 9; self.n = a[1]; }
+}
+fn main() : i32 {
+    var a = [1, 2, 3];
+    let h = new Holder(mut a);
+    return h.n + a[0];
+}
+",
+    );
+    let constructor = program
+        .iter_user_functions()
+        .find(|f| f.name == "Holder::__ctor")
+        .expect("the constructor is registered");
+    assert_eq!(constructor.params[1].passing, ParamPassing::ByAddress);
+}
+
+/// Each of these would write a copy, with nothing said.
+#[test]
+fn test_param_passing_a_mut_value_with_no_caller_storage_is_refused() {
+    let refused = [
+        "class H { pub n : i32; H(mut p : (i32, i32)) { p = (9, 9); self.n = 1; } }
+fn main() : i32 { var p = (1, 1); let h = new H(mut p); return h.n; }",
+        "fn task(mut p : (i32, i32)) : i32 { p = (9, 9); return 1; }
+fn main() : i32 { var p = (1, 1); let t = spawn task(mut p); return await t; }",
+        "fn task(mut a : i32[3]) : i32 { a[0] = 9; return 1; }
+fn main() : i32 { var a = [1, 2, 3]; let t = spawn task(mut a); return await t; }",
+    ];
+    for source in refused {
+        let errors = analyze_code(source).expect_err("the write would be lost");
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].code, ErrorCode::E0793, "{source}");
+    }
+}
+
 /// A constructor and a spawned task have no caller storage to hand a `mut`
 /// struct parameter: each is refused, because writing a copy would leave the
 /// caller's value as it was.

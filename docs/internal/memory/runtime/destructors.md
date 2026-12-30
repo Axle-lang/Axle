@@ -79,5 +79,5 @@ Sema chooses the statement; the page named in the last column explains the choic
 - [`abi-attributes.md`](abi-attributes.md): the parameter attributes sema stamps on each pointer argument.
 - [`../tiers/arena.md`](../tiers/arena.md): the finalizer list and the rewind.
 - [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md): the destructor invoked at strong count zero.
-- [`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md): the dispatch chain and the `finally` lowering.
+- [`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md): the catch dispatch and the `finally` lowering.
 - [`../../codegen/lowering/scope-exit.md`](../../codegen/lowering/scope-exit.md): the codegen side of the clean exit.

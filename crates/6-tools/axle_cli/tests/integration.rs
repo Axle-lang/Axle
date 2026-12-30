@@ -187,6 +187,9 @@ mod cold_annotation_ir;
 #[path = "integration/extern_export_convention_ir.rs"]
 mod extern_export_convention_ir;
 
+#[path = "integration/collection_growth_alloc.rs"]
+mod collection_growth_alloc;
+
 #[path = "integration/collection_growth_ir.rs"]
 mod collection_growth_ir;
 
@@ -329,6 +332,9 @@ mod thread_local_shared_rc;
 
 #[path = "integration/fast_float_reduction.rs"]
 mod fast_float_reduction;
+
+#[path = "integration/float_mode_inline_ir.rs"]
+mod float_mode_inline_ir;
 
 #[path = "integration/bounds_redundancy_ir.rs"]
 mod bounds_redundancy_ir;
@@ -479,6 +485,9 @@ mod catch_exit_release_ir;
 #[path = "integration/struct_alloc_size_ir.rs"]
 mod struct_alloc_size_ir;
 
+#[path = "integration/spawn_boxed_result_poll_ir.rs"]
+mod spawn_boxed_result_poll_ir;
+
 #[path = "integration/trait_dispatch_poll_ir.rs"]
 mod trait_dispatch_poll_ir;
 
@@ -506,6 +515,9 @@ mod upsert_idiom_ir;
 
 #[path = "integration/native_malloc_import_keeps_allocator_attrs_ir.rs"]
 mod native_malloc_import_keeps_allocator_attrs_ir;
+
+#[path = "integration/unzeroed_alloc_copy_ir.rs"]
+mod unzeroed_alloc_copy_ir;
 
 #[path = "integration/unzeroed_alloc_while_fill_ir.rs"]
 mod unzeroed_alloc_while_fill_ir;

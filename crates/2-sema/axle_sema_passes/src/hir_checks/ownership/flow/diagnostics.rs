@@ -46,6 +46,8 @@ pub(super) fn check_readable(t: &mut Tracker<'_>, key: BindingKey, span: Span, s
                 SemanticError::payload_moved_out(&name, span)
             } else if released_view {
                 SemanticError::element_view_released(&name, span)
+            } else if let Some(&given) = t.ended_by_gift_of.get(&(key, at)) {
+                SemanticError::use_after_gift_of(&name, &t.name_of(given), span)
             } else if t.store_sites.contains(&at) {
                 SemanticError::use_after_store(&name, span)
             } else {

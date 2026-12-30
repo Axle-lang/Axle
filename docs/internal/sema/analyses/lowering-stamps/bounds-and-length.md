@@ -70,6 +70,7 @@ first buffer's count.
 
 | The declaring local is… | Stamp | Why |
 |---|---|---|
+| a `T[N]`, whatever is written to it | `Const(n)` | the length is the type's: it is only ever given another array of `n`, and it has no header |
 | single-assignment | `Const(n)` | the count is this buffer's length, and it **wins over `Header`**: both describe the same buffer, and a compile-time length lets LLVM's SCEV drop the guard where a loaded one cannot |
 | re-bound anywhere in the body | `Header` | the count belongs to the *first* buffer; only the header load tells the truth about the one the local holds |
 
@@ -414,8 +415,8 @@ against the body's writes and answers per local:
 
 | `BufferCount` | When | What a reader does with it |
 |---|---|---|
-| `Trusted(n)` | the body never re-binds the local | uses `n` as the buffer's length |
-| `Rebound` | the body re-binds it | treats the length as unknown at compile time |
+| `Trusted(n)` | the body never re-binds the local, or the local is a `T[N]` | uses `n` as the buffer's length |
+| `Rebound` | the body re-binds it to a buffer that may have another length | treats the length as unknown at compile time |
 | no answer | no declaration gave the local a count | keeps what it had |
 
 The readers:

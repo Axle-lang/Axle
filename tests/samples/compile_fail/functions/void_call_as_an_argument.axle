@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0001
+// A `void` call gives nothing, so it cannot be an argument.
+fn touch() : void { }
+
+fn takes(x : i32) : i32 { return x; }
+
+fn main() : i32 {
+    return takes(touch());
+}

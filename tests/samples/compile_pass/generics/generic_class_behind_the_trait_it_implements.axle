@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 7
+// EXPECTED_STDOUT: 9
+// A generic class that implements a trait is one of the bodies a call through the
+// trait can run, once per instance. The class as declared is none of them: no value
+// has its type, whether or not the program makes an instance.
+trait Emitter { fn post(mut self, x : i32) : i32; }
+trait Handler { fn handle(mut self, x : i32, mut e : Emitter) : i32; }
+
+class Bus<H : Handler> : Emitter {
+    handler : H;
+    Bus(own handler : H) { self.handler = handler; }
+    pub fn post(mut self, x : i32) : i32 { return self.handler.handle(x, mut self); }
+}
+
+class Countdown : Handler {
+    Countdown() {}
+    pub fn handle(mut self, x : i32, mut e : Emitter) : i32 {
+        return x > 0 ? e.post(x - 1) : 7;
+    }
+}
+
+trait Named { fn name(self) : i32; }
+trait Resource { fn get(self) : i32; }
+
+class NeverMade<S : Named> : Resource {
+    source : S;
+    NeverMade(own source : S) { self.source = source; }
+    pub fn get(self) : i32 { return self.source.name(); }
+}
+
+class Plain : Resource {
+    Plain() {}
+    pub fn get(self) : i32 { return 9; }
+}
+
+fn read(resource : Resource) : i32 { return resource.get(); }
+
+fn main() : i32 {
+    var bus : Bus<Countdown> = new Bus<Countdown>(new Countdown());
+    println("${bus.post(3)}");
+    println("${read(new Plain())}");
+    return 0;
+}

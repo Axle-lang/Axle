@@ -273,13 +273,8 @@ fn render_scoped_path(expr: &AstExpression) -> Option<String> {
 /// Whether `ns_id` is an enum that has **no** variant named `name`. `false` for
 /// a namespace that is not an enum (a genuine associated constant).
 ///
-/// The variant list is a *contents* question, so it is asked of
-/// [`axle_hir::program::HirProgram::resolved_def`]: a declaration lowered before the
-/// enum it names — `Button::Right` in a method body above `enum Button` —
-/// still holds pass 1's reservation, whose variant list is empty. Reading it
-/// directly would report every variant of a forward-declared enum missing.
-/// `false` routes the caller to the bare-tag `ScopedPath`, which the enum's
-/// own lowering later completes.
+/// Every enum is defined before a body lowers (`pre_passes::define_enums`), so the
+/// variant list is complete whatever order the declarations come in.
 fn is_enum_without_variant(ctx: &LowerCtx, ns_id: TypeId, name: &str) -> bool {
     matches!(
         ctx.program.resolved_def(ns_id),
@@ -295,9 +290,7 @@ fn payload_enum_variant(
     ctx: &LowerCtx,
     ns_id: TypeId,
     name: &str,
-) -> Option<(VariantIndex, i64, usize, String)> {
-    // A *contents* question — see `is_enum_without_variant` for why a
-    // reservation must not answer it.
+) -> Option<(VariantIndex, i128, usize, String)> {
     ctx.program.resolved_def(ns_id).and_then(|def| match def {
         HirTypeDef::Enum {
             name: enum_name,
@@ -363,7 +356,7 @@ mod tests {
     /// table and the naming map; return its `TypeId`.
     fn declare_color_enum(ctx: &mut LowerCtx) -> axle_hir_core::ids::TypeId {
         use axle_hir::program::{HirEnumVariant, HirTypeDef};
-        let variant = |name: &str, disc: i64| HirEnumVariant {
+        let variant = |name: &str, disc: i128| HirEnumVariant {
             name: name.into(),
             fields: vec![],
             discriminant: disc,

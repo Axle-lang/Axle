@@ -16,9 +16,11 @@ use axle_common::abi::llvm_md;
 use axle_hir_core::verdict::HirTripCount;
 
 use axle_codegen_llvm_kernel::annotate::MdBuilder;
-use axle_codegen_llvm_kernel::ir::Instruction;
+use axle_codegen_llvm_kernel::ir::{Instruction, Pointer};
+use axle_codegen_llvm_kernel::regions::{NullGuard, NullGuardLabels};
 
 use crate::error::CodegenError;
+use crate::ProgramCodegen;
 
 /// Back-edge weight for a loop whose iteration count sema could not bound: a
 /// **heuristic, not a claim**, that a hot back-edge is the better guess for an
@@ -137,6 +139,18 @@ pub(crate) fn attach_flipped<'ctx>(
 ) -> Result<(), CodegenError> {
     let (taken, not_taken) = profile.weights();
     stamp(md, branch_inst, not_taken, taken)
+}
+
+/// Open the region that runs when `ptr` is not null, its skipped edge weighed
+/// cold: the null of a handle or of a `?.` receiver is the rare case.
+pub(crate) fn open_rarely_null<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    ptr: Pointer<'ctx>,
+    labels: NullGuardLabels<'_>,
+) -> Result<NullGuard<'ctx>, CodegenError> {
+    let guard = NullGuard::open(&cg.ir(), ptr, labels)?;
+    attach_flipped(cg.md(), guard.branch(), BranchProfile::NullCheck)?;
+    Ok(guard)
 }
 
 fn stamp<'ctx>(

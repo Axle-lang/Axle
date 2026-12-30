@@ -17,20 +17,26 @@
 //! returns an alias (`return h.n;`) hands the collector an object its real
 //! owner still releases. Anything not proven stamps `None` — a cancelled join
 //! leaks its collected values, never releases one twice.
+//!
+//! An owned array is released as a buffer: its slots are walked only when they
+//! hold counts, since nothing here proves who owns the objects in them.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::TypeId;
-use axle_hir_core::verdict::{SlotDropKind, SlotOwnership};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::verdict::{SlotDropKind, SlotOwnership, ValueRelease};
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind, HirJoinCreate};
 use axle_hir::program::HirProgram;
+use axle_hir::query::indices::TypeIndices;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
 /// Stamp `elem_drop` on every `JoinCreate` in every function body.
 pub(crate) fn run(program: &mut HirProgram) {
+    let destructors = TypeIndices::compute(program).destructors;
     let mut stamper = JoinReleaseStamper {
         handle_classes: &program.stdlib_handle_classes,
+        destructors: &destructors,
     };
     for function in program.functions.iter_mut() {
         stamper.visit_block(&mut function.body);
@@ -43,15 +49,31 @@ struct JoinReleaseStamper<'a> {
     /// The program's stdlib handle classes, whose values the classification
     /// must not hand to an object release.
     handle_classes: &'a HashSet<TypeId>,
+    /// The classes a last count runs a destructor for.
+    destructors: &'a HashMap<TypeId, FunctionId>,
+}
+
+impl JoinReleaseStamper<'_> {
+    /// The release of one value `join` collected. The children are proven to hand
+    /// an array over, and nothing is known of what its slots hold.
+    fn release_of_element(&self, join: &HirJoinCreate) -> Option<ValueRelease> {
+        match join.collected {
+            SlotOwnership::Borrowed => None,
+            SlotOwnership::Owned => SlotDropKind::of_value(&join.elem_result, self.handle_classes)
+                .map(ValueRelease::Slot)
+                .or_else(|| {
+                    ValueRelease::of_array_with_unproven_slots(&join.elem_result, |class| {
+                        self.destructors.contains_key(&class)
+                    })
+                }),
+        }
+    }
 }
 
 impl HirVisitMut for JoinReleaseStamper<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         if let HirExprKind::JoinCreate(join) = &mut expr.kind {
-            let owned = matches!(join.collected, SlotOwnership::Owned);
-            let release =
-                SlotDropKind::of_value(&join.elem_result, self.handle_classes).filter(|_| owned);
-            join.set_elem_drop(release);
+            join.set_elem_drop(self.release_of_element(join));
         }
         walk_hir_expr_mut(self, expr);
     }
@@ -61,7 +83,8 @@ impl HirVisitMut for JoinReleaseStamper<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::HirNodeId;
-    use axle_hir_core::ty::HirType;
+    use axle_hir_core::ty::{ArraySize, HirType};
+    use axle_hir_core::verdict::{ArrayElementCleanup, UnconsumedArray};
 
     use axle_hir::expr::HirJoinCreate;
     use axle_hir::program::HirFunction;
@@ -97,14 +120,14 @@ mod tests {
         program
     }
 
-    fn stamped(program: &HirProgram) -> Option<SlotDropKind> {
+    fn stamped(program: &HirProgram) -> Option<ValueRelease> {
         let HirStmtKind::Expression(expr) = &program.functions[0].body.stmts[0].kind else {
             panic!("the body is the one join statement");
         };
         let HirExprKind::JoinCreate(join) = &expr.kind else {
             panic!("the statement is the join");
         };
-        join.elem_drop
+        join.elem_drop.clone()
     }
 
     #[test]
@@ -113,7 +136,33 @@ mod tests {
         let owned = HirType::HeapOwned(Box::new(HirType::User(class)));
         let mut program = join_returning(owned, SlotOwnership::Owned);
         run(&mut program);
-        assert_eq!(stamped(&program), Some(SlotDropKind::Owned(Some(class))));
+        let object = SlotDropKind::Owned(Some(class));
+        assert_eq!(stamped(&program), Some(ValueRelease::Slot(object)));
+    }
+
+    /// A collected array is released with its buffer; its strings, which no
+    /// proof about the children covers, are left alone.
+    #[test]
+    fn test_join_release_array_element_is_released_through_its_walk() {
+        let names = HirType::Array {
+            elem: Box::new(HirType::String),
+            size: ArraySize::Dynamic,
+        };
+        let cases = [
+            (
+                SlotOwnership::Owned,
+                Some(ValueRelease::Array(Box::new(UnconsumedArray {
+                    array: names.clone(),
+                    element_cleanup: ArrayElementCleanup::None,
+                }))),
+            ),
+            (SlotOwnership::Borrowed, None),
+        ];
+        for (collected, expected) in cases {
+            let mut program = join_returning(names.clone(), collected);
+            run(&mut program);
+            assert_eq!(stamped(&program), expected, "{collected:?}");
+        }
     }
 
     /// A join whose children are not all proven to hand their values over

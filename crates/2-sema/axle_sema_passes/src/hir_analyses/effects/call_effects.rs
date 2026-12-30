@@ -19,7 +19,7 @@
 //!   pointers across it. `Stay` for a non-throwing resolved `Function` or
 //!   `Method` whose write summary is at most scalar stores; `MayMove`
 //!   otherwise, and on every preserving call, where nothing reads it.
-//! - `rethrow` on each `try`: whether a class that can reach its dispatch chain
+//! - `rethrow` on each `try`: whether a class that can reach its catch dispatch
 //!   is left uncovered by every clause. The walk that classifies sites already
 //!   maintains the `catch` frames, so the same descent collects what arrives at
 //!   each one — a raise belongs to the innermost open `try`, and what a `try`

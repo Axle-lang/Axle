@@ -197,7 +197,8 @@ impl SemanticError {
         enum_discriminant_not_const(enum_name: &str, variant: &str) = E0001,
         "The value of `{enum_name}::{variant}` must be a constant integer",
         hint = "Write a literal or an operation on literals, such as `5` or `1 << 4`. A \
-                variable or a call has no value at compile time."
+                variable or a call has no value at compile time, and an operation too large \
+                to compute has none either."
     );
 
     def_error!(

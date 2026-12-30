@@ -269,8 +269,9 @@ impl HirFunction {
         !self.is_native && !self.carried_body && self.reach == Reach::Reached
     }
 
-    /// `true` when this kind of function may take a `mut` struct parameter by
-    /// address ([`ParamPassing::ByAddress`]).
+    /// `true` when this kind of function may take a `mut` struct or tuple by
+    /// address ([`ParamPassing::ByAddress`]), where it would otherwise cross as an
+    /// aggregate.
     ///
     /// Not an `extern "C"` function, whose record parameter the C convention
     /// classifies into registers; not a machine, whose frame owns its
@@ -287,6 +288,16 @@ impl HirFunction {
             && !self.c_export
             && !self.is_machine()
             && self.closure_env.is_none()
+    }
+
+    /// `true` when this kind of function may take a `mut T[N]` by address.
+    ///
+    /// A fixed array crosses as a pointer under every convention, so a constructor
+    /// and an `extern "C"` function take the caller's storage with no change to
+    /// their signature. A machine still owns its arguments, and a function value's
+    /// callers still know no passing.
+    pub fn admits_by_address_arrays(&self) -> bool {
+        !self.is_machine() && self.closure_env.is_none()
     }
 
     /// `true` when some parameter is passed by address.

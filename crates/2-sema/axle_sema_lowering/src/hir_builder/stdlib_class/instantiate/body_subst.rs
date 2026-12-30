@@ -36,7 +36,7 @@ pub(super) struct BodySubstituter<'a> {
     pub(super) template_id: TypeId,
     pub(super) instance_id: TypeId,
     /// The abstract instances the body names, and what each becomes. Empty for
-    /// a body that names none, and for a free function.
+    /// a body that names none.
     pub(super) rebinding: &'a Rebinding,
     /// Mints fresh `HirNodeId`s for the cloned subtree. Caller seeds it from
     /// the lowering-phase counter (`ctx.next_hir_node_id()`) and reads the

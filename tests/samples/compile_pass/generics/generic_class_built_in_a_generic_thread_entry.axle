@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 4
+// EXPECTED_STDOUT: drop kernel
+// The entry of a thread is a generic function that builds a generic class over its
+// own parameter: the thread runs the instance the launch gives.
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+trait Kernel { fn go(mut self, step : i32) : void; }
+
+class Sum : Kernel {
+    pub total : i32 = 0;
+    pub fn go(mut self, step : i32) : void { self.total = self.total + step; }
+    drop() { println("drop kernel"); }
+}
+
+class Worker<K : Kernel> {
+    kernel : Shared<K>;
+    Worker(kernel : Shared<K>) { self.kernel = kernel; }
+    fn call(mut self, mut kernel : K, step : i32) : void { kernel.go(step); }
+    pub fn serve(mut self, step : i32) : void {
+        var kernel : Shared<K> = self.kernel;
+        self.call(mut kernel, step);
+    }
+}
+
+fn body<K : Kernel>(kernel : K, step : i32) : void {
+    var worker : Worker<K> = new Worker<K>(kernel);
+    worker.serve(step);
+}
+
+class Pool<K : Kernel> {
+    pub fn start(self, kernel : Shared<K>) : void {
+        try {
+            let thread : Thread = Thread::run(body, kernel, 4);
+            thread.join();
+        } catch e : IllegalStateException { }
+    }
+}
+
+fn main() : i32 {
+    let kernel : Shared<Sum> = share new Sum();
+    var pool : Pool<Sum> = new Pool<Sum>();
+    pool.start(kernel);
+    return kernel.total;
+}

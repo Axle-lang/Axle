@@ -183,6 +183,9 @@ refused opportunity.
 Past it, each refusal is filed against the function with its
 blocker.
 
+A body that computes floats is also held to its caller's `@float` mode:
+[an opened body keeps its float mode](structural.md#an-opened-body-keeps-its-float-mode).
+
 ## Locals
 
 A Returned body's bindings get fresh `LocalId`s in the caller, minted by

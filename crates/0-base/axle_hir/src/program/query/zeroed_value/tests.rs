@@ -65,7 +65,7 @@ fn add_struct(program: &mut HirProgram, field_types: Vec<HirType>) -> HirType {
 }
 
 /// An enum of one variant per `(discriminant, payload)`.
-fn add_enum(program: &mut HirProgram, variants: Vec<(i64, Vec<HirType>)>) -> HirType {
+fn add_enum(program: &mut HirProgram, variants: Vec<(i128, Vec<HirType>)>) -> HirType {
     let variants = variants
         .into_iter()
         .map(|(discriminant, fields)| HirEnumVariant {

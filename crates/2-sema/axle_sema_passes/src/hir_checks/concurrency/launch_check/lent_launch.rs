@@ -8,6 +8,9 @@
 //! locals, put in a struct, handed to a callee that keeps it) is awaited after
 //! the frame is gone, while the task may still read what the frame owns.
 //!
+//! An argument the target declares `own` is stamped `Lent` too, since the worker
+//! must not release what the target releases. It is no loan: the frame gave it up.
+//!
 //! The check reads the launch's handover stamp, not a release statement:
 //! `drop_insertion` withholds a lent argument's release while a handle that may
 //! name it escapes, so the release is absent exactly where the refusal is owed.
@@ -35,6 +38,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{LocalId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::LocalRole;
 
 use axle_hir::expr::{
     ArgHandover, Binding, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn,
@@ -91,7 +95,10 @@ impl<'a> LaunchFacts<'a> {
 /// Refuse every handle of `f` that leaves the frame, or dies with it, while its
 /// task borrows a local the frame keeps.
 pub(super) fn run(facts: &LaunchFacts<'_>, errors: &mut Vec<SemanticError>, f: &HirFunction) {
-    let launches = LentLaunches { facts };
+    let launches = LentLaunches {
+        facts,
+        parameters: f.locals_in_role(LocalRole::TransferredParam),
+    };
     let origins = HandleOrigins::traced(&launches, f);
     let mut leaving = LeavingHandles {
         launches: &launches,
@@ -114,6 +121,30 @@ pub(super) fn run(facts: &LaunchFacts<'_>, errors: &mut Vec<SemanticError>, f: &
 /// What a task launch stands for here: the locals it borrows.
 struct LentLaunches<'a> {
     facts: &'a LaunchFacts<'a>,
+    /// The entry locals of the `own` parameters. Like the parameter it stands for,
+    /// such a local is released by nobody once a task borrows it, so nothing is freed
+    /// under the task.
+    parameters: HashSet<LocalId>,
+}
+
+impl LentLaunches<'_> {
+    /// `true` when the task `spawn` launches borrows its argument `index` from the
+    /// frame: nobody took it over, and the target does not own it.
+    fn borrows_argument(&self, spawn: &HirSpawn, index: usize) -> bool {
+        let target_owns_it = spawn
+            .pooled_call()
+            .is_some_and(|call| self.facts.ownership.declares_own(&call.target, index));
+        matches!(spawn.arg_handover(index), ArgHandover::Lent) && !target_owns_it
+    }
+
+    /// Add the local of this frame that `arg`, borrowed by a task, reads from.
+    fn note_borrowed(&self, arg: &HirExpr, out: &mut HashSet<LocalId>) {
+        if let Some(Binding::Local(local)) = arg.peel_transparent().root_binding() {
+            if !self.parameters.contains(&local) {
+                out.insert(local);
+            }
+        }
+    }
 }
 
 impl LaunchOrigins for LentLaunches<'_> {
@@ -125,13 +156,8 @@ impl LaunchOrigins for LentLaunches<'_> {
             return;
         }
         for (index, arg) in spawn.launch_args().iter().enumerate() {
-            if !matches!(spawn.arg_handover(index), ArgHandover::Lent)
-                || !arg.ty.can_carry_storage()
-            {
-                continue;
-            }
-            if let Some(Binding::Local(id)) = arg.peel_transparent().root_binding() {
-                out.insert(id);
+            if self.borrows_argument(spawn, index) && arg.ty.can_carry_storage() {
+                self.note_borrowed(arg, out);
             }
         }
     }
@@ -144,14 +170,11 @@ impl LaunchOrigins for LentLaunches<'_> {
             return;
         }
         for (index, arg) in call.args.iter().enumerate() {
-            if !self
+            let borrowed = self
                 .facts
-                .machine_frame_borrows(&call.target, index, &arg.ty)
-            {
-                continue;
-            }
-            if let Some(Binding::Local(id)) = arg.peel_transparent().root_binding() {
-                out.insert(id);
+                .machine_frame_borrows(&call.target, index, &arg.ty);
+            if borrowed {
+                self.note_borrowed(arg, out);
             }
         }
     }

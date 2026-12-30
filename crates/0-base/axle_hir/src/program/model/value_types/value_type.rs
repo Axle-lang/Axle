@@ -101,9 +101,10 @@ impl HirProgram {
     /// both doors of trait conformance ask of a parameter's ownership.
     ///
     /// Ownership must honour ([`OwnershipKind::honours`]) **and** the two must
-    /// cross the call boundary alike: a `mut` struct travels by address and every
-    /// other shape by value ([`ParamPassing`](axle_hir_core::verdict::ParamPassing)), so a read-only body under a `mut`
-    /// struct contract would read an address as the value it declared. The
+    /// cross the call boundary alike: a `mut` value travels by address and every
+    /// other parameter by value ([`ParamPassing`](axle_hir_core::verdict::ParamPassing)),
+    /// so a read-only body under a `mut` struct contract would read an address as
+    /// the value it declared. The
     /// structural check reads that convention off the stamped parameters; an
     /// `impl` block is judged before the stamp, so it asks the type here.
     pub fn parameter_honours_contract(
@@ -113,14 +114,13 @@ impl HirProgram {
         ty: &HirType,
     ) -> bool {
         written.honours(contract)
-            && self.writes_callers_struct(written, ty) == self.writes_callers_struct(contract, ty)
+            && self.writes_callers_value(written, ty) == self.writes_callers_value(contract, ty)
     }
 
-    /// `true` for a `mut` parameter of a struct: the one shape the stamp passes
-    /// by address, so the callee writes the storage its caller holds.
-    pub fn writes_callers_struct(&self, ownership: OwnershipKind, ty: &HirType) -> bool {
-        let is_struct = matches!(ty, HirType::User(id) if self.is_struct_type(*id));
-        ownership == OwnershipKind::Mutable && is_struct
+    /// `true` for a `mut` parameter held by value ([`Self::is_aggregate_value`]): its
+    /// name is the caller's value, so every write has to land in the caller's storage.
+    pub fn writes_callers_value(&self, ownership: OwnershipKind, ty: &HirType) -> bool {
+        ownership == OwnershipKind::Mutable && self.is_aggregate_value(ty)
     }
 
     /// Whether a value of `ty` is an **object address** — a pointer an

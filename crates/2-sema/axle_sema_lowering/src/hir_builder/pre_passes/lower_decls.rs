@@ -28,7 +28,7 @@ use axle_hir::program::DeclaredKind;
 use super::impl_index::ImplIndex;
 use crate::error::msg::internal::pre_pass_label;
 use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::ctx::{GenericOwner, LowerCtx};
 use crate::hir_builder::{declaration_visitor, function, type_def};
 
 pub(super) struct LowerDeclarationsVisitor<'a> {
@@ -59,7 +59,11 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
             ));
             return;
         };
-        let hf = function::convert(ctx, f, &decl.annotations, span);
+        // Every generic application over the function's parameters is attributed
+        // to it, so an instantiation can rebind them.
+        let hf = ctx.with_template_in_progress(GenericOwner::Function(reserved), |ctx| {
+            function::convert(ctx, f, &decl.annotations, span)
+        });
         ctx.program.set_function(reserved, hf);
     }
 
@@ -108,7 +112,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         ctx.with_type_param_scope(&type_params, |ctx| {
             // The whole body, trait-default grafts included, so every generic
             // application written in it is attributed to this class.
-            ctx.with_template_in_progress(id, |ctx| {
+            ctx.with_template_in_progress(GenericOwner::Class(id), |ctx| {
                 let def = type_def::class_def(ctx, id, c, span);
                 ctx.program.set_type(id, def);
                 ctx.stamp_type_declared_here(id);
@@ -204,9 +208,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         let Some(id) = ctx.declared_type_id(&e.name, DeclaredKind::Enum, span) else {
             return;
         };
-        let def = type_def::enum_def(ctx, id, e, span);
-        ctx.program.set_type(id, def);
-        ctx.stamp_type_declared_here(id);
+        // The definition is in place since `define_enums`; its bodies are left.
         lower_enum_methods(ctx, e, id, span);
         // Fill each defaulted trait method the enum omits, into the
         // `FunctionId` pass 1 reserved for it. Runs after the enum's own

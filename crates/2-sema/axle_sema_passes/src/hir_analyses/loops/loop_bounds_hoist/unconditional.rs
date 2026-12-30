@@ -31,7 +31,7 @@ use axle_hir_core::tables::builtins;
 use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource};
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirBlock, HirStmt};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::cfg::descent::{descend, Descend, Part};
@@ -50,7 +50,14 @@ pub(super) fn access_id(idx: &HirExpr) -> AccessId {
 /// The `Checked` accesses of `body` that run on every iteration of a loop
 /// whose body it is, or `None` when the body can be left early — then no
 /// statement of it, a nested loop included, runs on every iteration.
+///
+/// Post-dominance alone says "runs on every iteration that happens", and the precheck
+/// needs "the loop runs every iteration its header promises". In `for (i of 0..n)
+/// { return a[i]; }` the access post-dominates the entry, yet one iteration runs.
 pub(super) fn unconditional_accesses(body: &HirBlock) -> Option<HashSet<AccessId>> {
+    if body.can_leave_early() {
+        return None;
+    }
     let cfg = descend(body, &mut PerNode)?;
     let Some(entry) = cfg.entry() else {
         return Some(HashSet::new());
@@ -89,20 +96,6 @@ impl Descend for PerNode {
             Part::Synthetic => {}
         }
         own.found
-    }
-
-    /// A body that can be left early is refused whole.
-    ///
-    /// Post-dominance says "runs on every iteration that happens"; the precheck
-    /// needs "the loop runs every iteration its header promises". A `return`
-    /// breaks the second while leaving the first intact — in `for (i of 0..n)
-    /// { return a[i]; }` the access is the body's only node and post-dominates
-    /// the entry reflexively, yet one iteration runs.
-    ///
-    /// `break` and `continue` need no arm: descended alone the body has no
-    /// enclosing loop, so the builder refuses their edge and the descent bails.
-    fn admits(&mut self, stmt: &HirStmt) -> bool {
-        !matches!(stmt.kind, HirStmtKind::Return(_) | HirStmtKind::Throw(_))
     }
 }
 
@@ -228,7 +221,7 @@ mod tests {
     use axle_hir_core::verdict::{AccessBytes, IndexSignedness};
 
     use axle_hir::expr::HirIndexExpr;
-    use axle_hir::stmt::{HirElse, HirIfStmt};
+    use axle_hir::stmt::{HirElse, HirIfStmt, HirStmtKind};
 
     use super::*;
 

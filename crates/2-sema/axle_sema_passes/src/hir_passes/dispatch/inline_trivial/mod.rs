@@ -29,19 +29,23 @@
 
 mod substitute;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axle_common::limits;
-use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
+use axle_hir_core::ids::{FunctionId, HirNodeId, MethodId, TypeId};
+use axle_hir_core::verdict::FpMode;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
+use axle_hir::query::CarriedFloatMode;
 use axle_hir::stmt::HirStmtKind;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_expr_mut, HirVisit, HirVisitMut};
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
 use substitute::substitute_call;
+
+use super::float_mode::OpenedSite;
 
 /// Public entry point: walk every function body and inline trivial
 /// callee-bodies in place.
@@ -95,6 +99,7 @@ fn trivial_body_table(program: &HirProgram) -> HashMap<FunctionId, TrivialBody> 
                 TrivialBody {
                     arity: f.params.len(),
                     receiver,
+                    float_mode: f.carried_float_mode(),
                     body: body.clone(),
                 },
             ))
@@ -189,16 +194,21 @@ fn inline_to_fixpoint(
     // The state is the number of rounds that substituted something: a round
     // leaving it unchanged is a round that substituted nothing, which is
     // exactly the fixpoint condition.
+    let mut filed = HashSet::new();
     iterate_to_fixpoint(0u32, max_rounds, |rounds| {
-        let mut inliner = TrivialInliner {
-            callees,
-            ids: &mut *ids,
-            substituted: false,
-        };
+        let mut substituted = false;
         for f in &mut program.functions {
+            let mut inliner = TrivialInliner {
+                callees,
+                caller_mode: f.fp_mode,
+                ids: &mut *ids,
+                filed: &mut filed,
+                substituted: false,
+            };
             inliner.visit_block(&mut f.body);
+            substituted |= inliner.substituted;
         }
-        rounds + u32::from(inliner.substituted)
+        rounds + u32::from(substituted)
     })
     .converged
 }
@@ -262,12 +272,19 @@ struct TrivialBody {
     arity: usize,
     /// The position of the receiver argument `self` reads, for a method.
     receiver: Option<usize>,
+    /// The float mode the body has to be emitted under.
+    float_mode: CarriedFloatMode,
     body: HirExpr,
 }
 
 struct TrivialInliner<'a> {
     callees: &'a Callees<'a>,
+    /// The float mode of the function being walked.
+    caller_mode: FpMode,
     ids: &'a mut NodeIdAllocator,
+    /// The sites whose refusal is filed already: a later round asks the same
+    /// question and gets the same answer.
+    filed: &'a mut HashSet<HirNodeId>,
     /// Set to `true` whenever a `Call` is replaced with an inlined
     /// body. The outer fixpoint loop reads this to decide whether
     /// another iteration could expose more inlinings.
@@ -289,55 +306,58 @@ impl<'a> HirVisitMut for TrivialInliner<'a> {
         // Walk children first so nested calls are inlined bottom-up
         // and the substituted shape is what the outer pass sees.
         walk_hir_expr_mut(self, expr);
-        if try_inline_call(expr, self.callees, self.ids) {
+        if self.try_inline_call(expr) {
             self.substituted = true;
         }
     }
 }
 
-/// If `expr` is a call whose callee is one `callees` opens AND every arg is
-/// pure, replace `expr.kind` with the substituted body. The substituted
-/// subtree carries fresh `HirNodeId`s drawn from `next_node_id`.
-fn try_inline_call(expr: &mut HirExpr, callees: &Callees<'_>, ids: &mut NodeIdAllocator) -> bool {
-    let HirExprKind::Call(call) = &expr.kind else {
-        return false;
-    };
-    let Some(trivial) = callees.body_of(&call.target) else {
-        return false;
-    };
+impl TrivialInliner<'_> {
+    /// If `expr` is a call whose callee is one `callees` opens AND every arg is
+    /// pure, replace `expr.kind` with the substituted body. The substituted
+    /// subtree carries fresh `HirNodeId`s drawn from `next_node_id`.
+    fn try_inline_call(&mut self, expr: &mut HirExpr) -> bool {
+        let HirExprKind::Call(call) = &expr.kind else {
+            return false;
+        };
+        let Some(trivial) = self.callees.body_of(&call.target) else {
+            return false;
+        };
 
-    // The call must cover every param the body can reference, or a `Param(idx)`
-    // with `idx >= args.len()` survives substitution as an orphan in the caller.
-    // Abort rather than emit corrupt IR — the conservative miss: a real call
-    // still compiles via the un-inlined body.
-    if call.args.len() < trivial.arity {
-        return false;
+        // The call must cover every param the body can reference, or a `Param(idx)`
+        // with `idx >= args.len()` survives substitution as an orphan in the caller.
+        // Abort rather than emit corrupt IR — the conservative miss: a real call
+        // still compiles via the un-inlined body.
+        if call.args.len() < trivial.arity {
+            return false;
+        }
+        let site = OpenedSite {
+            pass: "inline_trivial",
+            node: expr.id,
+            caller_mode: self.caller_mode,
+        };
+        if let Err(refusal) = site.admits(&call.args, trivial.float_mode) {
+            if self.filed.insert(expr.id) {
+                refusal.file();
+            }
+            return false;
+        }
+        let inlined = substitute_call(&trivial.body, &call.args, trivial.receiver, self.ids);
+
+        // `kind` travels to the call but `ty` does not: a root typed differently
+        // would weld a kind and a type that describe different values.
+        if inlined.ty != expr.ty {
+            return false;
+        }
+
+        // `substitute_call` (through `splice_expr`) already allocated a
+        // fresh `HirNodeId` for the substituted root, so reuse it rather
+        // than minting a second id from `next_node_id` for the same node
+        // (which would waste an id and leave `inlined.id` unassigned).
+        expr.id = inlined.id;
+        expr.kind = inlined.kind;
+        true
     }
-    if !call.args.iter().all(is_pure_arg) {
-        return false;
-    }
-    let inlined = substitute_call(&trivial.body, &call.args, trivial.receiver, ids);
-
-    // `kind` travels to the call but `ty` does not: a root typed differently
-    // would weld a kind and a type that describe different values.
-    if inlined.ty != expr.ty {
-        return false;
-    }
-
-    // `substitute_call` (through `splice_expr`) already allocated a
-    // fresh `HirNodeId` for the substituted root, so reuse it rather
-    // than minting a second id from `next_node_id` for the same node
-    // (which would waste an id and leave `inlined.id` unassigned).
-    expr.id = inlined.id;
-    expr.kind = inlined.kind;
-    true
-}
-
-/// `true` for arguments cheap to duplicate: no allocation, no
-/// call, no branch. The callee body and the call args share the
-/// same purity gate — both consult [`HirExpr::is_pure_arith_leaf`].
-fn is_pure_arg(e: &HirExpr) -> bool {
-    e.is_pure_arith_leaf()
 }
 
 #[cfg(test)]

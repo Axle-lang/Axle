@@ -8,8 +8,11 @@
 use axle_common::abi::{self, symbol};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{CountSource, HandedRelease, SlotDropKind, SpawnResult, SpawnRuntime};
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{
+    ArrayElementCleanup, CountSource, HandedRelease, SlotDropKind, SpawnResult, SpawnRuntime,
+    UnconsumedArray, ValueRelease,
+};
 
 use axle_hir::expr::{ArgHandover, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
 use axle_hir::program::{HirParameter, HirProgram, HirTypeDef};
@@ -86,7 +89,7 @@ fn shared(cell: TypeId) -> HirType {
 struct Launch {
     runtime: SpawnRuntime,
     handover: ArgHandover,
-    unclaimed: Option<SlotDropKind>,
+    unclaimed: Option<ValueRelease>,
 }
 
 impl Launch {
@@ -360,7 +363,7 @@ fn test_task_door_carries_the_unclaimed_result_release() {
         vec![Launch {
             runtime: SpawnRuntime::Task,
             handover: ArgHandover::Lent,
-            unclaimed: Some(SlotDropKind::Owned(Some(cell))),
+            unclaimed: Some(ValueRelease::Slot(SlotDropKind::Owned(Some(cell)))),
         }],
     );
     let launcher = launcher_body(&ir);
@@ -372,6 +375,46 @@ fn test_task_door_carries_the_unclaimed_result_release() {
         call.contains(&format!("i64 {}", abi::SLOT_DROP_OWNED))
             && call.contains("@\"Cell::__dtor\""),
         "the door must carry the owned kind and the class destructor: {call}"
+    );
+}
+
+/// An array has no primitive: the door names the function emitted for its shape,
+/// which walks the slots and frees the buffer.
+#[test]
+fn test_task_door_names_the_function_that_releases_an_unclaimed_array() {
+    let (hir, cell) = program_with_cell();
+    let array = HirType::Array {
+        elem: Box::new(owned(cell)),
+        size: ArraySize::Dynamic,
+    };
+    let ir = compile_launches(
+        hir,
+        array.clone(),
+        vec![Launch {
+            runtime: SpawnRuntime::Task,
+            handover: ArgHandover::Lent,
+            unclaimed: Some(ValueRelease::Array(Box::new(UnconsumedArray {
+                array,
+                element_cleanup: ArrayElementCleanup::DtorThenFree(cell),
+            }))),
+        }],
+    );
+    let released_by = format!("i64 {}, ptr @", abi::SLOT_DROP_ARRAY);
+    let launcher = launcher_body(&ir);
+    let (_, after) = launcher
+        .split_once(&released_by)
+        .unwrap_or_else(|| panic!("the door names no array release:\n{ir}"));
+    let release: String = after
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
+    assert!(
+        release.starts_with(symbol::ARRAY_DROP_THUNK_PREFIX),
+        "{release}"
+    );
+    assert!(
+        ir.contains(&format!("define internal void @{release}(")),
+        "the door names a function nobody defines: {release}\n{ir}"
     );
 }
 

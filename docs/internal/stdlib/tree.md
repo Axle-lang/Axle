@@ -156,11 +156,11 @@ src/
 
 ```
 axle/
-  collections/                              2091  (4 files)
+  collections/                              2077  (4 files)
     arraylist.axle                           727
     collections.axle                         150
-    hashmap.axle                             754
-    hashset.axle                             460
+    hashmap.axle                             746
+    hashset.axle                             454
   concurrent/                                669  (1 files)
     concurrent.axle                          669
   core/                                     1116  (5 files)
@@ -169,27 +169,27 @@ axle/
     bytes.axle                               415
     checks.axle                              131
     util.axle                                115
-  ffi/                                      1025  (10 files)
+  ffi/                                      1033  (10 files)
     args.axle                                 40
     env.axle                                  93
     file.axle                                 50
     libm.axle                                329
     panic.axle                                15
     path.axle                                125
-    libc/                                    373  (4 files)
+    libc/                                    381  (4 files)
       cstr.axle                               86
-      fs.axle                                162
+      fs.axle                                170
       mem.axle                               100
       proc.axle                               25
-  io/                                       1983  (2 files)
-    io.axle                                 1389
+  io/                                       2006  (2 files)
+    io.axle                                 1412
     path.axle                                594
   lang/                                      126  (1 files)
     lang.axle                                126
-  net/                                      3264  (11 files)
+  net/                                      3270  (11 files)
     dns.axle                                 344
     http.axle                                232
-    httpbody.axle                            299
+    httpbody.axle                            303
     httpbytes.axle                           345
     httpcall.axle                            470
     httphead.axle                            271
@@ -197,15 +197,15 @@ axle/
     httpreq.axle                             254
     httpxchg.axle                            231
     net.axle                                 637
-    tls.axle                                  64
+    tls.axle                                  66
   numeric/                                   890  (3 files)
     ieee.axle                                134
     math.axle                                649
     random.axle                              107
-  sys/                                      1271  (6 files)
+  sys/                                      1288  (6 files)
     cli.axle                                 154
     env.axle                                 206
-    process.axle                             430
+    process.axle                             447
     sys.axle                                 219
     sysinfo.axle                             219
     target.axle                               43
@@ -237,7 +237,7 @@ native/
   class_names.rs                              25
   diagnostics.rs                              15
   errors.rs                                   37
-  handles.rs                                 257
+  handles.rs                                 297
   mod.rs                                      40
   concurrent/                               1383  (7 files)
     atomics.rs                               431
@@ -250,18 +250,18 @@ native/
   io/                                        239  (2 files)
     io.rs                                    236
     mod.rs                                     3
-  net/                                      5757  (29 files)
+  net/                                      5770  (29 files)
     addr.rs                                  173
     blocking.rs                               80
     connect.rs                               284
     dns.rs                                   129
-    inet.rs                                  157
+    inet.rs                                  161
     loopback.rs                               77  [test]
     mod.rs                                    54
     refusal.rs                               169
-    server_socket.rs                         330
+    server_socket.rs                         335
     socket.rs                                341
-    socket_wait.rs                           250
+    socket_wait.rs                           254
     socket_wait_tests.rs                     258
     stream.rs                                386
     stream_wait.rs                           301

@@ -34,6 +34,17 @@ The full statement of both codes, with their samples, is in
 E0769 asks whether the frame keeps and releases the value its task borrows. The
 releases are statements `drop_insertion` writes, so the check runs after it.
 
+## Whose argument it is
+
+The handover stamp says who releases an argument beside the target. The check also asks what the
+target declared:
+
+| The argument | Stamp | The task borrows it |
+|---|---|---|
+| taken over by the worker | `Transferred`, `CoOwned`, `Abandoned` | no |
+| for a parameter the target declares `own` | `Lent`: the target releases it, not the worker | no: the frame gave it up |
+| any other | `Lent` | yes |
+
 ## A graph that cannot be built
 
 The frame forms come from `axle_sema_facts::call::suspending::derive`, a fixpoint

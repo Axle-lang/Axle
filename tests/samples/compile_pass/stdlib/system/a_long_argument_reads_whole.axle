@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: child read 5000 bytes, flag seen
+// An argument longer than the first scratch buffer is read whole. The program
+// starts itself with one, and the child reads it back.
+use std::sys::cli::argParseFlag;
+use std::sys::env::currentExe;
+use std::sys::process::{argAt, Process, ProcessBuilder};
+
+const LONG_BYTES : i32 = 4998;
+
+fn child() : i32 ! IndexOutOfBoundsException {
+    let name : string = "x".repeat(LONG_BYTES);
+    let seen : string = argParseFlag(name) ? "flag seen" : "flag missed";
+    println("child read ${argAt(1).byteLength} bytes, ${seen}");
+    return 0;
+}
+
+fn main() : i32 ! IOException, IndexOutOfBoundsException {
+    if (argc() > 1) { return child(); }
+    let started : Process = new ProcessBuilder(currentExe())
+        .addArg("--" + "x".repeat(LONG_BYTES))
+        .inheritIO()
+        .start();
+    defer started.close();
+    return started.waitFor();
+}

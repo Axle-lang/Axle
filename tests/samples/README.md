@@ -42,6 +42,10 @@ A `compile_pass/` sample whose header carries `// EXPECTED_EXIT: N` is not only
 analysed: the harness compiles it to a binary, runs it, and asserts the exit
 code. `// EXPECTED_STDERR: <text>` additionally asserts the program wrote that
 text, for the samples whose exit code another guard shares.
+`// EXPECTED_STDOUT: <line>`, one per line printed, asserts the whole output in
+order: a sample that prints its results and returns 0 proves nothing without it.
+A header spelled any other way (`EXPECT_EXIT`, `EXPECTED_OUTPUT`) fails the suite,
+since no runner would read it.
 
 **Such a sample must be a function of its inputs**, and the harness holds that
 requirement as far as a green run can be held to it. It re-runs a sample that

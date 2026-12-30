@@ -230,7 +230,8 @@ impl OwnershipFacts {
     /// Whether the value a call to `target` yields, typed `result`, is certain
     /// not to be a view of one of its arguments.
     ///
-    /// Two proofs answer it. The type: a primitive or `void` names no storage.
+    /// Two proofs answer it. The type: a number, `void` or a struct
+    /// of plain data names no storage ([`Self::names_no_storage`]).
     /// And the callee's result alias ([`Self::result_alias`], the verdict the
     /// release side reads): a `string` result of a body whose verdict is
     /// [`ResultAlias::NoInput`] is a copy that names no argument, which is
@@ -242,8 +243,12 @@ impl OwnershipFacts {
     /// array result stays refused because it can embed the argument in a way only
     /// the callee's retention states, and that is what [`Self::nobody_keeps`] asks
     /// of the parameter, not of the result.
-    fn result_cannot_name_an_argument(&self, target: &HirCallTarget, result: &HirType) -> bool {
-        if result.is_primitive_or_void() || matches!(target, HirCallTarget::VectorBuiltin { .. }) {
+    pub(super) fn result_cannot_name_an_argument(
+        &self,
+        target: &HirCallTarget,
+        result: &HirType,
+    ) -> bool {
+        if self.names_no_storage(result) || matches!(target, HirCallTarget::VectorBuiltin { .. }) {
             return true;
         }
         let is_a_string = matches!(result.peel_nullable(), HirType::String);
@@ -283,7 +288,7 @@ impl OwnershipFacts {
     }
 
     /// A trait slot whose declarers this program does not hold whole.
-    fn is_open_trait_slot(&self, target: &HirCallTarget) -> bool {
+    pub(super) fn is_open_trait_slot(&self, target: &HirCallTarget) -> bool {
         self.declarers == ImplementerSet::Open
             && matches!(target, HirCallTarget::TraitMethod { .. })
     }

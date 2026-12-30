@@ -19,8 +19,6 @@
 //! equal-content globals, and `string_globals` caches by `StringId` so a
 //! re-lowered id reuses its global.
 
-use std::ffi::CString;
-
 use axle_common::{limits, IntBits};
 use axle_hir_core::ids::StringId;
 
@@ -47,17 +45,16 @@ pub(crate) fn lower<'ctx, 'hir>(
     }
     let text = read::program::interned_string(cg, string)
         .ok_or_else(|| internal_err(msg::string_id_out_of_range(string)))?;
-    // `CString::new` rejects an interior NUL, which would truncate the C view.
-    let cstr =
-        CString::new(text.as_bytes()).map_err(|e| internal_err(msg::interior_nul_in_string(e)))?;
-    let data = cstr.as_bytes_with_nul(); // payload + NUL
-    let byte_len = (data.len() - 1) as u64;
+    // The header carries the length, so a NUL inside the text is one of its bytes.
+    // The one written after them ends the C view.
+    let byte_len = text.len() as u64;
 
     let i8_ty = cg.types().int(IntBits::B8);
     let i64_ty = cg.types().int(IntBits::B64);
-    let byte_values: Vec<Value<'ctx>> = data
-        .iter()
-        .map(|b| i8_ty.const_bits(u64::from(*b), SignFill::Zeroed).into())
+    let byte_values: Vec<Value<'ctx>> = text
+        .bytes()
+        .chain([0])
+        .map(|byte| i8_ty.const_bits(u64::from(byte), SignFill::Zeroed).into())
         .collect();
     // The `i64` forces 8-byte alignment, so data starts at offset 8 and
     // `value - 8` is an aligned length load. `STRING_STATIC_LEN_TAG` marks the

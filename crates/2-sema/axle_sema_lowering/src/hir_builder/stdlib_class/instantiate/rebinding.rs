@@ -29,7 +29,7 @@ use axle_hir::program::HirTypeDef;
 use super::subst::{map_user_ids, substitute};
 use super::{instantiated_type_id, type_name, Resolved};
 use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::ctx::{GenericOwner, LowerCtx};
 
 /// The concrete counterpart of each abstract class and function an
 /// instantiation's template names. Empty for a template that names none.
@@ -52,7 +52,7 @@ impl Rebinding {
     /// instantiating the concrete instance each one stands for.
     pub(super) fn of_template(
         ctx: &mut LowerCtx,
-        template: TypeId,
+        template: GenericOwner,
         args: &[HirType],
         span: Span,
     ) -> Self {
@@ -64,6 +64,22 @@ impl Rebinding {
             rebinding.bind(ctx, abstract_instance, args, span);
         }
         rebinding
+    }
+
+    /// Record what the uses of `template` became as the uses of `copy`, a
+    /// specialisation of it that still names type parameters: the next cut
+    /// starts from the copy and has to rebind the same instances.
+    pub(super) fn carry_uses(&self, ctx: &mut LowerCtx, template: GenericOwner, copy: FunctionId) {
+        let uses: Vec<TypeId> = ctx
+            .generics
+            .abstract_uses_of(template)
+            .iter()
+            .map(|used| self.class(*used))
+            .collect();
+        for used in uses {
+            ctx.generics
+                .note_abstract_use_of(GenericOwner::Function(copy), used);
+        }
     }
 
     /// `ty` with every abstract instance it names replaced by its counterpart.

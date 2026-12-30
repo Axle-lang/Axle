@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0009
+// The call a body ends on is its return value only when it has one: `println`
+// gives nothing, so `answer` ends without returning.
+fn answer() : i32 {
+    println("x");
+}
+
+fn main() : i32 {
+    return answer();
+}

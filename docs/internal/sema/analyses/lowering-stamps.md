@@ -191,7 +191,7 @@ consumer's dump credit the wrong pass.
 | `short_trip` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::loops::short_trip` (refines `unroll_directive` after `loop_unroll`, through `HirLoopMeta::refine_inherited_to_no_vectorize`) | codegen `loops::lowerers::vectorize_hint_from_directive` | the directive `loop_unroll` chose (`Inherit`) |
 | `loop_arena_scope` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::loop_arena_scope` | codegen `loops` | `false` (function-level scope only) |
 | `tail_expr` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::tail_expr` | codegen `functions::emit_body::lower_body` | `false` (fall-through) |
-| `subclass_closure` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::subclass_closure` | codegen `exceptions::dispatch::emit_dispatch_chain` (exceptions), `expr::rtti` (classes) | exceptions: query fallback `[expected]`; classes: empty `descendants`, meaning the target alone |
+| `subclass_closure` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::subclass_closure` | codegen `exceptions::dispatch::emit_catch_dispatch` (exceptions), `expr::rtti` (classes) | exceptions: query fallback `[expected]`; classes: empty `descendants`, meaning the target alone |
 | `rtti_layout` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::rtti_layout` | codegen `read::class::keeps_rtti_header`, behind `ProgramCodegen::class_has_rtti_header` (`types::decl_types`, `types::rtti_tag`) | all classes keep header (conservative) |
 | `field_inline` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::field_inline` | codegen `mem::field`, `aggregates::*` | inline nothing (declaration order) |
 | `field_layout` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::field_layout` | codegen `ProgramCodegen::phys_field_index` | declaration order (unoptimised) |
@@ -204,7 +204,7 @@ consumer's dump credit the wrong pass.
 | `CallSiteFacts::int_extremum` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md#callsitefactsint_extremum) | `hir_builder` primitive method dispatch (`try_numeric_method`) | sema only: `hir_analyses::range` and the relational graph | `None` (the call reads as an opaque function call) |
 | `CallSiteFacts::vector_math` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md#callsitefactsvector_math) | `hir_builder` primitive method dispatch (`try_numeric_method`) | codegen `ops::vector_math` (via `CallEffect::vector_math`) | `None` (no kernel offered; a widened call is one scalar call per lane) |
 | `atomic_lowering` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::atomic_lowering` | codegen `read::function::atomic`; the call-site consumer is **Unverified** | `None` (call the native shim) |
-| `HirTryCatchStmt::rethrow` | [effects](effects.md) | `hir_analyses::call_effects` | codegen `exceptions::dispatch::emit_dispatch_chain`, `emit_rethrow_tail` | `Possible` (keep the rethrow tail) |
+| `HirTryCatchStmt::rethrow` | [effects](effects.md) | `hir_analyses::call_effects` | codegen `exceptions::dispatch::emit_catch_dispatch`, `emit_rethrow_tail` | `Possible` (keep the rethrow tail) |
 | `HirSynchronizedStmt::exclusion` | [concurrency lowering](../../codegen/runtime-interface/synchronized.md) | `hir_analyses::monitor_exclusion` | codegen `stmt::synchronized` | `Observable` (take the monitor) |
 | `HirLocal::refcount_pair_is_net_zero` | [shared-refcount](../../memory/tiers/shared-refcount.md) | `hir_passes::refcount_balance` (via `axle_sema_facts::ownership::rc::alias_pair_verdicts`) | `hir_passes::refcount_balance` (skips the inc), `drop_insertion::walk::decl` (skips the dec) | `false` (both halves emitted) |
 | `HirFunction::reach` | [reach](../transforms/reach.md) | `hir_passes::reach` (through `HirFunction::set_reach`, which drops the body with it) | `HirFunction::is_source_body` / `is_rewritable_body` (every pass that selects bodies through them), codegen's `units::emits_a_body` | `Reached` (analysed and emitted) |
@@ -214,6 +214,7 @@ consumer's dump credit the wrong pass.
 | `upsert_role` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_builder::function::upsert_role` (from `@upsert` annotation) | sema `hir_passes::idioms::upsert_idiom` | `None` (no idiom fusion) |
 | `ffi_string_ownership` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::ffi_string_ownership` | codegen `functions::emit_body::lower_body` | `false` (no scope-exit free) |
 | `frame_drops` / `machine_result_drop` | [coroutines](../transforms/machine-exceptions.md) | `hir_passes::machine_lowering` — see [below](#coroutine-frame-and-result-drops) | codegen `concurrency::coro_create` | empty / `None` (a leak on cancel, never a double free) |
+| `returned_array_cleanup` | [launch results](../../memory/runtime/task-and-thread-results.md#an-array-nobody-awaits) | `drop_insertion` (`ProgramTables::stamp_returned_arrays`), through `HirFunction::set_returned_array_cleanup`; `machine_lowering` takes it back from a resume function | `HirFunction::returned_array_release`, for `machine_lowering` and `hir_analyses::thread_result_release` | `None` (an abandoned array leaks, never a second release) |
 | `HirJoinCreate::elem_drop` | [join-all](../../concurrency/join-all.md) | `hir_analyses::join_release` — see [below](#join-element-release) | codegen `concurrency::join_create` → runtime collector | `None` (a leak on a discarded value, never a double free) |
 | `HirJoinCreate::collected` | [join-all](../../concurrency/join-all.md) | `drop_insertion::program::join_ownership` — see [below](#join-element-release) | `hir_analyses::join_release` | `Borrowed` (a leak on a discarded value, never a release of an alias) |
 | `CallSiteFacts::lent_arguments`, `HirCoroCreate::lent_arguments` | [machine lowering](../transforms/machine-frame-arguments.md#who-releases-a-moved-in-argument) | `hir_passes::concurrency::lent_arguments`, through `CallEffect::set_lent_arguments`, right after the machine clones are cut; `machine_lowering` copies it onto the `CoroCreate` | `escape::collector`, `drop_insertion::bindings::call_moves`; codegen `concurrency::coro_create` | `FrameTakesOver` (right for a future that outlives its caller; a second release for an argument its caller goes on using) |
@@ -250,11 +251,11 @@ consumer's dump credit the wrong pass.
   `Always` for an `own` parameter, `LentArgument` for a borrowed one, which counts
   only where the creation says `FrameTakesOver`. An argument the result may alias
   stays with the caller, and the frame files nothing for it;
-- the result's kind is `SlotDropKind::of_value` over the logical return type,
+- the result's release is `launch_result::release_of_result` over the logical return type,
   kept only when the function hands its awaiter ownership of the value — a
   `Shared<T>`, a `string` `returns_owned_string` proved fresh, an object
-  `returns_fresh_alloc` proved fresh (read before machine lowering erases that
-  stamp). A machine returning an alias (`return h.n;`) gets `None`: a cancel
+  `returns_fresh_alloc` proved fresh, an array `returned_array_cleanup` proved the
+  caller's (both read before machine lowering erases those stamps). A machine returning an alias (`return h.n;`) gets `None`: a cancel
   leaks the value rather than freeing what its real owner frees. The same rule
   `hir_analyses::memory::launch_result` holds a launch's consumer to.
 
@@ -264,7 +265,8 @@ during lowering, before this pass reads `return_type`.
 ### Join element release
 
 `HirJoinCreate::elem_drop` is written by `hir_analyses::join_release`, through
-`HirJoinCreate::set_elem_drop` (`SlotDropKind::of_value` over `elem_result`),
+`HirJoinCreate::set_elem_drop` (a `ValueRelease` over `elem_result`, an array's
+slots unproven),
 kept only when `HirJoinCreate::collected` is `Owned` — a child whose target may
 return an alias fills the collector with an object its holder still owns.
 
@@ -291,7 +293,7 @@ coroutine creation and erases the proof with its signature. `#[serde(skip)]`.
 | Part | Writer | Value |
 |---|---|---|
 | the **fate** | the constructor, from the runtime; never changes | `Handed` for a task, `Discarded` for an OS thread |
-| `Handed { unclaimed }`, for a value no `await` takes | `hir_analyses::thread_result_release` | for a call, `Some(SlotDropKind::of_value(T))` when the callee is proven to hand its caller ownership of the value (`ResultProofs::launched_result_owner`); for a machine, the `machine_result_drop` its lowering stamped, since the resume function no longer has the signature that proof reads |
+| `Handed { unclaimed }`, for a value no `await` takes | `hir_analyses::thread_result_release` | for a call, the `ValueRelease` of `T` when the callee is proven to hand its caller ownership of the value (`ResultProofs::launched_result_owner`); for a machine, the `machine_result_drop` its lowering stamped, since the resume function no longer has the signature that proof reads |
 | `Discarded(Some(Slot(kind)))` | `hir_analyses::thread_result_release` | the same kind, under the same proof (a thread never runs a machine) |
 | `Discarded(Some(Walked(release)))` | the escape pass's handover stamp; the analysis keeps it | the shapes no `SlotDropKind` names, below |
 

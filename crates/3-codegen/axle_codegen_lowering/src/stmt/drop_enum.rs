@@ -73,7 +73,7 @@ struct OwningVariant<'ctx, 'hir> {
     ///
     /// A value outside the range would desync the case and leak the variant's
     /// owning fields; sema admits only what `HirType::admits_integer` accepts.
-    discriminant: i64,
+    discriminant: i128,
     /// The LLVM types of every payload field, for the variant-struct GEP.
     field_tys: Vec<Repr<'ctx>>,
     /// The fields with something to release; never empty.
@@ -126,9 +126,7 @@ pub(crate) fn lower_drop_enum_payload(
     )?;
 
     for variant in &owning {
-        let case_tag = cg
-            .ir()
-            .const_exact(tag_ty, i128::from(variant.discriminant))?;
+        let case_tag = cg.ir().const_exact(tag_ty, variant.discriminant)?;
         switch.arm(&cg.ir(), case_tag)?;
 
         let variant_st = cg.types().struct_of(&variant.field_tys, Packing::Padded);

@@ -246,6 +246,30 @@ fn test_block_terminates_tail_expr_depends_on_tail_expression() {
     assert!(!block.terminates(TailExpression::FallsThrough));
 }
 
+/// A `void` tail (`println("x")`) is not a return value: the block falls through.
+#[test]
+fn test_block_terminates_void_tail_is_false_whatever_the_tail_counts_as() {
+    let tail = HirExpr {
+        ty: HirType::Unit,
+        ..lit(0)
+    };
+    let block = HirBlock::with_result(vec![], tail, Span::dummy());
+    assert!(!block.terminates(TailExpression::Exits));
+    assert!(!block.terminates(TailExpression::FallsThrough));
+}
+
+#[test]
+fn test_is_tail_without_value_asks_for_void_and_for_an_exit() {
+    let returning = HirExprKind::Block(Box::new(block_of(vec![return_stmt()])));
+    let falling = HirExprKind::Block(Box::new(block_of(vec![])));
+    let tail = |ty: HirType, kind: &HirExprKind| {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind.clone())
+    };
+    assert!(tail(HirType::Unit, &returning).is_tail_without_value());
+    assert!(!tail(HirType::Unit, &falling).is_tail_without_value());
+    assert!(!tail(HirType::I32, &returning).is_tail_without_value());
+}
+
 /// A block-expression whose body contains a `break` at top level.
 fn block_with_break() -> HirExpr {
     let block = HirBlock::new(vec![break_stmt()], Span::dummy());

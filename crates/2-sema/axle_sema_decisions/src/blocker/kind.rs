@@ -147,6 +147,9 @@ pub enum Blocker {
     /// An argument would be duplicated once per parameter read, so it has to
     /// be safe both to evaluate twice and to drop — and this one is not.
     ArgumentNotDuplicable,
+    /// The callee computes floats under another `@float` mode than its caller,
+    /// and an opened body is emitted under the caller's.
+    FloatModesDiffer,
 
     // ── the allocation family ─────────────────────────────────────────────
     /// The value outlives the frame, so no stack or arena tier can hold it.
@@ -515,6 +518,9 @@ pub enum Blocker {
     /// point into this function's frame, which is released before the callee
     /// reads it.
     ArgumentNotByValueScalar,
+    /// The returned call may raise, and the check that follows it runs in this
+    /// function's frame.
+    ReturnedCallMayRaise,
 
     // ── the loop-invariant divisor family ─────────────────────────────────
     /// The quotient is truncated to a narrower integer, the array-index idiom
@@ -669,6 +675,9 @@ pub enum Blocker {
     /// A value that leaves on some paths only gets no drop flag, so no path
     /// releases it by one. The `detail` names the clause.
     DropFlagRefused,
+    /// A path of the function returns a value no walk tells apart from what it
+    /// was handed, so a caller may not release the result as its own.
+    ResultMayNameAnInput,
 }
 
 #[cfg(test)]

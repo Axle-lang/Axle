@@ -11,4 +11,5 @@ mod null_guard;
 mod refusal_changes_nothing;
 mod region_edges;
 mod synth_fn;
+mod tag_routes;
 mod tag_switch;

@@ -134,14 +134,12 @@ impl Site<'_> {
         Resolution::open(resolved_args)
     }
 
-    /// No other class owns the application: it is written in the template
-    /// itself, or outside a class body (a generic function, a trait). The
+    /// No other declaration owns the application: it is written in the template
+    /// itself, or outside a class and a generic function (in a trait). The
     /// library's own build mints abstract instances like any other, and the
     /// class that names one exports it (`HirClassExport::abstract_instances`).
     fn stands_for_itself(&self, ctx: &LowerCtx) -> bool {
-        ctx.generics
-            .owner_of_application(self.template_id)
-            .is_none()
+        !ctx.generics.applies_elsewhere(self.template_id)
     }
 }
 

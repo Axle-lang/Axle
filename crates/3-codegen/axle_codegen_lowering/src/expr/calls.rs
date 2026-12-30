@@ -30,7 +30,7 @@ use axle_hir::expr::{CallEffect, HirCallTarget, HirExpr};
 use axle_codegen_llvm_kernel::calls::Callee;
 use axle_codegen_llvm_kernel::compare::IntCmp;
 use axle_codegen_llvm_kernel::downcast;
-use axle_codegen_llvm_kernel::ir::{Function, Int, Value};
+use axle_codegen_llvm_kernel::ir::{CallSite, Function, Int, Value};
 
 use super::{allocation, args, builtins, exceptions, trait_dispatch, ProgramCodegen};
 use crate::alloc::arena_inline;
@@ -149,12 +149,8 @@ pub(crate) fn lower_call<'ctx, 'hir>(
 /// Emit a call to a resolved declaration, with the failure record a fallible
 /// callee takes and the check that follows it.
 ///
-/// The LLVM `tail` qualifier is stamped only on a site sema proved eligible
-/// (tail-position `Return`, by-value-scalar arguments) — it permits TCO without
-/// forcing it; `musttail` would need an ABI-match proof — and only when the
-/// callee takes no failure record (the record points into this frame) and
-/// cannot throw (the post-call unwind arm reads this frame's replay state,
-/// which a tail call promises is gone).
+/// A failure record handed to the callee points into this frame, and the unwind
+/// check that follows reads its replay state: either keeps the frame in use.
 fn lower_llvm_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fn_val: Function<'ctx>,
@@ -186,11 +182,7 @@ fn lower_llvm_call<'ctx, 'hir>(
     arena_inline::sync_arena_cursor(cg)?;
     let site = cg.ir().call(fn_val, &lowered, LL_CALL)?;
     arena_inline::refill_chunk_slots(cg)?;
-    let may_throw = cg.callee_may_throw(callee);
-
-    if matches!(effect.tail_position, TailPosition::Tail) && fail == FailShape::None && !may_throw {
-        site.mark_tail_call();
-    }
+    allow_tail_call(site, effect);
 
     // The declaration (`functions::declare`) and this site read the same
     // `is_fastcc_eligible` predicate, so their conventions agree.
@@ -202,7 +194,7 @@ fn lower_llvm_call<'ctx, 'hir>(
     };
 
     let result = call_result(cg, CallReturn { raw, fail }, result_ty)?;
-    if may_throw {
+    if cg.callee_may_throw(callee) {
         match tag {
             // The tag says what a probe would, one instruction away and visible to
             // the optimiser.
@@ -226,6 +218,18 @@ fn lower_llvm_call<'ctx, 'hir>(
     }
 
     Ok(result)
+}
+
+/// Marks `site` with LLVM's `tail` when sema proved nothing needs this frame once
+/// the callee has started.
+///
+/// The qualifier permits the jump without forcing it; `musttail` would need a
+/// proof that both ABIs match.
+fn allow_tail_call(site: CallSite<'_>, effect: &CallEffect) {
+    match effect.tail_position {
+        TailPosition::Tail => site.mark_tail_call(),
+        TailPosition::No => {}
+    }
 }
 
 /// The tag field of a tagged callee's return, the whole value when the callee
@@ -296,6 +300,7 @@ fn lower_indirect_call<'ctx, 'hir>(
     let site = cg
         .ir()
         .call_through(fn_ty, callee_value, &lowered, LL_CALL)?;
+    allow_tail_call(site, effect);
     let raw = downcast::call_site_basic(site);
     let result = call_result(
         cg,
@@ -363,7 +368,7 @@ mod tests {
     use axle_hir_core::ids::{FunctionId, HirNodeId, ImportId, LocalId, MethodId, ParamId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::positions::FieldIndex;
-    use axle_hir_core::ty::HirType;
+    use axle_hir_core::ty::{FnAbi, FunctionSig, HirType};
     use axle_hir_core::verdict::{CallReturn, HirAllocStrategy, TailPosition};
 
     use axle_hir::expr::{
@@ -713,6 +718,45 @@ mod tests {
     fn test_non_tail_call_to_a_plain_callee_is_not_marked_tail() {
         let ir = probe_calling_stop_ir(CallEffect::default());
         assert!(!ir.contains("tail call"), "IR was:\n{ir}");
+    }
+
+    /// The IR of `probe` calling `stop` through a function value of this ABI, from
+    /// a position sema stamped as a tail.
+    fn probe_calling_stop_by_value_ir(abi: FnAbi) -> String {
+        let sig = FunctionSig {
+            params: vec![],
+            return_type: Box::new(HirType::I32),
+            is_variadic: false,
+            abi,
+        };
+        let stop_as_value = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Function(sig),
+            HirExprKind::FnValue(FunctionId::new(0)),
+        );
+        let effect = CallEffect {
+            tail_position: TailPosition::Tail,
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(returns_zero_fn("stop"));
+        hir.push_function(probe_returning_call(
+            HirCallTarget::Indirect(Box::new(stop_as_value)),
+            effect,
+        ));
+        let ctx = Context::new();
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
+        module.verify().expect("valid IR");
+        module.ir_text()
+    }
+
+    /// A bare C address leaves nothing to check after it, so its call in tail
+    /// position may give the frame up like a direct one.
+    #[test]
+    fn test_tail_position_call_through_a_c_address_is_marked_tail() {
+        let ir = probe_calling_stop_by_value_ir(FnAbi::C);
+        assert!(ir.contains("tail call"), "IR was:\n{ir}");
     }
 
     /// A callee returning `void` cannot yield the `i32` the call site expects:

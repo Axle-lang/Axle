@@ -211,7 +211,9 @@ fn main() : i32 {
 The rule exists because the same 32 bits are `-1` read signed and `4294967295`
 read unsigned, and the two disagree about whether `-1 < 1`. C picks unsigned
 and answers *false*; Axle asks instead. Shifts are exempt — `x << n` does not
-join its operands — and mixing an integer with a float is unchanged
+join its operands: the result has the type of `x`, and a literal shifted by a
+variable takes the type it flows into, so `let m : i64 = 1 << n;` is a 64-bit
+shift — and mixing an integer with a float is unchanged
 (`u32 + f64` is `f64`).
 
 `-x` on an unsigned value is an error too (**E0038**): `-a` on a `u32` holding 5
@@ -500,7 +502,9 @@ fn main() : i32 {
 `?.` works on every receiver kind — a class, a trait, a `struct`
 held by value, a primitive — and on a field of any type as well as
 a method. `b?.value` on an `i32` field yields `i32 | null`, so a
-present `0` and an absent value stay distinguishable.
+present `0` and an absent value stay distinguishable. A `void` method
+gives no value either way: `b?.reset();` calls it when `b` is there and
+does nothing otherwise.
 
 For the null-handling operators (`??`, `??=`), see
 [Operators](#operators).
@@ -981,14 +985,16 @@ fn main() : i32 {
 }
 ```
 
-The argument names a place — a local, a field (`bump(h.pos)`), an array element
-(`bump(xs[i])`). A temporary (`bump(make())`) has no place to write to and is
-handed a copy. A function with a `mut` struct parameter cannot be used as a
+A tuple and a fixed array `T[N]` work the same way. The argument names a place — a
+local, a field (`bump(mut h.pos)`), an array element (`bump(mut xs[i])`), a tuple
+element (`bump(mut t.0)`). A temporary (`bump(make())`) has no place to write to and is
+handed a copy. A function with such a parameter cannot be used as a
 function value (**E0792**): a call through a value passes every argument by
 value. For the same reason a constructor, an `extern "C"`
 function, a lambda and the target of a `spawn` cannot declare one (**E0793**):
-each works on a copy of its arguments. Take the struct by value there and
-return the new one.
+each works on a copy of its arguments. Take the value without `mut` there and
+return the new one. A constructor and an `extern "C"` function may take a
+`mut T[N]`, which reaches them as the caller's own array.
 
 A literal supplies **every** field — omitting one is **E0743**, because the slot
 would keep its zero bytes rather than a value you chose. A field whose value

@@ -62,7 +62,7 @@ pub(super) fn scan_block(block: &mut HirBlock, addr_taken: &AddressTaken, quiet:
             let buffer = FillTarget::declared_by(stmt)?;
             let after = &block.stmts[at + 1..];
             buffer
-                .is_filled_by_a_following_loop(after, addr_taken, quiet)
+                .is_filled_by_a_following_statement(after, addr_taken, quiet)
                 .then_some(at)
         })
         .collect();
@@ -72,7 +72,8 @@ pub(super) fn scan_block(block: &mut HirBlock, addr_taken: &AddressTaken, quiet:
 }
 
 impl FillTarget {
-    /// `true` when the exhaustive fill loop for this buffer appears in `rest`,
+    /// `true` when the exhaustive fill for this buffer, a loop or the bulk copy
+    /// a loop became, appears in `rest`,
     /// reachable across statements that provably leave the buffer alone.
     ///
     /// `let buf = i32[N]; let total = 0; for (i of 0..N) { buf[i] = … }` is a
@@ -87,7 +88,7 @@ impl FillTarget {
     ///   covers a different number of slots than the buffer holds.
     ///
     /// Any of them ends the search, keeping the (always sound) zeroing.
-    fn is_filled_by_a_following_loop(
+    fn is_filled_by_a_following_statement(
         self,
         rest: &[HirStmt],
         addr_taken: &AddressTaken,
@@ -104,7 +105,8 @@ impl FillTarget {
         }
         let mut zeroed = ZeroedLocals::default();
         for stmt in rest {
-            let fills = self.is_filled_by_for_loop(stmt, quiet)
+            let fills = self.is_filled_by_bulk_copy(stmt)
+                || self.is_filled_by_for_loop(stmt, quiet)
                 || self.is_filled_by_nest(stmt, quiet)
                 || self.is_filled_by_while_loop(stmt, &zeroed, addr_taken, quiet);
             if fills {

@@ -294,7 +294,7 @@ premises make the two agree:
      shared descent builds (`crates/2-sema/axle_sema_facts/src/cfg/descent/mod.rs`) with
      the kernel's `PostDomTree` (`loop_bounds_hoist::unconditional`).
    - A body that can be left early (`return`, `throw`, a `break` or `continue` of
-     its own) has no such access, and a level whose body can be left early carries
+     its own, inside a value as well: `HirBlock::can_leave_early`) has no such access, and a level whose body can be left early carries
      no inner level.
    - A conditional access is covered only when its offset lies inside the window
      the unconditional ones drew.

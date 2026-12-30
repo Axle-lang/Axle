@@ -59,5 +59,5 @@ mod call_tests;
 #[cfg(test)]
 mod tests;
 
-pub use call::{BlockingCall, FutureWord};
+pub use call::BlockingCall;
 pub use handoff::hand_off_blocking;

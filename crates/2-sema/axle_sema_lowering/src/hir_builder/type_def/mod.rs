@@ -36,7 +36,7 @@ pub(in crate::hir_builder) use alias::alias_def;
 pub(in crate::hir_builder) use class::{class_body, class_def, exception_body, exception_def};
 pub(in crate::hir_builder) use class_inherit::lower_class_inheritance;
 pub(in crate::hir_builder) use class_methods::{class_methods, Diagnostics};
-pub(in crate::hir_builder) use enum_::{build_enum_method_table, enum_def};
+pub(in crate::hir_builder) use enum_::enum_def;
 pub(in crate::hir_builder) use struct_::{build_struct_method_table, struct_def};
 pub(in crate::hir_builder) use trait_def::trait_def;
 pub(in crate::hir_builder) use trait_default::{

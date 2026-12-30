@@ -161,7 +161,7 @@ unifies TBAA type nodes by name when the blobs are merged, so an id-keyed label
 would name one class in one module and another in a different module.
 
 Other factories follow the same pattern (`ll_closure_env_gep`,
-`ll_try_dispatch_next`, `ll_match_guard`, `ll_load_local`, `ll_spawn_arg_ptr`,
+`ll_match_guard`, `ll_load_local`, `ll_spawn_arg_ptr`,
 `ll_text_section`, …). The index type is not uniform: `ll_field_gep` takes
 a `u32`, `ll_match_arm` and `ll_try_handler` a `usize`.
 

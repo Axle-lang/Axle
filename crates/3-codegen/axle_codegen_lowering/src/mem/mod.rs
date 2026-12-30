@@ -35,7 +35,7 @@ pub(super) use index::{
     array_len, compute_index_gep, index, stamped_array_len, GepLabels, GepPlan, IndexAccess,
 };
 pub(crate) use index::{emit_bounds_trap, IndexGuard};
-pub(crate) use index::{place_base_ptr, receiver_base_ptr};
+pub(crate) use index::{place_base_ptr, receiver_base_ptr, tuple_element_place};
 pub(super) use new_array::new_array;
 pub(crate) use new_array::new_array_core;
 pub(crate) use object_header::{dynamic_array_alloc_base, ObjectHeaders};

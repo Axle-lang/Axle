@@ -172,34 +172,25 @@ pub(super) fn plan_for_class(
     let explicit = facts.explicit;
     // An `exception` shares the class dtor path — a heap aggregate that can
     // own heap fields (`exception E { items: i32[] }`), so it needs the same
-    // field-cleanup + base-chain teardown. Non-generic, so it never hits the
-    // template skip below.
+    // field-cleanup + base-chain teardown.
     //
     // **Exhaustive, deliberately.** A `_ =>` would answer "no teardown" for a
     // variant nobody considered, indistinguishable at the read site from "owns
     // nothing" — a struct on the wrong side leaks silently. A new `HirTypeDef`
     // must break this match and be classified.
-    let (name, fields, span, is_generic_template) = match def {
+    let (name, fields, span) = match def {
         HirTypeDef::Class {
-            name,
-            fields,
-            span,
-            type_params,
-            ..
-        } => (name, fields, span, !type_params.is_empty()),
-        HirTypeDef::Exception {
             name, fields, span, ..
-        } => (name, fields, span, false),
+        }
+        | HirTypeDef::Exception {
+            name, fields, span, ..
+        } => (name, fields, span),
         // A struct is a value with no base and no header, and its fields can
         // own. The teardown runs where the value dies — a local's scope exit —
         // through the same `StackDtor` a stack-promoted class uses.
         HirTypeDef::Struct {
-            name,
-            fields,
-            span,
-            type_params,
-            ..
-        } => (name, fields, span, !type_params.is_empty()),
+            name, fields, span, ..
+        } => (name, fields, span),
         // An enum's payload is released by `DropEnumPayload` keyed on the variant
         // a value holds. A trait names no storage (a declarer's own teardown
         // runs); an alias is a second name for a type that answers itself.
@@ -208,13 +199,6 @@ pub(super) fn plan_for_class(
         }
     };
     if explicit.contains(&tid) {
-        return None;
-    }
-    // A generic *template* (`type_params` non-empty) is never instantiated as a
-    // value — only its monomorphised copies are. Synthesising a dtor for the raw
-    // template would classify a `T[]` field on a `TypeParam` element, a cleanup
-    // that can never run, and pollute the destructor registry. Skip it.
-    if is_generic_template {
         return None;
     }
     let owned = facts.owned_fields(tid, fields, own_from);

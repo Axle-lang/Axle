@@ -56,8 +56,28 @@ all of the following hold:
     same point. A value with no teardown needs none of the releases a call result
     would get.
 - Every argument is a pure arithmetic leaf, so duplicating it changes nothing.
+- Caller and callee have the same `@float` mode, or the body computes no float
+  (see [below](#an-opened-body-keeps-its-float-mode)).
 - The target is a `Function`, or a `Method` whose body the class's method table
   names (`HirProgram::resolve_call_fid`). `self` reads the receiver argument.
+
+### An opened body keeps its float mode
+
+`@float` belongs to a function, and codegen stamps each float instruction from the
+mode of the function it is emitting. A strict body copied into a default caller
+would be emitted with `contract`.
+
+| The body | Caller of the same mode | Caller of another mode |
+|---|---|---|
+| computes a float | opened | stays a call |
+| computes none (an accessor, an integer sum) | opened | opened |
+
+`HirFunction::carried_float_mode` says which row a body is on, and
+`dispatch/float_mode.rs` asks it for the three passes that open a body:
+`inline_trivial`, `ctor_inline` and `factory_inline`. A refusal is journalled as
+`Blocker::FloatModesDiffer`, once per site however many rounds the pass
+runs. LLVM's own inliner still opens the call later, and
+moves each instruction with its flags.
 
 Some accessors keep their call:
 
@@ -86,7 +106,8 @@ breaks the `HirNodeId` to span mapping that the LSP uses for hover and go-to.
 ## `unzeroed_alloc` — skip zero-fill
 
 `hir_passes/memory/unzeroed_alloc/`. When a `let arr = T[N];` is **provably
-overwritten** by a following fill loop, `unzeroed_alloc` stamps `fill_elision` as `Elided` on the
+overwritten** by a following fill, a loop or the bulk copy one became,
+`unzeroed_alloc` stamps `fill_elision` as `Elided` on the
 `HirExprKind::ArrayRepeat`. Codegen then skips the zero-fill and allocates plain
 memory. A buffer on a stack tier keeps its fill, because the free that makes
 the skip safe is only registered on a heap tier.
@@ -110,7 +131,7 @@ for (i of 0..1_000_000) {
 ```
 
 The fill loop does not have to be the very next statement. A guarded forward scan
-(`FillTarget::is_filled_by_a_following_loop`, run by `scan_block`) walks the rest of
+(`FillTarget::is_filled_by_a_following_statement`, run by `scan_block`) walks the rest of
 the block. It accepts a fill only if
 nothing in between reads or refers to the buffer, and nothing in between can
 leave the block early.
@@ -123,6 +144,7 @@ The module is one responsibility per file, under `hir_passes/memory/unzeroed_all
 | `store.rs` | `IndexedStore`: the top-level `buffer[index] = value;` every fill matcher reads, and `FillTarget::is_stored_once_by`, the one scan that finds exactly one such store; a `StoreIndexRule` says which index each fill accepts (the induction for one level, a row-major cell for the nest) |
 | `single_loop.rs` | the one-level fill, a `for` or a counted `while`, and `ZeroedLocals` (the counters known to start at `0`) |
 | `nest.rs` | the two-level fill over a literal `A * B` count |
+| `bulk_copy.rs` | the fill a copy loop became: the `ArrayCopy` `array_idioms` left in its place |
 | `scan.rs` | the pass: `run`, `scan_block`, and the forward scan across the statements after a declaration |
 | `local_uses.rs` | the shared reference, divert and mutation scanners, riding `HirVisit` |
 | `quiet_callees.rs` | `QuietCallees`: the functions a stored value may call without losing the proof |
@@ -136,6 +158,7 @@ The match is **narrow**. Each clause is a way the proof could fail:
 | Loop head | `for (idx of 0..N)`, or `for (idx of 0..=N-1)` for a literal count; `for (idx of 0..n)` for a bare-binding count | A range that covers a different count, or `0..=n-1` over a binding |
 | Counted `while` | `while (i < N)` where `i` starts at `0` and steps by `1` | A counter that starts elsewhere, is rewritten before the loop, or has another bound |
 | Two-level nest | `for (o of 0..A) { for (n of 0..B) { buf[o * B + n] = rhs } }` over a literal count `A * B`, the index spelled out in either operand order or read from an immutable `let` holding it, in a type that represents every cell index | A stride other than `B`, a product other than the count, a store under a condition, a mutable alias, either induction written, a `break` / `continue` / `return` / `throw` in either body, any other statement of the outer body touching the buffer |
+| Bulk copy | An `ArrayCopy` into the buffer whose range is a loop head accepted above | A shorter range, or a source or bound that reads the buffer |
 | Induction | Written only by its own step | Mutated in the body, or its address taken |
 | Aliasing | The buffer is not aliased | Its address is taken |
 | Divert | Nothing in the body can `break`, `continue`, `return` or `throw` | Any of those before the store |

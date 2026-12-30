@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// `copied` writes every cell of its array and skips the zeroing; `padded` leaves a
+// tail its caller reads as zeros. Read by the `unzeroed_alloc_copy_ir` test.
+fn copied(a : i64[]) : i64[] {
+    let n = a.length;
+    let out : i64[] = new i64[n];
+    for (i of 0..n) { out[i] = a[i]; }
+    return out;
+}
+
+fn padded(a : i64[], room : i64) : i64[] {
+    let n = a.length;
+    let out : i64[] = new i64[room];
+    for (i of 0..n) { out[i] = a[i]; }
+    return out;
+}
+
+fn main() : i32 {
+    let source : i64[] = new i64[5];
+    for (i of 0..5) { source[i] = i + 40; }
+
+    let same = copied(source);
+    if (same.length != 5 || same[0] != 40 || same[4] != 44) { return 1; }
+
+    let longer = padded(source, 9);
+    if (longer[4] != 44 || longer[5] != 0 || longer[8] != 0) { return 2; }
+    return 0;
+}

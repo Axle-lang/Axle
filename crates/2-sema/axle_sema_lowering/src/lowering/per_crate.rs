@@ -103,6 +103,10 @@ impl Lowering<'_> {
         // coercion to a trait or a base reads a complete subtype relation
         // whatever order the declarations come in.
         pre_passes::preregister_inheritance(&mut self.ctx, ast);
+
+        // Write every enum's definition before any body lowers, so a body
+        // builds and matches a variant whatever order the declarations come in.
+        pre_passes::define_enums(&mut self.ctx, ast);
     }
 
     /// Conversion pass: lower each declaration body to HIR (may

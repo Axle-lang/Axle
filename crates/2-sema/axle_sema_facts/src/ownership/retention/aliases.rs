@@ -74,7 +74,8 @@ impl OwnershipFacts {
     ) -> Vec<&'e HirExpr> {
         let value = result_ty.peel_nullable();
         let decided_elsewhere = matches!(value, HirType::String) || value.is_strong_refcounted();
-        if !value.can_carry_storage() || decided_elsewhere {
+        let names_nothing = !value.can_carry_storage() || self.names_no_storage(value);
+        if names_nothing || decided_elsewhere {
             return Vec::new();
         }
         self.arguments_behind_result(call)

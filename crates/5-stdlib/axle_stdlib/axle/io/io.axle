@@ -130,13 +130,28 @@ fn writeTo(handle : i64, mayWait : bool, address : i64, len : i64) : i64 {
     return fs::fwrite(asStream(address), 1, len, asStream(handle));
 }
 
-/** Write `text` verbatim. */
-fn writeTextTo(handle : i64, mayWait : bool, text : string) : void {
-    if (mayWait) {
-        __stdioWriteText(handle, text);
-        return;
+/**
+ * Whether a read of the stream `handle` that answered nothing met its end. When
+ * it did not, the read failed: the C library answers both with the same count.
+ */
+fn metItsEnd(handle : i64) : bool {
+    return fs::feof(asStream(handle)) != 0;
+}
+
+/**
+ * Write every byte of `text`, a NUL among them included.
+ * @throws IOException if the stream took only a part.
+ */
+fn writeTextTo(handle : i64, mayWait : bool, text : string) : void ! IOException {
+    if (textBytesTaken(handle, mayWait, text) != text.byteLength) {
+        throw IOException("the stream did not take the whole text");
     }
-    fs::fputs(text, asStream(handle));
+}
+
+/** Write `text`, answering how many of its bytes were taken. */
+fn textBytesTaken(handle : i64, mayWait : bool, text : string) : i64 {
+    if (mayWait) { return __stdioWriteText(handle, text); }
+    return fs::fwriteText(text, 1, text.byteLength, asStream(handle));
 }
 
 /** Push the buffered bytes out; 0 when every one was written. */
@@ -392,15 +407,15 @@ class FileInputStream : InputStream {
 
     /**
      * Next byte 0..255, or -1 at EOF / once closed.
-     * @throws IOException never — the body raises nothing. `fgetc` answers
-     *         the EOF sentinel for a read error just as for end of file, so
-     *         a failure at this granularity is reported as -1 rather than
-     *         thrown; `readBytes` is where the two are told apart (`feof`).
-     *         The declared set mirrors the `InputStream` row.
+     * @throws IOException if the read fails.
      */
     pub fn read(self) : i32 ! IOException {
         if (self.handle == 0) { return fs::EOF(); }
-        return nextByteOf(self.handle, self.mayWait);
+        let byte : i32 = nextByteOf(self.handle, self.mayWait);
+        if (byte < 0 && !metItsEnd(self.handle)) {
+            throw IOException("FileInputStream.read: read error");
+        }
+        return byte;
     }
 
     /**
@@ -421,7 +436,7 @@ class FileInputStream : InputStream {
         }
         let got : i64 = readFrom(self.handle, self.mayWait, bufferAddr(buf) + offset, len);
         if (got <= 0) {
-            if (fs::feof(asStream(self.handle)) != 0) {
+            if (metItsEnd(self.handle)) {
                 return fs::EOF() as i64;
             }
             throw IOException("FileInputStream.readBytes: read error");
@@ -895,6 +910,7 @@ class BufferedReader : Closeable {
     buf : i8[];
     pos : i64;
     filled : i64;
+    failed : bool; // a refill failed, which `readLine` reports
 
     /**
      * Take ownership of `input`'s open handle. `input` is left inert and
@@ -908,6 +924,7 @@ class BufferedReader : Closeable {
         self.buf = new i8[READ_BLOCK_BYTES];
         self.pos = 0;
         self.filled = 0;
+        self.failed = false;
     }
 
     /**
@@ -935,9 +952,10 @@ class BufferedReader : Closeable {
 
     /**
      * Refill `buf` from the stream and answer how many bytes it now holds —
-     * 0 once the stream is done, which is also what a short read answers. The
-     * count is the answer rather than `self.filled` so the scanner places the
-     * cursor in one step, and one refill serves every block a long line spans.
+     * 0 once the stream is done or the read failed, which `self.failed` tells
+     * apart. The count is the answer rather than `self.filled` so the scanner
+     * places the cursor in one step, and one refill serves every block a long
+     * line spans.
      */
     fn __refill(mut self) : i64 {
         if (self.handle == 0) {
@@ -948,6 +966,7 @@ class BufferedReader : Closeable {
         let got : i64 = self.__readBlock();
         self.pos = 0;
         self.filled = got;
+        self.failed = got <= 0 && !metItsEnd(self.handle);
         return got;
     }
 
@@ -962,12 +981,14 @@ class BufferedReader : Closeable {
     }
 
     /**
-     * Whether another byte is available before EOF, without consuming it.
-     * @return true while the stream has at least one more byte
+     * Whether `readLine` has something left to answer, without consuming it. A
+     * failed read counts: `readLine` is what raises it, and a `false` here would
+     * end the caller's loop as if the file did.
+     * @return true while a byte, or a failure to report, is left
      */
     pub fn hasMoreLines(mut self) : bool {
         if (self.handle == 0) { return false; }
-        return self.__hasByte();
+        return self.__hasByte() || self.failed;
     }
 
     /**
@@ -975,9 +996,8 @@ class BufferedReader : Closeable {
      * immediately followed by '\n' is a CRLF terminator and is dropped;
      * a lone '\r' is line content, as is a '\r' that ends the file.
      * @return the line content without its terminator, or "" at EOF
-     * @throws IOException never — carried because `hasMoreLines` and this
-     *         share a refill that cannot distinguish a read error from EOF,
-     *         so a failed read answers "" rather than throwing.
+     * @throws IOException if the read fails, in the middle of a line included:
+     *         the part already read is not a line of the file.
      */
     pub fn readLine(mut self) : string ! IOException {
         let NEWLINE_CHAR : i32 = 10; // '\n'
@@ -1008,6 +1028,9 @@ class BufferedReader : Closeable {
                 continue;
             }
             line.write(byte);
+        }
+        if (self.failed) {
+            throw IOException("BufferedReader.readLine: read error");
         }
         // `started` is what tells "\n" (a blank line) from an empty stream:
         // both produce no bytes, only the second must read as EOF.

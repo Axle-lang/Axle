@@ -1,0 +1,89 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 6 6 6
+// EXPECTED_STDOUT: 6 12 10
+// EXPECTED_STDOUT: 16
+//
+// A loop an arm of a `match` leaves reads no element past the exit, so no check made ahead
+// of the loop may speak for the iterations its header promises. The array holds four
+// elements and every header promises ten.
+
+@inline(never)
+fn returning(a : i32[], n : i64) : i32 {
+    var total = 0;
+    for i of 0..n {
+        match i { 4 => { return total; }, _ => { }, }
+        total = total + a[i];
+    }
+    return total;
+}
+
+@inline(never)
+fn returningAfterTheRead(a : i32[], n : i64) : i32 {
+    var total = 0;
+    for i of 0..n {
+        total = total + a[i];
+        match i { 3 => { return total; }, _ => { }, }
+    }
+    return total;
+}
+
+@inline(never)
+fn breaking(a : i32[], n : i64) : i32 {
+    var total = 0;
+    for i of 0..n {
+        match i { 4 => { break; }, _ => { }, }
+        total = total + a[i];
+    }
+    return total;
+}
+
+@inline(never)
+fn continuing(a : i32[], n : i64) : i32 {
+    var total = 0;
+    for i of 0..n {
+        match i { 0..=3 => { }, _ => { continue; }, }
+        total = total + a[i];
+    }
+    return total;
+}
+
+@inline(never)
+fn leavingFromAValue(a : i32[], n : i64) : i32 {
+    var total = 0;
+    for i of 0..n {
+        let factor = match i { 4 => { return total; }, _ => 2, };
+        total = total + a[i] * factor;
+    }
+    return total;
+}
+
+@inline(never)
+fn leavingFromAnOperand(a : i32[], n : i64) : i32 {
+    var total = 0;
+    for i of 0..n {
+        total = total + match i { 4 => { break; }, _ => 1, };
+        total = total + a[i];
+    }
+    return total;
+}
+
+@inline(never)
+fn leavingTheInnerLoop(a : i32[], n : i64) : i32 {
+    var total = 0;
+    for turn of 0..2 {
+        for i of 0..n {
+            match i { 4 => { break; }, _ => { }, }
+            total = total + a[i] + turn;
+        }
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a = new i32[4];
+    for i of 0..4 { a[i] = i as i32; }
+    println("${returning(a, 10)} ${returningAfterTheRead(a, 10)} ${breaking(a, 10)}");
+    println("${continuing(a, 10)} ${leavingFromAValue(a, 10)} ${leavingFromAnOperand(a, 10)}");
+    println("${leavingTheInnerLoop(a, 10)}");
+    return 0;
+}

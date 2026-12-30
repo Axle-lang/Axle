@@ -1,8 +1,9 @@
 # Nullable narrowing — flow-sensitive
 
 A `T | null` binding is read as `T` only where the flow has proven it is not
-null. The narrowing lives in `hir_builder/narrowing/`: `null_propagate.rs`
-reads the condition and `null_scope.rs` holds the frame stack. It is the
+null. The narrowing lives in `hir_builder/narrowing/`:
+`HirExpr::null_tests_when` says what a condition proves, `null_propagate.rs` marks
+it, and `null_scope.rs` holds the frame stack. It is the
 null-side twin of [`type-narrowing.md`](type-narrowing.md).
 
 The page answers two questions: which conditions prove a binding non-null, and
@@ -120,6 +121,13 @@ is the only reading that reaches past the present flag. A name merely relabelled
 `T` skips it, and the receiver becomes the address of the whole tagged pair:
 the callee then reads the present flag as its first field. Nothing is refused
 and nothing faults — the program answers wrongly.
+
+What the guard is depends on the member:
+
+| Member | Guard | Type of `x?.m()` |
+|---|---|---|
+| gives a value of type `R` | `x == null ? null : m(x)` | `R \| null` |
+| `void` method | `if (x != null) { m(x); }` | `void` |
 
 ## Calls that never return
 

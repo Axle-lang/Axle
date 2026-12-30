@@ -159,13 +159,14 @@ abandons the task, which runs to its end, and its outcome is released, not filed
 A result nobody awaits left the frame through the resume's return value, so
 `frame_drops` cannot name it. The release is a second stamp that
 `machine_lowering` writes beside the first: `HirFunction::machine_result_drop`, the
-`SlotDropKind` of the logical return type (`SlotDropKind::of_value`), which
+`ValueRelease` of the logical return type (`launch_result::release_of_result`), which
 codegen passes to `axle_coro_create` as the result pair.
 
 The kind is kept only when the function hands its awaiter ownership of the
 value (`ResultOwner::of_returned_value`, in `launch_result/proofs.rs`). That is the same proof
 `hir_analyses::memory::launch_result` asks of a launch's consumer, read from the
-function's `returns_owned_string` and `returns_fresh_alloc` stamps before the
+function's `returns_owned_string`, `returns_fresh_alloc` and
+`returned_array_cleanup` stamps before the
 lowering erases them. A result that may alias storage another owner releases
 (`return h.n;`) carries `None` and leaks when nobody awaits it rather than being freed twice.
 
@@ -195,7 +196,6 @@ value is promoted across the suspension.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| An owned `T[]` result of a coroutine, or the element of a join, discarded unawaited | `SlotDropKind::of_value` classifies an array as nothing: unlike a frame field, no statement in the frame says how its release was chosen, so it leaks. A frame's own `T[]` field is released (`FrameArrayDrop`). | a release carried with the launch, as `HirSpawn::result_release` does for a thread's result |
 | `DropOwnedObject` whose pointee is not a class | `released_slot` returns `None` for it, so there is no entry: only the body releases the object. | `frame_release::FrameSlots::released_slot`; an `Owned(None)` kind would need a runtime arm that frees without a destructor |
 | `RefcountDec` whose class is absent | No entry: only the body releases the count. | `frame_release::FrameSlots::released_slot` |
 | An enum payload held across a suspension | No entry (the release has no runtime counterpart): only the body releases it. | a runtime release for enum payloads, then `released_slot` |

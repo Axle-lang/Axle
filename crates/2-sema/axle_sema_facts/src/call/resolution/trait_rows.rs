@@ -26,13 +26,13 @@ use axle_hir::program::{HirProgram, HirTypeDef};
 
 /// The dispatch table as a value, keyed by `(trait, implementing class)`.
 ///
-/// An abstract instance is typed in its enclosing template's parameter space
-/// and has no emitted body, so it gets no row: a row naming one would send a
-/// dispatch arm to a function nobody defines.
+/// A class still waiting for its type arguments ([`HirProgram::is_open_generic`])
+/// has no emitted body, so it gets no row: a row naming one would send a dispatch
+/// arm to a function nobody defines.
 pub fn build_table(program: &HirProgram) -> HashMap<(TypeId, TypeId), Vec<FunctionId>> {
     let concrete_classes = program.types.iter().filter_map(|(id, def)| {
-        (matches!(def, HirTypeDef::Class { .. }) && !program.class_is_abstract_instance(*id))
-            .then_some(*id)
+        let is_class = matches!(def, HirTypeDef::Class { .. });
+        (is_class && !program.is_open_generic(*id)).then_some(*id)
     });
 
     let mut table = HashMap::new();

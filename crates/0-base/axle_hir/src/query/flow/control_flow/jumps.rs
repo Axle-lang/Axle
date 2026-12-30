@@ -4,6 +4,7 @@
 
 use super::TailExpression;
 use crate::expr::{ControlFlowRef, HirExpr};
+use crate::query::Probe;
 use crate::stmt::{HirBlock, HirElseRef, HirLoop, HirStmt, HirStmtKind};
 use crate::visitor::{walk_hir_stmt, HirVisit};
 
@@ -77,6 +78,14 @@ impl HirBlock {
         self.can_jump(LoopJump::Continue)
     }
 
+    /// `true` when some path through this block, taken as the body of a loop, ends the
+    /// loop before its header does or skips the rest of an iteration: a `return`, a
+    /// `throw`, or a `break` / `continue` of that loop. Each counts wherever a statement
+    /// can sit, the arm of a `match` some expression reads included.
+    pub fn can_leave_early(&self) -> bool {
+        self.can_break_or_continue() || self.any_stmt(HirStmt::leaves_the_function)
+    }
+
     fn can_jump(&self, jumps: LoopJump) -> bool {
         let mut search = JumpSearch::of(jumps);
         search.visit_block(self);
@@ -85,6 +94,13 @@ impl HirBlock {
 }
 
 impl HirStmt {
+    fn leaves_the_function(&self) -> Probe {
+        Probe::found_when(matches!(
+            self.kind,
+            HirStmtKind::Return(_) | HirStmtKind::Throw(_)
+        ))
+    }
+
     /// `true` when this statement's every path leaves the enclosing block before its
     /// fall-through exit: it terminates the function ([`HirStmt::terminates`]) or
     /// branches out via a terminal `break` / `continue`. The statement-level
@@ -303,6 +319,31 @@ mod tests {
             frame_field: None,
             binding_owned: false,
         }
+    }
+
+    /// A statement that evaluates a block, as an expression may hold one.
+    fn evaluated_block(stmts: Vec<HirStmt>) -> HirStmt {
+        let held = unit_expr(HirExprKind::Block(Box::new(block(stmts))));
+        stmt(HirStmtKind::Expression(held))
+    }
+
+    #[test]
+    fn test_can_leave_early_finds_an_exit_an_expression_holds() {
+        for exit in [return_stmt(), break_stmt(), continue_stmt()] {
+            assert!(block(vec![evaluated_block(vec![exit])]).can_leave_early());
+        }
+        assert!(!block(vec![evaluated_block(Vec::new())]).can_leave_early());
+    }
+
+    /// A nested loop keeps its `break` for itself, and no loop keeps a `return`.
+    #[test]
+    fn test_can_leave_early_asks_which_loop_an_exit_leaves() {
+        let own_break = while_stmt(block(vec![break_stmt()]));
+        let own_continue = while_stmt(block(vec![continue_stmt()]));
+        assert!(!block(vec![own_break, own_continue]).can_leave_early());
+
+        let returning = while_stmt(block(vec![return_stmt()]));
+        assert!(block(vec![returning]).can_leave_early());
     }
 
     /// A branch whose arms both leave the join is itself a jump out of the block.

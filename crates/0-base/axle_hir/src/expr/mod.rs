@@ -44,7 +44,7 @@ mod values;
 use calls::{argument_reach, call_effect, call_target, closure, unwind_edge};
 use memory::{aggregate_flow, new_array, realloc, slot_fill, storage_origin};
 use places::{buffer_scalar, field_write, place_root, writes};
-use values::{effect, roundtrip};
+use values::{effect, null_tests, roundtrip};
 
 pub use aggregate_flow::AggregateFlow;
 pub use argument_reach::ArgumentReach;
@@ -59,6 +59,7 @@ pub use field_write::FieldWrite;
 pub use kind::HirExprKind;
 pub use new_array::{FramePlacement, FrameRefusal};
 pub use node::HirExpr;
+pub use null_tests::{ConditionOutcome, Nullness};
 pub use payloads::{
     ArgHandover, HirAllocation, HirArenaAllocation, HirArithBinary, HirArrayLen, HirArraySegment,
     HirAssignExpr, HirAwait, HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary,

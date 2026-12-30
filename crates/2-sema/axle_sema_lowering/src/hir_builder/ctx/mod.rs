@@ -19,7 +19,7 @@ pub mod synthesis_guards;
 pub mod type_declarations;
 
 pub(crate) use callable::CallableResolution;
-pub(crate) use generics::InstantiationKey;
+pub(crate) use generics::{GenericOwner, InstantiationKey};
 pub(crate) use lower_ctx::LowerCtx;
 pub use options::LoweringOptions;
 pub(crate) use scope_doors::Guard;

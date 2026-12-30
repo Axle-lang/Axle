@@ -67,6 +67,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         frame_drops,
         frame_array_drops,
         machine_result_drop,
+        returned_array_cleanup,
         is_template_body,
         carried_body,
         type_params,
@@ -137,6 +138,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     ordered(frame_drops, h);
     ordered(frame_array_drops, h);
     debug_hash(machine_result_drop, h);
+    debug_hash(returned_array_cleanup, h);
     debug_hash(is_template_body, h);
     debug_hash(carried_body, h);
     ordered(type_params, h);

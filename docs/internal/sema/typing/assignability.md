@@ -272,13 +272,16 @@ back, so a payload of another width or a subclass stays refused.
 | Context | `void` as source | `void` as target |
 |---|---|---|
 | `VariableInit` | **refused** — a `void` call initialises nothing | settled by the `from == to` fast path |
-| `CallArgument`, `MatchArm` | absorbed | absorbed |
+| `CallArgument` | **refused** — `takes(touch())` | refused |
+| `MatchArm`, the question an array element and an equality operand ask | **refused** — `[1, touch()]`, `touch() == 3` | refused |
 | `Return` | **refused** — `return f();` with a `void` `f` hands back no value (`void` to `void` passes the `from == to` fast path) | refused, so `fn f(): void { return 42; }` is diagnosed |
 | `TernaryBranch` | no absorb — each branch must be real | no absorb |
 
-The `VariableInit` cell is `refused`, and `HirType::Error` cannot change that
-at this row: an error type is absorbed unconditionally higher up, so a rule
-that absorbed here would only ever let a genuine `void` through —
+A `match` whose arms are `void` never asks it: the whole `match` is `void`, a
+statement, and the slot it is stored in refuses it.
+
+The source column is `refused`, and `HirType::Error` cannot change that: an error
+type is absorbed unconditionally higher up, so a rule that absorbed here would only ever let a genuine `void` through —
 `let n : i32 = println("x")` would build, and `let s : string = println()`
 would escape sema into a codegen internal error.
 

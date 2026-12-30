@@ -71,7 +71,7 @@ leaving path at worst. It never releases a binding a handler reads.
 ## The clause relation is read upwards
 
 `HirProgram::catch_closure` answers "which classes does this clause accept" downwards,
-as a descendant list. Codegen's dispatch chain is emitted from that. The index behind
+as a descendant list. Codegen's catch dispatch is emitted from that. The index behind
 it is stamped in the analyses table, which runs after the checks half of
 `drop_insertion` belongs to. Read from `drop_insertion`, it is empty, and an empty
 descendant list looks exactly like "this clause accepts only the class it names". A
@@ -133,4 +133,4 @@ Unit tests of the relation sit beside `unwind_reach.rs`
 - [`propagated-exception.md`](propagated-exception.md): when the exception leaves the
   frame, and what a `finally` holds back.
 - [`exit-chain.md`](exit-chain.md): the chain the normal exit runs.
-- [`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md): the dispatch chain codegen emits for the handlers.
+- [`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md): the catch dispatch codegen emits for the handlers.

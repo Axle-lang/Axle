@@ -1,0 +1,55 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 7 2
+// An array handed back by a task nobody awaits, or by a thread, is released with
+// what its slots own. An array somebody else holds stays with its owner.
+
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+class Item {
+    pub value : i32;
+    Item(value : i32) { self.value = value; }
+    drop() { self.value = 0; }
+}
+
+class Shelf {
+    pub numbers : i32[];
+    Shelf() { self.numbers = [7, 8]; }
+}
+
+fn numbers(count : i64) : i32[] { return new i32[count]; }
+
+fn items(first : i32) : Item[] {
+    var all : Item[] = new Item[2];
+    all[0] = new Item(first);
+    all[1] = new Item(2);
+    return all;
+}
+
+fn shares(value : i32) : Shared<Item>[] { return [share new Item(value)]; }
+
+fn rows(value : i32) : i32[][] { return [[value, 1], [2]]; }
+
+fn waiting(first : i32) : Item[] {
+    await spawn sleep(1);
+    return items(first);
+}
+
+fn held(shelf : Shelf) : i32[] { return shelf.numbers; }
+
+fn main() : void ! IllegalStateException {
+    let shelf = new Shelf();
+    let a = spawn numbers(8);
+    let b = spawn items(1);
+    let c = spawn shares(3);
+    let d = spawn rows(4);
+    let e = spawn waiting(5);
+
+    let worker : Thread = Thread::run(items, 6);
+    worker.join();
+
+    await spawn sleep(60);
+    let kept = await spawn items(9);
+    let lent = await spawn held(shelf);
+    println("${lent[0]} ${kept.length}");
+}

@@ -322,8 +322,7 @@ fn array_arg_pointer<'ctx>(
             let s = cg.resolve_local(*id, ctx_hint::ADDR_OF)?;
 
             match s {
-                // The alloca of a local array IS its backing storage (contrast
-                // the `Param::Alloca` arm, which must *load* a pointer).
+                // The slot of an array is its backing storage.
                 slot::LocalSlot::Alloca(a) => Ok(a.ptr().into()),
                 slot::LocalSlot::Direct(v) => Ok(v),
             }
@@ -332,17 +331,8 @@ fn array_arg_pointer<'ctx>(
             let s = cg.resolve_param(*id, ctx_hint::ADDR_OF)?;
 
             match s {
+                slot::ParamSlot::Alloca(a) => Ok(a.ptr().into()),
                 slot::ParamSlot::Direct(v) => Ok(v),
-                // The alloca of a spilled array *parameter* holds the pointer, not
-                // the array; handing it on as the local arm does would give the
-                // callee a pointer-to-pointer.
-                slot::ParamSlot::Alloca(a) => {
-                    let ptr_ty = cg.pointer_type();
-                    Ok(cg
-                        .ir()
-                        .load(ptr_ty, a.ptr(), labels::LL_ARRAY_ARG_PTR_LOAD)?
-                        .into())
-                }
             }
         }
         // Every occurrence is lowered and spilled for itself. A node id is

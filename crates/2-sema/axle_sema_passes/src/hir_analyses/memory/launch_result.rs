@@ -45,4 +45,4 @@ pub(crate) use awaited::AwaitedValues;
 pub(crate) use proofs::{
     result_may_borrow_arguments, CalleeVerdicts, ResultFacts, ResultOwner, ResultProofs,
 };
-pub(crate) use release::{release_of, ReleaseShapes};
+pub(crate) use release::{release_of, release_of_result, ReleaseShapes};

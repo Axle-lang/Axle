@@ -212,9 +212,8 @@ pub const SPAWN_HANDED_OBJECT_ARG: &str = "spawn handed object";
 /// The site a transferred spawn array argument's pointer read names.
 pub const SPAWN_HANDED_ARRAY_ARG: &str = "spawn handed array";
 
-/// The site "static array parameter slot holds a pointer" in a downcast refusal.
-pub const STATIC_ARRAY_PARAM_SLOT_HOLDS_A_POINTER: &str =
-    "static array parameter slot holds a pointer";
+/// The site "a tuple type lowers to a struct" in a downcast refusal.
+pub const TUPLE_LOWERS_TO_A_STRUCT: &str = "a tuple type lowers to a struct";
 
 /// The site "unwrapped enum tag is an integer discriminant" in a downcast refusal.
 pub const UNWRAPPED_ENUM_TAG_IS_AN_INTEGER_DISCRIMINANT: &str =

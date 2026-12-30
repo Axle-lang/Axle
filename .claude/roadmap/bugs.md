@@ -26,7 +26,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§527` | A `for … of` variable or a `try` resource cannot be written | 🟢 | sema · loops / try |
 | `§108` | A handle whose index comes out as `i64` keeps its register slot | 🟢 | sema · drop_insertion / stdlib net |
 | `§1103` | A redirect's absolute Location is read after the response that owned it is released | 🟠 | stdlib · net, ownership |
-| `§0.0` | `SlotDropKind::of_value` returns `None` for an array: result discarded without release | 🟢 | sema · launch_result / frame_drop |
 | `§174` | Four `Thread` results remain leaked by choice (tuple, alias, trait slot, `async fn`) | 🟡 | sema · launch_result |
 | `§340` | Two generic classes that are named after their parameter are refused | 🟢 | sema · instantiation |
 | `§281` | A reserved word is reserved everywhere, without grammatical context | 🟢 | front-end · lexer |
@@ -55,14 +54,11 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1016` | A field assigned from a local array that then leaves scope is left dangling, with no diagnostic | 🟠 | sema · ownership (field store) |
 | `§1017` | `--target-cpu x86-64-v4`: a pivot search loop yields a garbage index | 🟠 | codegen · AVX-512 |
 | `§1018` | Two files of one package that import each other cannot see each other's struct fields (E0016) | 🟡 | sema · module resolution |
-| `§1072` | A `void` call is accepted as a call argument and as the arm of a value `match` | 🟠 | sema · assignability |
 | `§1073` | A `catch` of a pointer-like non-class type is accepted silently | 🟡 | sema · hir_checks/exceptions |
 | `§1019` | A module or directory named `f32` cannot appear in a `use` path | 🟢 | front-end · parser (same family as §281) |
 | `§1020` | Two owned fields of a class cannot be swapped (E0765) | 🟢 | sema · ownership |
 | `§1079` | isLoopback answers false for loopback spellings the connection resolves | 🟢 | stdlib · security review |
-| `§1081` | A TLS close without close-notify is read as a normal end of an EOF-delimited HTTP body | 🟢 | stdlib · security review |
 | `§1082` | The HTTP client has no default timeout, and a timeout bounds each read, not the exchange | 🟢 | stdlib · security review |
-| `§1085` | A completed IO future that is cancelled never releases its result | 🟡 | concurrency · security review |
 | `§1087` | The offload pool queue is unbounded and cancelling a future leaves its job queued | 🟢 | concurrency · security review |
 | `§466` | A pool of reused cells leaks its moved cells: re-laying a grid grows without end | 🟡 | Leaks and memory releases |
 | `§515` | A value type cannot be shared: `share a` on a struct is the intended door, and it is refused | — | Evidence and context |
@@ -86,7 +82,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1031` | The `HashMap` key is drawn from the same generator user code can read and reseed | 🟠 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1032` | `Pattern.matches` recompiles the pattern on every call and reads a compile error as `false`; `split` joins by newline | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1046` | `padStart` / `padEnd` accept a pad target no ceiling refuses | 🟢 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
-| `§1047` | A string above the payload bound is reported as out of memory | 🟢 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1048` | `Socket.read(0)` is read as one byte where the stream read refuses it | 🟢 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1049` | `System.getProperty` cannot tell an unset key from an empty value | 🟢 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1050` | Every `Random` instance is the one process-wide stream, and `seed` reseeds them all | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
@@ -95,20 +90,15 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1056` | Runtime doors that hide a refusal or trust a pointer | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1057` | The stats shims count before the allocation succeeds, and the profile hooks are unproven under the tracker | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1058` | `axle_tls` and the reactor: deadlines and re-arms that do not do what the surface says | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
-| `§1059` | `std::io`: a NUL cuts a written line, a read error reads as end of input, a pipe has no size | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
+| `§1059` | `std::io`: a pipe has no size, `Scanner` reads an error as the end, two path answers break their own rule | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1060` | `std::text`: quoting, JSON numbers, version, offsets and base64 strictness answer against their docs | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
-| `§1061` | `std::sys`: a long argument reads as empty, a long path reads as empty, `Process` loses its child | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
+| `§1061` | `std::sys`: a long path reads as empty, `Process` loses its child | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1062` | `std::time` and `std::net`: a recursion on `i64::MIN`, probes that multiply a deadline, closes that declare what they never raise | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
-| `§1063` | The stdlib build script checks less than it claims, and folds an enum discriminant with a wrapping shift | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
-| `§1153` | `@float(strict)` is lost when a small function is inlined into a caller of another mode | 🟡 | Requested by a server program |
-| `§1165` | `1 << n` in an `i64` context shifts 32 bits: the constant form is right, the variable form is silently wrong | 🟠 | Requested by a server program |
-| `§1166` | A generic class built inside a generic `Thread::run` entry fails LLVM verification | 🟠 | Requested by a server program |
+| `§1063` | The stdlib build script checks less than it claims | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1167` | `ArrayList<Shared<Slot<K>>>` in a generic method, with a `spawn` on its elements, breaks codegen (`store_at`) | 🟡 | Requested by a server program |
 | `§1168` | A class with a base class never frees the array a field assignment replaces | 🟠 | Requested by a server program |
-| `§1169` | A generic class that implements a trait cannot be passed as that trait | 🟠 | Requested by a server program |
 | `§1170` | A static call on a generic class does not parse as a statement | 🟡 | Requested by a server program |
 | `§1172` | Ten shapes of plain code whose objects are never freed | 🟠 | Requested by a server program |
-| `§1173` | A string literal holding `\0` stops codegen with an internal error | 🟡 | Requested by a server program |
 | `§1174` | `new S()` on a struct zero-fills and ignores the field defaults | 🟠 | Requested by a server program |
 | `§1175` | An `own` parameter is not dropped when a callee's error leaves the function | 🟠 | Requested by a server program |
 | `§1176` | Overwriting an element of a `Shared<T>[]` does not release the old one | 🟠 | Requested by a server program |
@@ -117,7 +107,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1181` | Whether an array frees its class elements depends on how each value reached it | 🟠 | Requested by a server program |
 | `§1182` | `getMessage()` leaks one block per catch below `-O3` | 🟡 | Requested by a server program |
 | `§1183` | `ArrayList<Shared<T>>` as a field type is refused | 🟡 | Requested by a server program |
-| `§1184` | A value-returning body that ends in a void call passes `check` and breaks codegen | 🟡 | Requested by a server program |
 | `§1185` | `fmt` refuses `exception X extends Exception`, which `check` accepts | 🟡 | Requested by a server program |
 | `§1189` | A runtime-built `string` is never freed in fourteen plain shapes | 🟠 | Requested by a server program |
 | `§1190` | An atomic held by a class field is never freed | 🟠 | Requested by a server program |
@@ -130,24 +119,19 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1203` | An owned local is never freed when the function returns through a ternary, or returns what a call made from it | 🔴 | Requested by a server program |
 | `§1204` | A class field read into a local anywhere is never freed again when it is replaced | 🔴 | Requested by a server program |
 | `§1212` | One checked nullable stored in an array, and no element is freed any more | 🔴 | Requested by a server program |
-| `§1213` | `field?.method()` on a method that returns nothing stops the build with a codegen error | 🟠 | Requested by a server program |
 | `§1214` | A method that takes a generic instance cannot be called from a method declared above it | 🟠 | Requested by a server program |
 | `§1215` | `axle check --deep` fails with codegen errors on an `ArrayList` of a `std::concurrent` class, though the program builds | 🟠 | Requested by a server program |
-| `§1216` | A class local lent to a call is never freed when the function returns the `enum` that call made | 🔴 | Requested by a server program |
 | `§1217` | A class local assigned to a nullable local that the function returns is never freed | 🔴 | Requested by a server program |
 | `§1219` | An array literal kept in a local and returned is released by nobody | 🟠 | `sema · drop_insertion` |
 | `§1220` | An `https://` exchange blocks the carrier that runs its task | 🟠 | `stdlib · axle_tls` |
 | `§1221` | A `Shared` made by a getter and passed straight to a method that stores it is never released | 🔴 | Requested by a server program |
 | `§1222` | An object made by a method call and passed straight as an argument, in a constructor, is never freed | 🔴 | Requested by a server program |
-| `§1223` | A local array of `enum` values is never freed when the function returns one of its elements | 🔴 | Requested by a server program |
-| `§1224` | A `Shared` local lent to a call whose struct result is returned at once is never released | 🔴 | Requested by a server program |
 | `§1226` | The leaks the ownership journeys pin, reduced | 🟠 | `sema · drop_insertion` |
-| `§1227` | A second name of an object given away still reads it | 🔴 | `sema · ownership flow` |
 | `§1228` | A store between owners in a loop header stops the build | 🟠 | `sema · drop_insertion × loops` |
 | `§1229` | What a loop that mixes two owners still leaks | 🟠 | `sema · drop_insertion × loops` |
 | `§1230` | Four ownership leaks met while fixing others | 🟠 | `sema · drop_insertion` |
 | `§1231` | A nullable function cannot be called after its null check | 🟢 | `sema · calls × narrowing` |
-| `§1233` | A `match` whose arms return, in a function that answers `T \| null`, fails LLVM verification | 🟡 | Requested by a server program |
+| `§1248` | A generic class and a generic function that name each other are refused as an endless type | 🟡 | `sema · generics` |
 
 ## Leaks and memory releases
 
@@ -533,44 +517,6 @@ stream, pinned on the `Wire` and not as a count in `ask`.
 **Severity** : 🟢 (one register slot per stream, bounded leak, never a double release).
 
 **Depends on** : none.
-
-### §0.0 — `SlotDropKind::of_value` returns `None` for an array: a discarded result leaks 🟢
-
-A `T[]` returned by a task whose result nobody consumes, a discarded `Future<T[]>` and
-the element of a `join` go through `SlotDropKind::of_value`, which returns `None` for
-an array. A `SpawnResult::Discarded` `T[]` is released by the thunk (`result_release`);
-the forms this path does not cover remain open: the task's `unclaimed_release`, a
-discarded `Future<T[]>` and an element of `join`.
-
-**Where** : `crates/0-base/axle_hir_core/src/verdict/memory/release/frame_drop.rs` (`SlotDropKind`,
-`of_value`, `abi_discriminant`) ; `crates/4-runtime/axle_runtime/src/concurrency/coro/types.rs`
-(`ResultDrop`, which carries neither `Array` nor the per-element walk) ;
-`crates/4-runtime/axle_runtime/src/concurrency/task/tcb.rs` (`ResultRelease`).
-
-**Docs** : `docs/internal/concurrency/event-loop.md` (« A frame's owned fields are
-released on every teardown path, cancel included ») ; `docs/internal/codegen/lowering/concurrency.md`
-(« The teardown descriptor »).
-
-**Repro** : a `Future<i32[]>` coming from an `async fn` that returns a `T[]` (`new T[n]`),
-never awaited: `of_value` names no release for its result.
-
-**What blocks** : the ABI discriminant `SLOT_DROP_ARRAY` exists (one thunk per element
-type, used by frame fields), but `ResultDrop::from_abi` does not decode it, and there is
-no release on the result side: `ResultDrop` knows only `String`, `Shared` and `Owned`.
-The per-array release must be carried there, which means a serialised variant of
-`SlotDropKind` (CONV-005), a bump of `CURRENT_SCHEMA_VERSION` and a rebuild of the four
-staticlibs. It is an ABI change: it waits for a go.
-
-**Guard** : `--alloc-stats` cannot be the oracle: the redirection rewrites only the user
-module, so after the fix the release is made by the runtime, uncounted, and the counter
-would report a leak even when repaired. What stays observable in the corpus is the half
-"no double release, correct value"; the leak is measured as RSS on a gradient of
-discarded results, outside the process.
-
-**Severity** : 🟢 (leak, never a wrong release).
-
-**Depends on** : no open entry; the ABI change is to be decided, and it touches
-`CURRENT_SCHEMA_VERSION` (see `reference.md`, tripwires §14).
 
 ### §466 — A pool of reused cells leaks its moved cells: re-laying a grid grows without end 🟡
 
@@ -1076,7 +1022,7 @@ forces parsing an English message. Moreover, a negative `timeoutMillis` is treat
 **Docs** : `docs/internal/stdlib/net.md`.
 
 **What blocks** : the error classification needs a new return enumeration (a second channel:
-structured code + message), hence a change to the shim's ABI — to be decided like §0.0.
+structured code + message), hence a change to the shim's ABI, to be decided.
 
 **Guard** : a test of the shim that distinguishes at least « certificate » from « timeout »
 without reading the message.
@@ -1213,7 +1159,6 @@ has been updated against the tree.*
 |---|---|---|
 | `§280` | open, declared copy fixed | `let g = spawn work(); let h = g;` now emits a `cancel_future_handle` on the owner (`Flow::rebind`, `Flow::revive_release`, `walk/alias.rs` ; guards `test_abandoned_handle_copy_*` in `handles/abandoned.rs`). Remain open: the assignment `h = g;` (lifetimes not ordered) and `let fs : Future<i32>[] = [ spawn work(), spawn work() ]; await fs[0];`, which emits no cancel for `fs[1]` — the release is indexed by `LocalId`, so there is no element. |
 | `§108` | open | `HANDLE_RAW_INDEX_METHOD = "rawHandle"` (`naming/handles.rs:50`) ; `ReleasedElsewhere::index_escaped` (`axle_sema_facts/src/ownership/locals/released_elsewhere.rs`) ; guard `handle_release_hir.rs::test_a_handle_whose_index_is_read_out_is_released_by_nobody` present. |
-| `§0.0` | open | `ResultDrop` carries only `None`, `String`, `Shared`, `Owned` (`coro/types.rs:30-58`), and its doc says that an array releases nothing; `SlotDrop::from_abi` decodes `SLOT_DROP_ARRAY` for a frame field only. |
 | `§174` | open | `launch_result/proofs.rs`, `handover/fate.rs::thread_result_walk` (l. 93) present; the three tests cited exist (`handover/tests.rs`, `launch_result_ir.rs` ×2); the two `string` result samples exist under `tests/samples/compile_pass/memory/`. |
 | `§340` | open | `axle check` on the repro: `E0001 class ListIterator is not generic`. Guard `compile_fail/generics/mutual_generic_cycle.axle` added. |
 | `§281` | open | `KEYWORDS` contains `type`, `drop`, `malloc`, `free` (`keywords.rs:31,61,63,64`) and `of` (l. 87); `let of : i32 = 1;`: « expected an identifier, found `of` ». |
@@ -1800,23 +1745,11 @@ MISSING FACT: a generator the program cannot reach for the hash key (a private `
 
 ### §1046 — `padStart` / `padEnd` accept a pad target no ceiling refuses 🟢
 
-`"x".padStart(2147483647, 48)` asks for a result of `padCount * 4` bytes and gets it: about 8 GiB are requested with no refusal that names the pad, and a machine that cannot supply them reports a plain out-of-memory. The count is exact (computed in `i64`); what is missing is a ceiling shared with the string payload bound, and a typed refusal above it, so that an oversized pad reads as a length error and not as an exhausted machine (the same split `§1047` asks of the allocator door).
+`"x".padStart(2147483647, 48)` asks for a result of `padCount * 4` bytes and gets it: about 8 GiB are requested with no refusal that names the pad, and a machine that cannot supply them reports a plain out-of-memory. The count is exact (computed in `i64`); what is missing is a ceiling shared with the string payload bound, and a typed refusal above it, so that an oversized pad reads as a length error and not as an exhausted machine.
 
 **Repro**: `"x".padStart(2147483647, 48)`.
 **Guard**: a `compile_pass` sample expecting the refusal for a target above the ceiling; red before the fix.
 **Where**: `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`__stringPadStart`, `__stringPadEnd`).
-**Size**: S
-**Source**: scout hunt of stdlib and runtime natives.
-
-### §1047 — A string above the payload bound is reported as out of memory 🟢
-
-`alloc_string_uninit` returns null both when `len` exceeds `STRING_MAX_PAYLOAD_BYTES` and when the recycler fails, and `AxleString::build` raises `ILLEGAL_STATE` with the out-of-memory text for either. A concat or a repeat that is merely too long reads as an exhausted machine.
-
-MISSING FACT: the two refusals told apart at the allocator door (a typed result, not a null) and one message per cause.
-
-**Repro**: `"ab".repeat(n)` whose result exceeds `STRING_MAX_PAYLOAD_BYTES`; the raised message is the out-of-memory text.
-**Guard**: a runtime test that builds `STRING_MAX_PAYLOAD_BYTES + 1` and asserts the message is not the out-of-memory one; red before the fix.
-**Where**: `crates/4-runtime/axle_runtime/src/ffi/marshal/mod.rs` (`alloc_string_uninit`, `AxleString::build`), `crates/5-stdlib/axle_stdlib/native/text/text.rs` (`__string_concat`, `__stringRepeat`).
 **Size**: S
 **Source**: scout hunt of stdlib and runtime natives.
 
@@ -1910,15 +1843,14 @@ MISSING FACT: either per-instance state (a handle through `native/handles.rs`, o
 **Size**: M
 **Source**: scout hunt of stdlib and runtime natives, third pass.
 
-### §1059 — `std::io`: a NUL cuts a written line, a read error reads as end of input, a pipe has no size 🟡
+### §1059 — `std::io`: a pipe has no size, `Scanner` reads an error as the end, two path answers break their own rule 🟡
 
-- `BufferedWriter` and `PrintWriter` `write`, `writeLine`, `print` and `println` go through `fs::fputs`: a string with an interior NUL is cut at it and the return is unchecked. Repro: copy a `"a\0b"` line from a `BufferedReader` to a `BufferedWriter`; one byte survives. Blocked on a `string` to pointer decay for `fwrite` (§1066).
-- `BufferedReader.__refill` reads an `fread` error as end of input, so `readLine` returns the partial line as complete.
+- `Scanner` reads a failed read of stdin as the end of input.
 - `FileInputStream.skip`, `available` and `Path.size` on a pipe see `ftell == -1`: `available` now answers 0, `Path.size` still clamps to 0 silently.
 - `Path.isAbsolute("C:foo")` answers true and `path_separators_windows.axle` pins it (return 6); a drive-relative path is not absolute, so decide, then change the sample and the code together. `Path.extension("a.")` answers `"."` where Rust answers empty; decide, then table `a.`, `.bashrc`, `a.b.c`.
 - `Path.readText` says "byte-exact" but goes through the total bridge (invalid UTF-8 becomes U+FFFD, NUL is carried), the same gap as `ByteArrayOutputStream.toString` against the `bytesToString` doc.
 
-**Guard**: round-trip sample of `a\0b` (three bytes); a read from a directory handle; a pipe sample; a file with the byte `0xFF` and one with `0x00` through `readText`.
+**Guard**: a pipe sample; a file with the byte `0xFF` and one with `0x00` through `readText`.
 **Where**: `crates/5-stdlib/axle_stdlib/axle/io/`, `tests/samples/compile_pass/stdlib/io/path_separators_windows.axle`
 **Size**: M
 **Source**: scout hunt of stdlib and runtime natives, third pass.
@@ -1937,9 +1869,8 @@ MISSING FACT: either per-instance state (a handle through `native/handles.rs`, o
 **Size**: M
 **Source**: scout hunt of stdlib and runtime natives, third pass.
 
-### §1061 — `std::sys`: a long argument reads as empty, a long path reads as empty, `Process` loses its child 🟡
+### §1061 — `std::sys`: a long path reads as empty, `Process` loses its child 🟡
 
-- An argv token longer than `ARG_BYTES` reads `""` (`__argAt`), so `argParseFlag` misses it and `argFirstPositional` counts an overlong option as the first positional. Refuse, or grow as `getEnv` does.
 - `cwd()` folds `PATH_TOO_LONG` and `PATH_DOES_NOT_FIT` into `""`; `getEnv` past `ENV_VALUE_MAX_BYTES` returns `""` while `hasEnv` is true, against the "never cut" header. A typed refusal changes the surface.
 - `pageSize()` is the constant 4096, wrong on Apple Silicon, and `sys.md` says 4 KiB: a `sysconf` binding with a per-target selector.
 - `copyFromString(dst, src, n)` is public with an unbounded `n`; make it private to `std::core::bytes` or add a checked door.
@@ -1948,7 +1879,7 @@ MISSING FACT: either per-instance state (a handle through `native/handles.rs`, o
 - `Process.waitFor` loses the child and its captured output when `offload_or` answers the fallback (a worker panic): the child is taken out of the state first and never put back.
 - `spawn_gate` (`sys_windows.rs`) uses `std` `OnceLock` and `Mutex` where the runtime's const-constructible `Mutex` would do; needs an `nm` check of the staticlib first.
 
-**Guard**: a sample per line (overlong argument, overlong path, `waitFor` after a failed offload); a test of the typed refusals once the surface is chosen.
+**Guard**: a sample per line (overlong path, `waitFor` after a failed offload); a test of the typed refusals once the surface is chosen.
 **Where**: `crates/5-stdlib/axle_stdlib/axle/sys/`, `crates/5-stdlib/axle_stdlib/native/sys/`
 **Size**: M
 **Source**: scout hunt of stdlib and runtime natives, third pass.
@@ -1968,35 +1899,18 @@ MISSING FACT: either per-instance state (a handle through `native/handles.rs`, o
 **Size**: M
 **Source**: scout hunt of stdlib and runtime natives, third pass.
 
-### §1063 — The stdlib build script checks less than it claims, and folds an enum discriminant with a wrapping shift 🟡
+### §1063 — The stdlib build script checks less than it claims 🟡
 
 - `#[axle_native]` duplicate-shim detection covers one file; a generic class shim is checked only at the `i32` mono-dimension (`native_scan.rs` `validate_coherence_source`), so a missing `u32` or `i64` shim surfaces at the user's link line.
 - `collect_files` in `fingerprint.rs` treats a symlink to a directory as a file, `fs::read` fails and the drift check answers `Unavailable`: follow it (cycle risk) or refuse. `handle.join().ok()?` turns a panicking reader thread into `Unavailable`; non-UTF-8 names hash by lossy spelling; the framing bytes are unescaped.
-- `eval_enum_discriminant` (`build.rs`) and `axle_sema` `enum_.rs` `apply_bin` share the `checked_shl` flaw: `2 << 127` folds to 0. Fix both together, as one exhaustive `pub` fn in `axle_sema`, with a `compile_fail` sample.
 - `ast_type_to_shallow_ref` uses the `<unmodeled>` sentinel and a wildcard arm; several build panics stand where `issues` belongs (`build.rs`, `metadata.rs`, `generic_body_refs.rs`, `wait_export.rs`); `runtime_metadata` panics inside a `OnceLock`; coherence issues are pushed in `HashMap` order.
 - `axle_stdlib_drift` includes `build_modules/fingerprint.rs` by `#[path]`, so moving `build_modules` breaks it with a path error.
 - `STDLIB_SOURCE_DIR` embeds the build machine's absolute path in every binary (see the docs drift entry).
 
-**Guard**: a native-scan test with a duplicate shim in two files and a missing `u32` shim; a fingerprint test over a symlinked directory; `compile_fail` for `2 << 127`.
+**Guard**: a native-scan test with a duplicate shim in two files and a missing `u32` shim; a fingerprint test over a symlinked directory.
 **Where**: `crates/5-stdlib/axle_stdlib/build.rs`, `crates/5-stdlib/axle_stdlib/build_modules/`, `crates/2-sema/axle_sema/src/`, `crates/5-stdlib/axle_stdlib/src/lib.rs`
 **Size**: M
 **Source**: scout hunt of stdlib and runtime natives, third pass.
-
-### §1072 — A `void` call is accepted as a call argument and as the arm of a value `match` 🟠
-
-```axle
-fn touch() : void {}
-fn takes(x : i32) : i32 { return x; }
-fn main() : i32 { return takes(touch()); }   // sema accepts; codegen: "call arguments do not match the callee"
-```
-
-The assignability door absorbs a `void` source for the `CallArgument` and `MatchArm` contexts (`assignability/rules.rs`, `unit_verdict`), so a `void` value reaches codegen as an argument or types a value `match` from its other arm. The same root as §853 (a `void` parameter). A `void` value in a return, an index, an array count, a dereference, a negation and a `releaseSlot` index is refused already.
-
-**What blocks**: the stdlib runtime sources type some exception names as `Unit` when the exception policy degrades (`UnknownExceptionPolicy::Degrade`), so the absorb may be load-bearing; `Degrade` first has to yield an error-typed placeholder, then the absorb goes.
-**Repro**: the program above; for the arm, `let x : i32 = match (n) { 1 => touch(), _ => 2 };`.
-**Guard**: `compile_fail` `functions/void_call_as_an_argument.axle` and a value `match` with a `void` arm; a `compile_pass` statement `match` whose arms are all `void`.
-**Where**: `crates/2-sema/axle_sema_core/src/assignability/rules.rs`, `hir_builder/expr/ctrl/match_expr/mod.rs`.
-**Size**: M
 
 ### §1073 — A `catch` of a pointer-like non-class type is accepted silently 🟡
 
@@ -2027,19 +1941,6 @@ fn main() : i32 { try { } catch e : Shared<E> { } return 0; }   // compiles
 **Size**: S
 **Source**: security review of the tree at `c5038b5`, read and not run.
 
-### §1081 — A TLS close without close-notify is read as a normal end of an EOF-delimited HTTP body 🟢
-
-`TlsStream::read` (`crates/5-stdlib/axle_tls/src/stream.rs:108`) maps the `UnexpectedEof` that rustls raises for a peer that closed without a close-notify alert to `Ok(0)`, the same answer as a clean end of stream. The doc on the function states that this is deliberate: "HTTP/1.1 framing by EOF depends on reading that case, and most servers on the web close that way".
-
-`readEofBody` (`crates/5-stdlib/axle_stdlib/axle/net/httpbody.axle:116`) reads until a read returns 0 or less and then accepts the body. A response delimited by connection close (no `Content-Length`, no chunking) can therefore be cut short by someone on the network path who injects a TCP close, and the client returns it as complete.
-
-Bodies with a declared length are protected: the length reader throws "connection closed before the declared HTTP body arrived" (`httpbody.axle:90`). Chunked bodies are said to be protected too; the chunked reader was not read here.
-
-**Guard**: A TLS loopback fixture that closes without close-notify mid-body of an EOF-delimited response: the client raises. The tracker already notes that no loopback TLS server fixture exists.
-**Where**: `crates/5-stdlib/axle_tls/src/stream.rs`, `crates/5-stdlib/axle_stdlib/axle/net/httpbody.axle`
-**Size**: S
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
 ### §1082 — The HTTP client has no default timeout, and a timeout bounds each read, not the exchange 🟢
 
 `HttpClient::new` sets `timeout = 0` (`crates/5-stdlib/axle_stdlib/axle/net/http.axle:66`), and the value is passed to every exchange. A zero timeout means no deadline, so a server that accepts the connection and never answers holds the caller for as long as the socket lives.
@@ -2048,17 +1949,6 @@ When a timeout is set, the TLS layer applies it as the socket read and write tim
 
 **Guard**: A loopback server that accepts and stays silent: the call fails after the default; a server that sends a byte per interval shorter than the read timeout: the call fails at the overall deadline. Red before.
 **Where**: `crates/5-stdlib/axle_stdlib/axle/net/http.axle`, `crates/5-stdlib/axle_tls/src/stream.rs`
-**Size**: M
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
-### §1085 — A completed IO future that is cancelled never releases its result 🟡
-
-`capture_done` (`crates/4-runtime/axle_runtime/src/concurrency/coro/scheduler/capture.rs:72`) builds every IO and offload-poll completion with `result_drop: ResultDrop::None`; its own comment says the classification rides `axle_coro_create`, the coroutine path only. `axle_coro_cancel` (`concurrency/coro/consume.rs:184`) releases a `Done` entry's result through `result_drop.release(result)`, which is a no-op for `None`.
-
-Two IO operations hand out an owned value through that path (`crates/5-stdlib/axle_stdlib/native/net/socket_wait.rs`, `server_socket.rs`): `ParkedText` returns an owned `AxleString` (`into_raw_i64`), and `ParkedAccept` returns a handle registered with `handles::register_locked`, which owns the accepted socket. When such a future has settled `Done` and is then cancelled instead of awaited, the string or the socket descriptor is never released.
-
-**Guard**: A runtime test that registers an `IoPollable` completing with an owned string, lets it settle, cancels it, and asserts one release (red today); and an integration sample that runs N expired `Async::all([...]).timeout(ms)` over a socket pair and compares open descriptors before and after.
-**Where**: `crates/4-runtime/axle_runtime/src/concurrency/coro/scheduler/capture.rs`, `concurrency/coro/consume.rs`, `crates/5-stdlib/axle_stdlib/native/net/socket_wait.rs`, `concurrency/coro/join.rs`
 **Size**: M
 **Source**: security review of the tree at `c5038b5`, read and not run.
 
@@ -2106,94 +1996,6 @@ Same queue as §139, a different symptom: here the queue grows.
 **Source**: found while writing the target program of the colorless concurrency work.
 
 ## Requested by a server program
-
-### §1153 — `@float(strict)` is lost when a small function is inlined into a caller of another mode 🟡
-
-The mode lives on the function (`HirFunction::fp_mode`) and codegen reads the mode of the function it is emitting (`current_fp_mode`). `inline_trivial` splices the callee's expression into the caller and compares no mode, so a strict body emitted inside a default caller carries `contract`. The annotation then promises something the binary does not hold, with no diagnostic. The same reading makes a strict body `fast` inside a `@float(fast)` caller.
-
-**Repro**:
-
-```axle
-@float(strict) fn s(a : f64, b : f64, c : f64) : f64 { return a * b + c; }
-fn main() : void {
-    let xs = new f64[3]; xs[0] = 0.1; xs[1] = 10.0;
-    let a = xs[0]; let b = xs[1]; let c = xs[2];
-    println(s(a, b, c));
-}
-```
-
-`axle build x.axle -O0 --emit llvm-raw` keeps `@s` with a plain `fmul double` / `fadd double`. At `-O1` and `-O3` the call is gone and the arithmetic in `@main` is `fmul contract` / `fadd contract`. With `@float(fast)` on `main`, it is `fmul fast` / `fadd fast`. The locals matter: `s(xs[0], xs[1], xs[2])` is not spliced and stays strict.
-
-> **To reconfirm:** a wrong *value*. Loops compared against a strict reference at `-O1`, `-O3`, `-O3 +fma` and `-O3 --target-cpu=x86-64-v3` gave 0 differences, and the assembly held no fused instruction. What is proved is the lost guarantee, not a miscompiled result.
-
-**What blocks**: choose between refusing the splice when the modes differ (small, loses the inlining of strict leaves) and carrying the mode on the expression. LLVM's own inliner does not have the problem: it moves instructions with their flags. The other passes that move an expression between functions (`ctor_inline`, `factory_inline`) are to be read for the same gap.
-**Guard**: an IR test at `-O1`: the operations of a strict callee inlined into a default caller carry no `contract`, and into a `@float(fast)` caller no `reassoc`. Red today.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/dispatch/inline_trivial/mod.rs` (`trivial_body_table`, `try_inline_call`), `crates/3-codegen/axle_codegen_lowering/src/ctx/resolve.rs` (`current_fp_mode`).
-**Docs**: `docs/internal/codegen/optimization/metadata.md`.
-**Size**: S
-**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
-
-### §1165 — `1 << n` in an `i64` context shifts 32 bits: the constant form is right, the variable form is silently wrong 🟠
-
-A shift does not join its operands (`tour.md` says so), so the result has the type of the left one. An untyped literal there becomes `i32` even when the expected type is `i64`, and the count is taken modulo 32. Nothing is reported.
-
-**Repro**:
-
-```axle
-fn main() : i32 {
-    let n : i64 = 40;
-    let a : i64 = 1 << 40;   // 1099511627776
-    let b : i64 = 1 + n;     // 41
-    let c : i64 = 1 << n;    // 256, expected 1099511627776
-    println("${a} ${b} ${c}");
-    return 0;
-}
-```
-
-Seen at `-O0` and `-O3`. It bit a real port: setting bit 52 of a double's mantissa gave `1048576`. Workaround: `let one : i64 = 1; one << n`.
-
-**What blocks**: choose between giving the literal the expected type, which makes the two forms agree, and refusing or warning when an `i32` shift is widened by its context.
-**Guard**: the sample above, `a` and `c` equal, at `-O0` and `-O3`.
-**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/binary/bit.rs` (the result type of a shift is `lhs.ty`).
-**Docs**: `docs/public/language/tour.md`, the paragraph on mixed signs.
-**Size**: S
-**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
-
-### §1166 — A generic class built inside a generic `Thread::run` entry fails LLVM verification 🟠
-
-`axle build -O 1` accepts the program and stops at the end: "Global is external, but doesn't have external or weak linkage! ptr @"Worker::__ctor"", then the same for `Worker.serve`. Read from the message, not from the compiler: the instances of the class seem to be declared and never emitted.
-
-**Repro**:
-
-```axle
-use std::concurrent::Thread;
-use std::lang::IllegalStateException;
-trait Kern { fn go(mut self, i : i32) : void; }
-class Sq : Kern { pub n : i32 = 0; pub fn go(mut self, i : i32) : void { self.n = self.n + i; } drop() { println("drop kernel"); } }
-class Worker<K : Kern> {
-    kernel : Shared<K>;
-    Worker(kernel : Shared<K>) { self.kernel = kernel; }
-    fn call(mut self, mut k : K, i : i32) : void { k.go(i); }
-    pub fn serve(mut self, i : i32) : void { var s : Shared<K> = self.kernel; self.call(mut s, i); }
-}
-fn body<K : Kern>(k : K, i : i32) : void { var w : Worker<K> = new Worker<K>(k); w.serve(i); }
-class Pool<K : Kern> {
-    pub fn start(self, k : Shared<K>) : void {
-        try { let t : Thread = Thread::run(body, k, 4); t.join(); } catch e : IllegalStateException { }
-    }
-}
-fn main() : i32 {
-    let k : Shared<Sq> = share new Sq();
-    var p : Pool<Sq> = new Pool<Sq>();
-    p.start(k);
-    return k.n;
-}
-```
-
-**Cost to a program**: no generic worker pool on persistent OS threads. A job library spawns tasks for each loop instead.
-**Guard**: the program above builds and returns 4.
-**Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
 ### §1167 — `ArrayList<Shared<Slot<K>>>` in a generic method, with a `spawn` on its elements, breaks codegen (`store_at`) 🟡
 
@@ -2268,51 +2070,6 @@ fn main() : i32 {
 
 **Workaround**: `drop self.b;` before the assignment.
 **Guard**: the program above, frees equal to allocations.
-**Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
-
-### §1169 — A generic class that implements a trait cannot be passed as that trait 🟠
-
-The program type-checks, then the build stops with "Global is external, but doesn't have external or weak linkage! ptr @Bus.post". Probably the family of `§1166`: a method of a generic class is declared and never emitted.
-
-**Repro**:
-
-```axle
-pub trait Emitter { fn post(mut self, x : i32) : i32; }
-pub trait Handler { fn handle(mut self, x : i32, mut e : Emitter) : i32; }
-pub class Bus<H : Handler> : Emitter {
-    h : H;
-    Bus(own h : H) { self.h = h; }
-    pub fn post(mut self, x : i32) : i32 { return self.h.handle(x, mut self); }
-}
-pub class Hd : Handler {
-    Hd() {}
-    pub fn handle(mut self, x : i32, mut e : Emitter) : i32 { return x > 0 ? e.post(x - 1) : 7; }
-}
-fn main() : i32 {
-    var b : Bus<Hd> = new Bus<Hd>(new Hd());
-    println("${b.post(3)}");
-    return 0;
-}
-```
-
-Seen with `axle run`.
-
-Wider than the call: merely declaring a generic class that implements a trait, never instantiating
-it, breaks any program that uses that trait as a value (parameter or `let` of the trait type). Same message,
-`Global is external ... ptr @Look.get`.
-
-```axle
-trait Nm { fn name(self) : i32; }
-trait Res { fn get(self) : i32; }
-class Look<S : Nm> : Res { s : S; Look(own s : S) { self.s = s; } pub fn get(self) : i32 { return self.s.name(); } }
-class Plain : Res { Plain() {} pub fn get(self) : i32 { return 7; } }
-fn use_(r : Res) : i32 { return r.get(); }
-fn main() : i32 { println("${use_(new Plain())}"); return 0; }
-```
-
-**Workaround**: a static method on a generic class that takes the parts as parameters.
-**Guard**: the program above prints 7.
 **Size**: to be measured.
 **Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
@@ -2649,20 +2406,6 @@ fn main() : void {
 **Size**: to be measured; one cause or several is the first question.
 **Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
-### §1173 — A string literal holding `\0` stops codegen with an internal error 🟡
-
-"Internal codegen error: interior NUL in string literal". The escape is accepted by the lexer and the checker.
-
-**Repro**:
-
-```axle
-fn main() : i32 { let s : string = "a\0b"; println("${s.byteLength}"); return 0; }
-```
-
-**Guard**: the program above prints 3, or the escape is refused at the literal.
-**Size**: S
-**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
-
 ### §1174 — `new S()` on a struct zero-fills and ignores the field defaults 🟠
 
 A struct without a constructor accepts `new S()`, and every field is zero whatever its declared default.
@@ -2878,22 +2621,6 @@ E0001 "type argument #1 of `ArrayList` has no flat ABI representation", then E00
 **Size**: to be measured.
 **Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
-### §1184 — A value-returning body that ends in a void call passes `check` and breaks codegen 🟡
-
-**Repro**:
-
-```axle
-fn g() : i32 { println("x"); }
-fn main() : i32 { let s : i32 = g(); println("${s}"); return 0; }
-```
-
-`axle check` succeeds; `axle run` stops with "Internal codegen error: IR-assembly invariant violated: return
-does not match the declared type". (A body with a `return` on one path only is correctly refused, E0009.)
-**Workaround**: write the `return`.
-**Guard**: the program above is refused by `check`.
-**Size**: S.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
-
 ### §1185 — `fmt` refuses `exception X extends Exception`, which `check` accepts 🟡
 
 **Repro**:
@@ -3079,8 +2806,7 @@ fn f(n : i32) : Node ! Boom {
 
 ### §1201 — A field of type `B : Port` cannot be passed where a `Port` is expected 🟠
 
-Inside a generic class, a value of the type parameter does not convert to the trait that bounds it. Neighbour of
-`§1169`, which is about the generic class itself passed as its trait.
+Inside a generic class, a value of the type parameter does not convert to the trait that bounds it.
 **Repro**: E0001, "Argument type mismatch: expected Port, found T0".
 
 ```axle
@@ -3265,39 +2991,6 @@ for the last.
 **Guard**: the counts of `Journey::leaked` go to zero; a pair that is balanced turns its test red until then.
 **Size**: one lot per row.
 
-### §1227 — A second name of an object given away still reads it 🔴
-
-`eat(own a)` ends `a`: reading it again is E0501. Another name of the same object stays live, and reads memory `eat` has
-released.
-
-**Repro**: accepted, and prints whatever the block holds by then; expected E0501 at `b.v`.
-
-```axle
-class Node { pub v : i32[]; Node(n : i32) { self.v = new i32[n]; } }
-fn eat(own n : Node) : i32 { return n.v[1]; }
-fn main() : i32 {
-    let a = new Node(4);
-    let b = a;
-    eat(own a);
-    return b.v[1];
-}
-```
-
-| Shape | Read after the gift |
-|---|---|
-| `let b = a; eat(own a);` | `b` |
-| `let b = a; eat(own b);` | `a` |
-| `let b = xs; eat(own xs);`, on an array | `b` |
-| `let c = h.n; eat(own h);` | `c` |
-
-**Where**: `hir_checks/ownership/flow/transfers.rs`, `consume_binding`: it ends one name, where a `drop` ends every name of
-the object (`walk/stmt.rs`, `end_dependents`).
-**What blocks**: a callee that keeps the object leaves the second name readable (`list.add(own a); b.v`). Refusing every
-read would reject those programs, so the callee has to say whether it releases its parameter or keeps it.
-**Docs**: `docs/internal/memory/ownership/flow-lattice.md`.
-**Guard**: a `compile_fail` per row, and a `compile_pass` where the callee keeps the object.
-**Size**: M.
-
 ### §1228 — A store between owners in a loop header stops the build 🟠
 
 `a = b` written as the update of a `for`, or inside the test of a `while`, on two arrays, fails with `internal:
@@ -3376,36 +3069,6 @@ fn main() : i32 { return call((x : i32) => x); }
 **Guard**: the program above as a sample.
 **Size**: S.
 
-### §1213 — `field?.method()` on a method that returns nothing stops the build with a codegen error 🟠
-
-`self.counter?.add(mut data)`, where `add` returns `void`, passes the checks and then fails with
-`Internal codegen error: diamond branches produced mismatched LLVM types`, a pointer against an integer, without a
-line number. Same result at `-O 0` and `-O 2`.
-
-```axle
-class Counter {
-    n : i32 = 0;
-    Counter() {}
-    pub fn add(mut self, mut data : u8[]) : void { self.n += 1; data[0] = 1; }
-}
-class Owner {
-    counter : Counter | null;
-    Owner() { self.counter = null; }
-    pub fn run(mut self, mut data : u8[]) : void { self.counter?.add(mut data); }
-}
-fn main() : i32 {
-    var o : Owner = new Owner();
-    var data : u8[] = new u8[4];
-    o.run(mut data);
-    return 0;
-}
-```
-
-**Workaround**: read the field into a local and test it against `null`; mind `§1204`.
-**Guard**: the program above builds and exits with 0.
-**Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-23.
-
 ### §1214 — A method that takes a generic instance cannot be called from a method declared above it 🟠
 
 `Holder::take(new Box<i32>())` stops with `[E0001] Argument type mismatch: expected Box*, found Box<i32>*` when `take`
@@ -3458,46 +3121,6 @@ fn main() : i32 {
 **Guard**: `axle check --deep` accepts the program above.
 **Size**: to be measured.
 **Source**: requested by a server program, axle 0.25.0, 2026-12-23.
-
-### §1216 — A class local lent to a call is never freed when the function returns the `enum` that call made 🔴
-
-No message. The enum has no payload and refers to nothing, yet the local is kept as if the result held it. It is the
-usual shape of a function that answers a fault code.
-
-```axle
-class Doc {
-    pub held : i32[];
-    Doc() { self.held = new i32[64]; }
-}
-enum Fault { None, Absent }
-fn write(doc : Doc) : Fault { return Fault::None; }
-fn once() : Fault {
-    var doc : Doc = new Doc();
-    let fault : Fault = write(doc);
-    return fault;
-}
-fn main() : void {
-    for (i of 0..1000) { let f : Fault = once(); }
-}
-```
-
-Measured with `--alloc-stats` at `-O 0`, 1000 calls:
-
-| what `once` returns | allocations | frees |
-|---|---|---|
-| the enum, through a local or directly | 2000 | 0 |
-| an `i32` made by the same call | 1000 | 1000 |
-| a struct of one `i32` made by the same call | 1000 | 1000 |
-| an enum constant chosen by comparing the one received | 1000 | 1000 |
-| the enum, after `drop doc;` | 2000 | 2000 |
-
-At `-O 2` LLVM removes the allocations of this small program; a real one keeps the leak. Same family as `§1203`, but nothing
-of the local can be in the result here.
-
-**Workaround**: `drop` the local before the `return`.
-**Guard**: the program above frees as many blocks as it allocates.
-**Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-24.
 
 ### §1217 — A class local assigned to a nullable local that the function returns is never freed 🔴
 
@@ -3649,172 +3272,6 @@ allocations of this small program.
 **Size**: to be measured.
 **Source**: requested by a server program, axle 0.25.0, 2026-12-24.
 
-### §1223 — A local array of `enum` values is never freed when the function returns one of its elements 🔴
-
-```axle
-enum Kind { One, Two }
-fn kindOf(i : i32) : Kind {
-    let kinds : Kind[] = [Kind::One, Kind::Two];
-    return kinds[i];
-}
-fn main() : void {
-    var twos : i32 = 0;
-    for (i of 0..1000) { if (kindOf(i % 2) == Kind::Two) { twos += 1; } }
-    println("${twos}");
-}
-```
-
-Measured with `--alloc-stats`, the same at `-O 0` and `-O 2`: 1000 allocations, 0 frees. The same function over `i32`:
-1000 and 1000. Same family as `§1216`: an `enum` without a payload is taken for a value that may hold the local.
-
-**Workaround**: a `match`, or `Kind::from` on an `enum ... as i32`.
-**Guard**: the program above frees as many blocks as it allocates.
-**Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-24.
-
-### §1224 — A `Shared` local lent to a call whose struct result is returned at once is never released 🔴
-
-```axle
-class Held { pub values : i64[]; Held(n : i64) { self.values = new i64[n]; } }
-class Seat {
-    held : Shared<Held>;
-    Seat(n : i64) { self.held = share new Held(n); }
-    pub fn get(self) : Shared<Held> { return self.held; }
-}
-struct Told { pub size : i64; }
-fn tell(held : Shared<Held>) : Told { return Told { size: held.values.length }; }
-fn returned(seat : Seat) : Told {
-    let held : Shared<Held> = seat.get();
-    return tell(held);
-}
-fn once(n : i64) : i64 {
-    let seat : Seat = new Seat(n);
-    return returned(seat).size;
-}
-fn main() : void {
-    var a : i64 = 0;
-    for (i of 0..1000) { a += once(64 + i % 2); }
-    println("returned ${a}");
-}
-```
-
-Measured with `--alloc-stats`, the same at `-O 0`, `-O 1` and `-O 2`: 1000 allocations, 0 frees. With
-`let told : Told = tell(held); return told;`, 1000 and 1000. The struct holds one `i64` and cannot refer to the local.
-
-**Workaround**: name the result before the `return`.
-**Guard**: the program above frees as many blocks as it allocates.
-**Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-24.
-
-### §1233 — A `match` whose arms return, in a function that answers `T | null`, fails LLVM verification 🟡
-
-```axle
-fn pick(kind : i32) : i32 | null {
-    match kind {
-        0 => { return 5; },
-        _ => { return null; },
-    }
-}
-
-fn main() : void {
-    println("${pick(0) == null}");
-}
-```
-
-`axle build` answers « module failed LLVM verification: Invalid InsertValueInst operands! `%nullable.value =
-insertvalue { i1, i32 } { i1 true, i32 undef }, i8 %match.val, 1` ». Same failure when the answer is an enum. The value
-of the `match` itself, an `i8` that no arm produces, is wrapped as the result of the function. `axle check` accepts the
-program; it is refused only once lowered.
-
-**Workaround**: an `if` chain of `return`, which builds and answers right.
-**Guard**: the program above builds and prints `false`; the same with an enum.
-**Severity**: 🟡 (valid program refused by codegen, never a wrong binary).
-**Source**: requested by a server program, axle 0.25.0, 2026-12-24.
-
-### §1243 — A loop that copies an array of `Shared` becomes a raw copy that counts no reference: the handles are freed while in use 🔴
-
-Memory corruption in a program with no `unsafe`, from `-O 1` up. Growing a list of `Shared` by hand is enough:
-
-```axle
-class Cell {
-    pub n : i32;
-
-    constructor(n : i32) {
-        self.n = n;
-    }
-}
-
-class Cells {
-    items : Shared<Cell>[];
-
-    constructor(count : i32) {
-        self.items = new Shared<Cell>[count];
-        for (i of 0..count) {
-            self.items[i] = share new Cell(i);
-        }
-    }
-
-    pub fn grow(mut self, used : i32, capacity : i32) : void {
-        var bigger : Shared<Cell>[] = new Shared<Cell>[capacity];
-        for (i of 0..used) {
-            bigger[i] = self.items[i];
-        }
-        self.items = bigger;
-    }
-
-    pub fn first(self) : i32 {
-        return self.items[0].n;
-    }
-}
-
-fn main() : i32 {
-    var sum : i64 = 0;
-    for (r of 0..1000) {
-        var cells : Cells = new Cells(8);
-        cells.grow(8, 16);
-        sum += cells.first() + 1;
-    }
-    println("${sum}");
-    return 0;
-}
-```
-
-| Level | Result |
-|---|---|
-| `-O 0` | prints 1000, 2,000 allocations, 2,000 frees |
-| `-O 1`, `-O 2`, `-O 3` | aborts: « axle: shared refcount: strong count underflow » |
-
-In a larger program nothing says so: a server died with `0xC0000374` (heap corruption) at the first client that connected, and the same list written as a generic `Vec<T>` died of a segmentation fault (exit 139).
-
-**Cause**, read in `--emit=hir -O 1`:
-
-```
-var bigger : Shared<Cell>[] = new Shared<Cell>[param#2];
-local#0[0..param#1] = self.field#0[0..param#1];
-var __ret2 : Shared<Cell>[] = self.field#0;
-self.field#0 = local#0;
-free_array(local#2) [refcount_dec];
-```
-
-The loop has become a range copy, which adds no reference, while the old array is still released with `refcount_dec`: each handle loses a count that was never taken.
-
-| Variant | At `-O 1` to `-O 3` |
-|---|---|
-| `bigger[i] = self.items[i];` | corrupts |
-| the same, with `new Shared<Cell>[capacity as i64]` | corrupts |
-| `bigger[i as i64] = self.items[i as i64];` | right |
-| `let held : Shared<Cell> = self.items[i]; bigger[i] = held;` | right |
-
-The two right forms are not recognised as a copy. `string[]` copied by the same loop is right.
-
-**Fix**: the idiom refuses an element whose copy must do something (`Shared`, and any struct or enum that holds one), or the range copy takes one reference per element. The second keeps the speed for a grown list only if the pair with `refcount_dec` cancels: old array given up whole, nothing to count and nothing to drop.
-**Workaround**: name the element before it is stored.
-**Guard**: the program above at every level, frees equal to allocations; the same with a struct that holds a `Shared`, with a generic `Vec<T>`, and with a source array that stays in use after the copy.
-**Severity**: 🔴 (valid program, memory freed while in use, silent).
-**Size**: S
-**See also** `§1244`: the same idiom, on numbers, loses an object.
-**Source**: requested by a server program, axle 0.25.0, Windows 11, 2026-12-25.
-
 ### §1244 — An object is never freed when the function returns the plain array copy one of its methods made 🟠
 
 ```axle
@@ -3939,3 +3396,24 @@ The installed 0.25.0 and 0.25.0-dev (`bc9f595`) give the same counts. The constr
 **Severity**: 🟠 (silent leak, one object graph a call).
 **Size**: to be measured.
 **Source**: requested by a server program, Windows 11, 2026-12-25.
+
+### §1248 — A generic class and a generic function that name each other are refused as an endless type 🟡
+
+```axle
+class Box<T> {
+    pub v : T;
+    Box(v : T) { self.v = v; }
+    pub fn again(self, n : i32) : i32 { return n == 0 ? 5 : through(self.v, n - 1); }
+}
+fn through<T>(v : T, n : i32) : i32 { return new Box<T>(v).again(n); }
+fn main() : i32 { return through(3, 2); }
+```
+
+E0001, "`Box` is nested in itself more than 64 times", though only `Box<i32>` is ever needed.
+
+**Where**: `build::Build::instance` remembers an instance once its methods are cloned, and
+`free_fn::instantiate` remembers a copy once its uses are rebound. Each asks for the other before either is
+remembered, so neither finds the one in progress.
+**Workaround**: make one of the two not generic, or write the construction outside the function.
+**Guard**: the program above, exit 5, beside `generic_function_names_generic_class_on_its_parameter.axle`.
+**Size**: M.

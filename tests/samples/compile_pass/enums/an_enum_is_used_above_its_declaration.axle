@@ -1,0 +1,54 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 3 0
+// EXPECTED_STDOUT: 7
+// EXPECTED_STDOUT: full
+// ALLOC_BALANCED
+// A body may build and match the variants of an enum declared further down the file,
+// with a payload or without one.
+class Obj {
+    pub v : i32;
+    Obj(v : i32) { self.v = v; }
+}
+
+class Holder {
+    pub o : Obj;
+    Holder() { self.o = new Obj(3); }
+    pub fn slot(self) : Slot { return Slot::Full(self.o); }
+    pub fn read(self, slot : Slot) : i32 {
+        return match (slot) {
+            Slot::Full(o) => o.v,
+            Slot::Empty => 0,
+        };
+    }
+}
+
+fn number() : i32 {
+    let n = Number::Some(7);
+    return match (n) {
+        Number::Some(v) => v,
+        Number::None => 0,
+    };
+}
+
+fn main() : i32 {
+    let h = new Holder();
+    println("${h.read(h.slot())} ${h.read(Slot::Empty)}");
+    println("${number()}");
+    let level = Level::Full;
+    println(level.name());
+    return 0;
+}
+
+enum Slot { Full(Obj), Empty }
+enum Number { Some(i32), None }
+enum Level {
+    Low,
+    Full,
+
+    pub fn name(self) : string {
+        return match (self) {
+            Level::Low => "low",
+            Level::Full => "full",
+        };
+    }
+}

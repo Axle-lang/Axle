@@ -33,15 +33,16 @@
 //!
 //! The `axle_refcount_*` runtime symbols are the cold cross-FFI fallback; codegen
 //! emits only the inline path. [`count`] owns the slot and its four atomicity
-//! spellings, [`inc`] and [`dec`] their guards, split along what a reader checks
-//! separately: the orderings against the runtime, the control flow against the
-//! diamond.
+//! spellings, [`null_guard`] the region both updates run inside, [`inc`] and
+//! [`dec`] their guards, split along what a reader checks separately: the
+//! orderings against the runtime, the control flow against the diamond.
 
 pub(crate) use axle_hir_core::verdict::PointerNullability;
 
 mod count;
 mod dec;
 mod inc;
+mod null_guard;
 
 pub(crate) use dec::{
     emit_dec_is_last, emit_refcount_dec_with_drop, emit_unconstructed_block_release, refcount_dec,

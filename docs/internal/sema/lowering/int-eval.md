@@ -76,23 +76,24 @@ reads a binding.
 
 | Evaluator | Folds | Why separate |
 |---|---|---|
-| `eval_const_int` (`type_def/enum_.rs`) | enum discriminant initialisers, over the **AST** | enum lowering runs in the type-def phase, before expressions become HIR and with no function context |
+| `Expression::const_int` (`axle_ast`, `expression/const_int.rs`) | enum discriminant initialisers, over the **AST** | a discriminant is read before expressions become HIR, by enum lowering and by the stdlib build, which exports the same tags |
 | `global_const_eval` (`hir_builder/pre_passes/global_const_eval.rs`) | top-level `const` / `let` and class `static` initialisers, producing a typed `FoldedConst` (integer, float, bool) | it runs while pass 1 reserves ids, and follows the typing a local binding applies |
 
-### `eval_const_int` versus `try_eval`
+### `const_int` versus `try_eval`
 
 - It folds the **AST** (`axle_ast::expression::BinaryOp` / `UnaryOp`) on the `i128` carrier
   its signature returns. `try_eval` folds **HIR** (`ArithOp` / `BitOp` /
   `UnaryOp`) after lowering. The two op-enum shapes differ, so a single shared
   folder is not possible.
-- **Width policy differs.** `eval_const_int` evaluates the whole expression in
+- **Width policy differs.** `const_int` evaluates the whole expression in
   `i128` and validates only the *final* value against the backing width
   (`HirType::admits_integer`); intermediate sub-terms are not reduced to the backing width.
   This is sound because the discriminant *is* the constant baked into the tag —
   there is no runtime re-evaluation that could diverge, unlike `try_eval`'s
   runtime-wrap concern.
 - It also folds `~`, and its shift counts are bounded by the carrier (`i128`),
-  not by a type width; it has no `>>>`.
+  not by a type width; it has no `>>>`. A left shift that loses a bit (`2 << 127`)
+  is refused, since no type narrower than the carrier would have caught it.
 
 Both share the same checked discipline (overflow / div-by-zero → `None`), so
 they agree on which expressions are foldable at all.

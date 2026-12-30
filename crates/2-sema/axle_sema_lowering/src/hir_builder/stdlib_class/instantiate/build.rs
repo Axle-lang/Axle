@@ -31,7 +31,7 @@ use super::{
     element_ownership, fuse_entries, queries, table_rebuild, when_materialise, wrap_class_or_handle,
 };
 use crate::error::SemanticError;
-use crate::hir_builder::ctx::{InstantiationKey, LowerCtx};
+use crate::hir_builder::ctx::{GenericOwner, InstantiationKey, LowerCtx};
 
 /// The parts of a generic template an instantiation clones.
 pub(super) struct Template {
@@ -155,7 +155,8 @@ impl Build<'_> {
             ..
         } = template;
         // The fields and bodies are written in terms of the rebound instances.
-        let rebinding = Rebinding::of_template(ctx, template_id, &resolved_args, span);
+        let owner = GenericOwner::Class(template_id);
+        let rebinding = Rebinding::of_template(ctx, owner, &resolved_args, span);
         // Methods reached only through a sibling store a moved element.
         let internal_helpers = element_ownership::internal_helper_fids(ctx, template_id, &methods);
         // Backing `string[]` fields, shared by the method clones and the
@@ -193,7 +194,8 @@ impl Build<'_> {
     /// Record `existing` and the abstract instances it depends on as uses of
     /// the class being lowered, dependencies first.
     fn note_reuse(&self, ctx: &mut LowerCtx, existing: TypeId) {
-        Rebinding::of_template(ctx, self.template_id, &self.resolved_args, self.span);
+        let owner = GenericOwner::Class(self.template_id);
+        Rebinding::of_template(ctx, owner, &self.resolved_args, self.span);
         ctx.generics.note_abstract_use(existing);
     }
 }

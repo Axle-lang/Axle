@@ -4,7 +4,7 @@
 //! enclosing `try` body's first scope, because the exception is handled in this
 //! frame and the `catch` still reads everything declared before the `try`. That
 //! bound is right only where a clause accepts the class being raised; where none
-//! does, the exception leaves through the dispatch chain and the bindings below
+//! does, the exception leaves through the catch dispatch and the bindings below
 //! the floor are released nowhere.
 //!
 //! Entry: one enclosing `try`, what the site can raise, and the type table.

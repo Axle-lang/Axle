@@ -11,6 +11,7 @@
 
 use axle_common::lang::exception_name as exception_class_name;
 
+use crate::coro::types::ResultDrop;
 use crate::coro_scheduler::{self, settle_orphaned_io, settle_value, UNWATCHABLE_SOCKET_MESSAGE};
 use crate::handle_bind::{mint_handle, HandleOwner};
 use crate::io_poller::{arm, forget_dropped, Armed};
@@ -48,6 +49,12 @@ pub trait IoPollable: Send {
     /// (may also raise through the thread's exception slot and return
     /// `Some(0)`); `None` while the fd isn't ready.
     fn try_complete(&mut self) -> Option<i64>;
+    /// How the result is released when the future is given up instead of awaited.
+    /// An operation that answers anything it owns says so here, or a wait whose
+    /// deadline passes just after it ended leaks what it brought back.
+    fn unclaimed(&self) -> ResultDrop {
+        ResultDrop::None
+    }
 }
 
 /// Register an IO wait and return its `Future<T>` handle. The op is not

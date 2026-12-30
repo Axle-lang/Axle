@@ -8,8 +8,8 @@ use axle_hir_core::ops::{ArithOp, CastKind, CmpOp, IncDecOp};
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_hir_core::verdict::{
-    AccessBytes, BoundsCheckPolicy, FillElision, HirAllocStrategy, HirLenSource, IndexSignedness,
-    RangeSignedness,
+    AccessBytes, ArrayBulkMode, BoundsCheckPolicy, BulkBounds, FillElision, HirAllocStrategy,
+    HirLenSource, IndexSignedness, RangeSignedness,
 };
 
 use axle_hir::expr::{
@@ -17,8 +17,8 @@ use axle_hir::expr::{
     HirExprKind, HirIncDecExpr, HirIndexExpr, HirLValue, HirNewArray, HirRangeBinary,
 };
 use axle_hir::stmt::{
-    HirBlock, HirForOfStmt, HirForPattern, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl,
-    HirWhileStmt,
+    HirArrayCopyStmt, HirBlock, HirForOfStmt, HirForPattern, HirIfStmt, HirStmt, HirStmtKind,
+    HirVariableDecl, HirWhileStmt,
 };
 
 use axle_sema_facts::place::addr_taken;
@@ -1739,4 +1739,84 @@ fn test_new_array_nest_full_fill_is_uninitialised() {
     );
     scan(&mut block);
     assert_eq!(extract_data_init(&block.stmts[0]), Some(DataInit::Unzeroed));
+}
+
+/// The local a copy reads, distinct from the buffer it fills.
+const SOURCE: u32 = 8;
+
+/// `buffer[range] = source[range]`, as `array_idioms` leaves it.
+fn copy_into(buffer: u32, source: u32, range: HirRangeBinary) -> HirStmt {
+    HirStmt::new(
+        HirStmtKind::ArrayCopy(HirArrayCopyStmt {
+            dst: local_expr(buffer),
+            src: local_expr(source),
+            elem_ty: HirType::I32,
+            range,
+            lower_mode: ArrayBulkMode::RuntimeIntrinsic,
+            bounds: BulkBounds::Proven,
+        }),
+        sp(),
+    )
+}
+
+fn range_of(lo: i128, hi: HirExpr) -> HirRangeBinary {
+    HirRangeBinary {
+        lo: Box::new(lit_int(lo)),
+        hi: Box::new(hi),
+        inclusive: false,
+        signedness: RangeSignedness::default(),
+    }
+}
+
+/// What `let a = new i32[n]; <between> a[range] = source[range]` leaves of the
+/// zeroing.
+fn data_init_after_copy(between: Vec<HirStmt>, copy: HirStmt) -> Option<DataInit> {
+    let mut stmts = vec![decl(0, new_array_of(HirType::I32, local_expr(COUNT_LOCAL)))];
+    stmts.extend(between);
+    stmts.push(copy);
+    let mut block = HirBlock::new(stmts, sp());
+    scan(&mut block);
+    extract_data_init(&block.stmts[0])
+}
+
+#[test]
+fn test_bulk_copy_over_the_whole_buffer_is_uninitialised() {
+    let whole = copy_into(0, SOURCE, range_of(0, local_expr(COUNT_LOCAL)));
+    let untouched = decl_scalar(1, lit_int(3));
+    assert_eq!(
+        data_init_after_copy(vec![untouched], whole),
+        Some(DataInit::Unzeroed)
+    );
+}
+
+/// Every way a copy can leave a cell unwritten, or read one first.
+#[test]
+fn test_bulk_copy_that_misses_or_reads_a_cell_keeps_zeroed() {
+    let whole = || range_of(0, local_expr(COUNT_LOCAL));
+    let cases = [
+        ("shorter", copy_into(0, SOURCE, range_of(0, lit_int(3)))),
+        (
+            "late start",
+            copy_into(0, SOURCE, range_of(1, local_expr(COUNT_LOCAL))),
+        ),
+        ("another buffer", copy_into(SOURCE, SOURCE + 1, whole())),
+        ("onto itself", copy_into(0, 0, whole())),
+    ];
+    for (case, copy) in cases {
+        assert_eq!(
+            data_init_after_copy(vec![], copy),
+            Some(DataInit::Zeroed),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn test_bulk_copy_after_the_buffer_was_lent_keeps_zeroed() {
+    let lent = HirStmt::new(HirStmtKind::Expression(local_expr(0)), sp());
+    let whole = copy_into(0, SOURCE, range_of(0, local_expr(COUNT_LOCAL)));
+    assert_eq!(
+        data_init_after_copy(vec![lent], whole),
+        Some(DataInit::Zeroed)
+    );
 }

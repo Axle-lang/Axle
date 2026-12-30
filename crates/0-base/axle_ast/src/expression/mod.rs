@@ -6,6 +6,7 @@
 //! (`ArenaAllocate`, `RefcountIncrement`, `RefcountDecrement`) produced
 //! by ownership/escape analysis.
 
+mod const_int;
 mod lambda;
 mod number;
 mod operators;

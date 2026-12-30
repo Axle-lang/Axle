@@ -318,8 +318,9 @@ fn main() : i32 ! IOException, FileNotFoundException {
 }
 ```
 
-> **Note**: `readLine()` answers `""` at the end of the file and for a blank line.
-> Loop on `hasMoreLines()`, as above, and not on the length of the line.
+> **Note**: `readLine()` answers `""` at the end of the file and for a blank line,
+> and raises `IOException` when the read fails. Loop on `hasMoreLines()`, as above,
+> and not on the length of the line.
 
 See [Files and I/O](../recipes/io-files.md) for the rest of the file surface.
 

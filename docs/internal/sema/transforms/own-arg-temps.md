@@ -90,6 +90,13 @@ side effect is a miscompile, a leak a missed optimisation.
 | an object or a handle stored where the place must be found first | it would leave the inner block with an owner of its own to settle |
 | an index, a `match`, and every shape whose operand order the walk does not model | the order is unproved |
 
+Each value left this way is filed in the decision journal as `TemporaryHasNoName`
+(`crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/unnamed.rs`).
+The report asks the rewritten body the question the walk asks, `owes_release`: a
+named value is a read of a local by then and owes nothing, so what still owes is
+what leaks. An argument the callee takes with `own`, or a task takes at its
+launch, is given and files nothing.
+
 ## The value of a store
 
 | The place | Where the names are made | Example |

@@ -221,6 +221,45 @@ fn test_launch_check_task_returned_while_borrowing_a_kept_local_is_e0769() {
     );
 }
 
+/// A target that declares the parameter `own` releases it: the frame lends nothing,
+/// whether the handle is returned at once, through a name, or never read.
+#[test]
+fn test_launch_check_task_that_owns_its_argument_may_outlive_the_frame() {
+    let bodies = [
+        "return spawn take(own n);",
+        "let task = spawn take(own n); return task;",
+        "let task = spawn take(own n); return spawn take(new Node(1));",
+    ];
+    for body in bodies {
+        let source = format!(
+            "class Node {{ pub v : i32; Node(v : i32) {{ self.v = v; }} }}
+fn take(own n : Node) : i32 {{ return n.v; }}
+fn start() : Future<i32> {{ let n = new Node(3); {body} }}
+fn main() : i32 {{ return await start(); }}
+"
+        );
+        assert!(refusals(&source).is_empty(), "{body}");
+    }
+}
+
+/// Nothing releases an `own` parameter a task borrows, whether or not a raise ahead of
+/// the launch gave the parameter a name of its own.
+#[test]
+fn test_launch_check_task_borrowing_an_own_parameter_may_outlive_the_frame() {
+    for before in ["", "let k = number();"] {
+        let source = format!(
+            "class Node {{ pub v : i32; Node(v : i32) {{ self.v = v; }} }}
+class Holder {{ pub n : Node; Holder(own n : Node) {{ self.n = n; }} }}
+@inline(never)
+fn number() : i32 !Exception {{ return 3; }}
+fn part(h : Holder) : Node {{ return h.n; }}
+fn start(own h : Holder) : Future<Node> !Exception {{ {before} return spawn part(h); }}
+"
+        );
+        assert!(refusals(&source).is_empty(), "{before}");
+    }
+}
+
 /// A handle a function returns names a row of the table that minted it, so the
 /// task that runs the function cannot answer with it.
 #[test]

@@ -73,7 +73,10 @@ fn release_walked<'ctx, 'hir>(
     walk: &HandedRelease,
     ty: &HirType,
 ) -> Result<(), CodegenError> {
-    let ThunkValue::Native(Some(value)) = value else {
+    let ThunkValue::Native {
+        value: Some(value), ..
+    } = value
+    else {
         return Ok(());
     };
     let repr = cg.mcg.type_mapper.map(ty)?;
@@ -133,8 +136,10 @@ fn released_pointer<'ctx, 'hir>(
     value: ThunkValue<'ctx>,
 ) -> Result<Option<Pointer<'ctx>>, CodegenError> {
     match value {
-        ThunkValue::Native(None) => Ok(None),
-        ThunkValue::Native(Some(value)) => Ok(Some(downcast::expect_ptr(
+        ThunkValue::Native { value: None, .. } => Ok(None),
+        ThunkValue::Native {
+            value: Some(value), ..
+        } => Ok(Some(downcast::expect_ptr(
             value,
             msg::A_VALUE_WITH_A_RELEASE_IS_POINTER_SHAPED,
         )?)),

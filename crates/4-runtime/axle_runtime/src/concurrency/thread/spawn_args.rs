@@ -205,6 +205,7 @@ unsafe fn read_dtor(entry: *const u8) -> Option<extern "C" fn(*mut u8)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::coro::types::ResultDrop;
 
     use std::cell::Cell;
 
@@ -356,11 +357,11 @@ mod tests {
     fn test_from_abi_array_without_a_function_decodes_to_the_leak_only_release() {
         assert!(matches!(
             SlotDrop::from_abi(abi::SLOT_DROP_ARRAY, None),
-            SlotDrop::Array(None)
+            SlotDrop::Value(ResultDrop::Array(None))
         ));
         assert!(matches!(
             SlotDrop::from_abi(abi::SLOT_DROP_ARRAY, Some(recording_dtor)),
-            SlotDrop::Array(Some(_))
+            SlotDrop::Value(ResultDrop::Array(Some(_)))
         ));
     }
 

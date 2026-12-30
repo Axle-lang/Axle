@@ -105,7 +105,7 @@ serialised program cannot keep a stale release.
    children, the element results it collects and the first-by-order exception.
 
    `elem_kind` / `elem_dtor` is the element's release pair —
-   `HirJoinCreate::elem_drop`, the `SlotDropKind` of `T`, the same vocabulary
+   `HirJoinCreate::elem_drop`, the `ValueRelease` of `T`, the same vocabulary
    a coroutine's result carries (`HirFunction::machine_result_drop`) — stamped
    only when every child is a launch the join's function can see and whose
    target is proven to hand its value over; a child returning a field of its
@@ -177,9 +177,8 @@ function, whose body:
    (`HirJoinCreate::elem_result`) into the new array, reclaims the collector
    (`axle_join_finish(collector)`, which frees the results buffer it always
    owned), nulls its slot,
-   boxes the array pointer through the same composite convention any
-   `Future<Array<_>>`-returning coroutine already uses
-   (`thunk::widen_value_to_i64`), stores `__state = DONE` and returns.
+   widens the array's address into the slot as any coroutine returning a `T[]`
+   does (`thunk::widen_value_to_i64`), stores `__state = DONE` and returns.
 
 A `.timeout(ms)` that expires while the join is parked on a child is the one
 path that runs **neither** terminal step: `axle_coro_cancel` drops the row, and
@@ -193,7 +192,7 @@ call, and is refused (`msg::JOIN_STEP_GUARD_FOLDED`).
 The narrowing in step 3 is `join_narrow.rs`, split out because it is the one
 phase about *converting values* rather than about which state the machine is
 in. `axle_join_results` exposes an `i64[count]` buffer — every child
-result boxed through the uniform 64-bit coroutine slot — and the walk is a
+result carried through the uniform 64-bit coroutine slot — and the walk is a
 kernel `CountedLoop` over it, narrowing each element to `T` and widening it
 to the destination array's storage shape.
 
@@ -472,3 +471,4 @@ its own distinct E0739.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Release of aliased child results nobody receives | When `HirJoinCreate::collected` is `Borrowed` (a child may return an alias), `elem_drop` stays `None`, so a dropped or throwing join leaks its collected values rather than releasing them. | A launch-result proof wider than `hir_analyses::memory::launch_result`, consumed by `drop_insertion::program::join_ownership`. |
+| Objects and strings inside an array a child returned and nobody receives | The array's buffer is released and its counted slots are; an object or a string in a slot is left, since the join knows its children hand their arrays over and not what the slots hold. | A slot verdict beside `HirJoinCreate::collected`, read off each child's `HirFunction::returned_array_cleanup`. |

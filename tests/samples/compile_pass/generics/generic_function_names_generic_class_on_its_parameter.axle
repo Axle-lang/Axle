@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 5 five
+// EXPECTED_STDOUT: 6 8
+// A generic function may build a generic class over its own parameter. Each call
+// makes the instance its arguments give, also when it is made from another generic
+// function or from a method of a generic class.
+class Cell<T> {
+    value : T;
+    Cell(value : T) { self.value = value; }
+    pub fn get(self) : T { return self.value; }
+}
+
+fn throughACell<T>(value : T) : T {
+    let cell : Cell<T> = new Cell<T>(value);
+    return cell.get();
+}
+
+fn relay<U>(value : U) : U { return throughACell(value); }
+
+class Relay<V> {
+    Relay() {}
+    pub fn send(self, value : V) : V { return relay(value); }
+}
+
+fn main() : i32 {
+    let number = throughACell(5);
+    let text = throughACell("five");
+    println("${number} ${text}");
+
+    let relayed = relay(6);
+    let relay = new Relay<i64>();
+    let sent = relay.send(8);
+    println("${relayed} ${sent}");
+    return 0;
+}

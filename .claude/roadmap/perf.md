@@ -125,7 +125,6 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 887 | The Rust staticlibs rely on rustc's default function and data sections | 🟢 | Open items consolidated from the audits |
 | 888 | No observability for what `--gc-sections` removes | 🟢 | Open items consolidated from the audits |
 | 891 | A `match` arm carries no branch weight, so its cold arms are laid out as likely | 🟡 | Open items consolidated from the audits |
-| 892 | The refcount null-skip branch is not weighted | 🟢 | Open items consolidated from the audits |
 | 893 | The `switch` of the enum drop and of the trait dispatch carries no weight (deferred) | 🟢 | Open items consolidated from the audits |
 | 894 | A `tail` call is not a guarantee: mutual tail recursion grows the stack on every backend level | 🟠 | Open items consolidated from the audits |
 | 895 | Indirect calls in tail position are never marked `tail` | 🟢 | Open items consolidated from the audits |
@@ -144,7 +143,6 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 954 | The arena freelist keeps at most 8 chunks: a loop over a larger scope re-allocates the excess every iteration | 🟢 | Open items consolidated from the audits |
 | 956 | `synchronized` re-entrance pays the registry round trip; the lock word should live in the object | 🟡 | Open items consolidated from the audits |
 | 957 | `StringBuilder`: a float and a boolean go through throw-away strings, and there is no capacity constructor | 🟡 | Open items consolidated from the audits |
-| 958 | The map's growth check runs before the key probe, so an overwrite at the load threshold grows the table for nothing | 🟡 | Open items consolidated from the audits |
 | 959 | A new `HashMap` allocates three arrays at construction, even when it stays empty | 🟢 | Open items consolidated from the audits |
 | 960 | The SIMD probe loop is copied in seven methods of the map; a shared helper is blocked by a memory-ownership rule | 🟢 | Open items consolidated from the audits |
 | 973 | Design targets without a measurement: per-task memory ceiling, carrier local queues | 🟢 | Open items consolidated from the audits |
@@ -3045,17 +3043,6 @@ MISSING FACT: a sema bit "this arm is cold" (an arm that throws, or calls a `col
 **Size**: M
 **Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_BRANCH_WEIGHTS_2026-07-13.md` (S2).
 
-### §892 — The refcount null-skip branch is not weighted 🟢
-
-`emit_refcount_inc_ptr` and its decrement twin (`crates/3-codegen/axle_codegen_lowering/src/alloc/refcount/mod.rs`) emit `cond_br(is_null, cont_bb, do_bb)` for a `MaybeNull` pointer without a `NullCheck` profile; the field read (`mem/field.rs`) and the control-flow narrowing (`expr/control.rs`) already attach the same predicate with `attach_flipped(NullCheck)`. Shared pointers that are not proven non-null therefore keep an equiprobable skip branch on their hot clone and drop path.
-
-MISSING FACT: none: the predicate and the helper exist. The change is one `attach_flipped(cg.context, br, NullCheck)` on each of the two branches.
-
-**Guard**: an IR test that the refcount null-skip carries the `NullCheck` profile, and that a `NonNull` pointer still emits no branch.
-**Where**: `crates/3-codegen/axle_codegen_lowering/src/alloc/refcount/mod.rs` (`emit_refcount_inc_ptr`, the decrement), `crates/3-codegen/axle_codegen_lowering/src/optimization/metadata/branch_weights.rs`.
-**Size**: S
-**Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_BRANCH_WEIGHTS_2026-07-13.md` (S3 refcount).
-
 ### §893 — The `switch` of the enum drop and of the trait dispatch carries no weight (deferred) 🟢
 
 The two `switch` instructions that LLVM receives (`stmt/drop_enum.rs` and `expr/trait_dispatch.rs`) carry no profile, and `branch_weights` has no helper for a `switch`. A default block that is almost always unreachable, or an enum whose first variant dominates, lays out the rare cases as likely. Weighting them needs a per-variant frequency that sema does not compute yet.
@@ -3077,17 +3064,6 @@ MISSING FACT: a sema fact "the callee's ABI is compatible with the caller's for 
 **Where**: `crates/3-codegen/axle_codegen_lowering/src/expr/calls.rs` (the `tail` marking), `crates/3-codegen/axle_codegen_lowering/src/optimization/attrs/call_conv.rs` (`fastcc`), `crates/3-codegen/axle_codegen_lowering/src/opt_level.rs` (pass spec), `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/call_effects.rs` (the new fact).
 **Size**: L
 **Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_TAILCALL_2026-07-13.md` (S2 `musttail`, S3 `tailcallelim`). Adjacent: perf §5.8 covers the HIR-side self/mutual TRE, a different mechanism.
-
-### §895 — Indirect calls in tail position are never marked `tail` 🟢
-
-`lower_indirect_call` (`crates/3-codegen/axle_codegen_lowering/src/expr/calls.rs`) reads the call's `CallEffect` only for the argument proofs and the post-call unwind check; the call site it builds never consults `tail_position`, whereas the direct path sets `tail`. A call through a function value or a closure in tail position therefore always keeps its frame, even when it is a sibling call LLVM could eliminate. The fact already exists on the node, so the change is pure application parity with the direct path.
-
-MISSING FACT: none (the `tail_position` stamp exists); the change reads it on the indirect path and calls `set_tail_call(true)` on the indirect call site.
-
-**Guard**: an IR test that a tail-position closure call carries `tail` and that a non-tail one does not.
-**Where**: `crates/3-codegen/axle_codegen_lowering/src/expr/calls.rs` (`lower_indirect_call`, the direct path for comparison).
-**Size**: S
-**Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_TAILCALL_2026-07-13.md` (S2 indirect calls).
 
 ### §930 — Inline: a purity gate on the arguments of a substituted call 🟡
 
@@ -3298,20 +3274,6 @@ Repro: `var sb = new StringBuilder(); for (i of 0..1000000) sb.appendF64(i as f6
 **Size**: S (for `appendBool`, `appendChar`, constructor); M (for the `__writeF64Into` shim)
 
 **Source**: `.claude/audit/perf/runtime/PERF_RUNTIME_STRING_BUILDER_2026-07-13.md` (S2 and the three S3/S4 items).
-
-### §958 — The map's growth check runs before the key probe, so an overwrite at the load threshold grows the table for nothing 🟡
-
-`put` in `axle/collections/hashmap.axle` tests the load factor and rehashes before it probes for the key. A `put` of an existing key is an overwrite, which adds no entry, yet at the 7/8 threshold it triggers a rehash that doubles or quadruples the table (×4 below `FAST_GROWTH_LIMIT`). A workload that rewrites the same keys in a full table (counters, `map[k] = f(map[k])`) pays an O(capacity) rehash per crossing for an operation that should be an in-place store. The fix probes for the overwrite first and runs the growth check only on the real insertion path, re-probing after a rehash if one happened.
-
-Repro: a map filled to the threshold, then a loop `m.put(k, m.getOrDefault(k, 0) + 1)` over existing keys: the capacity grows once at the threshold although `len` never changes.
-
-**Guard**: a test that a put of an existing key at the threshold leaves `cap` and the allocation count unchanged; the existing tombstone test of the map stays green.
-
-**Where**: `crates/5-stdlib/axle_stdlib/axle/collections/hashmap.axle` (`put`, the growth block before the probe loop).
-
-**Size**: S
-
-**Source**: `.claude/audit/perf/runtime/PERF_RUNTIME_HASHMAP_2026-07-13.md` (finding S2 overwrite).
 
 ### §959 — A new `HashMap` allocates three arrays at construction, even when it stays empty 🟢
 
@@ -3563,7 +3525,7 @@ What it does to a program: copying 512 `i64` into a new array takes 850 ns, into
 **Missing fact.** Not established: which call spends the time. To look at first: the C runtime the program is linked with (a debug heap fills blocks on both calls), then `__axle_runtime_huge_free`.
 **Guard.** A bench row: 8 KiB made and dropped under 100 ns on Windows, and the ratio between 256 B and 8 KiB under 3 below the "huge" tier.
 **Size**: to be measured.
-**See also** `§800` (every array release goes through the huge path), `§1241`.
+**See also** `§800` (every array release goes through the huge path).
 > **To reconfirm:** Linux was not measured.
 **Source**: requested by a server program, axle 0.25.0, Windows 11, Ryzen 9 9900X, `-O 2`, 2026-12-25. Best of nine rounds or more.
 
@@ -3654,18 +3616,6 @@ An object holding 256 `Shared` leaves, each with one array of 8 `i64`, costs 42 
 **Guard.** A bench row for the tree, and the balance of `--alloc-stats`.
 **Size**: XL
 **See also** `§6.1`, `§672`, `§1234` (part of the 42 ns is the cost of the blocks themselves).
-**Source**: requested by a server program, axle 0.25.0, Windows 11, Ryzen 9 9900X, `-O 2`, 2026-12-25. Best of nine rounds or more.
-
-### §1241 — An array filled whole by a copy loop is zeroed first 🟡
-
-`let out : i64[] = new i64[n]; for (i of 0..n) { out[i] = v + i; }` allocates with `malloc`: the analysis sees that every cell is written. Put `out[i] = a[i]` in the body, with `n = a.length`, and the loop becomes one `llvm.memcpy` over the whole block, but the allocation stays a `calloc`: the block is written twice. It is the most common way to fill a new array.
-
-**Cost** 🟡: in C, `calloc` over `malloc` is 30 ns at 8 KiB and 350 ns at 64 KiB. In Axle it is hidden today behind `§1234`.
-**Missing fact.** `unzeroed_alloc` reads the element stores and not the copy the idiom pass has made of them.
-**Guard.** An IR test: `malloc` for the copy of `n` cells into an array of `n`; `calloc` when the copy is shorter.
-**Where**: the `unzeroed_alloc` analysis and the array copy idiom of `axle_sema_passes`.
-**Size**: S
-**See also** `§801`, `§810`: other fills the same proof misses.
 **Source**: requested by a server program, axle 0.25.0, Windows 11, Ryzen 9 9900X, `-O 2`, 2026-12-25. Best of nine rounds or more.
 
 ### §1242 — The position of the least element, and a copy in reverse order, are left to scalar code 🟢

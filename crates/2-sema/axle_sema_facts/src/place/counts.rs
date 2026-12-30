@@ -24,6 +24,10 @@
 //! [`BufferCounts::of_function`] refuses it for a parameter the body re-binds
 //! or takes the address of, as it refuses a local's.
 //!
+//! A `T[N]` keeps its count whatever is written: its length is its type's, so it is
+//! only ever given another array of `N`. It is laid out in place, with no header the
+//! refusal could fall back on.
+//!
 //! Entry: a function body and its locals, at any point of the pipeline. Exit:
 //! a [`BufferCount::Trusted`] count names a buffer the binding still holds.
 //!
@@ -63,11 +67,11 @@ pub enum BufferCount {
 pub struct BufferCounts {
     /// Every count a declaration fixed, whether or not the local kept it.
     declared: HashMap<LocalId, u64>,
-    /// The locals the body re-binds.
+    /// The locals the body re-binds to a buffer that may have another length.
     rebound: HashSet<LocalId>,
     /// The counts the function's caller grants its parameters at entry.
     granted: BTreeMap<ParamId, u64>,
-    /// The parameters the body re-binds.
+    /// The parameters the body re-binds, as [`Self::rebound`].
     rebound_params: HashSet<ParamId>,
 }
 
@@ -99,6 +103,9 @@ impl BufferCounts {
         // borrow of the function's locals.
         counts.granted = f.entry_buffer_counts.clone();
         counts.rebound_params = f.body.binding_writes().params;
+        for param in f.params.iter().filter(|param| param.ty.is_static_array()) {
+            counts.rebound_params.remove(&param.id);
+        }
 
         counts
     }
@@ -117,10 +124,13 @@ impl BufferCounts {
             .collect();
         declared.extend(more);
 
-        let rebound = match declared.is_empty() {
+        let mut rebound = match declared.is_empty() {
             true => HashSet::new(),
             false => body.binding_writes().locals,
         };
+        for local in locals.iter().filter(|local| local.ty.is_static_array()) {
+            rebound.remove(&local.id);
+        }
         Self {
             declared,
             rebound,

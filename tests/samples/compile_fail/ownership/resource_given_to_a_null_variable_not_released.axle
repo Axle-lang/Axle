@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0511
+//
+// The variable starts at `null` and is then given a resource, which nobody closes.
+
+class Port : Closeable {
+    id : i32;
+    Port(id : i32) { self.id = id; }
+    pub fn close(self) : void { }
+}
+
+fn main() : i32 {
+    var port : Port | null = null;
+    port = new Port(1);
+    return 0;
+}

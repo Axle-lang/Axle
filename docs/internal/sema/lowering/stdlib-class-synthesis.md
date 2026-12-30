@@ -428,11 +428,13 @@ parameters. Its methods are cloned with those parameters substituted in, so the
 body of `Box<T>` type-checks against `Wrapper`'s actual members: a `Pair<K, V>`
 holding `Wrapper<V>` reads `V` back, not `Wrapper`'s own first parameter.
 
-An abstract instance is never emitted. `HirProgram::class_is_abstract_instance`
-(closed over nested applications, `Wrapper<Pair<T, T>>`) is the one question the
-rest of the pipeline asks: `hir_analyses::template_body` stamps its methods
-`is_template_body`, `synth_destructors` and `trait_dispatch_rows` skip it, and
-`method_substitution` does not substitute its `type_args` a second time — its
+An abstract instance is never emitted, and neither is the template itself.
+`HirProgram::is_open_generic` answers `true` for both, and it is the question asked
+by whoever lists what runs: `hir_analyses::template_body` stamps their methods
+`is_template_body`, `synth_destructors` and `trait_dispatch_rows` skip them. A row
+for either would send a trait call to a function nobody defines.
+`HirProgram::class_is_abstract_instance` (closed over nested applications,
+`Wrapper<Pair<T, T>>`) is the narrower one: `method_substitution` does not substitute its `type_args` a second time — its
 signatures were substituted in the enclosing class's parameter space when it was
 cut. Its bound check (`<U: Ord>`) and its flat-ABI check wait for the concrete
 instance.
@@ -448,6 +450,18 @@ so every method keeps its slot: the `MethodId` and field index already in a body
 stay right. When the arguments are themselves abstract (`Mid<T>` applied inside
 `Outer<T>`), the same walk yields abstract instances in the caller's space, which
 is what makes a chain of any depth resolve.
+
+A generic function names abstract instances the same way (`new Worker<K>(k)` inside
+`fn body<K>`). `GenericOwner` is the declaration a type parameter belongs to:
+
+| Owner | Its uses are recorded | They are rebound by |
+|---|---|---|
+| `Class(TypeId)` | while its members are lowered | `build::Build`, once per instance |
+| `Function(FunctionId)` | while its signature and body are lowered | `free_fn::instantiate`, once per set of arguments |
+
+A copy of a function cut at an argument that is still open records its own uses
+(`Rebinding::carry_uses`): `respecialise` cuts the next copy from that one, and
+rebinds what it names.
 
 Two applications keep the template as their answer: a class applied
 inside **itself** (`Node<T>` in `Node<T>` is the instance being cut, and

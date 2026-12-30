@@ -57,6 +57,14 @@ extern "C" fn fread(buf : ptr, size : i64, count : i64, stream : ptr) : i64;
 extern "C" fn fwrite(buf : ptr, size : i64, count : i64, stream : ptr) : i64;
 
 /**
+ * [`fwrite`] over the bytes of a `string`. The count is the caller's, so a NUL
+ * inside the text is written like any other byte, where [`fputs`] stops at it.
+ * @return number of complete items written (`< count` on error).
+ */
+@link(symbol = "fwrite")
+extern "C" fn fwriteText(text : string, size : i64, count : i64, stream : ptr) : i64;
+
+/**
  * Write the `string` `s` (without its terminating NUL) to `stream`.
  * @return non-negative on success, `EOF` on error.
  */

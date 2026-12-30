@@ -41,6 +41,14 @@ fn test_released_with_follows_a_chain_of_views() {
 }
 
 #[test]
+fn test_names_ended_with_skips_a_view_inside_the_object() {
+    let mut edges = Dependents::default();
+    edges.rebind(VIEW, &[Source::whole(OWNER)]);
+    edges.rebind(SECOND_VIEW, &[Source::inside(OWNER)]);
+    assert_eq!(edges.names_ended_with(OWNER), vec![VIEW]);
+}
+
+#[test]
 fn test_holder_of_an_inside_view_is_its_owner() {
     let mut edges = Dependents::default();
     edges.rebind(VIEW, &[Source::inside(OWNER)]);

@@ -628,7 +628,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // size snapshot below is a *conservative proxy*: it cannot tell a skipped
     // field from a carried one, and a variant inserted into an enum moves no
     // size at all. The version is the gate; this is the canary.
-    const PINNED_SCHEMA_VERSION: u32 = 107;
+    const PINNED_SCHEMA_VERSION: u32 = 110;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
@@ -682,10 +682,10 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         ("HirTypeExportKind", 64),
         ("HirClassExport", 392),
         ("HirTraitExport", 96),
-        ("HirTraitMethodExport", 944),
+        ("HirTraitMethodExport", 960),
         ("HirFieldExport", 72),
-        ("HirFunctionExport", 1072),
-        ("HirFunction", 720),
+        ("HirFunctionExport", 1088),
+        ("HirFunction", 736),
         ("HirBoundsPrecheck", 432),
         ("HirLocal", 128),
         ("HirType", 48),
@@ -699,9 +699,9 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // change no decoder can see.
     //
     // `HirFunction`'s `#[serde(skip)]` fields `escapes`, `writes_when_called`,
-    // `result_window` and `entry_buffer_counts` are that case: each widens the
-    // struct (and every export carrying it by value) and encodes nothing, so
-    // only the snapshot moves.
+    // `result_window`, `entry_buffer_counts` and `returned_array_cleanup` are
+    // that case: each widens the struct (and every export carrying it by value)
+    // and encodes nothing, so only the snapshot moves.
     // `stdlib_meta_deserializes_with_current_schema` settles it — the built blob
     // still decodes.
     assert_eq!(

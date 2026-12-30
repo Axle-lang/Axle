@@ -166,8 +166,9 @@ pub(super) fn recognise_assign(
     None
 }
 
-/// `dst[i] = src[i]` as an `ArrayCopy`, or `None` for any other assignment or
-/// when the two buffers are not provably distinct.
+/// `dst[i] = src[i]` as an `ArrayCopy`, or `None` for any other assignment, for
+/// an element a copy has to count ([`bitwise_copied_element`]), or when the two
+/// buffers are not provably distinct.
 ///
 /// `@llvm.memcpy` is UB on overlapping operands, and an array value is a
 /// pointer, so `let b = a; for i { b[i] = a[i] }` would copy a buffer onto
@@ -201,9 +202,7 @@ fn recognise_copy(
     if !src_recv.names_one_buffer() || src_recv.contains_read_of(induction) {
         return None;
     }
-    if !same_element_type(&receiver.ty, &src_recv.ty) {
-        return None;
-    }
+    let elem_ty = bitwise_copied_element(&receiver.ty, &src_recv.ty)?.clone();
     if !receivers_provably_distinct(receiver, src_recv, facts) {
         return None;
     }
@@ -216,7 +215,6 @@ fn recognise_copy(
                 src_len: read.len_source,
             }
         };
-    let elem_ty = receiver.ty.peel_indexable()?.clone();
     let lower_mode = pick_bulk_mode(range, &elem_ty);
     Some(HirStmt::new(
         HirStmtKind::ArrayCopy(HirArrayCopyStmt {
@@ -326,14 +324,18 @@ pub(super) fn range_within_buffer(range: &HirRangeBinary, count: u64) -> bool {
     }
 }
 
-pub(super) fn same_element_type(a: &HirType, b: &HirType) -> bool {
-    let Some(ea) = a.peel_indexable() else {
-        return false;
-    };
-    let Some(eb) = b.peel_indexable() else {
-        return false;
-    };
-    ea == eb
+/// The element type `dst` and `src` share, when copying one element is copying
+/// its bytes and nothing else. The one door every bulk move passes.
+///
+/// A `Shared<T>` slot holds a count of its own, taken by the `RefcountInc`
+/// `refcount_balance` writes in front of each element store. That pass runs
+/// after this one and finds no store in a bulk move, so the handles would be
+/// duplicated uncounted and freed while still in use. The set refused here is
+/// the set that pass counts, [`HirType::is_strong_refcounted`].
+pub(super) fn bitwise_copied_element<'t>(dst: &'t HirType, src: &HirType) -> Option<&'t HirType> {
+    let element = dst.peel_indexable()?;
+    let same = src.peel_indexable() == Some(element);
+    (same && !element.is_strong_refcounted()).then_some(element)
 }
 
 pub(super) fn clone_range(r: &HirRangeBinary) -> HirRangeBinary {

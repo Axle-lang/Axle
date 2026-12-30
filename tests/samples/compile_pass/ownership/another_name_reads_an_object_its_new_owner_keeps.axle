@@ -1,0 +1,119 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: field: 4
+// EXPECTED_STDOUT: relayed: 5
+// EXPECTED_STDOUT: constructor: 6
+// EXPECTED_STDOUT: handed back: 7
+// EXPECTED_STDOUT: wrapped: 8
+// EXPECTED_STDOUT: read before the gift: 9
+// EXPECTED_STDOUT: another object by then: 10
+// Giving an object away ends the name that was written. Its other names stay
+// readable as long as the new owner keeps the object alive, and they stop only
+// when the callee releases it.
+
+class Node {
+    pub v : i32[];
+
+    Node(n : i32) {
+        self.v = new i32[n];
+        self.v[1] = n;
+    }
+}
+
+class Shelf {
+    pub one : Node | null;
+
+    Shelf() {
+        self.one = null;
+    }
+
+    pub fn put(mut self, own n : Node) : void {
+        self.one = n;
+    }
+
+    pub fn relay(mut self, own n : Node) : void {
+        self.put(own n);
+    }
+}
+
+class Holder {
+    pub n : Node;
+
+    Holder(own n : Node) {
+        self.n = n;
+    }
+}
+
+fn back(own n : Node) : Node {
+    return n;
+}
+
+fn wrap(own n : Node) : Holder {
+    return new Holder(own n);
+}
+
+fn eat(own n : Node) : i32 {
+    return n.v[1];
+}
+
+fn keptInAField() : i32 {
+    let shelf = new Shelf();
+    let a = new Node(4);
+    let b = a;
+    shelf.put(own a);
+    return b.v[1];
+}
+
+fn keptByARelay() : i32 {
+    let shelf = new Shelf();
+    let a = new Node(5);
+    let b = a;
+    shelf.relay(own a);
+    return b.v[1];
+}
+
+fn keptByAConstructor() : i32 {
+    let a = new Node(6);
+    let b = a;
+    let h = new Holder(own a);
+    return b.v[1];
+}
+
+fn handedBack() : i32 {
+    let a = new Node(7);
+    let b = a;
+    let c = back(own a);
+    return b.v[1];
+}
+
+fn wrapped() : i32 {
+    let a = new Node(8);
+    let b = a;
+    let h = wrap(own a);
+    return b.v[1];
+}
+
+fn readBefore() : i32 {
+    let a = new Node(9);
+    let b = a;
+    let read = b.v[1];
+    eat(own a);
+    return read;
+}
+
+fn anotherObjectByThen() : i32 {
+    let a = new Node(3);
+    var b = a;
+    b = new Node(10);
+    eat(own a);
+    return b.v[1];
+}
+
+fn main() : void {
+    println("field: ${keptInAField()}");
+    println("relayed: ${keptByARelay()}");
+    println("constructor: ${keptByAConstructor()}");
+    println("handed back: ${handedBack()}");
+    println("wrapped: ${wrapped()}");
+    println("read before the gift: ${readBefore()}");
+    println("another object by then: ${anotherObjectByThen()}");
+}

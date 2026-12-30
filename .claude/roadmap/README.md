@@ -41,7 +41,6 @@ The table below says where each id lives today. It is the only place to update w
 
 | id | Subject | File |
 |---|---|---|
-| `§0.0` | `SlotDropKind::of_value` returns `None` for an array: a discarded result leaks | [`bugs.md`](bugs.md) |
 | `§862` | An array field whose value enters once into a struct literal never again releases what a store moves | [`bugs.md`](bugs.md) |
 | `§841` | A value stored afterwards in a field that a struct literal carries sometimes remains unreleased | [`bugs.md`](bugs.md) |
 | `§842` | The payload of an enum field of a struct is never released | [`bugs.md`](bugs.md) |
@@ -371,8 +370,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§757` | The archives shipped without `std`: `no_std` on the stable toolchain, Windows parity | [`runtime-conversion.md`](runtime-conversion.md) |
 | `§611` | `copy` duplicates neither a function value, nor a `Weak<T>`, nor a nullable struct | [`features.md`](features.md) |
 | `§470` | A `get(i) ?? d` access on a collection keeps its bound since `size()` became `i64` | [`perf.md`](perf.md) |
-| `§392` | A spawn with a boxed result pays an exception poll even when the target is proven non-throwing (catalogue 3.5) | [`optimisations.md`](optimisations.md) |
-| `§393` | The catch chain builds an `icmp eq`/`or` cascade in O(subclasses) per clause (catalogue 3.6) | [`optimisations.md`](optimisations.md) |
 | `§394` | An array-value receiver spreads into an entry alloca per access site (catalogue 5.9) | [`optimisations.md`](optimisations.md) |
 | `§395` | `ArrayList.removeAt` reallocates the whole buffer on every removal | [`perf.md`](perf.md) |
 | `§396` | `indexOf` / `lastIndexOf` are naive O(n·m) scans, and `charAt(i)` is O(n) | [`perf.md`](perf.md) |
@@ -476,10 +473,8 @@ The table below says where each id lives today. It is the only place to update w
 | `§889` | The internalisation knob is off by default: a binary path that forgets it emits external user functions | [`refactor.md`](refactor.md) |
 | `§890` | A `match` over dense integers or enum tags lowers to a compare cascade, not to an LLVM `switch` | [`optimisations.md`](optimisations.md) |
 | `§891` | A `match` arm carries no branch weight, so its cold arms are laid out as likely | [`perf.md`](perf.md) |
-| `§892` | The refcount null-skip branch is not weighted | [`perf.md`](perf.md) |
 | `§893` | The `switch` of the enum drop and of the trait dispatch carries no weight (deferred) | [`perf.md`](perf.md) |
 | `§894` | A `tail` call is not a guarantee: mutual tail recursion grows the stack on every backend level | [`perf.md`](perf.md) |
-| `§895` | Indirect calls in tail position are never marked `tail` | [`perf.md`](perf.md) |
 | `§896` | The `Stack` closure tier is safe only if the escape analysis is complete; two escape routes have no sample | [`refactor.md`](refactor.md) |
 | `§897` | The enum discriminant is not cross-checked against the payload variant in codegen, and the union alignment coupling is implicit | [`refactor.md`](refactor.md) |
 | `§898` | A user downcast (`as`) is trusted at run time: no compile_fail sample holds the reassignment between the `is` proof and the cast | [`refactor.md`](refactor.md) |
@@ -529,7 +524,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§954` | The arena freelist keeps at most 8 chunks: a loop over a larger scope re-allocates the excess every iteration | [`perf.md`](perf.md) |
 | `§956` | `synchronized` re-entrance pays the registry round trip; the lock word should live in the object | [`perf.md`](perf.md) |
 | `§957` | `StringBuilder`: a float and a boolean go through throw-away strings, and there is no capacity constructor | [`perf.md`](perf.md) |
-| `§958` | The map's growth check runs before the key probe, so an overwrite at the load threshold grows the table for nothing | [`perf.md`](perf.md) |
 | `§959` | A new `HashMap` allocates three arrays at construction, even when it stays empty | [`perf.md`](perf.md) |
 | `§960` | The SIMD probe loop is copied in seven methods of the map; a shared helper is blocked by a memory-ownership rule | [`perf.md`](perf.md) |
 | `§961` | The MCP envelope publishes no deterministic fingerprint, so the anti-loop guard and the content-addressed cache cannot exist | [`tooling.md`](tooling.md) |
@@ -607,7 +601,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1044` | Doc and comment drift on stdlib handles and natives | [`docs.md`](docs.md) |
 | `§1045` | Sema demands a `_new` symbol for a class it only calls static methods of | [`refactor.md`](refactor.md) |
 | `§1046` | `padStart` / `padEnd` accept a pad target no ceiling refuses | [`bugs.md`](bugs.md) |
-| `§1047` | A string above the payload bound is reported as out of memory | [`bugs.md`](bugs.md) |
 | `§1048` | `Socket.read(0)` is read as one byte where the stream read refuses it | [`bugs.md`](bugs.md) |
 | `§1049` | `System.getProperty` cannot tell an unset key from an empty value | [`bugs.md`](bugs.md) |
 | `§1050` | Every `Random` instance is the one process-wide stream, and `seed` reseeds them all | [`bugs.md`](bugs.md) |
@@ -619,11 +612,11 @@ The table below says where each id lives today. It is the only place to update w
 | `§1056` | Runtime doors that hide a refusal or trust a pointer | [`bugs.md`](bugs.md) |
 | `§1057` | The stats shims count before the allocation succeeds, and the profile hooks are unproven under the tracker | [`bugs.md`](bugs.md) |
 | `§1058` | `axle_tls` and the reactor: deadlines and re-arms that do not do what the surface says | [`bugs.md`](bugs.md) |
-| `§1059` | `std::io`: a NUL cuts a written line, a read error reads as end of input, a pipe has no size | [`bugs.md`](bugs.md) |
+| `§1059` | `std::io`: a pipe has no size, `Scanner` reads an error as the end, two path answers break their own rule | [`bugs.md`](bugs.md) |
 | `§1060` | `std::text`: quoting, JSON numbers, version, offsets and base64 strictness answer against their docs | [`bugs.md`](bugs.md) |
-| `§1061` | `std::sys`: a long argument reads as empty, a long path reads as empty, `Process` loses its child | [`bugs.md`](bugs.md) |
+| `§1061` | `std::sys`: a long path reads as empty, `Process` loses its child | [`bugs.md`](bugs.md) |
 | `§1062` | `std::time` and `std::net`: a recursion on `i64::MIN`, probes that multiply a deadline, closes that declare what they never raise | [`bugs.md`](bugs.md) |
-| `§1063` | The stdlib build script checks less than it claims, and folds an enum discriminant with a wrapping shift | [`bugs.md`](bugs.md) |
+| `§1063` | The stdlib build script checks less than it claims | [`bugs.md`](bugs.md) |
 | `§1064` | Runtime hygiene, third pass | [`refactor.md`](refactor.md) |
 | `§1065` | Dead surface and doubled rules in the stdlib `.axle` files | [`refactor.md`](refactor.md) |
 | `§1066` | No `i32` bit-reverse or rotate builtin, no float to integer bit cast, no string to pointer decay | [`features.md`](features.md) |
@@ -632,14 +625,11 @@ The table below says where each id lives today. It is the only place to update w
 | `§1069` | The sema kernel's doors lean on a precondition the caller keeps, or truncate an id | [`refactor.md`](refactor.md) |
 | `§1070` | Doors of the LLVM kernel accept what they cannot prove | [`refactor.md`](refactor.md) |
 | `§1071` | Codegen lowerers answer a quiet default where a refusal is due | [`refactor.md`](refactor.md) |
-| `§1072` | A `void` call is accepted as a call argument and as the arm of a value `match` | [`bugs.md`](bugs.md) |
 | `§1073` | A `catch` of a pointer-like non-class type is accepted silently | [`bugs.md`](bugs.md) |
 | `§1075` | Sema doors that answer a quiet default, a second spelling, or a hole nobody pins | [`refactor.md`](refactor.md) |
 | `§1076` | No shared-library output: an Axle library cannot be loaded by a host that loads DLLs | [`features.md`](features.md) |
 | `§1079` | isLoopback answers false for loopback spellings the connection resolves | [`bugs.md`](bugs.md) |
-| `§1081` | A TLS close without close-notify is read as a normal end of an EOF-delimited HTTP body | [`bugs.md`](bugs.md) |
 | `§1082` | The HTTP client has no default timeout, and a timeout bounds each read, not the exchange | [`bugs.md`](bugs.md) |
-| `§1085` | A completed IO future that is cancelled never releases its result | [`bugs.md`](bugs.md) |
 | `§1087` | The offload pool queue is unbounded and cancelling a future leaves its job queued | [`bugs.md`](bugs.md) |
 | `§1103` | A redirect's absolute Location is read after the response that owned it is released | [`bugs.md`](bugs.md) |
 | `§1131` | A trait bound on a generic free function does not make the trait's methods callable | [`bugs.md`](bugs.md) |
@@ -675,7 +665,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1134` | The low-level surface stops at `ptr<T>`: no layout annotation, no alignment annotation, no masked value type | [`features.md`](features.md) |
 | `§1130` | A `while (i <= n)` whose `n` the call sites bound is runtime-unrolled with a remainder: the ceiling `short_trip` proves arrives after `loop_unroll` decided | [`perf.md`](perf.md) |
 | `§1135` | An `await` drops every length guard, including those over a local array no other task can reach | [`perf.md`](perf.md) |
-| `§1153` | `@float(strict)` is lost when a small function is inlined into a caller of another mode | [`bugs.md`](bugs.md) |
 | `§1154` | No float mode for a whole package: `strict` is written function by function | [`features.md`](features.md) |
 | `§1155` | A panic in one task ends the whole process: nothing contains it | [`features.md`](features.md) |
 | `§1156` | `ServerSocket` listens on loopback only: no Axle program can serve another machine | [`features.md`](features.md) |
@@ -685,14 +674,10 @@ The table below says where each id lives today. It is the only place to update w
 | `§1160` | Diagnostics are drawn for a human eye: consolidate them for an agent | [`tooling.md`](tooling.md) |
 | `§1161` | No MCP server for people who write Axle: it is not shipped, and nothing asks the language server | [`tooling.md`](tooling.md) |
 | `§1162` | A top-level constant cannot be an array, nor two constant strings joined | [`features.md`](features.md) |
-| `§1165` | `1 << n` in an `i64` context shifts 32 bits: the constant form is right, the variable form is silently wrong | [`bugs.md`](bugs.md) |
-| `§1166` | A generic class built inside a generic `Thread::run` entry fails LLVM verification | [`bugs.md`](bugs.md) |
 | `§1167` | `ArrayList<Shared<Slot<K>>>` in a generic method, with a `spawn` on its elements, breaks codegen (`store_at`) | [`bugs.md`](bugs.md) |
 | `§1168` | A class with a base class never frees the array a field assignment replaces | [`bugs.md`](bugs.md) |
-| `§1169` | A generic class that implements a trait cannot be passed as that trait | [`bugs.md`](bugs.md) |
 | `§1170` | A static call on a generic class does not parse as a statement | [`bugs.md`](bugs.md) |
 | `§1172` | Ten shapes of plain code whose objects are never freed | [`bugs.md`](bugs.md) |
-| `§1173` | A string literal holding `\0` stops codegen with an internal error | [`bugs.md`](bugs.md) |
 | `§1174` | `new S()` on a struct zero-fills and ignores the field defaults | [`bugs.md`](bugs.md) |
 | `§1175` | An `own` parameter is not dropped when a callee's error leaves the function | [`bugs.md`](bugs.md) |
 | `§1176` | Overwriting an element of a `Shared<T>[]` does not release the old one | [`bugs.md`](bugs.md) |
@@ -701,7 +686,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1181` | Whether an array frees its class elements depends on how each value reached it | [`bugs.md`](bugs.md) |
 | `§1182` | `getMessage()` leaks one block per catch below `-O3` | [`bugs.md`](bugs.md) |
 | `§1183` | `ArrayList<Shared<T>>` as a field type is refused | [`bugs.md`](bugs.md) |
-| `§1184` | A value-returning body that ends in a void call passes `check` and breaks codegen | [`bugs.md`](bugs.md) |
 | `§1185` | `fmt` refuses `exception X extends Exception`, which `check` accepts | [`bugs.md`](bugs.md) |
 | `§1186` | A raise that leaves the body before the await leaks what it lent to the task | [`colorless-concurrency.md`](colorless-concurrency.md) |
 | `§1187` | `Walker::for_function` derives every fact of `drop_insertion` in one body | [`refactor.md`](refactor.md) |
@@ -717,19 +701,14 @@ The table below says where each id lives today. It is the only place to update w
 | `§1203` | An owned local is never freed when the function returns through a ternary, or returns what a call made from it | [`bugs.md`](bugs.md) |
 | `§1204` | A class field read into a local anywhere is never freed again when it is replaced | [`bugs.md`](bugs.md) |
 | `§1212` | One checked nullable stored in an array, and no element is freed any more | [`bugs.md`](bugs.md) |
-| `§1213` | `field?.method()` on a method that returns nothing stops the build with a codegen error | [`bugs.md`](bugs.md) |
 | `§1214` | A method that takes a generic instance cannot be called from a method declared above it | [`bugs.md`](bugs.md) |
 | `§1215` | `axle check --deep` fails with codegen errors on an `ArrayList` of a `std::concurrent` class, though the program builds | [`bugs.md`](bugs.md) |
-| `§1216` | A class local lent to a call is never freed when the function returns the `enum` that call made | [`bugs.md`](bugs.md) |
 | `§1217` | A class local assigned to a nullable local that the function returns is never freed | [`bugs.md`](bugs.md) |
 | `§1219` | An array literal kept in a local and returned is released by nobody | [`bugs.md`](bugs.md) |
 | `§1220` | An `https://` exchange blocks the carrier that runs its task | [`bugs.md`](bugs.md) |
 | `§1221` | A `Shared` made by a getter and passed straight to a method that stores it is never released | [`bugs.md`](bugs.md) |
 | `§1222` | An object made by a method call and passed straight as an argument, in a constructor, is never freed | [`bugs.md`](bugs.md) |
-| `§1223` | A local array of `enum` values is never freed when the function returns one of its elements | [`bugs.md`](bugs.md) |
-| `§1224` | A `Shared` local lent to a call whose struct result is returned at once is never released | [`bugs.md`](bugs.md) |
 | `§1226` | The leaks the ownership journeys pin, reduced | [`bugs.md`](bugs.md) |
-| `§1227` | A second name of an object given away still reads it | [`bugs.md`](bugs.md) |
 | `§1228` | A store between owners in a loop header stops the build | [`bugs.md`](bugs.md) |
 | `§1229` | What a loop that mixes two owners still leaks | [`bugs.md`](bugs.md) |
 | `§1230` | Four ownership leaks met while fixing others | [`bugs.md`](bugs.md) |
@@ -738,7 +717,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1195` | A `string` has no word read: eight `byteAt` are eight loads and sixteen tests | [`perf.md`](perf.md) |
 | `§1196` | No carry-less multiply, and no way for a program to ask what the processor has | [`features.md`](features.md) |
 | `§1197` | `shuffle` takes only a constant mask: no byte permutation chosen at run time | [`features.md`](features.md) |
-| `§1233` | A `match` whose arms return, in a function that answers `T \| null`, fails LLVM verification | [`bugs.md`](bugs.md) |
 | `§1234` | Making and dropping an array costs time in proportion to its size, a hundred times the C cost at 8 KiB | [`perf.md`](perf.md) |
 | `§1235` | A loop that leaves at the first match is never vectorised: search, equality, first difference | [`perf.md`](perf.md) |
 | `§1236` | A method loop that reads `self.w` and stores through `self.out[i]` stays scalar: five times slower than with two locals | [`perf.md`](perf.md) |
@@ -746,12 +724,11 @@ The table below says where each id lives today. It is the only place to update w
 | `§1238` | Two stores side by side, `out[2 * i]` and `out[2 * i + 1]`, are not vectorised: ten times slower than an interleaving shuffle | [`perf.md`](perf.md) |
 | `§1239` | A division by a number that does not change in the loop is done in full at every turn | [`perf.md`](perf.md) |
 | `§1240` | A graph of objects dropped together is released one block at a time | [`perf.md`](perf.md) |
-| `§1241` | An array filled whole by a copy loop is zeroed first | [`perf.md`](perf.md) |
 | `§1242` | The position of the least element, and a copy in reverse order, are left to scalar code | [`perf.md`](perf.md) |
-| `§1243` | A loop that copies an array of `Shared` becomes a raw copy that counts no reference: the handles are freed while in use | [`bugs.md`](bugs.md) |
 | `§1244` | An object is never freed when the function returns the plain array copy one of its methods made | [`bugs.md`](bugs.md) |
 | `§1245` | No MCP tool answers « what does the compiler make of this region, and what can go wrong there » with the project around it | [`tooling.md`](tooling.md) |
 | `§1246` | The value a field held is never freed once any function names that field's value | [`bugs.md`](bugs.md) |
+| `§1248` | A generic class and a generic function that name each other are refused as an endless type | [`bugs.md`](bugs.md) |
 | `§1247` | Splitting into codegen units makes LLVM do several times the work: a server never finishes at the default | [`perf.md`](perf.md) |
 | `§X8` | `axle test`: settle §74, and first decide where the tests run | [`tooling.md`](tooling.md) |
 | `§X9` | Test profiles: environment, network redirection, servers to start | [`tooling.md`](tooling.md) |

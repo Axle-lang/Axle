@@ -198,7 +198,7 @@ unwinds — a throw stashes a thread-local and returns — so every function car
 `call_effects` (`hir_analyses/effects/call_effects.rs`) walks every body with
 the `catch` frames the cursor sits inside, to classify each call site. The same
 descent answers a second question for each `try`: *can a class reach its
-dispatch chain that none of its clauses covers?* Every construct that can raise
+catch dispatch that none of its clauses covers?* Every construct that can raise
 belongs to the innermost open `try` — a `throw` (its rank, or the unnamed escape
 when it names no numbered class), a call (the callee's mask), the constructor an
 allocation or a `super(...)` runs, and `await` / `spawn` (unnamed). When the
@@ -216,7 +216,7 @@ as its own; one wrongly stamped `Possible` keeps a tail that never runs. So the
 default is `Possible`, an unnamed escape is never covered (a clause cannot be
 shown to name a class nobody named), and the verdict is recomputed by
 `call_effects_post_fault` against the final masks. Codegen reads it in
-`exceptions::dispatch::emit_dispatch_chain`; see
+`exceptions::dispatch::emit_catch_dispatch`; see
 [`../../../codegen/lowering/exceptions.md`](../../../codegen/lowering/exceptions.md).
 
 ## See also

@@ -3,7 +3,7 @@
 use axle_hir::stmt::HirTryCatchStmt;
 
 use super::dispatch::{
-    emit_catch_handlers, emit_dispatch_chain, emit_rethrow_tail, emit_try_body_with_scope,
+    emit_catch_dispatch, emit_catch_handlers, emit_rethrow_tail, emit_try_body_with_scope,
 };
 use super::finally::SiteFinally;
 use super::try_layout::TryCatchLayout;
@@ -28,7 +28,7 @@ pub(crate) fn lower_try_catch<'ctx, 'hir>(
     let layout = TryCatchLayout::allocate(cg, function, try_catch)?;
 
     let exit_releases = emit_try_body_with_scope(cg, &layout, try_block)?;
-    emit_dispatch_chain(cg, function, &layout, catches)?;
+    emit_catch_dispatch(cg, &layout, catches)?;
     emit_catch_handlers(cg, &layout, catches)?;
 
     let finally = SiteFinally {

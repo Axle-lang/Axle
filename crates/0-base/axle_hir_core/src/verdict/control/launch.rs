@@ -4,7 +4,7 @@
 //! Both ride on the launch node, so a reader is an exhaustive `match`.
 
 use crate::naming;
-use crate::verdict::{HandedRelease, SlotDropKind};
+use crate::verdict::{HandedRelease, SlotDropKind, ValueRelease};
 
 /// Which runtime a launch reaches. Total, so a codegen reader is an
 /// exhaustive `match` and a third runtime breaks compilation until it is
@@ -89,7 +89,7 @@ pub enum LentArguments {
 /// ever narrows, and an owned one would leak. The fate is stated here rather
 /// than read off [`SpawnRuntime`] by codegen, because what a discarded value
 /// needs released is a reading of its type only sema may make (CONV-001).
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum SpawnResult {
     /// Widened into the handle's slot for the consumer to narrow. The only fate
     /// that crosses the slot, so the only one E0729's portability gate reads.
@@ -97,7 +97,7 @@ pub enum SpawnResult {
         /// How the runtime releases the value when nobody consumes it: a handle
         /// a `.timeout` gave up on, whose task settles later. `None` leaves it
         /// alone, under the same rule as [`Self::Discarded`].
-        unclaimed: Option<SlotDropKind>,
+        unclaimed: Option<ValueRelease>,
     },
     /// Never consumed: the worker releases it in place, when the entry is proven
     /// to hand its caller ownership of the value. `None` is a value the worker
@@ -111,9 +111,9 @@ pub enum SpawnResult {
 impl SpawnResult {
     /// The release the runtime owes a handed value nobody consumes; `None` for a
     /// discarded one, which never reaches a handle.
-    pub fn unclaimed(&self) -> Option<SlotDropKind> {
+    pub fn unclaimed(&self) -> Option<&ValueRelease> {
         match self {
-            SpawnResult::Handed { unclaimed } => *unclaimed,
+            SpawnResult::Handed { unclaimed } => unclaimed.as_ref(),
             SpawnResult::Discarded(_) => None,
         }
     }
@@ -131,14 +131,27 @@ pub enum DiscardedRelease {
     Walked(HandedRelease),
 }
 
+impl From<ValueRelease> for DiscardedRelease {
+    fn from(release: ValueRelease) -> Self {
+        match release {
+            ValueRelease::Slot(kind) => Self::Slot(kind),
+            ValueRelease::Array(owed) => Self::Walked(HandedRelease::Array(owed.element_cleanup)),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn test_unclaimed_answers_the_release_of_a_handed_value() {
-        for unclaimed in [None, Some(SlotDropKind::String)] {
-            assert_eq!(SpawnResult::Handed { unclaimed }.unclaimed(), unclaimed);
+        let string = ValueRelease::Slot(SlotDropKind::String);
+        for unclaimed in [None, Some(string)] {
+            let handed = SpawnResult::Handed {
+                unclaimed: unclaimed.clone(),
+            };
+            assert_eq!(handed.unclaimed(), unclaimed.as_ref());
         }
     }
 

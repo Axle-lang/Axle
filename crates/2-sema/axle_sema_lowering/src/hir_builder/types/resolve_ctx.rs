@@ -317,8 +317,7 @@ pub(crate) enum UnknownExceptionPolicy {
     /// is built on top of the runtime, so at that point the declaration does
     /// not exist anywhere to be found. Closed over a named list, never open to
     /// whatever a source misspells: open, it absorbs a typo, `fn read(b :
-    /// ByteBuffr)` types its parameter `void`, assignability accepts `Unit` in
-    /// both directions at a call argument, and the Axle signature silently
+    /// ByteBuffr)` types its parameter `void`, and the Axle signature silently
     /// stops matching its `#[axle_native]` shim — a divergence
     /// `axle_stdlib/build.rs` does not catch, because it compares the mangled
     /// *name* and not the effective parameter shape. The first thing that

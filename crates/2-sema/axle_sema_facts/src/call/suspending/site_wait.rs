@@ -169,7 +169,7 @@ impl FrameWaits {
 /// when one could.
 ///
 /// A constructor and a destructor run without a call to await. A value type's
-/// method and a `mut` struct parameter take the address of a value the calling
+/// method and a `mut` parameter held by value take the address of a value the calling
 /// frame holds, which a machine's segment does not keep. A result no handle slot
 /// carries has no way back to the caller: written `spawn f()`, it is refused
 /// (E0729), but a plain call in a launched function is not the author's `await`,
@@ -183,11 +183,11 @@ pub fn cut_refusal(program: &HirProgram, f: &HirFunction) -> Option<UnawaitableC
             !matches!(program.type_def(class), HirTypeDef::Class { .. })
         }
     };
-    let writes_a_callers_struct = f
+    let writes_a_callers_value = f
         .params
         .iter()
-        .any(|p| program.writes_callers_struct(p.ownership, &p.ty));
-    if is_a_value_method || writes_a_callers_struct {
+        .any(|p| program.writes_callers_value(p.ownership, &p.ty));
+    if is_a_value_method || writes_a_callers_value {
         return Some(UnawaitableCall::BorrowsCallersValue);
     }
     match f.return_type.is_handle_portable() {

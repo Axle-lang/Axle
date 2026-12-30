@@ -694,39 +694,6 @@ to be distinguished from `ExceptionUnwind`.
 
 ---
 
-### 3.5 (§392) — A spawn with a boxed result pays an exception poll even when the target is proved non-throwing
-
-`widen_call_result` emits `axle_has_exception()` before boxing any composite result (`Tuple`, `Array`, `User`
-that is not a handle), without consulting the `may_throw` fact of the callee — although the fid is available on
-both forms (`ConstructorLaunch.ctor_fid`, `resolve_callee`). Every other site in the file sanctions its poll by
-the stamp; the rule documented in `exceptions.md` ("codegen skips the check for calls proven non-throwing")
-is not followed here.
-
-**Where**: `crates/3-codegen/axle_codegen_lowering/src/concurrency/launch/thunk.rs` (`widen_call_result`).
-
-**Docs**: `docs/internal/codegen/lowering/exceptions.md`, `docs/internal/codegen/lowering/concurrency.md`.
-
-**What is missing**: nothing — the fact exists (`callee_may_throw`); it is the read that is not done at this
-site. The cost is a runtime call that cannot be folded, per spawn with a non-throwing composite result.
-
-**Guard**: an IR-text test: a spawn of a function proved non-throwing with a boxed result does not emit `axle_has_exception`.
-
-### 3.6 (§393) — The catch chain builds an `icmp eq`/`or` cascade of O(subclasses) per clause
-
-Each `catch` clause compares the exception's type id against each catchable subclass through a chain of
-`icmp`/`or` — O(classes) per clause, O(clauses × classes) per site. The same file knows another way: trait
-dispatch already builds a `TagSwitch` in O(1) per arm.
-
-**Where**: `crates/3-codegen/axle_codegen_lowering/src/exceptions/dispatch.rs` (the catch chain, `match_any_id`);
-`expr/trait_dispatch.rs` holds the `TagSwitch` form to follow.
-
-**Docs**: `docs/internal/codegen/lowering/exceptions.md`.
-
-**What is missing**: the switch on the ids for the catch chain — the form exists in the file, the catch clause
-does not use it.
-
-**Guard**: an IR-text test on a multi-class catch: the arm is a `switch`, not a cascade of `icmp`.
-
 ## 4. Strings
 
 Four levers, one fact: the **length of a string** is not a fact that sema carries.

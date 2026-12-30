@@ -455,7 +455,7 @@ a parameter of the calling site. To settle before moving anything.
 
 **Where**: `crates/2-sema/axle_sema_core/src/int_eval.rs` (folding) ;
 consumer `crates/2-sema/axle_sema_passes/src/hir_passes/numeric/const_fold.rs` (`use crate::int_eval`) ;
-two other foldings: `hir_builder/type_def/enum_.rs` (`eval_const_int`, width i64/i128 documented
+two other foldings: `Expression::const_int` in `axle_ast` (over the AST, in `i128`; documented
 differently) and `hir_builder/expr/binary/arith.rs` (`eval_const_arith`) > **To reconfirm:** these two paths.
 **Docs**: `docs/internal/sema/lowering/` (type resolution, constants) > **To reconfirm:** exact page.
 **Proposal**: extract the folding alone into an L0 crate; the overflow policy remains

@@ -85,7 +85,7 @@ Where each caller's answer comes from:
   it such a buffer (`elements/unique_array_params`), and an immutable `let b =
   arr` when `arr` does, the two names judged as one group;
 - every store moves in an object nothing else owns — for a `T[][]`, a fresh
-  `new U[n]`, whose own slots are null until written;
+  `new U[n]` or an array literal, freed as a buffer whatever its own slots hold;
 - every appearance of the buffer is one of a short list: the store,
   `arr.length`, a field read or written through a slot, a scalar read or
   written through the buffer a `T[][]` slot holds (`arr[i][j]`,

@@ -10,6 +10,9 @@ use crate::hir_checks::ownership::flow::diagnostics::{
     apply_lvalue_write, check_field_readable, check_readable, element_key_of, element_root_of,
     key_of,
 };
+use crate::hir_checks::ownership::flow::gifts::{
+    end_other_names, reject_second_gift, Gift, NewOwner,
+};
 use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
 use crate::hir_checks::ownership::flow::transfers::{
@@ -17,6 +20,18 @@ use crate::hir_checks::ownership::flow::transfers::{
     note_scrutinee_payload_move,
 };
 use crate::hir_checks::ownership::flow::transition_right::TransitionRight;
+
+/// `share x` moves the object into a counted block: `x` and every other name of
+/// it read the block it left.
+fn share_binding(t: &mut Tracker<'_>, key: BindingKey, gift: Gift, state: &mut State) {
+    if reject_second_gift(t, key, gift, state)
+        || charge_scrutinee_owned_binder(t, key, gift.at, state)
+    {
+        return;
+    }
+    state.set(key, BindingState::Consumed { at: gift.at });
+    end_other_names(t, key, gift, state);
+}
 
 /// Project an assignment, compound or inc-dec lvalue **root** to the binding key
 /// it writes. A `Local` / `Param` target is also the read half of a
@@ -45,7 +60,7 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             for a in &c.args {
                 walk_expr(t, a, state);
             }
-            apply_call_consume(t, c, expr.span, state);
+            apply_call_consume(t, c, &expr.ty, expr.span, state);
             t.release_element_views(c, expr.span, state);
             // An object passed whole (a receiver is the first argument) may be
             // refilled by the callee, so what was released by hand inside it is
@@ -100,9 +115,12 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
                 TransitionRight::Refused => {}
                 TransitionRight::Held => {
                     if let Some(key) = inner.as_place().and_then(key_of) {
-                        if !charge_scrutinee_owned_binder(t, key, expr.span, state) {
-                            state.set(key, BindingState::Consumed { at: expr.span });
-                        }
+                        let gift = Gift {
+                            at: expr.span,
+                            value: inner.span,
+                            new_owner: NewOwner::Releases,
+                        };
+                        share_binding(t, key, gift, state);
                     }
                 }
             }

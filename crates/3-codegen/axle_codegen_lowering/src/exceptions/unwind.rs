@@ -9,7 +9,7 @@
 //! out of the frame. Post-call polling uses it when no try-scope is active, and
 //! `rethrow_exception` when no outer scope exists.
 //!
-//! `rethrow_exception` is the "no catch matched" tail of a dispatch chain: into
+//! `rethrow_exception` is the "no catch matched" tail of a catch dispatch: into
 //! the outer try-scope when there is one, else out of the frame.
 
 use axle_common::abi::symbol;
@@ -95,7 +95,7 @@ pub(super) fn emit_failure_exit<'ctx>(
     emit_unwind_terminator(cg)
 }
 
-/// The "no catch matched" tail of a dispatch chain (module doc): into the
+/// The "no catch matched" tail of a catch dispatch (module doc): into the
 /// outer try-scope's slots when there is one, otherwise out of the frame.
 ///
 /// The out-of-frame path fires the cleanup chain here because the originating

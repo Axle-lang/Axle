@@ -1,0 +1,135 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: local 9 2 8
+// EXPECTED_STDOUT: field 9 2 8
+// EXPECTED_STDOUT: slot 4 9
+// EXPECTED_STDOUT: row 1 9
+// EXPECTED_STDOUT: tuple element 9 5
+// EXPECTED_STDOUT: object 9
+// EXPECTED_STDOUT: whole 7 7 7
+// EXPECTED_STDOUT: pair 9 9
+// EXPECTED_STDOUT: pair field 9 9
+// EXPECTED_STDOUT: struct in a tuple 9
+// EXPECTED_STDOUT: constructor 9 2
+// EXPECTED_STDOUT: base constructor 1 9 5
+// EXPECTED_STDOUT: loop 0 1 2
+// ALLOC_BALANCED
+// A `mut` tuple or `T[N]` is the caller's own value, as a `mut` struct is: a write in
+// part or in whole reaches the place the caller named, wherever that place lies.
+struct Point {
+    x : i32;
+}
+
+struct Row {
+    xs   : i32[3];
+    pair : (i32, i32);
+}
+
+class Grid {
+    pub xs : i32[3];
+
+    Grid() {
+        self.xs = [1, 2, 3];
+    }
+    pub fn mark(mut self) : void {
+        set(mut self.xs);
+    }
+}
+
+class Taker {
+    pub second : i32;
+
+    Taker(mut a : i32[3]) {
+        a[0] = 9;
+        self.second = a[1];
+    }
+}
+
+class LastRowTaker extends Taker {
+    LastRowTaker(mut rows : i32[3][2]) {
+        super(mut rows[1]);
+    }
+}
+
+@inline(never)
+fn set(mut a : i32[3]) : void {
+    a[0] = 9;
+}
+
+@inline(never)
+fn relay(mut a : i32[3]) : void {
+    set(mut a);
+    a[2] = 8;
+}
+
+@inline(never)
+fn replace(mut a : i32[3]) : void {
+    a = [7, 7, 7];
+}
+
+@inline(never)
+fn count(mut a : i32[3]) : void {
+    for (i of 0..3) {
+        a[i] = i;
+    }
+}
+
+@inline(never)
+fn both(mut p : (i32, i32)) : void {
+    p = (9, 9);
+}
+
+@inline(never)
+fn move_to(mut p : Point) : void {
+    p.x = 9;
+}
+
+fn main() : i32 {
+    var a = [1, 2, 3];
+    relay(mut a);
+    println("local ${a[0]} ${a[1]} ${a[2]}");
+
+    var row = Row { xs: [1, 2, 3], pair: (1, 1) };
+    relay(mut row.xs);
+    println("field ${row.xs[0]} ${row.xs[1]} ${row.xs[2]}");
+
+    var rows = [Row { xs: [4, 5, 6], pair: (1, 1) }, Row { xs: [4, 5, 6], pair: (1, 1) }];
+    set(mut rows[1].xs);
+    println("slot ${rows[0].xs[0]} ${rows[1].xs[0]}");
+
+    var table = [[1, 2, 3], [4, 5, 6]];
+    set(mut table[1]);
+    println("row ${table[0][0]} ${table[1][0]}");
+
+    var mixed = ([4, 5, 6], 1);
+    set(mut mixed.0);
+    println("tuple element ${mixed.0[0]} ${mixed.0[1]}");
+
+    let grid = new Grid();
+    grid.mark();
+    println("object ${grid.xs[0]}");
+
+    replace(mut row.xs);
+    println("whole ${row.xs[0]} ${row.xs[1]} ${row.xs[2]}");
+
+    var pair = (1, 1);
+    both(mut pair);
+    println("pair ${pair.0} ${pair.1}");
+    both(mut row.pair);
+    println("pair field ${row.pair.0} ${row.pair.1}");
+
+    var held = (Point { x: 1 }, 2);
+    move_to(mut held.0);
+    println("struct in a tuple ${held.0.x}");
+
+    var given = Row { xs: [1, 2, 3], pair: (1, 1) };
+    let taker = new Taker(mut given.xs);
+    println("constructor ${given.xs[0]} ${taker.second}");
+
+    var plan = [[1, 2, 3], [4, 5, 6]];
+    let last = new LastRowTaker(mut plan);
+    println("base constructor ${plan[0][0]} ${plan[1][0]} ${last.second}");
+
+    count(mut given.xs);
+    println("loop ${given.xs[0]} ${given.xs[1]} ${given.xs[2]}");
+    return 0;
+}

@@ -234,7 +234,7 @@ impl LiteralTakeover {
 
 /// `true` when an owning payload operand of an enum constructor leaves the enum
 /// its only holder.
-fn enum_payload_operand_is_fresh(operand: &HirExpr, temps: &dyn FreshTemps) -> bool {
+pub fn enum_payload_operand_is_fresh(operand: &HirExpr, temps: &dyn FreshTemps) -> bool {
     match operand.ty.enum_payload_drop() {
         // The constructor takes a strong reference of its own (`refcount_balance`
         // co-owns a read, a fresh `share new` starts the count at one), and the

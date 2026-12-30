@@ -105,5 +105,5 @@ pub use memory::{
     FrameConfinement, FrameFieldDrop, HandedRelease, HirAllocStrategy, KeptAt, LastDrop,
     LeakReason, RefcountAtomicity, ResultAlias, Retention, SharingSite, SharingWitness,
     SharingWitnessKind, SlotClaim, SlotDropKind, SlotOwnership, StoreShape, TraitReleaseBody,
-    UnwindOwner,
+    UnconsumedArray, UnwindOwner, ValueRelease,
 };

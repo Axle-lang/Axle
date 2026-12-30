@@ -1,0 +1,68 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: lines: more left
+// EXPECTED_STDOUT: lines: raised
+// EXPECTED_STDOUT: bytes: raised
+// A read that fails raises: answering "no more" would hand back a cut file as a
+// whole one. Each input is made unreadable by putting a descriptor opened for
+// writing under it.
+use std::io::{BufferedReader, File, FileInputStream, FileOpenMode, FileOutputStream};
+
+@target(os=windows)
+@link(symbol = "_dup2")
+extern "C" fn dup2(from : i32, to : i32) : i32;
+
+@target(os=[linux, macos])
+@link(symbol = "dup2")
+extern "C" fn dup2(from : i32, to : i32) : i32;
+
+const PATH : string = "axle_sample_failed_read.tmp";
+const OTHER : string = "axle_sample_failed_read_other.tmp";
+
+// The first descriptors a program opens after the standard three.
+const INPUT : i32 = 3;
+const WRITE_ONLY : i32 = 4;
+
+fn readLines() : void ! IOException, FileNotFoundException {
+    let reader : BufferedReader = BufferedReader::open(PATH);
+    defer reader.close();
+    let output : FileOutputStream = new FileOutputStream(OTHER, FileOpenMode::WRITE);
+    defer output.close();
+    dup2(WRITE_ONLY, INPUT);
+
+    println(reader.hasMoreLines() ? "lines: more left" : "lines: end");
+    try {
+        println("lines: [${reader.readLine()}]");
+    } catch e : IOException {
+        println("lines: raised");
+    }
+}
+
+fn readBytes() : void ! IOException, FileNotFoundException {
+    let input : FileInputStream = new FileInputStream(PATH);
+    defer input.close();
+    let output : FileOutputStream = new FileOutputStream(OTHER, FileOpenMode::WRITE);
+    defer output.close();
+    dup2(WRITE_ONLY, INPUT);
+
+    try {
+        println("bytes: ${input.read()}");
+    } catch e : IOException {
+        println("bytes: raised");
+    }
+}
+
+fn main() : i32 ! IOException, FileNotFoundException {
+    let file : FileOutputStream = new FileOutputStream(PATH, FileOpenMode::WRITE);
+    file.writeBytes([97 as i8, 10 as i8], 0, 2);
+    file.close();
+
+    readLines();
+    readBytes();
+
+    for (path of [PATH, OTHER]) {
+        let made : File = new File(path);
+        made.delete();
+        made.close();
+    }
+    return 0;
+}

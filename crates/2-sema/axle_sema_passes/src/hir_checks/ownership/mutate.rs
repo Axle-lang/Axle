@@ -4,8 +4,9 @@
 //! inc-dec whose target is a `HirLValue::Param(id)`, and for a parameter
 //! lent on by address (`&p`, the shape `param_passing` gives an argument
 //! bound to a `mut` struct parameter), or lent on as an argument the callee
-//! takes `mut` (`c.inc()`, `bump(p)`, `super(p)`): the callee may write it. Any `mut<T>`
-//! parameter whose id never appears as one of these surfaces as E0281.
+//! takes `mut` (`c.inc()`, `bump(p)`, `new Tables(p)`, `super(p)`): the callee
+//! may write it. Any `mut<T>` parameter whose id never appears as one of these
+//! surfaces as E0281.
 //!
 //! A write through a local that may name the parameter's storage is a write to
 //! the parameter (`let m = mobs[i]; m.hit();`), the relation E0283 refuses on
@@ -19,12 +20,12 @@
 use std::collections::HashSet;
 
 use axle_common::OwnershipKind;
-use axle_hir_core::ids::ParamId;
+use axle_hir_core::ids::{FunctionId, ParamId};
 use axle_hir_core::naming;
 
 use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTraitMethod};
-use axle_hir::stmt::{HirStmt, HirStmtKind, HirSuperCall};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::place::result_sources::ResultSources;
@@ -145,6 +146,18 @@ impl MutationTracker<'_> {
             }
         }
     }
+
+    /// `arguments` are handed to the constructor `ctor`, which may write those it
+    /// takes `mut`. A class with no constructor writes none.
+    fn mark_lent_to_constructor(&mut self, ctor: Option<FunctionId>, arguments: &[HirExpr]) {
+        let Some(ctor) = ctor else {
+            return;
+        };
+
+        for lent in self.program.arguments_lent_to_constructor(ctor, arguments) {
+            self.mark_lent(lent);
+        }
+    }
 }
 
 impl HirVisit for MutationTracker<'_> {
@@ -165,40 +178,18 @@ impl HirVisit for MutationTracker<'_> {
                 self.mark_lent(lent);
             }
         }
+
+        if let Some(arguments) = expr.allocation_args() {
+            self.mark_lent_to_constructor(expr.allocation_ctor_fid(), arguments);
+        }
         walk_hir_expr(self, expr);
     }
 
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::SuperCall(call) = &stmt.kind {
-            for lent in self.lent_to_the_base_constructor(call) {
-                self.mark_lent(lent);
-            }
+            self.mark_lent_to_constructor(call.base_ctor, &call.args);
         }
         walk_hir_stmt(self, stmt);
-    }
-}
-
-impl MutationTracker<'_> {
-    /// The arguments of `super(…)` the base constructor takes `mut`: it may
-    /// write them, as any callee may write what it is lent. The constructor's
-    /// receiver is not written in the call, so it pairs with no argument.
-    fn lent_to_the_base_constructor<'c>(&self, call: &'c HirSuperCall) -> Vec<&'c HirExpr> {
-        let Some(base) = call.base_ctor else {
-            return Vec::new();
-        };
-
-        let Some(ctor) = self.program.functions.get(base.index()) else {
-            return Vec::new();
-        };
-
-        let receiver = ctor.receiver_param();
-        ctor.params
-            .iter()
-            .filter(|param| Some(param.id) != receiver)
-            .zip(&call.args)
-            .filter(|(param, _)| param.ownership == OwnershipKind::Mutable)
-            .map(|(_, arg)| arg)
-            .collect()
     }
 }
 
@@ -206,7 +197,7 @@ impl MutationTracker<'_> {
 mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
+    use axle_hir_core::ids::{HirNodeId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;
 

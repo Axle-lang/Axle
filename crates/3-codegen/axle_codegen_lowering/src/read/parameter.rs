@@ -4,7 +4,7 @@
 
 use axle_hir_core::ids::ParamId;
 use axle_hir_core::ty::{HirType, SlotWindow};
-use axle_hir_core::verdict::{ParamAbiAttrs, ParamPassing};
+use axle_hir_core::verdict::{ParamAbiAttrs, ParamPassing, SlotClass};
 
 use axle_hir::program::{HirFunction, HirParameter};
 
@@ -24,6 +24,16 @@ pub(crate) fn entry_window(p: &HirParameter) -> Option<SlotWindow> {
 /// The declared type of the parameter.
 pub(crate) fn ty(p: &HirParameter) -> &HirType {
     &p.ty
+}
+
+/// The declared name, which names the slot in the IR.
+pub(crate) fn name(p: &HirParameter) -> &str {
+    &p.name
+}
+
+/// Whether the body keeps the parameter in memory (`hir_passes::slot_class`).
+pub(crate) fn slot_class(p: &HirParameter) -> SlotClass {
+    p.slot_class
 }
 
 /// How the argument crosses the call boundary, as sema stamped it

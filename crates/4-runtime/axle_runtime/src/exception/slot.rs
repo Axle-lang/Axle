@@ -56,7 +56,7 @@ pub unsafe extern "C" fn axle_take_exception() -> *mut u8 {
 }
 
 /// Retrieve the current exception's class id **without clearing**. The
-/// dispatch chain compares it against each catch's static class id, then
+/// catch dispatch compares it against each catch's static class id, then
 /// calls `axle_take_exception` on a match.
 ///
 /// # Safety

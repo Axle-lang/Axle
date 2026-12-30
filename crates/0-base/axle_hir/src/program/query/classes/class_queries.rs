@@ -119,6 +119,31 @@ impl HirProgram {
             .any(|id| self.class_is_abstract_instance(id))
     }
 
+    /// `true` when `id` still waits for its type arguments: a generic template
+    /// (`Box<T>` as declared), or an abstract instance of one
+    /// ([`Self::class_is_abstract_instance`]).
+    ///
+    /// No value has such a type and none of its bodies is emitted, so a table
+    /// of what runs, or a teardown, must leave it out.
+    pub fn is_open_generic(&self, id: TypeId) -> bool {
+        let is_template = match self.try_type_def(id) {
+            Some(HirTypeDef::Class {
+                type_params,
+                type_args,
+                ..
+            }) => !type_params.is_empty() && type_args.is_empty(),
+            Some(HirTypeDef::Struct { type_params, .. }) => !type_params.is_empty(),
+            Some(
+                HirTypeDef::Exception { .. }
+                | HirTypeDef::Trait { .. }
+                | HirTypeDef::Enum { .. }
+                | HirTypeDef::Alias { .. },
+            )
+            | None => false,
+        };
+        is_template || self.class_is_abstract_instance(id)
+    }
+
     /// `true` when `id` is a generic instantiation applied to a type parameter
     /// of the template that names it — `Wrapper<T>` written inside `Box<T>`.
     ///
@@ -328,6 +353,45 @@ mod tests {
         assert!(!p.class_is_abstract_instance(ground));
         assert!(p.class_is_abstract_instance(nested));
         assert!(!p.class_is_abstract_instance(root));
+    }
+
+    /// A template and an abstract instance both wait for arguments; a plain
+    /// class and an instance over a ground type do not.
+    #[test]
+    fn test_is_open_generic_covers_a_template_and_its_abstract_instance() {
+        let (mut p, root, _, _) = fixture();
+        let HirTypeDef::Class {
+            name,
+            fields,
+            methods,
+            span,
+            ..
+        } = p.type_def(root).clone()
+        else {
+            panic!("the fixture's root is a class");
+        };
+        let template = p.push_type(HirTypeDef::Class {
+            name,
+            base: None,
+            traits: Vec::new(),
+            fields,
+            methods,
+            type_params: vec!["T".into()],
+            type_args: Vec::new(),
+            template_id: None,
+            facts: ClassFacts::default(),
+            span,
+        });
+        let abstract_instance = p.push_type(instance_of(
+            template,
+            HirType::TypeParam(TypeParamIndex::new(0)),
+        ));
+        let ground = p.push_type(instance_of(template, HirType::I32));
+
+        assert!(p.is_open_generic(template));
+        assert!(p.is_open_generic(abstract_instance));
+        assert!(!p.is_open_generic(ground));
+        assert!(!p.is_open_generic(root));
     }
 
     /// A type is abstract through a bare parameter and through a class that is

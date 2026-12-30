@@ -36,18 +36,18 @@ use std::sync::Arc;
 
 use axle_common::lang::exception_name as exception_class_name;
 
-use axle_runtime::coro::{register_io_eager, IoPollable, PollInterest};
+use axle_runtime::coro::{register_io_eager, FutureWord, IoPollable, PollInterest, ResultDrop};
 use axle_runtime::marshal::AxleException;
 use axle_stdlib_macros::axle_native;
 
 use super::addr::{checked_port, IpAddr, SocketAddr};
 use super::blocking;
 use super::refusal::{self, network_refusal, Refusal, Subject};
-use super::socket::{LockedServerSocket, Socket};
+use super::socket::{LockedServerSocket, LockedSocket, Socket};
 use super::sys::{self, Sock, SysError};
 use crate::native::class_names::SERVER_SOCKET;
 use crate::native::errors::{AxleError, AxleResult};
-use crate::native::handles;
+use crate::native::handles::{self, Handed};
 
 /// The loopback interface, which is the only one a `ServerSocket` binds: a
 /// listener reachable from the network is a decision a program states rather
@@ -253,6 +253,11 @@ impl IoPollable for ParkedAccept {
             }
         }
     }
+
+    /// The connection closes with the handle nobody took.
+    fn unclaimed(&self) -> ResultDrop {
+        Handed::<LockedSocket>::UNCLAIMED
+    }
 }
 
 // ============================================================================
@@ -330,6 +335,8 @@ fn __axle_stdlib_net_ServerSocket___release(handle: i64) {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Read;
+    use std::net::TcpStream;
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
@@ -485,6 +492,32 @@ mod tests {
             "the accept that lost the race was never reached by the close"
         );
         drop(client);
+    }
+
+    /// An accepted connection nobody takes is closed: the peer reads its end.
+    #[test]
+    fn test_accept_given_up_after_it_ended_closes_the_connection() {
+        const PEER_PATIENCE: Duration = Duration::from_secs(5);
+
+        let server = bound_server();
+        let target = server.accept_target().expect("a bound listener");
+        let port = server.get_local_port();
+        let mut peer = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        peer.set_read_timeout(Some(PEER_PATIENCE)).expect("a limit");
+        let mut parked = ParkedAccept { target };
+        let deadline = Instant::now() + PEER_PATIENCE;
+        let handle = loop {
+            match parked.try_complete() {
+                Some(handle) => break handle,
+                None => assert!(Instant::now() < deadline, "the peer never arrived"),
+            }
+        };
+
+        let ResultDrop::Native(release) = parked.unclaimed() else {
+            panic!("an accepted socket is owned by whoever holds its handle");
+        };
+        release(handle);
+        assert_eq!(peer.read(&mut [0]).ok(), Some(0));
     }
 
     /// An accept parked on a listener a sibling then closed settles with the

@@ -33,8 +33,8 @@ impl Walker<'_> {
     /// provably safe.
     ///
     /// The block-tail mirror is `block_tail::value_then_releases`: same
-    /// rules (`is_returnable_pod` ⇒ free every owning binding, since a
-    /// scalar copy cannot alias freed storage; else keep the
+    /// rules (`ExitRetention::leaves_as_plain_data` ⇒ free every owning binding,
+    /// since the copy cannot alias freed storage; else keep the
     /// `ExitRetention::locals_kept_by` set alive), but applied to the single
     /// block frame rather than the whole scope stack — a `return` flushes
     /// every frame, a fall-through tail flushes only its own.
@@ -47,13 +47,13 @@ impl Walker<'_> {
         let expr = expr.map(|value| self.take_returned_element(value, span, out));
         let expr = expr.map(|value| self.take_returned_field(value, span, out));
         match expr {
-            // POD value reading through a local while owning bindings are live:
-            // a scalar copy cannot alias freed storage, so hoist it, free every
+            // Plain data read through a local while owning bindings are live:
+            // the copy cannot alias freed storage, so hoist it, free every
             // owning binding, return the temp. Also for a read through a local
             // that may borrow-alias one (`let p = b.get(); return p.x;`) — a
             // relation this pass does not track.
             Some(e)
-                if e.ty.is_value_primitive()
+                if self.tables.exit_retention.leaves_as_plain_data(&e)
                     && self.has_owning_binding_in_scope()
                     && !e.local_reads().is_empty() =>
             {

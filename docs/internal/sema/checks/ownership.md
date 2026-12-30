@@ -12,7 +12,7 @@ escape its call.
 hir_checks/ownership/
 ├── mutate.rs          E0281         a mut parameter never written
 ├── receiver_mut.rs    E0283         a read-only self written or mutated
-├── mut_struct.rs      E0793         a mut struct parameter with no caller storage
+├── mut_value.rs       E0793         a mut value with no caller storage
 ├── flow/              E0501-E0506   move/use lattice over the control flow
 ├── launch_borrow.rs   E0509         a borrowed object handed to a task or a thread
 ├── closeable_check/   E0511         a resource that does not reach its release on every path
@@ -29,7 +29,7 @@ hir_checks/ownership/
 |---|---|---|
 | `mutate.rs` | E0281 | Counter: `mut` parameter never mutated or lent on |
 | `receiver_mut.rs` | E0283 | A read-only `self` receiver is mutated |
-| `mut_struct.rs` | E0793 | A `mut` struct parameter of a function with no caller storage |
+| `mut_value.rs` | E0793 | A `mut` struct or tuple parameter of a function with no caller storage |
 | `flow/` | E0501-E0506 | Fixpoint walker on the binding lattice |
 | `borrow_escape.rs` | E0513 | A `borrowed`/`mut` reference binding — or an owning field read out of one — escaping its owner |
 | `launch_borrow.rs` | E0509 | A borrowed object (parameter, receiver, a field of either, a local bound to one) handed to `spawn`, `Thread::run` or `Thread::create` |
@@ -61,14 +61,17 @@ fn maybeUpdate(mut x : MyClass) {
 }
 ```
 
-The write counter tallies assignments / compound-assigns / inc-dec whose root
-binding is the parameter — a whole-binding write (`x = ...`), a field write
-(`x.field = ...`), or an element write (`x.0 = ...`). A call that lends the
-parameter on to a callee taking it `mut` (`x.inc()` with `mut self`, `bump(x)`
-with `mut p`) counts too, through `HirProgram::lent_arguments`.
+The parameter must be written at least once, or handed to something that may
+write it. Each row below is one write:
 
-A call to a method that does not take `mut self` does not. If the write counter
-is 0, warn.
+| Gesture | Example | Asked of |
+|---|---|---|
+| assignment, compound assignment, `++` / `--` | `x = …`, `x.field += 1`, `x.0 = …` | `HirExpr::lvalue_write_target` |
+| a call whose callee takes it `mut` | `x.inc()`, `bump(mut x)` | `HirProgram::lent_arguments` |
+| a construction whose constructor takes it `mut` | `new Tables(mut x)`, `super(mut x)` | `HirProgram::arguments_lent_to_constructor` |
+| a store with no body | `v.store(x, i)` | `HirCallTarget::written_argument` |
+
+A callee that takes it without `mut` is no write.
 
 A call with no body counts when it stores into the parameter's buffer: a vector
 `v.store(x, i)` / `v.storeCompressed(x, i, m)` and a word store
@@ -150,9 +153,9 @@ where the contract does, whether or not its own body writes
 (`HirProgram::contracts_honoured_by`); such a parameter is not reported as
 never mutated.
 
-## E0793 — a `mut` struct parameter with no caller storage
+## E0793 — a `mut` value with no caller storage
 
-`mut_struct.rs` refuses a `mut` struct parameter where `param_passing` keeps the
+`mut_value.rs` refuses a `mut` parameter held by value where `param_passing` keeps the
 by-value convention: a constructor or destructor, a machine, an `extern "C"`
 function or export, a lambda, and at the launch site a `spawn` whose target
 declares one. The body would write a copy and the caller's value would stay as

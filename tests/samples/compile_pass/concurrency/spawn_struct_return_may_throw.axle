@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 30
+// The twin of `spawn_struct_return`: the target returns a struct by value and
+// may raise, so its thunk asks whether an exception is pending before it boxes
+// the value.
+
+struct Pair {
+    a : i32;
+    b : i32;
+}
+
+fn makePair(x : i32, y : i32) : Pair ! IllegalArgumentException {
+    if (x < 0) { throw IllegalArgumentException("negative"); }
+    let p : Pair = Pair { a: x, b: y };
+    return p;
+}
+
+fn main() : i32 {
+    let f : Future<Pair> = spawn makePair(10, 20);
+    try {
+        let p : Pair = await f;
+        return p.a + p.b;
+    } catch e : Exception {
+        return 1;
+    }
+}

@@ -83,10 +83,10 @@ impl ValueRoutes<'_> {
         self.read_from.record(target, named);
     }
 
-    /// The locals whose storage `value` may name; none for a number read out of
+    /// The locals whose storage `value` may name; none for plain data read out of
     /// one.
     fn locals_named_by(&self, value: &HirExpr) -> HashSet<LocalId> {
-        match value.ty.is_primitive_or_void() {
+        match self.exits.facts.names_no_storage(&value.ty) {
             true => HashSet::new(),
             false => self.exits.locals_kept_by(value),
         }

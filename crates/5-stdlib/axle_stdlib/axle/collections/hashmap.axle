@@ -173,9 +173,14 @@ class HashMap<K, V> {
     }
 
     /**
-     * Insert or overwrite. Grows past the 7/8 load factor first, then
-     * SIMD-probes for an existing key (overwrite) or the first hole
-     * (insert), reclaiming a tombstone slot when one is chosen.
+     * Insert or overwrite. SIMD-probes for an existing key (overwrite) or
+     * the first hole (insert), reclaiming a tombstone slot when one is
+     * chosen. A new key grows the table past the 7/8 load factor.
+     *
+     * `put` takes the key it is handed, so an overwrite stores it too: the store
+     * releases the equal key it displaces, where a path that did neither would
+     * lose one key per overwrite. Both keys are the map's own by then, since the
+     * compiler copied the argument at the call unless its source was dying.
      *
      * @param key    lookup key; `==` equality decides the target slot
      * @param value  value bound to `key`, overwriting any prior binding
@@ -190,39 +195,6 @@ class HashMap<K, V> {
         // CTRL_EMPTY = 0x80; its i32 form is -128 for the meta compare.
         let ctrlEmpty : i8 = -128 as i8;
         let ctrlEmptyI32 : i32 = -128;
-
-        // Load factor 7/8: rehash once (len + tombstones) * 8 >= cap * 7.
-        let loadNum : i64 = 7;
-        let loadDen : i64 = 8;
-        let occupied : i64 = self.len + self.tombstones;
-        if ((occupied * loadDen) >= (self.cap * loadNum)) {
-            // Growth is **4× while the table is small, 2× once it is large**, and
-            // the two halves answer two different costs.
-            //
-            // A table that grows from one group to N slots rehashes
-            // `log(N)` times, and each rehash is a fresh allocation, a full
-            // re-placement of every live entry, and a release of the old buffer.
-            // Doubling pays that toll twice as often as quadrupling, which is
-            // most of the cost of a **short-lived** map — one built, filled and
-            // dropped — and the gap widens with the table size.
-            //
-            // But quadrupling all the way costs a **long-lived** map up to twice
-            // the table it needs, since the final capacity can overshoot by one
-            // whole step: slower *and* more resident. Past this limit the step
-            // goes back to doubling, which recovers that exactly while keeping
-            // the churn win, because a map that rehashes many times does most
-            // of those rehashes while it is still small.
-            //
-            // Neither applies when tombstones, not live keys, tripped the trigger:
-            // a table at most half full of live keys needs its tombstones evicted,
-            // not more room, and growing it on every trigger is what makes a
-            // steady put/remove stream balloon without bound.
-            let FAST_GROWTH_LIMIT : i64 = 65536;
-            var factor : i64 = 2;
-            if (self.cap < FAST_GROWTH_LIMIT) { factor = 4; }
-            if (self.len * 2 <= self.cap) { factor = 1; }
-            self.__rehashInto(self.cap * factor);
-        }
 
         let h : i64 = hash_key(key);
         let h2Bits : i32 = (h & h2Mask) as i32;
@@ -249,15 +221,6 @@ class HashMap<K, V> {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & self.mask;
                 if (self.keys[slot] == key) {
-                    // Store the key even though an equal one is already there:
-                    // `put` **takes** the key it is handed, so a path that
-                    // neither stores nor releases it drops it on the floor,
-                    // one key per overwrite.
-                    // The store is what makes the element reclaim fire, freeing
-                    // the *displaced* key. Both are the container's own by
-                    // then: the compiler copied the argument
-                    // at the call site unless its source was already dying, so
-                    // there is no caller still pointing at either.
                     self.keys[slot] = key;
                     self.values[slot] = value;
                     return;
@@ -279,30 +242,40 @@ class HashMap<K, V> {
                 }
             }
 
-            let emptyMask : i32 = group.eq(emptyNeedle).movemask();
-            if (emptyMask != 0) {
-                // A semantic no-op — `claimedSlot` already lies in `[0, mask]` —
-                // that makes the ceiling manifest *here*. The relational domain
-                // proves the floor across the loop's conditional assignment but
-                // not the ceiling, so without it every store below keeps a check.
-                let slot : i64 = claimedSlot & self.mask;
-                let prior : i8 = self.meta[slot];
-                if ((prior as i32) != ctrlEmptyI32) {
-                    self.tombstones = self.tombstones - 1;
-                }
-
-                self.meta[slot] = h2;
-                if (slot < metaMirror) {
-                    self.meta[slot + self.cap] = h2;
-                }
-                self.keys[slot] = key;
-                self.values[slot] = value;
-                self.len = self.len + 1;
-                return;
+            if (group.eq(emptyNeedle).movemask() != 0) {
+                break;
             }
 
             pos = (pos + groupWidth) & self.mask;
         }
+
+        // Load factor 7/8: rehash once (len + tombstones) * 8 >= cap * 7. Asked
+        // of a new key only: an overwrite takes no slot.
+        let loadNum : i64 = 7;
+        let loadDen : i64 = 8;
+        let occupied : i64 = self.len + self.tombstones;
+        if ((occupied * loadDen) >= (self.cap * loadNum)) {
+            self.__grow();
+            claimedSlot = self.__firstEmpty(h1);
+        }
+
+        // A semantic no-op — `claimedSlot` already lies in `[0, mask]` —
+        // that makes the ceiling manifest *here*. The relational domain
+        // proves the floor across the loop's conditional assignment but
+        // not the ceiling, so without it every store below keeps a check.
+        let slot : i64 = claimedSlot & self.mask;
+        let prior : i8 = self.meta[slot];
+        if ((prior as i32) != ctrlEmptyI32) {
+            self.tombstones = self.tombstones - 1;
+        }
+
+        self.meta[slot] = h2;
+        if (slot < metaMirror) {
+            self.meta[slot + self.cap] = h2;
+        }
+        self.keys[slot] = key;
+        self.values[slot] = value;
+        self.len = self.len + 1;
     }
 
     /**
@@ -315,38 +288,57 @@ class HashMap<K, V> {
      * @param h      precomputed `hash_key(key)`, reused to avoid rehashing
      */
     fn __insertRaw(mut self, key : K, value : V, h : i64) : void {
-        // GROUP_WIDTH = 16; META_MIRROR = 16; H2_MASK = 0x7F.
-        let groupWidth : i64 = 16;
+        // META_MIRROR = 16; H2_MASK = 0x7F.
         let metaMirror : i64 = 16;
         let h2Mask : i64 = 0x7F;
-        // CTRL_EMPTY = 0x80 sentinel for an empty slot.
-        let ctrlEmpty : i8 = -128 as i8;
 
         let h2Bits : i32 = (h & h2Mask) as i32;
         let h2 : i8 = h2Bits as i8;
-        let h1 : i64 = h >> 7;
+        let slot : i64 = self.__firstEmpty(h >> 7) & self.mask;
+
+        self.meta[slot] = h2;
+        if (slot < metaMirror) {
+            self.meta[slot + self.cap] = h2;
+        }
+        self.keys[slot] = key;
+        self.values[slot] = value;
+        self.len = self.len + 1;
+    }
+
+    /**
+     * The first empty slot on the probe chain of `h1`, in a table just rehashed:
+     * it holds no tombstone, and has room.
+     *
+     * @param h1  the high bits of the entry's hash, which start its chain
+     */
+    fn __firstEmpty(self, h1 : i64) : i64 {
+        let groupWidth : i64 = 16;
+        let emptyNeedle : i8x16 = i8x16::splat(-128 as i8);
+
         var pos : i64 = h1 & self.mask;
-
-        let emptyNeedle : i8x16 = i8x16::splat(ctrlEmpty);
         while (true) {
-            let group : i8x16 = i8x16::load(self.meta, pos);
-            let emptyMask : i32 = group.eq(emptyNeedle).movemask();
+            let emptyMask : i32 = i8x16::load(self.meta, pos).eq(emptyNeedle).movemask();
             if (emptyMask != 0) {
-                let lane : i64 = cttz_i32(emptyMask) as i64;
-                let slot : i64 = (pos + lane) & self.mask;
-
-                self.meta[slot] = h2;
-                if (slot < metaMirror) {
-                    self.meta[slot + self.cap] = h2;
-                }
-                self.keys[slot] = key;
-                self.values[slot] = value;
-                self.len = self.len + 1;
-                return;
+                return (pos + cttz_i32(emptyMask) as i64) & self.mask;
             }
-
             pos = (pos + groupWidth) & self.mask;
         }
+    }
+
+    /**
+     * Make room for one more entry. A small table grows by 4, which spares a short-lived
+     * one most of its rehashes; a large one grows by 2, which bounds the slots it wastes.
+     *
+     * A table at most half full of live entries keeps its size: evicting its tombstones is
+     * enough, and growing instead would let a steady put/remove stream balloon.
+     */
+    @heat(cold)
+    fn __grow(mut self) : void {
+        let FAST_GROWTH_LIMIT : i64 = 65536;
+        var factor : i64 = 2;
+        if (self.cap < FAST_GROWTH_LIMIT) { factor = 4; }
+        if (self.len * 2 <= self.cap) { factor = 1; }
+        self.__rehashInto(self.cap * factor);
     }
 
     /**

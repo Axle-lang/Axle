@@ -536,7 +536,9 @@ What the client holds against a hostile server, each bounded by a named
 constant in `httpbytes.axle`: the status line's length, the header block's
 size and count, the body's size, and a chunk length that is refused unless
 it is hexadecimal. A response is read by `Content-Length`, by
-`Transfer-Encoding: chunked`, or to EOF. Redirects are followed up to
+`Transfer-Encoding: chunked`, or to EOF. Over TLS, "to EOF" means to the peer's
+close-notify alert: a TCP close is not authenticated, so a connection cut without
+the alert is an `IOException` and never the end of a body. Redirects are followed up to
 `maxRedirects()`, and a 301, 302 or 303 answering anything but a `HEAD` drops
 the body and becomes a `GET` — mandatory for 303, and what deployed clients
 have always done for the other two. A 307 or 308 keeps both the method and the
