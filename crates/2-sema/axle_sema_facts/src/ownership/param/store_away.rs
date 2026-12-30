@@ -42,7 +42,7 @@ use axle_common::OwnershipKind;
 use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirArraySegment, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -330,6 +330,16 @@ impl<'a> Scan<'a> {
         }
     }
 
+    /// Record what `[...names, name]` puts in the array it builds: each element, as a
+    /// store into one of its slots would. An array spread into it stays its owner's.
+    fn note_elements(&mut self, segments: &[HirArraySegment]) {
+        for segment in segments {
+            if let HirArraySegment::One(element) = segment {
+                self.keep(element, Keep::of_stored_type(&element.ty, self.program));
+            }
+        }
+    }
+
     /// Record the arguments an allocation passes its constructor, whose
     /// parameter 0 is the object being built. Any other expression runs none.
     ///
@@ -364,6 +374,7 @@ impl HirVisit for Scan<'_> {
                 self.note_call(edge, &c.args);
             }
             HirExprKind::Match(m) => self.note_arm_value_transfer(m),
+            HirExprKind::ArrayConcat { segments, .. } => self.note_elements(segments),
             _ => self.note_allocation(e),
         }
         walk_hir_expr(self, e);
@@ -978,6 +989,26 @@ fn forward(own h : Holder) : Future<i64> { return start(own h); }
     fn test_build_carries_a_launch_retention_along_a_forwarding_edge() {
         let hir = analyze_code(LAUNCH_FIXTURE).expect("the guard program must compile");
         assert_eq!(stored_keeps(&hir, "forward"), vec![Keep::Retained]);
+    }
+
+    /// `[...names, last]` puts `last` in a slot of the array it builds, as `[last]`
+    /// does. The array spread into it is only read.
+    #[test]
+    fn test_build_an_element_put_in_a_joined_array_is_kept() {
+        let program = analyze_code(
+            "fn listed(last : string) : string[] { return [last]; }
+fn added(names : string[], last : string) : string[] { return [...names, last]; }
+fn renamed(names : string[], last : string) : string[] { let l = last; return [l, ...names]; }
+fn spread(names : string[]) : string[] { return [...names]; }
+fn measured(rows : i64[], last : string) : i64[] { return [...rows, last.length]; }
+",
+        )
+        .expect("the guard program must compile");
+        assert_eq!(stored_params(&program, "listed"), [true]);
+        assert_eq!(stored_params(&program, "added"), [false, true]);
+        assert_eq!(stored_params(&program, "renamed"), [false, true]);
+        assert_eq!(stored_params(&program, "spread"), [false]);
+        assert_eq!(stored_params(&program, "measured"), [false, false]);
     }
 
     /// The store-away row of the function named `name`, which must exist.

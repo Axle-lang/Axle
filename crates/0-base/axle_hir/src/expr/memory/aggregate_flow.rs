@@ -9,7 +9,7 @@
 
 use axle_hir_core::ids::LocalId;
 
-use crate::expr::{HirExpr, HirExprKind, HirFieldInit};
+use crate::expr::{HirArraySegment, HirExpr, HirExprKind, HirFieldInit};
 
 /// What an expression does with the operands it is made of.
 #[derive(Debug)]
@@ -166,8 +166,9 @@ impl HirExpr {
     }
 
     /// The operands the value `self` builds keeps a pointer to: the elements and
-    /// fields of an aggregate, and the arguments of an allocation, which its
-    /// constructor exists to store. Empty for every other expression.
+    /// fields of an aggregate, the elements a concatenation adds and the arrays whose
+    /// slots it copies, and the arguments of an allocation, which its constructor
+    /// exists to store. Empty for every other expression.
     pub fn kept_operands(&self) -> Vec<&HirExpr> {
         match &self.kind {
             HirExprKind::StructInit(literal) => {
@@ -178,6 +179,9 @@ impl HirExpr {
             | HirExprKind::TupleInit(elements)
             | HirExprKind::HeapArrayInit { elements, .. } => elements.iter().collect(),
             HirExprKind::ArrayRepeat { value, .. } => vec![value],
+            HirExprKind::ArrayConcat { segments, .. } => {
+                segments.iter().map(HirArraySegment::inner).collect()
+            }
             HirExprKind::StackAlloc(_)
             | HirExprKind::ArenaAlloc(_)
             | HirExprKind::HeapAlloc(_)
@@ -209,7 +213,6 @@ impl HirExpr {
             | HirExprKind::Unary(_)
             | HirExprKind::Call(_)
             | HirExprKind::NewArray(_)
-            | HirExprKind::ArrayConcat { .. }
             | HirExprKind::TupleAccess { .. }
             | HirExprKind::Compound(_)
             | HirExprKind::IncDec(_)

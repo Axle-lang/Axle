@@ -28,6 +28,7 @@ fn wrapped_twice(a : string) : Line { return wrapped(a); }
 fn wrapped_copy(a : string) : Line { return Line { src: a + \"!\" }; }
 fn worded(a : string) : Word { return Word::Text(a); }
 fn listed(a : string) : string[] { return [a]; }
+fn added(names : string[], a : string) : string[] { return [...names, a]; }
 fn paired(a : string) : (string, i32) { return (a, 1); }
 ";
 
@@ -156,10 +157,40 @@ fn test_ffi_string_an_argument_that_leaves_inside_a_built_result_is_not_freed() 
         ("string", "let p = paired(b); return p.0;"),
         ("Word", "return worded(b);"),
         ("string[]", "return listed(b);"),
+        ("string[]", "return added([\"x\"], b);"),
+        ("string", "return added([\"x\"], b)[1];"),
         ("(string, i32)", "return paired(b);"),
     ];
     for (result, body) in cases {
         assert_eq!(freed(result, body, &["a", "b"]), ["a"], "{body}");
+    }
+}
+
+/// A concatenation of arrays copies the pointer of each string: the new array holds the
+/// text of every name put in it, directly or through an array of this frame.
+#[test]
+fn test_ffi_string_a_name_put_in_a_joined_array_is_not_freed() {
+    let bodies = [
+        "return [...[\"x\"], b];",
+        "return [b, ...[\"x\"]];",
+        "let row : string[] = [\"x\"]; let all : string[] = [...row, b]; return all;",
+        "let row : string[] = [\"x\"]; let last : string[] = [b]; return row + last;",
+        "let row : string[] = [\"x\"]; return [...row, f ? b : \"none\"];",
+    ];
+    for body in bodies {
+        assert_eq!(freed("string[]", body, &["a", "b"]), ["a"], "{body}");
+    }
+}
+
+/// A number computed from a text and put in an array holds nothing of the text.
+#[test]
+fn test_ffi_string_a_name_measured_into_an_array_is_freed() {
+    let bodies = [
+        "let row : i64[] = [1 as i64]; return [...row, b.length];",
+        "return [a.length, b.length];",
+    ];
+    for body in bodies {
+        assert_eq!(freed("i64[]", body, &["a", "b"]), ["a", "b"], "{body}");
     }
 }
 

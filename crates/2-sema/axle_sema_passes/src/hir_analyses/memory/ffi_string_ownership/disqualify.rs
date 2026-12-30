@@ -122,6 +122,14 @@ impl Disqualifier<'_> {
         self.leaving.extend(names);
     }
 
+    /// Withdraw every local read to compute `kept`, which a longer-lived value now
+    /// holds. A number leaves the buffers it was computed from behind.
+    fn withdraw_kept(&mut self, kept: &HirExpr) {
+        if !kept.ty.is_value_primitive() {
+            self.leaving.extend(kept.local_reads());
+        }
+    }
+
     /// A binding withdraws nothing by itself: `let o = s;`, a name a call hands
     /// back and a literal that stays in the frame each stand for a buffer, which
     /// leaves only if they do.
@@ -143,7 +151,7 @@ impl Disqualifier<'_> {
     fn withdraw_handed_on(&mut self, expr: &HirExpr) {
         self.leaving.extend(expr.written_local());
         for operand in expr.kept_operands() {
-            self.leaving.extend(operand.local_reads());
+            self.withdraw_kept(operand);
         }
         match &expr.kind {
             HirExprKind::Call(call) => {
@@ -153,15 +161,11 @@ impl Disqualifier<'_> {
                     }
                 }
             }
-            HirExprKind::Assign(a) if a.target.is_memory_place() => {
-                self.leaving.extend(a.value.local_reads());
-            }
+            HirExprKind::Assign(a) if a.target.is_memory_place() => self.withdraw_kept(&a.value),
             // The local written to may be declared outside the loop that frees
             // the one read.
             HirExprKind::Assign(a) => self.withdraw_value(&a.value),
-            HirExprKind::Compound(c) if c.target.is_memory_place() => {
-                self.leaving.extend(c.value.local_reads());
-            }
+            HirExprKind::Compound(c) if c.target.is_memory_place() => self.withdraw_kept(&c.value),
             // A task may read a launch argument after this frame's exit.
             HirExprKind::Spawn(spawn) => {
                 for argument in spawn.launch_args() {

@@ -1,0 +1,98 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: first; made 1;
+// EXPECTED_STDOUT: made 2; first; made 3;
+// EXPECTED_STDOUT: first; made 4;
+// EXPECTED_STDOUT: first; made 5;
+// EXPECTED_STDOUT: first; made 7;
+// EXPECTED_STDOUT: first; made 9;
+// EXPECTED_STDOUT: first; made 8;
+//
+// `[...a, s]` and `a + b` copy the pointer of each string into the new array. The
+// function that made `s` must not free it while the array it returns still holds it.
+
+class Names {
+    pub all : string[];
+
+    Names() {
+        self.all = ["first"];
+    }
+}
+
+fn made(n : i32) : string {
+    return "made ${n}";
+}
+
+fn added_to(names : string[], n : i32) : string[] {
+    let last = made(n);
+    return [...names, last];
+}
+
+fn put_between(names : string[], n : i32) : string[] {
+    let first = made(n);
+    let last = made(n + 1);
+    let all : string[] = [first, ...names, last];
+    return all;
+}
+
+fn joined_with(names : string[], n : i32) : string[] {
+    let last = made(n);
+    let tail : string[] = [last];
+    return names + tail;
+}
+
+fn picked_then_added(names : string[], n : i32) : string[] {
+    let one = made(n);
+    let other = made(n + 1);
+    return [...names, n > 0 ? one : other];
+}
+
+fn added_by_another(names : string[], last : string) : string[] {
+    return [...names, last];
+}
+
+fn lent_to_a_callee(n : i32) : string[] {
+    let last = made(n);
+    return added_by_another(["first"], last);
+}
+
+fn stored_in_a_field(mut names : Names, n : i32) : void {
+    let last = made(n);
+    names.all = [...names.all, last];
+}
+
+fn added_by_a_task(n : i32) : string[] {
+    let last = made(n);
+    await spawn sleep(1);
+    let names : string[] = ["first"];
+    return [...names, last];
+}
+
+/// Takes the blocks a string freed too early would have left behind.
+fn write_over_free_blocks() : void {
+    for (i of 0..64) {
+        let text = "over ${i}";
+        if (text.length == 0) { println(text); }
+    }
+}
+
+fn show(names : string[]) : void {
+    write_over_free_blocks();
+    for (name of names) {
+        print("${name}; ");
+    }
+    println("");
+}
+
+fn main() : i32 {
+    let names : string[] = ["first"];
+    show(added_to(names, 1));
+    show(put_between(names, 2));
+    show(joined_with(names, 4));
+    show(picked_then_added(names, 5));
+    var held = new Names();
+    stored_in_a_field(mut held, 7);
+    show(held.all);
+    show(lent_to_a_callee(9));
+    show(await spawn added_by_a_task(8));
+    return 0;
+}
