@@ -4,7 +4,7 @@
 
 use axle_hir_core::ids::LocalId;
 
-use axle_hir::expr::{HirExpr, RootBinding, WriteReach};
+use axle_hir::expr::{Binding, HirExpr, WriteReach};
 use axle_hir::query::Probe;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
@@ -35,7 +35,7 @@ pub(super) fn stmt_can_divert(stmt: &HirStmt) -> bool {
 
 /// Whether `expr` itself writes `binding` or takes its address. A plain read (the
 /// canonical `arr[idx]` read of the induction variable) does not.
-fn mutates(expr: &HirExpr, binding: RootBinding) -> bool {
+fn mutates(expr: &HirExpr, binding: Binding) -> bool {
     let written = expr
         .kind
         .write()
@@ -48,7 +48,7 @@ fn mutates(expr: &HirExpr, binding: RootBinding) -> bool {
 /// to reject a fill loop whose induction variable is rewritten inside
 /// the body: with the index mutated, the `0..N` range cannot prove each
 /// index is visited exactly once, so the zero-fill must be retained.
-pub(super) fn stmts_mutate_binding(stmts: &[HirStmt], binding: RootBinding) -> bool {
+pub(super) fn stmts_mutate_binding(stmts: &[HirStmt], binding: Binding) -> bool {
     stmts
         .iter()
         .any(|stmt| stmt.any_expr(|e| Probe::found_when(mutates(e, binding))))
@@ -56,7 +56,7 @@ pub(super) fn stmts_mutate_binding(stmts: &[HirStmt], binding: RootBinding) -> b
 
 /// `true` when `block` mutates `binding` in a statement or in its tail value,
 /// which lives outside `block.stmts`.
-pub(super) fn block_mutates_binding(block: &HirBlock, binding: RootBinding) -> bool {
+pub(super) fn block_mutates_binding(block: &HirBlock, binding: Binding) -> bool {
     let in_tail = match &block.result {
         Some(tail) => expr_mutates_binding(tail, binding),
         None => false,
@@ -71,7 +71,7 @@ pub(super) fn block_mutates_binding(block: &HirBlock, binding: RootBinding) -> b
 /// A skipped store or a rewritten index stops the range from proving that each
 /// index is visited exactly once.
 pub(super) fn block_runs_every_iteration_unchanged(body: &HirBlock, induction: LocalId) -> bool {
-    !block_can_divert(body) && !block_mutates_binding(body, RootBinding::Local(induction))
+    !block_can_divert(body) && !block_mutates_binding(body, Binding::Local(induction))
 }
 
 /// `true` when `expr` mutates `local` — the expression-level sibling of
@@ -80,6 +80,6 @@ pub(super) fn block_runs_every_iteration_unchanged(body: &HirBlock, induction: L
 /// induction index (`idx = …` / `idx++` / `&idx`) breaks the same
 /// exhaustive-cover proof `stmts_mutate_binding` guards, so it must reject
 /// the elision just as a statement-position mutation does.
-pub(super) fn expr_mutates_binding(expr: &HirExpr, binding: RootBinding) -> bool {
+pub(super) fn expr_mutates_binding(expr: &HirExpr, binding: Binding) -> bool {
     expr.any_expr(|e| Probe::found_when(mutates(e, binding)))
 }

@@ -22,7 +22,7 @@ use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind, HirSpawn};
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 
-use super::binding::BlockScope;
+use super::block_scope::BlockScope;
 use super::last_use::{handed_at, top_launch_mut, FunctionFacts, Handed, RootedArgument};
 
 /// Stamp every launch in `block`, nested blocks included. `scope` says whether

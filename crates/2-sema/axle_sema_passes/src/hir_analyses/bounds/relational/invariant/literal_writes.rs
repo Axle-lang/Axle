@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::ParamId;
 
-use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue, RootBinding};
+use axle_hir::expr::{Binding, ExprWrite, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
@@ -184,7 +184,7 @@ impl HirVisit for Scan<'_> {
         {
             if self.fields.contains(index)
                 && (is_self_or_alias(receiver, self.aliases, self.recv)
-                    || RootBinding::named_by(receiver).is_some())
+                    || Binding::named_by(receiver).is_some())
             {
                 self.record(*index, stored_literal(e));
             }

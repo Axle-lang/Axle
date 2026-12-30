@@ -12,12 +12,12 @@ use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming;
 
 use axle_hir::expr::{
-    ControlFlowRef, HirExpr, HirExprKind, HirLValue, HirMatch, HirMatchType, MutationRef,
+    Binding, ControlFlowRef, HirExpr, HirExprKind, HirLValue, HirMatch, HirMatchType, MutationRef,
 };
 use axle_hir::stmt::HirStmt;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
-use super::{Path, Resource, Walk};
+use super::{Path, Walk};
 
 impl Walk<'_> {
     pub(super) fn expr(&mut self, expr: &HirExpr) {
@@ -107,13 +107,8 @@ impl Walk<'_> {
     /// A store into a tracked binding gives it a new value to close, and
     /// drops the old one: a value still open at the store is never closed.
     fn rebind(&mut self, target: &HirLValue) {
-        let resource = match target {
-            HirLValue::Local(id) => Resource::Local(*id),
-            HirLValue::Param(id) => Resource::Param(*id),
-            HirLValue::Field { .. }
-            | HirLValue::Index { .. }
-            | HirLValue::Deref(_)
-            | HirLValue::Error => return,
+        let Some(resource) = Binding::stored_by(target) else {
+            return;
         };
         if self.owed.contains_key(&resource) {
             if self.path.holds(resource) {

@@ -9,16 +9,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir::expr::Binding;
 
 use super::Unread;
-
-/// A binding that names a handle, or an array of handles.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum Binding {
-    Local(LocalId),
-    Param(ParamId),
-}
 
 /// What a consuming verb drains, as the walk can name it.
 #[derive(Debug, Clone, Copy)]

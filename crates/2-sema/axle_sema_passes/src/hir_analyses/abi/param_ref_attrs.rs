@@ -84,7 +84,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             continue;
         }
 
-        let self_id = f.receiver_param().map(|id| id.0);
+        let self_id = f.receiver_param();
 
         // The capture walk is the source the refcount convention also reads;
         // the walk below computes only `read` / `written`. Its channels are
@@ -102,9 +102,9 @@ pub(crate) fn run(program: &mut HirProgram) {
                 passing: p.passing,
                 is_pointer: p.passing.is_through_pointer()
                     || param_lowers_to_pointer(&p.ty, &abi_ids),
-                kept_by: channels.get(&p.id.0).copied(),
-                written: walk.written.contains(&p.id.0),
-                read: walk.read.contains(&p.id.0),
+                kept_by: channels.get(&p.id).copied(),
+                written: walk.written.contains(&p.id),
+                read: walk.read.contains(&p.id),
                 dynamic_array: p.ty.is_dynamic_array(),
                 escapable_ref: p.ty.is_escapable_ref(),
             };
@@ -256,14 +256,14 @@ mod tests {
     /// `written` / `read` from [`ParamAccessWalk`] plus the shared `captured` set,
     /// bundled so a test asserts the full picture the pass sees.
     struct WalkResult {
-        written: HashSet<u32>,
-        read: HashSet<u32>,
-        captured: HashSet<u32>,
+        written: HashSet<ParamId>,
+        read: HashSet<ParamId>,
+        captured: HashSet<ParamId>,
     }
 
     /// Run the writes-through walk and the shared capture walk over `stmts`;
     /// `self_id` names the `self` receiver when present.
-    fn walk(stmts: Vec<HirStmt>, self_id: Option<u32>) -> WalkResult {
+    fn walk(stmts: Vec<HirStmt>, self_id: Option<ParamId>) -> WalkResult {
         let block = HirBlock::new(stmts, sp());
         let mut w = ParamAccessWalk {
             written: HashSet::new(),
@@ -285,15 +285,15 @@ mod tests {
         // `p.f = 5` writes through `p` (not readonly) but does not
         // capture its pointer (still nocapture-eligible).
         let w = walk(vec![assign(field_lv(param(0)), int(5))], None);
-        assert!(w.written.contains(&0));
-        assert!(!w.captured.contains(&0));
+        assert!(w.written.contains(&ParamId::new(0)));
+        assert!(!w.captured.contains(&ParamId::new(0)));
     }
 
     #[test]
     fn test_walk_index_store_marks_written() {
         // `p[0] = 5` writes through `p`.
         let w = walk(vec![assign(index_lv(param(0)), int(5))], None);
-        assert!(w.written.contains(&0));
+        assert!(w.written.contains(&ParamId::new(0)));
     }
 
     #[test]
@@ -303,28 +303,31 @@ mod tests {
             vec![assign(HirLValue::Deref(Box::new(param(0))), int(5))],
             None,
         );
-        assert!(w.written.contains(&0));
+        assert!(w.written.contains(&ParamId::new(0)));
     }
 
     #[test]
     fn test_walk_field_incdec_marks_written() {
         // `p.f++` reads-modifies-writes through `p`.
         let w = walk(vec![incdec(field_lv(param(0)))], None);
-        assert!(w.written.contains(&0));
+        assert!(w.written.contains(&ParamId::new(0)));
     }
 
     #[test]
     fn test_walk_self_field_store_marks_written() {
         // `self.f = 5` — the receiver `self` (param 0) is written through.
-        let w = walk(vec![assign(field_lv(self_ref()), int(5))], Some(0));
-        assert!(w.written.contains(&0));
+        let w = walk(
+            vec![assign(field_lv(self_ref()), int(5))],
+            Some(ParamId::new(0)),
+        );
+        assert!(w.written.contains(&ParamId::new(0)));
     }
 
     #[test]
     fn test_walk_nested_field_store_roots_to_param() {
         // `p.a.b = 5` writes through `p` (the root of the projection).
         let w = walk(vec![assign(field_lv(field(param(0))), int(5))], None);
-        assert!(w.written.contains(&0));
+        assert!(w.written.contains(&ParamId::new(0)));
     }
 
     // ── computed write base (readonly/writeonly backstop) ────────────────
@@ -339,17 +342,17 @@ mod tests {
         let base = arith(param(0), int(8));
         let w = walk(vec![assign(field_lv(base), int(5))], None);
         assert!(
-            w.written.contains(&0),
+            w.written.contains(&ParamId::new(0)),
             "a computed write base must mark its parameter written"
         );
         assert!(
-            w.read.contains(&0),
+            w.read.contains(&ParamId::new(0)),
             "a computed write base is conservatively read too"
         );
         // The shared capture walk cannot see this leak — it is why the
         // written/read backstop is load-bearing, not redundant with capture.
         assert!(
-            !w.captured.contains(&0),
+            !w.captured.contains(&ParamId::new(0)),
             "arithmetic operand is not captured — the backstop is what protects the attribute"
         );
     }
@@ -359,13 +362,13 @@ mod tests {
         // `(self + off).f = 5` — the computed base carries the receiver, which
         // must be poisoned like any other feeding parameter.
         let base = arith(self_ref(), int(8));
-        let w = walk(vec![assign(field_lv(base), int(5))], Some(0));
+        let w = walk(vec![assign(field_lv(base), int(5))], Some(ParamId::new(0)));
         assert!(
-            w.written.contains(&0),
+            w.written.contains(&ParamId::new(0)),
             "a computed self write base marks the receiver written"
         );
         assert!(
-            w.read.contains(&0),
+            w.read.contains(&ParamId::new(0)),
             "a computed self write base marks the receiver read"
         );
     }
@@ -376,8 +379,8 @@ mod tests {
     fn test_walk_return_marks_captured_not_written() {
         // `return p` captures `p` (not nocapture) without writing it.
         let w = walk(vec![ret(param(0))], None);
-        assert!(w.captured.contains(&0));
-        assert!(!w.written.contains(&0));
+        assert!(w.captured.contains(&ParamId::new(0)));
+        assert!(!w.written.contains(&ParamId::new(0)));
     }
 
     #[test]
@@ -385,16 +388,16 @@ mod tests {
         // `q.f = p` stores `p`'s pointer into `q`'s field → `p` captured;
         // `q` (the write base) is the one written through.
         let w = walk(vec![assign(field_lv(param(1)), param(0))], None);
-        assert!(w.captured.contains(&0));
-        assert!(w.written.contains(&1));
-        assert!(!w.written.contains(&0));
+        assert!(w.captured.contains(&ParamId::new(0)));
+        assert!(w.written.contains(&ParamId::new(1)));
+        assert!(!w.written.contains(&ParamId::new(0)));
     }
 
     #[test]
     fn test_walk_call_argument_marks_captured() {
         // `foo(p)` — a callee may retain `p`, so it is captured.
         let w = walk(vec![expr_stmt(call_of(vec![param(0)]))], None);
-        assert!(w.captured.contains(&0));
+        assert!(w.captured.contains(&ParamId::new(0)));
     }
 
     #[test]
@@ -404,7 +407,7 @@ mod tests {
             vec![expr_stmt(ex(HirExprKind::AddrOf(Box::new(param(0)))))],
             None,
         );
-        assert!(w.captured.contains(&0));
+        assert!(w.captured.contains(&ParamId::new(0)));
     }
 
     #[test]
@@ -415,7 +418,7 @@ mod tests {
             vec![assign(HirLValue::Local(LocalId::new(3)), param(0))],
             None,
         );
-        assert!(w.captured.contains(&0));
+        assert!(w.captured.contains(&ParamId::new(0)));
     }
 
     // ── clean parameter (both bits eligible) ─────────────────────────────
@@ -424,16 +427,16 @@ mod tests {
     fn test_walk_field_read_is_clean() {
         // Reading `p.f` loads through `p` — neither written nor captured.
         let w = walk(vec![expr_stmt(field(param(0)))], None);
-        assert!(!w.written.contains(&0));
-        assert!(!w.captured.contains(&0));
+        assert!(!w.written.contains(&ParamId::new(0)));
+        assert!(!w.captured.contains(&ParamId::new(0)));
     }
 
     #[test]
     fn test_walk_field_read_of_self_is_clean() {
         // A getter body `self.f` reads through `self` — clean.
-        let w = walk(vec![ret(field(self_ref()))], Some(0));
-        assert!(!w.written.contains(&0));
-        assert!(!w.captured.contains(&0));
+        let w = walk(vec![ret(field(self_ref()))], Some(ParamId::new(0)));
+        assert!(!w.written.contains(&ParamId::new(0)));
+        assert!(!w.captured.contains(&ParamId::new(0)));
     }
 
     #[test]
@@ -450,24 +453,24 @@ mod tests {
     fn test_walk_direct_field_store_is_not_read() {
         // `p.f = 5` writes but does not read `p`'s pointee — writeonly-eligible.
         let w = walk(vec![assign(field_lv(param(0)), int(5))], None);
-        assert!(w.written.contains(&0));
-        assert!(!w.read.contains(&0));
+        assert!(w.written.contains(&ParamId::new(0)));
+        assert!(!w.read.contains(&ParamId::new(0)));
     }
 
     #[test]
     fn test_walk_direct_index_store_is_not_read() {
         // `p[0] = 5` — a direct buffer store, read-free.
         let w = walk(vec![assign(index_lv(param(0)), int(5))], None);
-        assert!(w.written.contains(&0));
-        assert!(!w.read.contains(&0));
+        assert!(w.written.contains(&ParamId::new(0)));
+        assert!(!w.read.contains(&ParamId::new(0)));
     }
 
     #[test]
     fn test_walk_field_read_marks_read() {
         // Reading `p.f` loads `p`'s pointee → read (not writeonly-eligible).
         let w = walk(vec![expr_stmt(field(param(0)))], None);
-        assert!(w.read.contains(&0));
-        assert!(!w.written.contains(&0));
+        assert!(w.read.contains(&ParamId::new(0)));
+        assert!(!w.written.contains(&ParamId::new(0)));
     }
 
     #[test]
@@ -475,16 +478,16 @@ mod tests {
         // `p.a.b = 5` projects through `p.a`, which may load an intermediate
         // pointer → conservatively read, so not writeonly.
         let w = walk(vec![assign(field_lv(field(param(0))), int(5))], None);
-        assert!(w.written.contains(&0));
-        assert!(w.read.contains(&0));
+        assert!(w.written.contains(&ParamId::new(0)));
+        assert!(w.read.contains(&ParamId::new(0)));
     }
 
     #[test]
     fn test_walk_field_incdec_marks_read() {
         // `p.f++` reads the pointee before writing → read + written.
         let w = walk(vec![incdec(field_lv(param(0)))], None);
-        assert!(w.written.contains(&0));
-        assert!(w.read.contains(&0));
+        assert!(w.written.contains(&ParamId::new(0)));
+        assert!(w.read.contains(&ParamId::new(0)));
     }
 
     // ── end-to-end stamping through the real analyses pipeline ───────────

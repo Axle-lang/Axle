@@ -18,7 +18,7 @@ use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{
-    ExprWrite, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, RootBinding,
+    Binding, ExprWrite, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,
 };
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirForPattern, HirStmt, HirStmtKind, ReleasedStorage};
@@ -147,16 +147,16 @@ impl<'p> Scan<'p> {
     /// function by value and the write would land in the copy — unless it is a
     /// `T[]` written through an element: the copy is the address, and the
     /// element it reaches is the caller's.
-    fn record_store(&mut self, root: Option<RootBinding>, rebinds: Rebinds) {
+    fn record_store(&mut self, root: Option<Binding>, rebinds: Rebinds) {
         match root {
-            Some(RootBinding::Local(local)) => {
+            Some(Binding::Local(local)) => {
                 self.written_locals.insert(local);
 
                 if rebinds == Rebinds::Yes {
                     self.rebound_locals.insert(local);
                 }
             }
-            Some(RootBinding::Param(param)) => {
+            Some(Binding::Param(param)) => {
                 let through_elements =
                     rebinds == Rebinds::No && self.element_params.contains(&param);
                 match through_elements {

@@ -25,7 +25,7 @@
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, RootBinding};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind, HirLValue};
 use axle_hir::query::BindingWrites;
 use axle_hir::stmt::{HirBlock, HirStmt};
 
@@ -90,7 +90,7 @@ impl Binder<'_> {
     /// asked about its own name (`x += f()` reads `x`, `x = f()` does not); a
     /// field or an element always reads its receiver, which is asked the same way.
     fn place_is_inert(&self, target: &HirLValue, read: TargetRead, later: &BindingWrites) -> bool {
-        let keeps_its_value = |name: RootBinding| match read {
+        let keeps_its_value = |name: Binding| match read {
             TargetRead::Written => true,
             TargetRead::ReadThenWritten => !self.address_taken.holds(name) && !later.contains(name),
         };
@@ -100,8 +100,8 @@ impl Binder<'_> {
                 && !later.is_read_by(name)
         };
         match target {
-            HirLValue::Local(local) => keeps_its_value(RootBinding::Local(*local)),
-            HirLValue::Param(param) => keeps_its_value(RootBinding::Param(*param)),
+            HirLValue::Local(local) => keeps_its_value(Binding::Local(*local)),
+            HirLValue::Param(param) => keeps_its_value(Binding::Param(*param)),
             HirLValue::Field { receiver, .. } => unwritten_name(receiver),
             HirLValue::Index { receiver, idx, .. } => {
                 unwritten_name(receiver) && self.address_taken.moves_unseen(idx, later)

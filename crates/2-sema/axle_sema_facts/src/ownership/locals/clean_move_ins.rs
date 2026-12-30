@@ -46,7 +46,7 @@ use crate::ownership::retention::OwnershipFacts;
 /// after that move. Anything else — a `let a = b` alias, a return, an
 /// aggregate operand, an `own`-arg move-out — disqualifies the local (it is
 /// not the sole owner of its value).
-pub fn clean_move_in_locals(f: &HirFunction, ownership: &OwnershipFacts) -> HashSet<u32> {
+pub fn clean_move_in_locals(f: &HirFunction, ownership: &OwnershipFacts) -> HashSet<LocalId> {
     let mut c = CleanCollect {
         ownership,
         def_alloc: HashMap::new(),
@@ -76,10 +76,10 @@ pub fn clean_move_in_locals(f: &HirFunction, ownership: &OwnershipFacts) -> Hash
 /// Several program-wide proofs ask the same question of every body. Each reads
 /// this table, so the bodies are walked for it once.
 pub struct CleanMoveIns {
-    by_function: HashMap<FunctionId, HashSet<u32>>,
+    by_function: HashMap<FunctionId, HashSet<LocalId>>,
     /// What a function the table never saw answers: no clean temp, the side
     /// that refuses a move-in and leaks, never the one that frees twice.
-    unknown: HashSet<u32>,
+    unknown: HashSet<LocalId>,
 }
 
 impl CleanMoveIns {
@@ -96,7 +96,7 @@ impl CleanMoveIns {
     }
 
     /// The clean temps of `f`.
-    pub fn in_body(&self, f: &HirFunction) -> &HashSet<u32> {
+    pub fn in_body(&self, f: &HirFunction) -> &HashSet<LocalId> {
         self.by_function.get(&f.id).unwrap_or(&self.unknown)
     }
 }
@@ -114,21 +114,21 @@ fn enum_payload(value: &HirExpr) -> &[HirExpr] {
 struct CleanCollect<'a> {
     ownership: &'a OwnershipFacts,
     /// `local -> its (single) definition is a fresh alloc`.
-    def_alloc: HashMap<u32, bool>,
+    def_alloc: HashMap<LocalId, bool>,
     /// How many repeating scopes (loops, closures) enclosed each
     /// local's first definition.
-    def_depth: HashMap<u32, u32>,
+    def_depth: HashMap<LocalId, u32>,
     /// How many repeating scopes enclose the node being visited.
     repeats_open: u32,
     /// Locals with more than one definition (a reassignment).
-    multi_def: HashSet<u32>,
+    multi_def: HashSet<LocalId>,
     /// Locals in a disqualifying (aliasing / escaping) position, including a
     /// read after the move.
-    bad: HashSet<u32>,
+    bad: HashSet<LocalId>,
     /// Count of moves into a container slot (a second move shares the value).
-    moved_in: HashMap<u32, u32>,
+    moved_in: HashMap<LocalId, u32>,
     /// Locals whose value a slot has already taken, in visiting order.
-    moved_seen: HashSet<u32>,
+    moved_seen: HashSet<LocalId>,
     /// The payload operands of an enum constructor stored straight into a slot:
     /// the enum is built in the slot's own store, so each operand is moved
     /// there and not aliased by the constructor.
@@ -140,7 +140,7 @@ struct CleanCollect<'a> {
 }
 
 impl CleanCollect<'_> {
-    fn note_def(&mut self, local: u32, init: Option<&HirExpr>) {
+    fn note_def(&mut self, local: LocalId, init: Option<&HirExpr>) {
         if self.def_alloc.contains_key(&local) {
             self.multi_def.insert(local);
         } else {
@@ -153,7 +153,7 @@ impl CleanCollect<'_> {
     /// A bare read of a local in a position that aliases the value or hands it
     /// on: that local is not its value's sole owner.
     fn disqualify_read(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Local(LocalId(id)) = expr.kind {
+        if let HirExprKind::Local(id) = expr.kind {
             self.bad.insert(id);
         }
     }
@@ -163,7 +163,7 @@ impl CleanCollect<'_> {
     /// A move under a repeating scope its definition is outside of runs once
     /// per run of that scope: more than one move, whatever the text says. A
     /// local with no recorded definition is not a temp this body made.
-    fn record_move(&mut self, local: u32) {
+    fn record_move(&mut self, local: LocalId) {
         *self.moved_in.entry(local).or_insert(0) += 1;
         self.moved_seen.insert(local);
         let defined_at = self.def_depth.get(&local).copied();
@@ -175,12 +175,11 @@ impl CleanCollect<'_> {
     /// The locals an enum constructor in `value` takes over, when `value` is
     /// that constructor: the owner of the slot it is stored into is then their
     /// only holder.
-    fn stored_payload_locals(&self, value: &HirExpr) -> Vec<u32> {
+    fn stored_payload_locals(&self, value: &HirExpr) -> Vec<LocalId> {
         enum_payload(value)
             .iter()
             .filter(|operand| self.stored_payloads.contains(&ptr::from_ref(*operand)))
             .filter_map(HirExpr::peel_to_local)
-            .map(|local| local.0)
             .collect()
     }
 
@@ -203,7 +202,7 @@ impl CleanCollect<'_> {
                     HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_)
                 ) =>
             {
-                if let HirExprKind::Local(LocalId(id)) = a.value.kind {
+                if let HirExprKind::Local(id) = a.value.kind {
                     self.record_move(id);
                 }
                 for local in self.stored_payload_locals(&a.value) {
@@ -214,7 +213,7 @@ impl CleanCollect<'_> {
             // it: a move into a container slot, so a second one is a shared owner.
             HirExprKind::HeapArrayInit { elements, .. } => {
                 for local in elements.iter().filter_map(HirExpr::peel_to_local) {
-                    self.record_move(local.0);
+                    self.record_move(local);
                 }
             }
             _ => {}
@@ -233,7 +232,7 @@ impl HirVisit for CleanCollect<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
             HirStmtKind::VariableDecl(decl) => {
-                self.note_def(decl.local.0, decl.init.as_ref());
+                self.note_def(decl.local, decl.init.as_ref());
                 // `let a = b` — a aliases b's buffer.
                 if let Some(init) = &decl.init {
                     self.disqualify_read(init);
@@ -250,12 +249,12 @@ impl HirVisit for CleanCollect<'_> {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         // A reassignment `b = …` gives b a second definition.
-        if let Some(LocalId(id)) = expr.written_local() {
+        if let Some(id) = expr.written_local() {
             self.multi_def.insert(id);
         }
         // Any other reading of a temp a slot already took names storage the
         // slot's owner may have released.
-        if let HirExprKind::Local(LocalId(id)) = expr.kind {
+        if let HirExprKind::Local(id) = expr.kind {
             if self.moved_seen.contains(&id) {
                 self.bad.insert(id);
             }

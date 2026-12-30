@@ -1,7 +1,7 @@
 //! What the Closeable check holds to a release, and the lattice its path walk
 //! rides.
 //!
-//! Entry: the resources a function owes, keyed by [`Resource`]. Exit: a [`Path`]
+//! Entry: the resources a function owes, keyed by [`Binding`]. Exit: a [`Path`]
 //! that answers, at any point of the walk, whether each of them still owes its
 //! release on the path that reached the point.
 //!
@@ -14,36 +14,15 @@
 use std::collections::HashMap;
 
 use axle_diagnostics::Span;
-use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::ids::LocalId;
 
-use axle_hir::expr::HirExpr;
+use axle_hir::expr::{Binding, HirExpr};
 
 use axle_sema_kernel::dataflow::handler_entry::{HandlerEntry, HandlerLattice};
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::dataflow::lattice::{Lattice, MapLattice};
 
-/// A binding the function must release: a `let` it declares or an `own`
-/// parameter it was handed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(super) enum Resource {
-    /// A local declared by a `let` / `const`.
-    Local(LocalId),
-    /// An `own` parameter, whose duty the caller handed over.
-    Param(ParamId),
-}
-
-impl Resource {
-    /// The binding `expr` is a bare read of, through casts.
-    pub(super) fn read_by(expr: &HirExpr) -> Option<Resource> {
-        let peeled = expr.peel_casts();
-        peeled
-            .reads_local()
-            .map(Resource::Local)
-            .or_else(|| peeled.reads_param().map(Resource::Param))
-    }
-}
-
-/// The name and span a diagnostic about one [`Resource`] carries, kept in
+/// The name and span a diagnostic about one [`Binding`] carries, kept in
 /// declaration order by the caller so the emission is stable.
 pub(super) struct Tracked {
     /// The binding's name, as the author wrote it.
@@ -92,7 +71,7 @@ impl Lattice for Obligation {
 /// execution reaches the point.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Path {
-    reach: Lifted<MapLattice<Resource, Obligation>>,
+    reach: Lifted<MapLattice<Binding, Obligation>>,
 }
 
 impl Path {
@@ -119,12 +98,12 @@ impl Path {
     }
 
     /// `resource` starts, or starts over, owing its release.
-    pub(super) fn declare(&mut self, resource: Resource) {
+    pub(super) fn declare(&mut self, resource: Binding) {
         self.set(resource, Obligation::Held);
     }
 
     /// `resource` owes nothing further on this path.
-    pub(super) fn release(&mut self, resource: Resource) {
+    pub(super) fn release(&mut self, resource: Binding) {
         self.set(resource, Obligation::Released);
     }
 
@@ -135,14 +114,14 @@ impl Path {
 
     /// Whether `resource` still owes its release. An unreached point owes
     /// nothing: no execution gets there to leak it.
-    pub(super) fn holds(&self, resource: Resource) -> bool {
+    pub(super) fn holds(&self, resource: Binding) -> bool {
         match &self.reach {
             Lifted::Facts(obligations) => obligations.get(&resource) == Obligation::Held,
             Lifted::Unreached => false,
         }
     }
 
-    fn set(&mut self, resource: Resource, obligation: Obligation) {
+    fn set(&mut self, resource: Binding, obligation: Obligation) {
         if let Lifted::Facts(obligations) = &mut self.reach {
             obligations.set(resource, obligation);
         }
@@ -166,18 +145,18 @@ impl HandlerLattice for Path {
 #[derive(Clone, Copy)]
 pub(super) struct Resolver<'a> {
     /// The resources the function owes.
-    pub(super) owed: &'a HashMap<Resource, Tracked>,
+    pub(super) owed: &'a HashMap<Binding, Tracked>,
     /// Compiler temporaries bound to a read of an owed resource.
-    pub(super) aliases: &'a HashMap<LocalId, Resource>,
+    pub(super) aliases: &'a HashMap<LocalId, Binding>,
 }
 
 impl Resolver<'_> {
     /// The owed resource `expr` is a bare read of, if any.
-    pub(super) fn resource_read_by(&self, expr: &HirExpr) -> Option<Resource> {
-        let read = Resource::read_by(expr)?;
+    pub(super) fn resource_read_by(&self, expr: &HirExpr) -> Option<Binding> {
+        let read = Binding::named_by(expr.peel_casts())?;
         let resource = match read {
-            Resource::Local(local) => self.aliases.get(&local).copied().unwrap_or(read),
-            Resource::Param(_) => read,
+            Binding::Local(local) => self.aliases.get(&local).copied().unwrap_or(read),
+            Binding::Param(_) => read,
         };
         self.owed.contains_key(&resource).then_some(resource)
     }
@@ -187,10 +166,10 @@ impl Resolver<'_> {
 mod tests {
     use super::*;
 
-    const FIRST: Resource = Resource::Local(LocalId::new(0));
-    const SECOND: Resource = Resource::Local(LocalId::new(1));
+    const FIRST: Binding = Binding::Local(LocalId::new(0));
+    const SECOND: Binding = Binding::Local(LocalId::new(1));
 
-    fn with_released(resource: Resource) -> Path {
+    fn with_released(resource: Binding) -> Path {
         let mut path = Path::entry();
         path.release(resource);
         path

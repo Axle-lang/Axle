@@ -26,9 +26,7 @@
 //! — same frame stack discipline, different payload (a flat set of
 //! "known non-null" keys instead of per-id `IntRange` entries).
 
-use axle_hir_core::ids::{LocalId, ParamId};
-
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{Binding, HirExpr};
 
 use axle_sema_kernel::scope::ScopeStack;
 
@@ -38,28 +36,12 @@ use crate::hir_builder::ctx::LowerCtx;
 /// proven non-null.
 ///
 /// Only a `Local` / `Param` can be proven: those are the shapes
-/// [`NullKey`] gives a stable identity, and a field read or a call result
+/// [`Binding`] gives a stable identity, and a field read or a call result
 /// has none across two reads. Anything else answers `false`, which is the
 /// safe direction — it declines the access and points the user at `?.` or
 /// an explicit narrowing, where the alternative is a load that faults.
 pub(crate) fn receiver_is_proven_non_null(receiver: &HirExpr, ctx: &LowerCtx) -> bool {
-    let key = match &receiver.kind {
-        HirExprKind::Local(id) => NullKey::Local(*id),
-        HirExprKind::Param(id) => NullKey::Param(*id),
-        _ => return false,
-    };
-    ctx.fn_ctx.null_scope.is_non_null(key)
-}
-
-/// Stable identity for a binding the narrowing can mention. Locals
-/// and params are the only shapes; field reads / call results
-/// have no stable identity across two reads, so we deliberately
-/// don't track them — narrowing on `obj.f != null` would need a
-/// purity proof on `f` to be sound.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum NullKey {
-    Local(LocalId),
-    Param(ParamId),
+    Binding::named_by(receiver).is_some_and(|binding| ctx.fn_ctx.null_scope.is_non_null(binding))
 }
 
 /// Per-binding "proven non-null" set over a [`ScopeStack`] — the generic
@@ -68,7 +50,7 @@ pub(crate) enum NullKey {
 /// non-null in the current expression position).
 #[derive(Debug, Default)]
 pub(crate) struct NullScope {
-    scope: ScopeStack<NullKey, ()>,
+    scope: ScopeStack<Binding, ()>,
 }
 
 impl NullScope {
@@ -87,7 +69,7 @@ impl NullScope {
     }
 
     /// Mark `key` as proven non-null in the top frame.
-    pub(crate) fn mark_non_null(&mut self, key: NullKey) {
+    pub(crate) fn mark_non_null(&mut self, key: Binding) {
         self.scope.insert(key, ());
     }
 
@@ -101,12 +83,12 @@ impl NullScope {
     /// established the proof, e.g. `if (x != null) { if (c) { x = null; }
     /// x.field }` — the proof lives in the `if`-body frame, the
     /// reassignment in the inner one.
-    pub(crate) fn clear_non_null(&mut self, key: NullKey) {
+    pub(crate) fn clear_non_null(&mut self, key: Binding) {
         self.scope.remove_all(&key);
     }
 
     /// `true` if any frame on the stack proves `key` non-null.
-    pub(crate) fn is_non_null(&self, key: NullKey) -> bool {
+    pub(crate) fn is_non_null(&self, key: Binding) -> bool {
         self.scope.contains(&key)
     }
 
@@ -120,37 +102,39 @@ impl NullScope {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::ids::{LocalId, ParamId};
+
     use super::*;
 
     #[test]
     fn root_scope_proves_nothing() {
         let s = NullScope::new();
-        assert!(!s.is_non_null(NullKey::Local(LocalId::new(0))));
+        assert!(!s.is_non_null(Binding::Local(LocalId::new(0))));
     }
 
     #[test]
     fn marked_in_top_frame_is_visible() {
         let mut s = NullScope::new();
-        s.mark_non_null(NullKey::Local(LocalId::new(7)));
-        assert!(s.is_non_null(NullKey::Local(LocalId::new(7))));
+        s.mark_non_null(Binding::Local(LocalId::new(7)));
+        assert!(s.is_non_null(Binding::Local(LocalId::new(7))));
     }
 
     #[test]
     fn pop_drops_inner_frame_marks() {
         let mut s = NullScope::new();
         s.push();
-        s.mark_non_null(NullKey::Local(LocalId::new(3)));
-        assert!(s.is_non_null(NullKey::Local(LocalId::new(3))));
+        s.mark_non_null(Binding::Local(LocalId::new(3)));
+        assert!(s.is_non_null(Binding::Local(LocalId::new(3))));
         s.pop();
-        assert!(!s.is_non_null(NullKey::Local(LocalId::new(3))));
+        assert!(!s.is_non_null(Binding::Local(LocalId::new(3))));
     }
 
     #[test]
     fn outer_frame_marks_visible_inside_pushed_frame() {
         let mut s = NullScope::new();
-        s.mark_non_null(NullKey::Param(ParamId::new(1)));
+        s.mark_non_null(Binding::Param(ParamId::new(1)));
         s.push();
-        assert!(s.is_non_null(NullKey::Param(ParamId::new(1))));
+        assert!(s.is_non_null(Binding::Param(ParamId::new(1))));
         s.pop();
     }
 
@@ -161,10 +145,10 @@ mod tests {
         // later `x.field` reads as a full `T?` again, not non-null.
         let mut s = NullScope::new();
         s.push();
-        s.mark_non_null(NullKey::Local(LocalId::new(5)));
-        assert!(s.is_non_null(NullKey::Local(LocalId::new(5))));
-        s.clear_non_null(NullKey::Local(LocalId::new(5)));
-        assert!(!s.is_non_null(NullKey::Local(LocalId::new(5))));
+        s.mark_non_null(Binding::Local(LocalId::new(5)));
+        assert!(s.is_non_null(Binding::Local(LocalId::new(5))));
+        s.clear_non_null(Binding::Local(LocalId::new(5)));
+        assert!(!s.is_non_null(Binding::Local(LocalId::new(5))));
     }
 
     #[test]
@@ -175,18 +159,18 @@ mod tests {
         // `x.field` is not treated as non-null.
         let mut s = NullScope::new();
         s.push();
-        s.mark_non_null(NullKey::Local(LocalId::new(5)));
+        s.mark_non_null(Binding::Local(LocalId::new(5)));
         s.push();
-        s.clear_non_null(NullKey::Local(LocalId::new(5)));
+        s.clear_non_null(Binding::Local(LocalId::new(5)));
         s.pop();
-        assert!(!s.is_non_null(NullKey::Local(LocalId::new(5))));
+        assert!(!s.is_non_null(Binding::Local(LocalId::new(5))));
     }
 
     #[test]
     fn clear_non_null_untracked_key_is_noop() {
         let mut s = NullScope::new();
-        s.clear_non_null(NullKey::Param(ParamId::new(9)));
-        assert!(!s.is_non_null(NullKey::Param(ParamId::new(9))));
+        s.clear_non_null(Binding::Param(ParamId::new(9)));
+        assert!(!s.is_non_null(Binding::Param(ParamId::new(9))));
     }
 
     #[test]

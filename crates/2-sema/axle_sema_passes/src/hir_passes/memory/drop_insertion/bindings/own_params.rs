@@ -167,7 +167,7 @@ pub(super) fn captured_by_body(
 ) -> HashSet<ParamId> {
     capture::captured_params_policy(
         &f.body,
-        f.receiver_param().map(|p| p.0),
+        f.receiver_param(),
         CapturePolicy {
             arg_is_read_through: &|arg| !facts.retains_arg(arg.target, arg.slot),
             decl_rebind_is_alias: true,
@@ -176,9 +176,6 @@ pub(super) fn captured_by_body(
             ..CapturePolicy::default()
         },
     )
-    .into_iter()
-    .map(ParamId::new)
-    .collect()
 }
 
 /// How the body names a parameter this scope releases.

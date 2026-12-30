@@ -192,8 +192,8 @@ mod tests {
     };
 
     use axle_hir::expr::{
-        HirAssignExpr, HirAwait, HirAwaitTimeout, HirCallTarget, HirCoroCreate, HirIncDecExpr,
-        HirJoinCreate, HirSpawn, HirWaitOver, RootBinding,
+        Binding, HirAssignExpr, HirAwait, HirAwaitTimeout, HirCallTarget, HirCoroCreate,
+        HirIncDecExpr, HirJoinCreate, HirSpawn, HirWaitOver,
     };
     use axle_hir::program::NodeIdAllocator;
     use axle_hir::stmt::{HirBlock, HirSuperCall};
@@ -319,7 +319,7 @@ mod tests {
         assert!(!kills_all(&local));
         assert!(local
             .binding_writes()
-            .contains(RootBinding::Local(LocalId::new(3))));
+            .contains(Binding::Local(LocalId::new(3))));
     }
 
     /// Taking an address hands out a write the walk cannot follow, so the operand
@@ -329,9 +329,7 @@ mod tests {
         let s = stmt_of(HirExprKind::AddrOf(Box::new(expr(HirExprKind::Local(
             LocalId::new(5),
         )))));
-        assert!(s
-            .binding_writes()
-            .contains(RootBinding::Local(LocalId::new(5))));
+        assert!(s.binding_writes().contains(Binding::Local(LocalId::new(5))));
         let read = stmt_of(HirExprKind::Local(LocalId::new(5)));
         assert!(read.binding_writes().is_empty());
     }
@@ -419,8 +417,8 @@ mod tests {
     /// The dominating fact `idx < recv.size()`, with both sides as locals.
     fn len_guard(idx: u32, recv: u32) -> LenGuard {
         LenGuard {
-            idx: RootBinding::Local(LocalId::new(idx)),
-            recv: RootBinding::Local(LocalId::new(recv)),
+            idx: Binding::Local(LocalId::new(idx)),
+            recv: Binding::Local(LocalId::new(recv)),
             class: TypeId::new(1),
             field: 1,
             len_bits: 64,
@@ -521,16 +519,14 @@ mod tests {
     }
 
     /// A store to a parameter rebinds that parameter, so it is reported as a write
-    /// to `RootBinding::Param`. Reddens when the `Param` lvalue arm is dropped.
+    /// to `Binding::Param`. Reddens when the `Param` lvalue arm is dropped.
     #[test]
     fn test_assigned_bindings_param_store_writes_the_param() {
         let s = stmt_of(assign(
             HirLValue::Param(ParamId::new(1)),
             expr(HirExprKind::IntLiteral(0)),
         ));
-        assert!(s
-            .binding_writes()
-            .contains(RootBinding::Param(ParamId::new(1))));
+        assert!(s.binding_writes().contains(Binding::Param(ParamId::new(1))));
     }
 
     /// A write nested in a call argument happens before the call, so it counts as
@@ -550,7 +546,7 @@ mod tests {
         }));
         assert!(stmt_of_expr(call)
             .binding_writes()
-            .contains(RootBinding::Local(LocalId::new(9))));
+            .contains(Binding::Local(LocalId::new(9))));
     }
 
     /// An element store writes no binding: the receiver and index are only read.
@@ -572,7 +568,7 @@ mod tests {
         ));
         assert!(header
             .binding_writes()
-            .contains(RootBinding::Local(LocalId::new(4))));
+            .contains(Binding::Local(LocalId::new(4))));
     }
 
     /// The header twin of the kill: a field store in an `if` condition drops every
@@ -616,7 +612,7 @@ mod tests {
                 1,
                 "only the guard on the rewritten index dies"
             );
-            assert!(matches!(guards[0].idx, RootBinding::Local(l) if l.0 == 3));
+            assert!(matches!(guards[0].idx, Binding::Local(l) if l.0 == 3));
         });
     }
 

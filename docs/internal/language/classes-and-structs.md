@@ -343,5 +343,5 @@ independence, nested field writes, whole-field replacement) plus
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `is` narrowing on a field read (`obj.f is T`) | not tracked: only `Local` and `Param` bindings are narrowed | a `TypeKey` for the field place, in `crates/2-sema/axle_sema_lowering/src/hir_builder/narrowing/type_scope.rs`, after a purity proof on the read |
+| `is` narrowing on a field read (`obj.f is T`) | not tracked: only `Local` and `Param` bindings are narrowed | a key for the field place, beside `Binding`, in `crates/2-sema/axle_sema_lowering/src/hir_builder/narrowing/type_scope.rs`, after a purity proof on the read |
 | `copy` of a struct holding an object whose class declares no `clone()`, a function value, a `Weak<T>` or a nullable struct | refused with E0796; `own a` is accepted for it (see [`aggregates.md`](../memory/ownership/aggregates.md)) | a duplicate per field shape in `hir_builder::expr::mem::value_gestures` |

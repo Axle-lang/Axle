@@ -38,7 +38,7 @@ impl Disqualifier<'_> {
     /// obj.field` is refused.
     fn stores_fresh_object(&self, value: &HirExpr) -> bool {
         match value.slot_fill() {
-            SlotFill::LocalRead(local) => self.clean_temps.contains(&local.0),
+            SlotFill::LocalRead(local) => self.clean_temps.contains(&local),
             SlotFill::Call(call) => self.callees.hands_over(&call.target),
             SlotFill::NewObject
             | SlotFill::Null

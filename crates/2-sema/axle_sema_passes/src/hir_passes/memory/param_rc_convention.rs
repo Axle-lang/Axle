@@ -71,7 +71,7 @@ pub fn run(program: &mut HirProgram) {
         // stdlib body already carries its refcount statements. None is
         // analysable here — leave every parameter on the `Consumes` floor.
         let analysable = !(f.is_native || f.is_machine() || f.carried_body);
-        let self_id = f.receiver_param().map(|id| id.0);
+        let self_id = f.receiver_param();
         let captured = if analysable {
             captured_params(&f.body, self_id)
         } else {
@@ -98,10 +98,10 @@ pub fn run(program: &mut HirProgram) {
                 Some(Refusal::BodyOpaque)
             } else if p.ownership == OwnershipKind::Owned {
                 Some(Refusal::OwnsArgument)
-            } else if captured.contains(&p.id.0) {
+            } else if captured.contains(&p.id) {
                 Some(Refusal::Retains(
                     channels
-                        .get(&p.id.0)
+                        .get(&p.id)
                         .copied()
                         .unwrap_or(CaptureChannel::Other),
                 ))

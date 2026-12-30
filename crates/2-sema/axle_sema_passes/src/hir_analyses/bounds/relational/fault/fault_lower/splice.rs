@@ -3,7 +3,7 @@
 //! actual to the binding it names. Kept apart from the guard-threading walk in
 //! `lower` — these carry no state and are shared with the invalidation module.
 
-use axle_hir::expr::{HirExpr, HirExprKind, RootBinding};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
 /// Substitute `self ↦ recv`, `Param(p) ↦ args[p]` throughout `e`. `args` is the
@@ -51,9 +51,9 @@ impl HirVisitMut for Actuals<'_> {
 /// A method's own `self` reads as a `SelfExpr`, so a same-class `self.get(i)`
 /// under `i < self.size()` matches neither the direct nor the interprocedural
 /// guard and stays the checked call: a missed elision, never a wrong one.
-pub(super) fn idx_binding(e: &HirExpr) -> Option<RootBinding> {
+pub(super) fn idx_binding(e: &HirExpr) -> Option<Binding> {
     match &e.kind {
-        HirExprKind::Cast(cast) => RootBinding::named_by(&cast.expr),
-        _ => RootBinding::named_by(e),
+        HirExprKind::Cast(cast) => Binding::named_by(&cast.expr),
+        _ => Binding::named_by(e),
     }
 }

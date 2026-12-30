@@ -37,7 +37,7 @@ use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{
-    ArgHandover, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn, RootBinding,
+    ArgHandover, Binding, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn,
 };
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
@@ -130,7 +130,7 @@ impl LaunchOrigins for LentLaunches<'_> {
             {
                 continue;
             }
-            if let Some(RootBinding::Local(id)) = arg.peel_transparent().root_binding() {
+            if let Some(Binding::Local(id)) = arg.peel_transparent().root_binding() {
                 out.insert(id);
             }
         }
@@ -150,7 +150,7 @@ impl LaunchOrigins for LentLaunches<'_> {
             {
                 continue;
             }
-            if let Some(RootBinding::Local(id)) = arg.peel_transparent().root_binding() {
+            if let Some(Binding::Local(id)) = arg.peel_transparent().root_binding() {
                 out.insert(id);
             }
         }

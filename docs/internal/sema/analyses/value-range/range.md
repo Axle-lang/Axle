@@ -118,7 +118,7 @@ Alongside the constant-interval proof for static arrays, that pass carries a **s
 bound** (`BoundsScope::len_bound`): an index local recorded strictly below `length(place)`,
 propagated from `for (i of 0..arr.length)` or an `if/while (i < arr.length)` guard. A
 **dynamic** `arr[i]` elides when the scope proves both `0 <= i` (a numeric lower bound) and
-`i < length(arr)` against the **same** array place (`PlaceKey`).
+`i < length(arr)` against the **same** array name (`Binding`).
 
 | Proof | Reaches a dynamic `T[]` through |
 |---|---|

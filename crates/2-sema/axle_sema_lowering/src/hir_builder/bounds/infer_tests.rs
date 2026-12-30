@@ -5,10 +5,9 @@ use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 
-use axle_hir::expr::HirArithBinary;
+use axle_hir::expr::{Binding, HirArithBinary};
 
 use super::*;
-use crate::hir_builder::bounds::PlaceKey;
 
 fn lit(v: i128) -> HirExpr {
     HirExpr::new(
@@ -28,7 +27,7 @@ fn literal_yields_exact() {
 #[test]
 fn local_uses_scope_lookup() {
     let mut s = BoundsScope::new();
-    s.bind_place(PlaceKey::Local(3), IntRange::from_range(0, 10));
+    s.bind_place(Binding::Local(LocalId::new(3)), IntRange::from_range(0, 10));
     let local = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -108,7 +107,10 @@ fn shift_by_an_empty_count_range_is_unknown() {
     use axle_hir::expr::HirBitBinary;
 
     let mut s = BoundsScope::new();
-    s.bind_place(PlaceKey::Local(7), IntRange::from_range(64, 64));
+    s.bind_place(
+        Binding::Local(LocalId::new(7)),
+        IntRange::from_range(64, 64),
+    );
     let count = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -221,7 +223,7 @@ fn bit(op: axle_hir_core::ops::BitOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
 /// that reads it — the shape the bit tests need to hand a *range* rather
 /// than a literal to an operand.
 fn ranged_local(s: &mut BoundsScope, id: u32, range: IntRange) -> HirExpr {
-    s.bind_place(PlaceKey::Local(id), range);
+    s.bind_place(Binding::Local(LocalId::new(id)), range);
     HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -289,7 +291,7 @@ fn test_apply_arith_div_propagates_bounds_on_nonneg_operands() {
 #[test]
 fn test_div_by_a_range_touching_zero_peels_the_trap() {
     let mut s = BoundsScope::new();
-    s.bind_place(PlaceKey::Local(1), IntRange::from_range(0, 3));
+    s.bind_place(Binding::Local(LocalId::new(1)), IntRange::from_range(0, 3));
     let divisor = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -379,5 +381,5 @@ fn unknown_lhs_taints_result() {
     );
     assert_eq!(infer_range(&add, &s), IntRange::unknown());
     // Sanity: silence unused-mut.
-    s.bind_place(PlaceKey::Local(0), IntRange::exact(0));
+    s.bind_place(Binding::Local(LocalId::new(0)), IntRange::exact(0));
 }

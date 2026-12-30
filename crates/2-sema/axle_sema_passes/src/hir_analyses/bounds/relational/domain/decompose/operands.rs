@@ -9,7 +9,7 @@
 use axle_hir_core::ids::ParamId;
 use axle_hir_core::ops::{ArithOp, BitOp, CmpOp};
 
-use axle_hir::expr::{HirExpr, HirExprKind, RootBinding};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 
 use axle_sema_kernel::relational::Extremum;
 
@@ -212,7 +212,7 @@ fn scaled_term(e: &HirExpr, recv: Option<ParamId>) -> Option<(Term, i128)> {
 /// offset. Not a literal (which is `(Zero, k)` via [`operand_affine`]).
 fn bare_term(e: &HirExpr, recv: Option<ParamId>) -> Option<Term> {
     let peeled = e.peel_widening_int_casts();
-    if let Some(binding) = RootBinding::named_by(peeled) {
+    if let Some(binding) = Binding::named_by(peeled) {
         return Some(Term::from(binding));
     }
     match &peeled.kind {

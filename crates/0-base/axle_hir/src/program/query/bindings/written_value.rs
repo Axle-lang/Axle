@@ -8,7 +8,7 @@
 
 use axle_hir_core::ids::LocalId;
 
-use crate::expr::{HirExpr, PlaceStep, RootBinding};
+use crate::expr::{Binding, HirExpr, PlaceStep};
 use crate::program::HirProgram;
 
 impl HirProgram {
@@ -27,7 +27,7 @@ impl HirProgram {
                 return None;
             }
             at = match at.place_step() {
-                None => return RootBinding::named_by(at)?.local(),
+                None => return Binding::named_by(at)?.local(),
                 Some(PlaceStep::Field(field)) => field.receiver.as_ref(),
                 Some(PlaceStep::Index(access)) => access.receiver.as_ref(),
                 Some(PlaceStep::TupleElement(base)) => base,

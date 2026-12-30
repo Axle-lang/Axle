@@ -124,7 +124,7 @@ struct Disqualifier<'a> {
     /// that owes no release of its own — `clean_move_in_locals`, the same
     /// verdict `field_plan` uses to decide whether a store into an owned
     /// field takes over a unique owner.
-    clean_temps: &'a HashSet<u32>,
+    clean_temps: &'a HashSet<LocalId>,
     returns: Returns,
     own_args: OwnArgs<'a>,
     /// The second names of candidates (`let b = a`), judged with their source.

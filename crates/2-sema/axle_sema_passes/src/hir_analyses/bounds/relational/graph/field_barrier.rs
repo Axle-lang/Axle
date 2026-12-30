@@ -18,7 +18,7 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::{FunctionId, ParamId};
 
-use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, RootBinding};
+use axle_hir::expr::{Binding, HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::query::Probe;
 use axle_hir::stmt::HirBlock;
 
@@ -209,7 +209,7 @@ impl FieldBarriers<'_> {
         }
         call.args.iter().any(|arg| {
             is_self_or_alias(arg, self.self_aliases, self.recv)
-                || (RootBinding::named_by(arg).is_some() && arg.ty.is_escapable_ref())
+                || (Binding::named_by(arg).is_some() && arg.ty.is_escapable_ref())
         })
     }
 

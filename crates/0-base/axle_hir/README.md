@@ -77,7 +77,8 @@ visitor of its own:
 | whether any node of a subtree answers a question the caller states, stopping at the first yes and skipping a subtree that cannot hold it | `any_expr`, `any_stmt` and `any_node` on `HirBlock`, `HirStmt` and `HirExpr`, each taking a closure that answers `Probe::{Found, Skip, Descend}` (`query/flow/search.rs`); the fixed questions are `HirExpr::contains_call`, `HirExpr::contains_read_of`, `HirExpr::contains_self_read`, `block_contains_arena_alloc` |
 | which field slots a block stores into or addresses | `HirBlock::field_slot_writes` |
 | what a block can do to a value read from memory | `HirBlock::memory_effects`, with `HirExpr::reads_an_element` |
-| the bare local or parameter an expression names | `RootBinding::named_by` |
+| the local or parameter an expression names | `Binding::named_by` |
+| the local or parameter a store replaces, a closure captures | `Binding::stored_by`, `Binding::captured_from` |
 | whether an expression, or a literal, is the all-zero bit pattern | `HirExpr::is_all_zero_bits`, `LiteralRef::is_all_zero_bits` |
 | the user type an expression names (struct literal, allocation, scoped path, cast or type-check target, constructor call) | `HirExpr::named_type_id` (`query/places/named_type.rs`), over `HirType::peel_class_id_through_future` (`axle_hir_core`, `ty/wrappers/peel.rs`) |
 | a function's declaration-plus-body byte range, and the user function around an offset | `HirFunction::extent`, `HirProgram::user_function_at` (`query/lookup/function_extent.rs`); a method's class-wide span is replaced by its body block, so two methods of one class do not tie |

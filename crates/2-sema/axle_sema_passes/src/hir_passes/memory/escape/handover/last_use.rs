@@ -46,11 +46,11 @@ use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HandedRelease;
 
-use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind, HirSpawn};
+use axle_hir::expr::{ArgHandover, Binding, HirExpr, HirExprKind, HirSpawn};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 use super::appearances::{last_use_at, sole_appearance_at};
-use super::binding::{Binding, BlockScope};
+use super::block_scope::BlockScope;
 use super::fate::FateTables;
 
 /// What one function contributes to the question.
@@ -160,7 +160,7 @@ pub(super) fn handed_at(
         .launch_args()
         .iter()
         .enumerate()
-        .filter_map(|(index, arg)| Some((index, Binding::read_by(arg)?)))
+        .filter_map(|(index, arg)| Some((index, Binding::named_by(arg)?)))
         .filter(|&(index, binding)| {
             handable(cx, spawn, index, binding)
                 && last_use_at(block, k, binding, scope, cx.tables.ownership)

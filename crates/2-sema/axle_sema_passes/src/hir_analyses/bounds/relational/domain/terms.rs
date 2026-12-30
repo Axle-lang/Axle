@@ -15,7 +15,7 @@ use axle_common::limits;
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::verdict::FieldSlot;
 
-use axle_hir::expr::{HirExpr, RootBinding};
+use axle_hir::expr::{Binding, HirExpr};
 use axle_hir::query::BindingWrites;
 use axle_hir::stmt::HirBlock;
 
@@ -68,20 +68,20 @@ pub(crate) enum Term {
     ContainerSize(Place),
 }
 
-impl From<RootBinding> for Term {
-    fn from(binding: RootBinding) -> Term {
+impl From<Binding> for Term {
+    fn from(binding: Binding) -> Term {
         match binding {
-            RootBinding::Local(id) => Term::Local(id.0),
-            RootBinding::Param(id) => Term::Param(id.0),
+            Binding::Local(id) => Term::Local(id.0),
+            Binding::Param(id) => Term::Param(id.0),
         }
     }
 }
 
-impl From<RootBinding> for Place {
-    fn from(binding: RootBinding) -> Place {
+impl From<Binding> for Place {
+    fn from(binding: Binding) -> Place {
         match binding {
-            RootBinding::Local(id) => Place::Local(id.0),
-            RootBinding::Param(id) => Place::Param(id.0),
+            Binding::Local(id) => Place::Local(id.0),
+            Binding::Param(id) => Place::Param(id.0),
         }
     }
 }
@@ -91,7 +91,7 @@ impl Place {
     /// nothing else: a field, an array length or any compound operand is not a
     /// place an array length or a container size belongs to.
     pub(crate) fn named_by(expr: &HirExpr) -> Option<Place> {
-        RootBinding::named_by(expr).map(Place::from)
+        Binding::named_by(expr).map(Place::from)
     }
 }
 
@@ -100,7 +100,7 @@ impl Term {
     /// the one mapping the container guards' `q > self.field` recognisers read
     /// their `q` through.
     pub(crate) fn named_by(expr: &HirExpr) -> Option<Term> {
-        RootBinding::named_by(expr).map(Term::from)
+        Binding::named_by(expr).map(Term::from)
     }
 
     /// The bare-binding terms (`Local` / `Param`) that appear as a mutation target

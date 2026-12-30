@@ -14,12 +14,9 @@
 
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind, HirLValue};
 
-use crate::hir_builder::bounds::PlaceKey;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::null_scope::NullKey;
-use crate::hir_builder::type_scope::TypeKey;
 
 /// Single invalidation choke-point every reassigning lowering routes
 /// through, so the narrowing-reset policy is value-semantic rather than
@@ -52,12 +49,10 @@ pub(super) fn invalidate_narrowing(ctx: &mut LowerCtx, lv: &HirLValue, value: Op
 /// proves `n > 0` at the top of each iteration and nothing after the
 /// `n = n / 10` inside it.
 fn invalidate_bounds_narrowing(ctx: &mut LowerCtx, lv: &HirLValue, _value: Option<&HirExpr>) {
-    let key = match lv {
-        HirLValue::Local(id) => PlaceKey::Local(id.0),
-        HirLValue::Param(id) => PlaceKey::Param(id.0),
-        _ => return,
+    let Some(binding) = Binding::stored_by(lv) else {
+        return;
     };
-    ctx.fn_ctx.bounds_scope.invalidate_place(key);
+    ctx.fn_ctx.bounds_scope.invalidate_place(binding);
 }
 
 /// Reassigning a `Local` / `Param` to a possibly-null value invalidates
@@ -67,15 +62,13 @@ fn invalidate_bounds_narrowing(ctx: &mut LowerCtx, lv: &HirLValue, _value: Optio
 /// existing narrowing intact — the binding stays non-null — so valid
 /// `if (x != null) { x = otherNonNull; x.field }` is not rejected.
 pub(super) fn invalidate_null_narrowing(ctx: &mut LowerCtx, lv: &HirLValue, value: &HirExpr) {
-    let key = match lv {
-        HirLValue::Local(id) => NullKey::Local(*id),
-        HirLValue::Param(id) => NullKey::Param(*id),
-        _ => return,
+    let Some(binding) = Binding::stored_by(lv) else {
+        return;
     };
     let may_be_null =
         matches!(value.ty, HirType::Nullable(_)) || matches!(value.kind, HirExprKind::NullLiteral);
     if may_be_null {
-        ctx.fn_ctx.null_scope.clear_non_null(key);
+        ctx.fn_ctx.null_scope.clear_non_null(binding);
     }
 }
 
@@ -86,10 +79,8 @@ pub(super) fn invalidate_null_narrowing(ctx: &mut LowerCtx, lv: &HirLValue, valu
 /// RHS), **any** reassignment drops the type proof — the new value's
 /// runtime class is not tracked.
 pub(super) fn invalidate_type_narrowing(ctx: &mut LowerCtx, lv: &HirLValue) {
-    let key = match lv {
-        HirLValue::Local(id) => TypeKey::Local(*id),
-        HirLValue::Param(id) => TypeKey::Param(*id),
-        _ => return,
+    let Some(binding) = Binding::stored_by(lv) else {
+        return;
     };
-    ctx.fn_ctx.type_scope.clear(key);
+    ctx.fn_ctx.type_scope.clear(binding);
 }

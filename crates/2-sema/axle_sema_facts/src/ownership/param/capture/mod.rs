@@ -61,13 +61,14 @@
 //! stays an escape under every policy.
 //!
 //! Entry: a lowered function body plus its receiver id (`self`, when the
-//! function is a method / constructor). Exit: the set of `ParamId.0` whose
+//! function is a method / constructor). Exit: the parameters whose
 //! pointer escapes the frame.
 
 mod walk;
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::ParamId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::KeptAt;
 
@@ -233,9 +234,9 @@ impl Default for CapturePolicy<'_> {
 /// parameter is this place ultimately addressing" is the same question, and a
 /// second copy is a drift channel: a projection form peeled by one and not the
 /// other silently splits the verdicts.
-pub fn place_root(e: &HirExpr, self_id: Option<u32>) -> Option<u32> {
+pub fn place_root(e: &HirExpr, self_id: Option<ParamId>) -> Option<ParamId> {
     match &e.kind {
-        HirExprKind::Param(id) => Some(id.0),
+        HirExprKind::Param(id) => Some(*id),
         HirExprKind::SelfExpr => self_id,
         HirExprKind::Field(f) | HirExprKind::SafeField(f) => place_root(&f.receiver, self_id),
         HirExprKind::Index(i) => place_root(&i.receiver, self_id),
@@ -315,12 +316,12 @@ impl CaptureChannel {
     }
 }
 
-/// Collect the ids (`ParamId.0`) of every parameter whose pointer *escapes*
+/// Collect every parameter whose pointer *escapes*
 /// `body` — reaches any position that is not a pure load-through / comparison.
 ///
 /// `self_id` is the receiver parameter id when the enclosing function is a
 /// method / constructor, so a bare `SelfExpr` roots like a `Param`.
-pub fn captured_params(body: &HirBlock, self_id: Option<u32>) -> HashSet<u32> {
+pub fn captured_params(body: &HirBlock, self_id: Option<ParamId>) -> HashSet<ParamId> {
     captured_params_policy(body, self_id, CapturePolicy::default())
 }
 
@@ -333,9 +334,9 @@ pub fn captured_params(body: &HirBlock, self_id: Option<u32>) -> HashSet<u32> {
 /// call argument narrows exactly that argument and nothing else.
 pub fn captured_params_with(
     body: &HirBlock,
-    self_id: Option<u32>,
+    self_id: Option<ParamId>,
     arg_is_read_through: ArgIsReadThrough<'_>,
-) -> HashSet<u32> {
+) -> HashSet<ParamId> {
     captured_params_policy(
         body,
         self_id,
@@ -350,16 +351,19 @@ pub fn captured_params_with(
 /// other two are spellings of, so every relaxation is visible in one place.
 pub fn captured_params_policy(
     body: &HirBlock,
-    self_id: Option<u32>,
+    self_id: Option<ParamId>,
     policy: CapturePolicy<'_>,
-) -> HashSet<u32> {
+) -> HashSet<ParamId> {
     walk_body(body, self_id, policy).captured
 }
 
 /// For every parameter [`captured_params`] reports, the channel it first left
 /// through. The same walk as [`captured_params`], so the keys are exactly that
 /// set.
-pub fn capture_channels(body: &HirBlock, self_id: Option<u32>) -> HashMap<u32, CaptureChannel> {
+pub fn capture_channels(
+    body: &HirBlock,
+    self_id: Option<ParamId>,
+) -> HashMap<ParamId, CaptureChannel> {
     walk_body(body, self_id, CapturePolicy::default()).channels
 }
 
@@ -367,9 +371,9 @@ pub fn capture_channels(body: &HirBlock, self_id: Option<u32>) -> HashMap<u32, C
 /// parameter [`captured_params_policy`] reports first left through.
 pub fn capture_channels_policy(
     body: &HirBlock,
-    self_id: Option<u32>,
+    self_id: Option<ParamId>,
     policy: CapturePolicy<'_>,
-) -> HashMap<u32, CaptureChannel> {
+) -> HashMap<ParamId, CaptureChannel> {
     walk_body(body, self_id, policy).channels
 }
 
@@ -377,7 +381,7 @@ pub fn capture_channels_policy(
 /// it is, which only the recorded channel reads.
 fn walk_body<'a>(
     body: &HirBlock,
-    self_id: Option<u32>,
+    self_id: Option<ParamId>,
     policy: CapturePolicy<'a>,
 ) -> ParamCaptureWalk<'a> {
     let mut walk = ParamCaptureWalk {
@@ -401,7 +405,7 @@ fn walk_body<'a>(
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
     use axle_hir_core::ops::CastKind;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
@@ -457,13 +461,13 @@ mod tests {
         HirStmt::new(HirStmtKind::Return(Some(e)), sp())
     }
 
-    fn captured(stmts: Vec<HirStmt>, self_id: Option<u32>) -> HashSet<u32> {
+    fn captured(stmts: Vec<HirStmt>, self_id: Option<ParamId>) -> HashSet<ParamId> {
         captured_params(&HirBlock::new(stmts, sp()), self_id)
     }
 
     /// [`captured`] under the `drop_insertion` policy: a declaration whose
     /// initialiser is the bare parameter is an alias, not an escape.
-    fn rebind_alias(stmts: Vec<HirStmt>, self_id: Option<u32>) -> HashSet<u32> {
+    fn rebind_alias(stmts: Vec<HirStmt>, self_id: Option<ParamId>) -> HashSet<ParamId> {
         captured_params_policy(
             &HirBlock::new(stmts, sp()),
             self_id,
@@ -505,7 +509,7 @@ mod tests {
     /// Returning a bare parameter hands its pointer to the caller → captured.
     #[test]
     fn test_captured_params_return_marks_captured() {
-        assert!(captured(vec![ret(param(0))], None).contains(&0));
+        assert!(captured(vec![ret(param(0))], None).contains(&ParamId::new(0)));
     }
 
     /// Storing a parameter into a field co-owns its pointer → captured; the
@@ -518,15 +522,21 @@ mod tests {
             value: Box::new(param(0)),
         }));
         let cap = captured(vec![expr_stmt(store)], None);
-        assert!(cap.contains(&0), "the stored parameter is captured");
-        assert!(!cap.contains(&1), "the write base is not captured");
+        assert!(
+            cap.contains(&ParamId::new(0)),
+            "the stored parameter is captured"
+        );
+        assert!(
+            !cap.contains(&ParamId::new(1)),
+            "the write base is not captured"
+        );
     }
 
     /// A read of a parameter's pointee (`p.f`) is a load-through, never a
     /// capture.
     #[test]
     fn test_captured_params_field_read_is_clean() {
-        assert!(!captured(vec![expr_stmt(field(param(0)))], None).contains(&0));
+        assert!(!captured(vec![expr_stmt(field(param(0)))], None).contains(&ParamId::new(0)));
     }
 
     /// A call argument may be retained by the callee → captured.
@@ -538,7 +548,7 @@ mod tests {
             callee_span: sp(),
             effect: Default::default(),
         }));
-        assert!(captured(vec![expr_stmt(call)], None).contains(&0));
+        assert!(captured(vec![expr_stmt(call)], None).contains(&ParamId::new(0)));
     }
 
     /// A bare `SelfExpr` roots to the receiver id and is captured when it
@@ -546,7 +556,7 @@ mod tests {
     #[test]
     fn test_captured_params_self_return_marks_receiver() {
         let self_ret = ret(ex(HirExprKind::SelfExpr));
-        assert!(captured(vec![self_ret], Some(7)).contains(&7));
+        assert!(captured(vec![self_ret], Some(ParamId::new(7))).contains(&ParamId::new(7)));
     }
 
     fn index(recv: HirExpr, idx: HirExpr) -> HirExpr {
@@ -581,7 +591,7 @@ mod tests {
     fn test_captured_params_interior_address_argument_marks_captured() {
         let arg = addr_of(index(param(0), param(1)));
         assert!(
-            captured(vec![expr_stmt(call_with(vec![arg]))], None).contains(&0),
+            captured(vec![expr_stmt(call_with(vec![arg]))], None).contains(&ParamId::new(0)),
             "the parameter whose interior address escapes is captured"
         );
     }
@@ -590,7 +600,7 @@ mod tests {
     #[test]
     fn test_captured_params_interior_address_of_field_marks_captured() {
         let arg = addr_of(field(param(0)));
-        assert!(captured(vec![expr_stmt(call_with(vec![arg]))], None).contains(&0));
+        assert!(captured(vec![expr_stmt(call_with(vec![arg]))], None).contains(&ParamId::new(0)));
     }
 
     /// The address-of arm still descends: a parameter used as the *index* of
@@ -600,15 +610,15 @@ mod tests {
         // `f(&p0[p1], p1)` — p1 reaches a call-argument position on its own.
         let arg = addr_of(index(param(0), param(1)));
         let cap = captured(vec![expr_stmt(call_with(vec![arg, param(1)]))], None);
-        assert!(cap.contains(&0));
-        assert!(cap.contains(&1));
+        assert!(cap.contains(&ParamId::new(0)));
+        assert!(cap.contains(&ParamId::new(1)));
     }
 
     /// Under the default policy `let b = p` is a capture: a second holder is
     /// exactly what `nocapture` and the refcount convention must assume.
     #[test]
     fn test_captured_params_decl_rebind_captures_by_default() {
-        assert!(captured(vec![decl(0, param(0))], None).contains(&0));
+        assert!(captured(vec![decl(0, param(0))], None).contains(&ParamId::new(0)));
     }
 
     /// Under `decl_rebind_is_alias` it is not — the consumer's ledger collapses
@@ -616,7 +626,7 @@ mod tests {
     /// releaser.
     #[test]
     fn test_captured_params_decl_rebind_is_an_alias_under_the_policy() {
-        assert!(!rebind_alias(vec![decl(0, param(0))], None).contains(&0));
+        assert!(!rebind_alias(vec![decl(0, param(0))], None).contains(&ParamId::new(0)));
     }
 
     /// The relaxation peels the identity-preserving casts, exactly as
@@ -624,13 +634,16 @@ mod tests {
     /// re-bind spelled differently.
     #[test]
     fn test_captured_params_decl_rebind_peels_a_cast() {
-        assert!(!rebind_alias(vec![decl(0, cast(param(0)))], None).contains(&0));
+        assert!(!rebind_alias(vec![decl(0, cast(param(0)))], None).contains(&ParamId::new(0)));
     }
 
     /// `self` is a parameter, so `let b = self` is the same re-bind.
     #[test]
     fn test_captured_params_decl_rebind_covers_the_receiver() {
-        assert!(!rebind_alias(vec![decl(0, self_expr())], Some(4)).contains(&4));
+        assert!(
+            !rebind_alias(vec![decl(0, self_expr())], Some(ParamId::new(4)))
+                .contains(&ParamId::new(4))
+        );
     }
 
     /// The relaxation is the *bare* parameter only. `let b = p.f` reads through
@@ -640,7 +653,7 @@ mod tests {
     fn test_captured_params_decl_of_a_call_over_a_param_still_captures() {
         let cap = rebind_alias(vec![decl(0, call_with(vec![param(0)]))], None);
         assert!(
-            cap.contains(&0),
+            cap.contains(&ParamId::new(0)),
             "an initialiser that hands the parameter to a callee is not a re-bind"
         );
     }
@@ -651,7 +664,7 @@ mod tests {
     fn test_captured_params_rebind_then_giveaway_is_still_captured() {
         let body = vec![decl(0, param(0)), expr_stmt(call_with(vec![param(0)]))];
         assert!(
-            rebind_alias(body, None).contains(&0),
+            rebind_alias(body, None).contains(&ParamId::new(0)),
             "the re-bind is absorbed, the call after it is not"
         );
     }
@@ -661,14 +674,19 @@ mod tests {
     #[test]
     fn test_captured_params_rebind_policy_leaves_an_unrelated_leak_alone() {
         let cap = rebind_alias(vec![decl(0, addr_of(param(1)))], None);
-        assert!(cap.contains(&1), "`var b = &p1` still takes p1's address");
+        assert!(
+            cap.contains(&ParamId::new(1)),
+            "`var b = &p1` still takes p1's address"
+        );
     }
 
     /// A plain read of the element (`p[i]`, no address taken) stays clean —
     /// the fix must not turn every indexed read into a capture.
     #[test]
     fn test_captured_params_element_read_without_address_is_clean() {
-        assert!(!captured(vec![expr_stmt(index(param(0), param(1)))], None).contains(&0));
+        assert!(
+            !captured(vec![expr_stmt(index(param(0), param(1)))], None).contains(&ParamId::new(0))
+        );
     }
 
     /// `super(args)` captures the receiver even though no `SelfExpr` appears
@@ -684,7 +702,7 @@ mod tests {
             sp(),
         );
         assert!(
-            captured(vec![stmt], Some(7)).contains(&7),
+            captured(vec![stmt], Some(ParamId::new(7))).contains(&ParamId::new(7)),
             "the base constructor writes through the receiver it was never handed in the HIR"
         );
     }
@@ -705,8 +723,11 @@ mod tests {
             super_call_is_read_through: &|call| call.base_ctor.is_some(),
             ..CapturePolicy::default()
         };
-        assert!(!captured_params_policy(&body, Some(7), proving).contains(&7));
-        assert!(captured_params(&body, Some(7)).contains(&7));
+        assert!(
+            !captured_params_policy(&body, Some(ParamId::new(7)), proving)
+                .contains(&ParamId::new(7))
+        );
+        assert!(captured_params(&body, Some(ParamId::new(7))).contains(&ParamId::new(7)));
     }
 
     /// And it captures the receiver only — an unrelated parameter that never
@@ -720,8 +741,11 @@ mod tests {
             }),
             sp(),
         );
-        let cap = captured(vec![stmt], Some(7));
-        assert!(!cap.contains(&0), "no argument named parameter 0");
+        let cap = captured(vec![stmt], Some(ParamId::new(7)));
+        assert!(
+            !cap.contains(&ParamId::new(0)),
+            "no argument named parameter 0"
+        );
     }
 
     /// The arguments are still walked: a parameter passed to `super(...)`
@@ -735,7 +759,7 @@ mod tests {
             }),
             sp(),
         );
-        assert!(captured(vec![stmt], Some(7)).contains(&3));
+        assert!(captured(vec![stmt], Some(ParamId::new(7))).contains(&ParamId::new(3)));
     }
 
     /// A launch's arguments are kept for the task's whole run: a policy that
@@ -749,7 +773,7 @@ mod tests {
         let body = HirBlock::new(vec![expr_stmt(launch)], sp());
         let cap = captured_params_with(&body, None, &|_| true);
         assert!(
-            cap.contains(&0),
+            cap.contains(&ParamId::new(0)),
             "the task reads the parameter after return"
         );
     }
@@ -760,12 +784,12 @@ mod tests {
     fn test_captured_params_read_through_policy_still_clears_a_plain_call() {
         let body = HirBlock::new(vec![expr_stmt(call_with(vec![param(0)]))], sp());
         let cap = captured_params_with(&body, None, &|_| true);
-        assert!(!cap.contains(&0));
+        assert!(!cap.contains(&ParamId::new(0)));
     }
 
     /// [`captured`] under a policy that reads every call through, with
     /// `lent_place_address` as given.
-    fn lent(stmts: Vec<HirStmt>, lent_place_address: LentPlaceAddress) -> HashSet<u32> {
+    fn lent(stmts: Vec<HirStmt>, lent_place_address: LentPlaceAddress) -> HashSet<ParamId> {
         captured_params_policy(
             &HirBlock::new(stmts, sp()),
             None,
@@ -786,7 +810,7 @@ mod tests {
             vec![expr_stmt(call_with(vec![arg]))],
             LentPlaceAddress::IsRead,
         );
-        assert!(!captured.contains(&0));
+        assert!(!captured.contains(&ParamId::new(0)));
     }
 
     /// Without the policy the same address is taken, which is what `nocapture`
@@ -798,7 +822,7 @@ mod tests {
             vec![expr_stmt(call_with(vec![arg]))],
             LentPlaceAddress::CountsAsTaken,
         );
-        assert!(captured.contains(&0));
+        assert!(captured.contains(&ParamId::new(0)));
     }
 
     /// `&p` is the address of the parameter's own slot, not of a place inside
@@ -810,12 +834,12 @@ mod tests {
             vec![expr_stmt(call_with(vec![arg]))],
             LentPlaceAddress::IsRead
         )
-        .contains(&0));
+        .contains(&ParamId::new(0)));
     }
 
     /// [`captured`] under `InteriorAddress::FollowedByTheLedger`, every other
     /// position strict.
-    fn followed(stmts: Vec<HirStmt>, result: Option<HirExpr>) -> HashSet<u32> {
+    fn followed(stmts: Vec<HirStmt>, result: Option<HirExpr>) -> HashSet<ParamId> {
         let mut block = HirBlock::new(stmts, sp());
         block.result = result.map(Box::new);
         captured_params_policy(
@@ -844,7 +868,7 @@ mod tests {
     #[test]
     fn test_captured_params_slot_address_is_taken_when_the_ledger_follows_interiors() {
         let captured = followed(vec![decl(0, cast(addr_of(param(0))))], None);
-        assert!(captured.contains(&0));
+        assert!(captured.contains(&ParamId::new(0)));
     }
 
     /// The place is still walked: a parameter the index hands to a call leaks
@@ -853,10 +877,10 @@ mod tests {
     fn test_captured_params_interior_address_followed_still_walks_its_operands() {
         let arg = addr_of(index(param(0), param(1)));
         let captured = followed(vec![expr_stmt(call_with(vec![arg, param(1)]))], None);
-        assert_eq!(captured, HashSet::from([1]));
+        assert_eq!(captured, HashSet::from([ParamId::new(1)]));
     }
 
-    fn channels(stmts: Vec<HirStmt>, result: Option<HirExpr>) -> HashMap<u32, CaptureChannel> {
+    fn channels(stmts: Vec<HirStmt>, result: Option<HirExpr>) -> HashMap<ParamId, CaptureChannel> {
         let mut block = HirBlock::new(stmts, sp());
         block.result = result.map(Box::new);
         capture_channels(&block, None)
@@ -865,7 +889,7 @@ mod tests {
     #[test]
     fn test_capture_channels_return_names_the_return() {
         assert_eq!(
-            channels(vec![ret(param(0))], None).get(&0),
+            channels(vec![ret(param(0))], None).get(&ParamId::new(0)),
             Some(&CaptureChannel::Returned)
         );
     }
@@ -873,7 +897,7 @@ mod tests {
     #[test]
     fn test_capture_channels_tail_result_names_the_return() {
         assert_eq!(
-            channels(Vec::new(), Some(param(0))).get(&0),
+            channels(Vec::new(), Some(param(0))).get(&ParamId::new(0)),
             Some(&CaptureChannel::Returned)
         );
     }
@@ -885,7 +909,7 @@ mod tests {
             value: Box::new(param(0)),
         }));
         assert_eq!(
-            channels(vec![expr_stmt(store)], None).get(&0),
+            channels(vec![expr_stmt(store)], None).get(&ParamId::new(0)),
             Some(&CaptureChannel::StoredAway)
         );
     }
@@ -899,7 +923,7 @@ mod tests {
             effect: Default::default(),
         }));
         assert_eq!(
-            channels(vec![expr_stmt(call)], None).get(&0),
+            channels(vec![expr_stmt(call)], None).get(&ParamId::new(0)),
             Some(&CaptureChannel::PassedToCall)
         );
     }
@@ -907,7 +931,8 @@ mod tests {
     #[test]
     fn test_capture_channels_interior_address_names_the_address() {
         assert_eq!(
-            channels(vec![expr_stmt(addr_of(index(param(0), param(1))))], None).get(&0),
+            channels(vec![expr_stmt(addr_of(index(param(0), param(1))))], None)
+                .get(&ParamId::new(0)),
             Some(&CaptureChannel::AddressTaken)
         );
     }
@@ -915,7 +940,7 @@ mod tests {
     #[test]
     fn test_capture_channels_decl_rebind_names_the_local() {
         assert_eq!(
-            channels(vec![decl(0, param(0))], None).get(&0),
+            channels(vec![decl(0, param(0))], None).get(&ParamId::new(0)),
             Some(&CaptureChannel::BoundToLocal)
         );
     }
@@ -929,8 +954,12 @@ mod tests {
             expr_stmt(field(param(1))),
             expr_stmt(call_with(vec![param(2)])),
         ];
-        let from_channels: HashSet<u32> = channels(body.clone(), None).keys().copied().collect();
+        let from_channels: HashSet<ParamId> =
+            channels(body.clone(), None).keys().copied().collect();
         assert_eq!(from_channels, captured(body, None));
-        assert_eq!(from_channels, HashSet::from([0, 2]));
+        assert_eq!(
+            from_channels,
+            HashSet::from([ParamId::new(0), ParamId::new(2)])
+        );
     }
 }

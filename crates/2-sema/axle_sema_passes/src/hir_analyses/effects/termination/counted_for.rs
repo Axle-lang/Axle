@@ -26,7 +26,7 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::LocalId;
 
-use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, RootBinding, WriteReach};
+use axle_hir::expr::{Binding, ExprWrite, HirExpr, HirExprKind, WriteReach};
 use axle_hir::stmt::{HirBlock, HirForLoopStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
@@ -61,20 +61,19 @@ fn is_loop_owned(fl: &HirForLoopStmt, induction: LocalId) -> bool {
 fn limit_is_invariant(
     limit: &HirExpr,
     addr_taken: &AddressTaken,
-    written: &HashSet<RootBinding>,
+    written: &HashSet<Binding>,
 ) -> bool {
     if matches!(limit.kind, HirExprKind::IntLiteral(_)) {
         return true;
     }
-    RootBinding::named_by(limit)
-        .is_some_and(|root| !addr_taken.holds(root) && !written.contains(&root))
+    Binding::named_by(limit).is_some_and(|root| !addr_taken.holds(root) && !written.contains(&root))
 }
 
 /// Every scalar binding directly rebound (`x = …` / `x += …` / `x++`)
 /// anywhere in `body`. Writes *through* a `Field` / `Index` / `Deref`
 /// destination are ignored — they reach through a pointer and cannot rebind
 /// an integer bound.
-fn collect_written_roots(body: &HirBlock) -> HashSet<RootBinding> {
+fn collect_written_roots(body: &HirBlock) -> HashSet<Binding> {
     let mut c = WriteCollector {
         roots: HashSet::new(),
     };
@@ -83,7 +82,7 @@ fn collect_written_roots(body: &HirBlock) -> HashSet<RootBinding> {
 }
 
 struct WriteCollector {
-    roots: HashSet<RootBinding>,
+    roots: HashSet<Binding>,
 }
 
 impl HirVisit for WriteCollector {

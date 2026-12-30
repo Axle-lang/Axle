@@ -61,7 +61,7 @@ use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming;
 use axle_hir_core::verdict::LocalRole;
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, RootBinding};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
 use axle_hir::stmt::{
     HirBlock, HirForOfStmt, HirForPattern, HirStmt, HirStmtKind, HirVariableDecl,
@@ -224,7 +224,7 @@ struct LengthPremise {
     /// The loop's induction.
     induction: LocalId,
     /// The binding whose length the end reads.
-    array: RootBinding,
+    array: Binding,
 }
 
 impl LengthPremise {
@@ -239,15 +239,15 @@ impl LengthPremise {
         let HirExprKind::ArrayLen(length) = &end.kind else {
             return None;
         };
-        let array = RootBinding::named_by(&length.receiver)?;
+        let array = Binding::named_by(&length.receiver)?;
         Some(LengthPremise { induction, array })
     }
 
     /// Whether `receiver[index]` is an access the premise may have proven.
     fn covers(&self, receiver: &HirExpr, index: &HirExpr) -> bool {
-        let induction = RootBinding::Local(self.induction);
-        let by_the_induction = RootBinding::named_by(index) == Some(induction);
-        by_the_induction && RootBinding::named_by(receiver) == Some(self.array)
+        let induction = Binding::Local(self.induction);
+        let by_the_induction = Binding::named_by(index) == Some(induction);
+        by_the_induction && Binding::named_by(receiver) == Some(self.array)
     }
 
     /// Put back the guard of every access in `body` whose elision is the

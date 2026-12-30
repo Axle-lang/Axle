@@ -38,7 +38,7 @@ use axle_ast::expression::Expression as AstExpression;
 use axle_ast::pattern::ForPattern;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::statement::Statement as AstStatement;
-use axle_hir::expr::HirExprKind;
+use axle_hir::expr::{Binding, HirExprKind};
 use axle_hir::stmt::{
     HirBlock, HirDoWhileStmt, HirForLoopStmt, HirForPattern, HirLoopMeta, HirStmt, HirStmtKind,
     HirWhileStmt,
@@ -46,7 +46,7 @@ use axle_hir::stmt::{
 
 use super::{block, convert_statement, convert_statement_seq};
 use crate::error::SemanticError;
-use crate::hir_builder::bounds::{place_key_of, IntRange, PlaceKey};
+use crate::hir_builder::bounds::IntRange;
 use crate::hir_builder::ctx::{Guard, LowerCtx};
 use crate::hir_builder::expr;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
@@ -295,8 +295,8 @@ fn bind_induction_range(
     if let HirExprKind::IntLiteral(lo) = &rb.lo.kind {
         if let HirExprKind::ArrayLen(recv) = &rb.hi.kind {
             if !rb.inclusive && *lo >= 0 {
-                if let Some(key) = place_key_of(&recv.receiver) {
-                    let induction = PlaceKey::local(*id);
+                if let Some(key) = Binding::named_by(&recv.receiver) {
+                    let induction = Binding::Local(*id);
                     ctx.fn_ctx.bounds_scope.bind_place(
                         induction,
                         IntRange {
@@ -330,7 +330,7 @@ fn bind_induction_range(
     };
     ctx.fn_ctx
         .bounds_scope
-        .bind_place(PlaceKey::local(*id), IntRange::from_range(*lo, hi_excl));
+        .bind_place(Binding::Local(*id), IntRange::from_range(*lo, hi_excl));
 }
 
 /// Walk `body.statements` without pushing a new scope frame: the

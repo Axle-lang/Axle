@@ -11,7 +11,7 @@ use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 
-use axle_hir::expr::RootBinding;
+use axle_hir::expr::Binding;
 use axle_hir::program::HirParameter;
 
 use axle_sema_kernel::dataflow::handler_entry::{HandlerEntry, HandlerLattice};
@@ -92,7 +92,7 @@ impl State {
 
     /// Drop the fields charged on `root` — a rebind puts a whole new object
     /// behind the binding, and the old one's fields left with it.
-    pub(super) fn forget_field_keys(&mut self, root: RootBinding) {
+    pub(super) fn forget_field_keys(&mut self, root: Binding) {
         self.binds
             .retain(|key, _| !matches!(key, BindingKey::Field { root: r, .. } if *r == root));
     }
@@ -100,7 +100,7 @@ impl State {
     /// Drop every slot state recorded on `root` — the array behind the binding
     /// was replaced, or a store through a variable index may have refilled any
     /// slot.
-    pub(super) fn forget_element_keys(&mut self, root: RootBinding) {
+    pub(super) fn forget_element_keys(&mut self, root: Binding) {
         self.binds
             .retain(|key, _| !matches!(key, BindingKey::Element { root: r, .. } if *r == root));
     }
@@ -108,7 +108,7 @@ impl State {
     /// Drop the fields and slots of `root` that were released by hand — a callee
     /// handed the whole object may have put something back in any of them. The
     /// places charged for a transfer stay: the object still releases those.
-    pub(super) fn forget_dropped_places(&mut self, root: RootBinding) {
+    pub(super) fn forget_dropped_places(&mut self, root: Binding) {
         self.binds.retain(|key, state| {
             let place_of_root = match key {
                 BindingKey::Field { root: r, .. } | BindingKey::Element { root: r, .. } => {
@@ -285,7 +285,7 @@ mod tests {
 
     fn element_key(local: u32, index: i128) -> BindingKey {
         BindingKey::Element {
-            root: RootBinding::Local(LocalId::new(local)),
+            root: Binding::Local(LocalId::new(local)),
             index,
         }
     }
@@ -400,7 +400,7 @@ mod tests {
         state.set(field_key(0, 2), BindingState::Consumed { at: at(2) });
         state.set(field_key(1, 2), BindingState::Consumed { at: at(3) });
         state.set(element_key(0, 3), BindingState::Consumed { at: at(4) });
-        state.forget_field_keys(RootBinding::Local(LocalId::new(0)));
+        state.forget_field_keys(Binding::Local(LocalId::new(0)));
         assert_eq!(state.get(field_key(0, 2)), None);
         assert_eq!(
             state.get(field_key(1, 2)),
@@ -425,7 +425,7 @@ mod tests {
         state.set(field_key(0, 2), BindingState::LiveOwned);
         state.set(element_key(0, 3), BindingState::Dropped { at: at(4) });
         state.set(element_key(1, 3), BindingState::Dropped { at: at(5) });
-        state.forget_element_keys(RootBinding::Local(LocalId::new(0)));
+        state.forget_element_keys(Binding::Local(LocalId::new(0)));
         assert_eq!(state.get(element_key(0, 3)), None);
         assert_eq!(
             state.get(element_key(1, 3)),
@@ -452,7 +452,7 @@ mod tests {
             BindingKey::Local(LocalId::new(0)),
             BindingState::Dropped { at: at(5) },
         );
-        state.forget_dropped_places(RootBinding::Local(LocalId::new(0)));
+        state.forget_dropped_places(Binding::Local(LocalId::new(0)));
         assert_eq!(state.get(field_key(0, 2)), None);
         assert_eq!(state.get(element_key(0, 1)), None);
         assert_eq!(

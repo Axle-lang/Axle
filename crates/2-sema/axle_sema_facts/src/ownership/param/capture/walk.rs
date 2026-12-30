@@ -7,6 +7,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::ParamId;
+
 use axle_hir::expr::{CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirSpawn};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -19,17 +21,17 @@ use super::{
 /// One body walk collecting the parameter ids whose reference escapes — the
 /// sole copy of the capture / escape enumeration the two consumer passes read.
 pub(super) struct ParamCaptureWalk<'a> {
-    /// `ParamId.0` of every parameter whose reference escapes the frame.
-    pub(super) captured: HashSet<u32>,
+    /// Every parameter whose reference escapes the frame.
+    pub(super) captured: HashSet<ParamId>,
     /// The receiver parameter id (`self`) when this is a method /
     /// constructor, so a bare `SelfExpr` roots like `Param`.
-    pub(super) self_id: Option<u32>,
+    pub(super) self_id: Option<ParamId>,
     /// What this consumer has proved about the two relaxable positions.
     pub(super) policy: CapturePolicy<'a>,
     /// The route by which each captured parameter first escaped. Bookkeeping
     /// beside `captured`: it is written at the same sites and read by nothing
     /// that decides.
-    pub(super) channels: HashMap<u32, CaptureChannel>,
+    pub(super) channels: HashMap<ParamId, CaptureChannel>,
     /// The enclosing position a bare parameter reaching the backstop arm is
     /// read in, so the arm can say how it leaked.
     pub(super) position: CaptureChannel,
@@ -37,7 +39,7 @@ pub(super) struct ParamCaptureWalk<'a> {
 
 impl ParamCaptureWalk<'_> {
     /// Mark `param` captured, remembering the first channel it left through.
-    fn capture(&mut self, param: u32, channel: CaptureChannel) {
+    fn capture(&mut self, param: ParamId, channel: CaptureChannel) {
         self.captured.insert(param);
         self.channels.entry(param).or_insert(channel);
     }
@@ -151,7 +153,7 @@ impl HirVisit for ParamCaptureWalk<'_> {
             // A bare reference reaching the generic path leaks the pointer
             // through a non-read position → captured (the backstop that
             // keeps the over-approximation sound).
-            K::Param(id) => self.capture(id.0, self.position),
+            K::Param(id) => self.capture(*id, self.position),
             K::SelfExpr => {
                 if let Some(s) = self.self_id {
                     self.capture(s, self.position);
@@ -197,7 +199,7 @@ impl HirVisit for ParamCaptureWalk<'_> {
                 for cap in &c.captures {
                     match cap.source {
                         CaptureSource::Param(pid) => {
-                            self.capture(pid.0, CaptureChannel::ClosureCapture);
+                            self.capture(pid, CaptureChannel::ClosureCapture);
                         }
                         CaptureSource::SelfRecv => {
                             if let Some(s) = self.self_id {

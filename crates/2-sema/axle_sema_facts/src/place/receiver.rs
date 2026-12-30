@@ -3,7 +3,7 @@
 //!
 //! # Not [`axle_hir::expr::HirExpr::root_binding`]
 //!
-//! [`RootBinding`](axle_hir::expr::RootBinding) answers *which slot does this
+//! [`Binding`](axle_hir::expr::Binding) answers *which slot does this
 //! chain ultimately write through*, and descends `Deref` / `AddrOf` to find it.
 //!
 //! This module answers a different question — *which receiver is this field

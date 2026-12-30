@@ -15,7 +15,7 @@ use axle_hir_core::ids::ParamId;
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::verdict::FieldSlot;
 
-use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue, RootBinding};
+use axle_hir::expr::{Binding, ExprWrite, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
@@ -210,7 +210,7 @@ pub(crate) fn shifted_index(idx: &HirExpr, recv: Option<ParamId>) -> Option<(Ter
 /// write to the field, and a call barrier drops every field relation.
 fn base_term(e: &HirExpr, recv: Option<ParamId>) -> Option<Term> {
     let peeled = e.peel_widening_int_casts();
-    if let Some(binding) = RootBinding::named_by(peeled) {
+    if let Some(binding) = Binding::named_by(peeled) {
         return Some(Term::from(binding));
     }
     match &peeled.kind {

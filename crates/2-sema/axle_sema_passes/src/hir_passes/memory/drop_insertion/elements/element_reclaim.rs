@@ -202,7 +202,7 @@ impl LocalElementOwners {
         f: &HirFunction,
         seeds: &HashSet<LocalId>,
         callees: CalleeReturns<'_>,
-        clean_temps: &HashSet<u32>,
+        clean_temps: &HashSet<LocalId>,
     ) -> Self {
         if seeds.is_empty() {
             return Self {

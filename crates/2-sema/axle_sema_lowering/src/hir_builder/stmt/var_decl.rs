@@ -9,14 +9,14 @@ use axle_hir_core::ty::HirType;
 use axle_ast::declaration::Mutability;
 use axle_ast::declaration::VariableDecl as AstVarDecl;
 use axle_ast::types::AxleType;
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 use axle_hir::program::HirLocal;
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 
 use crate::assignability::AssignContext;
 use crate::error::msg::types::decl_label;
 use crate::error::SemanticError;
-use crate::hir_builder::bounds::{infer, IntRange, PlaceKey};
+use crate::hir_builder::bounds::{infer, IntRange};
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr;
 use crate::hir_builder::rebound::Rebind;
@@ -120,9 +120,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
         if let Some(init_expr) = &init {
             let r = infer::infer_range(init_expr, &ctx.fn_ctx.bounds_scope);
             if r != IntRange::unknown() {
-                ctx.fn_ctx
-                    .bounds_scope
-                    .bind_place(PlaceKey::local(local), r);
+                ctx.fn_ctx.bounds_scope.bind_place(Binding::Local(local), r);
             }
         }
     }

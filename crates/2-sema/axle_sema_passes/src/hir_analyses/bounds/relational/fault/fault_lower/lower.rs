@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
 
 use axle_hir::build::refresh_subtree_ids;
-use axle_hir::expr::{HirExpr, HirExprKind, RootBinding};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
@@ -107,9 +107,9 @@ pub(super) struct Lower<'a> {
 #[derive(Clone, Copy)]
 pub(super) struct LenGuard {
     /// The bounded index binding (`Local`/`Param`).
-    pub(super) idx: RootBinding,
+    pub(super) idx: Binding,
     /// The receiver binding the length accessor is called on.
-    pub(super) recv: RootBinding,
+    pub(super) recv: Binding,
     /// The class + length-accessor field the guard proves `idx <` .
     pub(super) class: TypeId,
     pub(super) field: u32,

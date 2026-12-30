@@ -20,9 +20,9 @@
 use axle_hir_core::ops::{CmpOp, LogicOp, UnaryOp};
 use axle_interval::Interval;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 
-use super::{place_key_of, BoundsScope, PlaceKey};
+use super::BoundsScope;
 
 /// Tighten `scope` based on the truth of `cond`. Idempotent: calling
 /// twice with the same condition is harmless.
@@ -54,7 +54,7 @@ pub(crate) fn propagate_from_condition(cond: &HirExpr, scope: &mut BoundsScope) 
 /// `arr.length > i`). Only the **strict** `<` / `>` form is sound: `i <=
 /// arr.length` would admit `i == length`, one past the last valid index.
 /// Both the index and the length's receiver must be bare bindings with a
-/// [`place_key_of`] identity; anything else records no bound.
+/// [`Binding::named_by`] identity; anything else records no bound.
 fn apply_len_bound(lhs: &HirExpr, rhs: &HirExpr, op: CmpOp, scope: &mut BoundsScope) {
     let (idx, len_recv) = match op {
         CmpOp::Less => (lhs, rhs),
@@ -64,7 +64,7 @@ fn apply_len_bound(lhs: &HirExpr, rhs: &HirExpr, op: CmpOp, scope: &mut BoundsSc
     let HirExprKind::ArrayLen(recv) = &len_recv.kind else {
         return;
     };
-    if let (Some(i), Some(key)) = (place_key_of(idx), place_key_of(&recv.receiver)) {
+    if let (Some(i), Some(key)) = (Binding::named_by(idx), Binding::named_by(&recv.receiver)) {
         scope.bind_len_bound(i, key);
     }
 }
@@ -73,8 +73,8 @@ fn apply_len_bound(lhs: &HirExpr, rhs: &HirExpr, op: CmpOp, scope: &mut BoundsSc
 /// the canonical `(binding, op, literal)` shape, mirroring the comparison
 /// op when the literal sits on the left (`5 < i` ≡ `i > 5`). Returns
 /// `None` for anything else.
-fn place_literal_pair(lhs: &HirExpr, rhs: &HirExpr, op: CmpOp) -> Option<(PlaceKey, CmpOp, i128)> {
-    match (place_key_of(lhs), place_key_of(rhs)) {
+fn place_literal_pair(lhs: &HirExpr, rhs: &HirExpr, op: CmpOp) -> Option<(Binding, CmpOp, i128)> {
+    match (Binding::named_by(lhs), Binding::named_by(rhs)) {
         (Some(key), None) => rhs.as_int_literal().map(|n| (key, op, n)),
         (None, Some(key)) => lhs.as_int_literal().map(|n| (key, op.mirrored(), n)),
         _ => None,
@@ -124,7 +124,7 @@ pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut Bound
 /// over `checked_add` puts an over-narrowed bound one edit away, and an
 /// over-narrowed bound elides a check the value needs. `i != n` is not a no-op
 /// either — the kernel peels the point when it sits on an endpoint.
-fn apply_cmp(key: PlaceKey, op: CmpOp, n: i128, scope: &mut BoundsScope) {
+fn apply_cmp(key: Binding, op: CmpOp, n: i128, scope: &mut BoundsScope) {
     let bound = Interval::constant(n);
     match op {
         CmpOp::Less => scope.narrow_place(key, |iv| iv.narrow_lt(bound)),
@@ -207,14 +207,20 @@ mod tests {
     fn less_than_constrains_hi() {
         let mut s = BoundsScope::new();
         propagate_from_condition(&cmp(CmpOp::Less, local(0), lit(10)), &mut s);
-        assert_eq!(s.range_of(PlaceKey::Local(0)).unwrap().hi, Some(10));
+        assert_eq!(
+            s.range_of(Binding::Local(LocalId::new(0))).unwrap().hi,
+            Some(10)
+        );
     }
 
     #[test]
     fn ge_constrains_lo_inclusive() {
         let mut s = BoundsScope::new();
         propagate_from_condition(&cmp(CmpOp::GreaterEq, local(0), lit(0)), &mut s);
-        assert_eq!(s.range_of(PlaceKey::Local(0)).unwrap().lo, Some(0));
+        assert_eq!(
+            s.range_of(Binding::Local(LocalId::new(0))).unwrap().lo,
+            Some(0)
+        );
     }
 
     /// `i <= i64::MAX` records the exclusive `hi = MAX + 1` exactly.
@@ -232,7 +238,7 @@ mod tests {
             &mut s,
         );
         let r = s
-            .range_of(PlaceKey::Local(0))
+            .range_of(Binding::Local(LocalId::new(0)))
             .expect("the bound is representable");
         assert_eq!(r.hi, Some(i128::from(i64::MAX) + 1));
     }
@@ -243,7 +249,7 @@ mod tests {
         let mut s = BoundsScope::new();
         propagate_from_condition(&cmp(CmpOp::Eq, local(0), lit(i128::from(i64::MAX))), &mut s);
         let r = s
-            .range_of(PlaceKey::Local(0))
+            .range_of(Binding::Local(LocalId::new(0)))
             .expect("an equality pins a range");
         assert_eq!(r.lo, Some(i128::from(i64::MAX)));
         assert_eq!(r.hi, Some(i128::from(i64::MAX) + 1));
@@ -254,7 +260,10 @@ mod tests {
         // `if (!(i < 10))` ≡ `i >= 10` → lower bound 10 in the then-branch.
         let mut s = BoundsScope::new();
         propagate_from_condition(&not(cmp(CmpOp::Less, local(0), lit(10))), &mut s);
-        assert_eq!(s.range_of(PlaceKey::Local(0)).unwrap().lo, Some(10));
+        assert_eq!(
+            s.range_of(Binding::Local(LocalId::new(0))).unwrap().lo,
+            Some(10)
+        );
     }
 
     #[test]
@@ -262,7 +271,10 @@ mod tests {
         // `if (!(!(i < 10)))` ≡ `i < 10` → upper bound 10 in the then-branch.
         let mut s = BoundsScope::new();
         propagate_from_condition(&not(not(cmp(CmpOp::Less, local(0), lit(10)))), &mut s);
-        assert_eq!(s.range_of(PlaceKey::Local(0)).unwrap().hi, Some(10));
+        assert_eq!(
+            s.range_of(Binding::Local(LocalId::new(0))).unwrap().hi,
+            Some(10)
+        );
     }
 
     #[test]
@@ -270,7 +282,10 @@ mod tests {
         // `!(i < 10)` ≡ `i >= 10` → lower bound 10.
         let mut s = BoundsScope::new();
         propagate_from_negated_condition(&cmp(CmpOp::Less, local(0), lit(10)), &mut s);
-        assert_eq!(s.range_of(PlaceKey::Local(0)).unwrap().lo, Some(10));
+        assert_eq!(
+            s.range_of(Binding::Local(LocalId::new(0))).unwrap().lo,
+            Some(10)
+        );
     }
 
     #[test]
@@ -278,7 +293,10 @@ mod tests {
         // `!(i <= 10)` ≡ `i > 10` → lower bound 11.
         let mut s = BoundsScope::new();
         propagate_from_negated_condition(&cmp(CmpOp::LessEq, local(0), lit(10)), &mut s);
-        assert_eq!(s.range_of(PlaceKey::Local(0)).unwrap().lo, Some(11));
+        assert_eq!(
+            s.range_of(Binding::Local(LocalId::new(0))).unwrap().lo,
+            Some(11)
+        );
     }
 
     #[test]
@@ -296,7 +314,7 @@ mod tests {
             }),
         );
         propagate_from_negated_condition(&cond, &mut s);
-        let r = s.range_of(PlaceKey::Local(0)).unwrap();
+        let r = s.range_of(Binding::Local(LocalId::new(0))).unwrap();
         assert_eq!(r.lo, Some(0));
         assert_eq!(r.hi, Some(10));
     }
@@ -306,7 +324,10 @@ mod tests {
         // `5 < i` ≡ `i > 5` → lower bound 6.
         let mut s = BoundsScope::new();
         propagate_from_condition(&cmp(CmpOp::Less, lit(5), local(0)), &mut s);
-        assert_eq!(s.range_of(PlaceKey::Local(0)).unwrap().lo, Some(6));
+        assert_eq!(
+            s.range_of(Binding::Local(LocalId::new(0))).unwrap().lo,
+            Some(6)
+        );
     }
 
     #[test]
@@ -314,7 +335,10 @@ mod tests {
         // `0 <= i` ≡ `i >= 0` → lower bound 0.
         let mut s = BoundsScope::new();
         propagate_from_condition(&cmp(CmpOp::LessEq, lit(0), local(0)), &mut s);
-        assert_eq!(s.range_of(PlaceKey::Local(0)).unwrap().lo, Some(0));
+        assert_eq!(
+            s.range_of(Binding::Local(LocalId::new(0))).unwrap().lo,
+            Some(0)
+        );
     }
 
     #[test]
@@ -322,7 +346,7 @@ mod tests {
         // `i == 7` → lo = 7, hi = 8 (half-open).
         let mut s = BoundsScope::new();
         propagate_from_condition(&cmp(CmpOp::Eq, local(0), lit(7)), &mut s);
-        let r = s.range_of(PlaceKey::Local(0)).unwrap();
+        let r = s.range_of(Binding::Local(LocalId::new(0))).unwrap();
         assert_eq!(r.lo, Some(7));
         assert_eq!(r.hi, Some(8));
     }
@@ -332,7 +356,7 @@ mod tests {
         // `!(i == 7)` ≡ `i != 7` — no range tightening possible.
         let mut s = BoundsScope::new();
         propagate_from_negated_condition(&cmp(CmpOp::Eq, local(0), lit(7)), &mut s);
-        assert!(s.range_of(PlaceKey::Local(0)).is_none());
+        assert!(s.range_of(Binding::Local(LocalId::new(0))).is_none());
     }
 
     #[test]
@@ -354,7 +378,7 @@ mod tests {
             }),
         );
         propagate_from_condition(&cond, &mut s);
-        let r = s.range_of(PlaceKey::Local(0)).unwrap();
+        let r = s.range_of(Binding::Local(LocalId::new(0))).unwrap();
         assert_eq!(
             r,
             IntRange::unknown(),
@@ -377,7 +401,7 @@ mod tests {
             }),
         );
         propagate_from_condition(&cond, &mut s);
-        let r = s.range_of(PlaceKey::Local(0)).unwrap();
+        let r = s.range_of(Binding::Local(LocalId::new(0))).unwrap();
         assert_eq!(r.lo, Some(0));
         assert_eq!(r.hi, Some(10));
     }
@@ -388,7 +412,10 @@ mod tests {
     fn test_a_parameter_takes_the_comparison() {
         let mut s = BoundsScope::new();
         propagate_from_condition(&cmp(CmpOp::Greater, param(0), lit(0)), &mut s);
-        assert_eq!(s.range_of(PlaceKey::Param(0)).unwrap().lo, Some(1));
+        assert_eq!(
+            s.range_of(Binding::Param(ParamId::new(0))).unwrap().lo,
+            Some(1)
+        );
     }
 
     /// A local and a parameter numbered alike are two bindings, so a proof
@@ -397,7 +424,7 @@ mod tests {
     fn test_a_parameter_proof_does_not_reach_the_local_of_the_same_number() {
         let mut s = BoundsScope::new();
         propagate_from_condition(&cmp(CmpOp::Greater, param(0), lit(0)), &mut s);
-        assert!(s.range_of(PlaceKey::Local(0)).is_none());
+        assert!(s.range_of(Binding::Local(LocalId::new(0))).is_none());
     }
 
     /// `i < arr.length` binds the symbolic bound when the index is a
@@ -416,6 +443,9 @@ mod tests {
         );
         let mut s = BoundsScope::new();
         propagate_from_condition(&cmp(CmpOp::Less, param(2), len), &mut s);
-        assert_eq!(s.len_bound_of(PlaceKey::Param(2)), Some(PlaceKey::Local(0)));
+        assert_eq!(
+            s.len_bound_of(Binding::Param(ParamId::new(2))),
+            Some(Binding::Local(LocalId::new(0)))
+        );
     }
 }

@@ -41,11 +41,11 @@ use super::whole_values::WholeValues;
 /// The clean move-in temps of a body, read as the temps whose value an enum
 /// constructor may take over.
 struct CleanTemps<'a> {
-    locals: &'a HashSet<u32>,
+    locals: &'a HashSet<LocalId>,
 }
 
 impl FreshTemps for CleanTemps<'_> {
-    fn is_sole_use_fresh(&self, local: u32) -> bool {
+    fn is_sole_use_fresh(&self, local: LocalId) -> bool {
         self.locals.contains(&local)
     }
 }
@@ -59,7 +59,7 @@ pub(super) struct FieldDisqualifier<'a> {
     pub(super) values: WholeValues<'a>,
     /// What a call hands the caller, and the callee conventions behind it.
     pub(super) callees: CalleeReturns<'a>,
-    pub(super) clean: &'a HashSet<u32>,
+    pub(super) clean: &'a HashSet<LocalId>,
     /// What decides which fields a struct literal of this body takes over.
     pub(super) literals: LiteralSources<'a>,
     /// The `own` parameters this body moves in without a second holder.

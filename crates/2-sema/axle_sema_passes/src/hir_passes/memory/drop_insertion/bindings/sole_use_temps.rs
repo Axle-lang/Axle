@@ -28,6 +28,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, StorageOrigin};
@@ -43,7 +44,7 @@ use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeRe
 
 /// The `string` locals of one function that a literal may take the value of.
 pub(in crate::hir_passes) struct SoleUseTemps<'a> {
-    ids: HashSet<u32>,
+    ids: HashSet<LocalId>,
     /// The type definitions a literal's fields are read against.
     types: &'a OwnershipFacts,
 }
@@ -81,7 +82,7 @@ impl<'a> SoleUseTemps<'a> {
 }
 
 impl FreshTemps for SoleUseTemps<'_> {
-    fn is_sole_use_fresh(&self, local: u32) -> bool {
+    fn is_sole_use_fresh(&self, local: LocalId) -> bool {
         self.ids.contains(&local)
     }
 
@@ -108,7 +109,7 @@ pub(in crate::hir_passes) struct LiteralSources<'a> {
 }
 
 impl FreshTemps for LiteralSources<'_> {
-    fn is_sole_use_fresh(&self, local: u32) -> bool {
+    fn is_sole_use_fresh(&self, local: LocalId) -> bool {
         self.temps.is_sole_use_fresh(local)
     }
 
@@ -126,8 +127,8 @@ impl FreshTemps for LiteralSources<'_> {
 struct Scan<'a> {
     ownership: &'a OwnershipFacts,
     strings: &'a OwnedStringProducers,
-    fresh: HashSet<u32>,
-    reads: HashMap<u32, usize>,
+    fresh: HashSet<LocalId>,
+    reads: HashMap<LocalId, usize>,
 }
 
 impl Scan<'_> {
@@ -148,7 +149,7 @@ impl HirVisit for Scan<'_> {
             if matches!(decl.ty, HirType::String) {
                 if let Some(init) = decl.init.as_ref() {
                     if self.mints_a_buffer(init) {
-                        self.fresh.insert(decl.local.0);
+                        self.fresh.insert(decl.local);
                     }
                 }
             }
@@ -162,7 +163,7 @@ impl HirVisit for Scan<'_> {
         // a fact rather than a hope.
         if let HirExprKind::Local(id) = &expr.kind {
             if matches!(expr.ty, HirType::String) {
-                *self.reads.entry(id.0).or_insert(0) += 1;
+                *self.reads.entry(*id).or_insert(0) += 1;
             }
         }
         walk_hir_expr(self, expr);

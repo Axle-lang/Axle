@@ -7,7 +7,7 @@
 //!
 //! Layout:
 //! - [`scope`] — the flow-sensitive state: [`IntRange`] per local plus the
-//!   symbolic [`PlaceKey`] length bounds ([`BoundsScope`]).
+//!   symbolic [`Binding`] length bounds ([`BoundsScope`]).
 //! - [`infer`] — range inference over an `HirExpr`.
 //! - [`propagate`] — constraint propagation from `if` / loop conditions.
 //! - this module — [`check_index_access`], the single point that reads the
@@ -22,14 +22,14 @@ pub mod infer;
 pub mod propagate;
 pub mod scope;
 
-pub(crate) use scope::{place_key_of, BoundsScope, IntRange, PlaceKey};
+pub(crate) use scope::{BoundsScope, IntRange};
 
 use axle_diagnostics::Span;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource};
 
-use axle_hir::expr::HirExpr;
+use axle_hir::expr::{Binding, HirExpr};
 
 use axle_sema_kernel::bounds::{window_standing, WindowStanding};
 
@@ -189,7 +189,7 @@ pub(crate) fn check_index_access(
 ///
 /// Both halves are required and both are soundness-critical:
 /// - `idx` is a bare binding whose symbolic bound is exactly this receiver's
-///   place (`len_bound_of(i) == place_key_of(receiver)`), so
+///   place (`len_bound_of(i) == Binding::named_by(receiver)`), so
 ///   `i < length(receiver)` holds; and
 /// - `i`'s numeric range proves `lo >= 0`, so the index is non-negative
 ///   (the runtime guard's `icmp uge` would otherwise catch a negative `i`
@@ -198,7 +198,7 @@ pub(crate) fn check_index_access(
 /// Anything less — a computed index, an unranged `i`, a length bound
 /// against a *different* array — fails the proof and the guard stays.
 fn proves_len_bound(receiver: &HirExpr, idx: &HirExpr, scope: &BoundsScope) -> bool {
-    let (Some(i), Some(recv_key)) = (place_key_of(idx), place_key_of(receiver)) else {
+    let (Some(i), Some(recv_key)) = (Binding::named_by(idx), Binding::named_by(receiver)) else {
         return false;
     };
     if scope.len_bound_of(i) != Some(recv_key) {

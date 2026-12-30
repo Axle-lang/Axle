@@ -9,13 +9,13 @@
 
 use axle_hir_core::ids::{LocalId, ParamId};
 
-use axle_hir::expr::{CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{Binding, CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
-use super::binding::{Binding, BlockScope};
+use super::block_scope::BlockScope;
 
 /// `true` when the launch at statement `k` of `block` is the last use of
 /// `binding`: a local by the positional rules above, a parameter by having no
@@ -127,21 +127,21 @@ struct Count {
 
 impl HirVisit for Count {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if self.binding.is_read_by(expr) {
+        if Binding::named_by(expr) == Some(self.binding) {
             self.seen += 1;
         }
         walk_hir_expr(self, expr);
     }
 
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {
-        if self.binding.is_written_by(lvalue) {
+        if Binding::stored_by(lvalue) == Some(self.binding) {
             self.seen += 1;
         }
         walk_hir_lvalue(self, lvalue);
     }
 
     fn visit_capture_source(&mut self, source: &CaptureSource) {
-        if self.binding.is_captured_from(source) {
+        if Binding::captured_from(source) == Some(self.binding) {
             self.seen += 1;
         }
     }

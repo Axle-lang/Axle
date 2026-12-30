@@ -26,9 +26,9 @@
 
 use axle_hir_core::ops::{LogicOp, UnaryOp};
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirTypeCheck};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind, HirTypeCheck};
 
-use super::type_scope::{TypeKey, TypeScope};
+use super::type_scope::TypeScope;
 
 /// Tighten `scope` based on the truth of `cond`. Idempotent: `mark` is
 /// a map insert, so calling twice with the same condition is harmless.
@@ -74,18 +74,10 @@ pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut TypeS
 /// expressions, …) has no stable identity to track, so it narrows
 /// nothing.
 fn apply_type_check(tc: &HirTypeCheck, scope: &mut TypeScope) {
-    let Some(key) = binding_key(&tc.expr) else {
+    let Some(key) = Binding::named_by(&tc.expr) else {
         return;
     };
     scope.mark(key, tc.expr.ty.with_class_id(tc.against));
-}
-
-fn binding_key(expr: &HirExpr) -> Option<TypeKey> {
-    match &expr.kind {
-        HirExprKind::Local(id) => Some(TypeKey::Local(*id)),
-        HirExprKind::Param(id) => Some(TypeKey::Param(*id)),
-        _ => None,
-    }
 }
 
 #[cfg(test)]
@@ -134,7 +126,7 @@ mod tests {
 
     fn narrowed_class(scope: &TypeScope, local: u32) -> Option<u32> {
         scope
-            .narrowed(TypeKey::Local(LocalId::new(local)))
+            .narrowed(Binding::Local(LocalId::new(local)))
             .and_then(|ty| ty.peel_class_id())
             .map(|id| id.0)
     }
@@ -151,7 +143,7 @@ mod tests {
         // `HeapOwned<Biome>` narrowed by `is Dirt` stays `HeapOwned<Dirt>`.
         let mut s = TypeScope::new();
         propagate_from_condition(&is_check(class_local(0, 2), 9), &mut s);
-        let ty = s.narrowed(TypeKey::Local(LocalId::new(0))).unwrap();
+        let ty = s.narrowed(Binding::Local(LocalId::new(0))).unwrap();
         assert!(matches!(ty, HirType::HeapOwned(_)));
     }
 

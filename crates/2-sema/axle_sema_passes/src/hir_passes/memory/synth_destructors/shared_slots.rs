@@ -33,6 +33,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
+use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::{ContainerMove, FieldSlot};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
@@ -105,7 +106,7 @@ pub(crate) fn fields_with_shared_slots(
 /// One function's walk: every store into a field's element, and how many times
 /// each parameter is read.
 struct Scan<'a> {
-    clean: &'a HashSet<u32>,
+    clean: &'a HashSet<LocalId>,
     callees: CalleeReturns<'a>,
     own_params: HashSet<u32>,
     param_reads: HashMap<u32, usize>,

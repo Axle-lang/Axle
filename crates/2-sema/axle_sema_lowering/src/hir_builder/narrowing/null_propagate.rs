@@ -23,9 +23,9 @@
 
 use axle_hir_core::ops::{CmpOp, LogicOp, UnaryOp};
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 
-use super::null_scope::{NullKey, NullScope};
+use super::null_scope::NullScope;
 
 /// Tighten `scope` based on the truth of `cond`. Idempotent: calling
 /// twice with the same condition is harmless — `mark_non_null` is a
@@ -88,12 +88,11 @@ fn apply_null_cmp(op: CmpOp, lhs: &HirExpr, rhs: &HirExpr, scope: &mut NullScope
 /// (field reads, call results, two non-null operands, …) yields
 /// `None` — narrowing requires a stable identity on at least one
 /// side and a literal `null` on the other.
-fn key_compared_to_null(lhs: &HirExpr, rhs: &HirExpr) -> Option<NullKey> {
+fn key_compared_to_null(lhs: &HirExpr, rhs: &HirExpr) -> Option<Binding> {
     match (&lhs.kind, &rhs.kind) {
-        (HirExprKind::Local(id), HirExprKind::NullLiteral) => Some(NullKey::Local(*id)),
-        (HirExprKind::Param(id), HirExprKind::NullLiteral) => Some(NullKey::Param(*id)),
-        (HirExprKind::NullLiteral, HirExprKind::Local(id)) => Some(NullKey::Local(*id)),
-        (HirExprKind::NullLiteral, HirExprKind::Param(id)) => Some(NullKey::Param(*id)),
+        (compared, HirExprKind::NullLiteral) | (HirExprKind::NullLiteral, compared) => {
+            compared.named_binding()
+        }
         _ => None,
     }
 }
@@ -168,21 +167,21 @@ mod tests {
     fn ne_null_marks_local_non_null() {
         let mut s = NullScope::new();
         propagate_from_condition(&cmp(CmpOp::NotEq, local(0), null_lit()), &mut s);
-        assert!(s.is_non_null(NullKey::Local(LocalId::new(0))));
+        assert!(s.is_non_null(Binding::Local(LocalId::new(0))));
     }
 
     #[test]
     fn null_ne_local_works_in_either_order() {
         let mut s = NullScope::new();
         propagate_from_condition(&cmp(CmpOp::NotEq, null_lit(), local(2)), &mut s);
-        assert!(s.is_non_null(NullKey::Local(LocalId::new(2))));
+        assert!(s.is_non_null(Binding::Local(LocalId::new(2))));
     }
 
     #[test]
     fn ne_null_marks_param_non_null() {
         let mut s = NullScope::new();
         propagate_from_condition(&cmp(CmpOp::NotEq, param(3), null_lit()), &mut s);
-        assert!(s.is_non_null(NullKey::Param(ParamId::new(3))));
+        assert!(s.is_non_null(Binding::Param(ParamId::new(3))));
     }
 
     #[test]
@@ -191,7 +190,7 @@ mod tests {
         // should not mark it non-null.
         let mut s = NullScope::new();
         propagate_from_condition(&cmp(CmpOp::Eq, local(0), null_lit()), &mut s);
-        assert!(!s.is_non_null(NullKey::Local(LocalId::new(0))));
+        assert!(!s.is_non_null(Binding::Local(LocalId::new(0))));
     }
 
     #[test]
@@ -200,7 +199,7 @@ mod tests {
         // null) { … }` proves x non-null.
         let mut s = NullScope::new();
         propagate_from_negated_condition(&cmp(CmpOp::Eq, local(0), null_lit()), &mut s);
-        assert!(s.is_non_null(NullKey::Local(LocalId::new(0))));
+        assert!(s.is_non_null(Binding::Local(LocalId::new(0))));
     }
 
     #[test]
@@ -208,7 +207,7 @@ mod tests {
         // `if (!(x == null))` ≡ `x != null` — the then-branch proves x non-null.
         let mut s = NullScope::new();
         propagate_from_condition(&not(cmp(CmpOp::Eq, local(0), null_lit())), &mut s);
-        assert!(s.is_non_null(NullKey::Local(LocalId::new(0))));
+        assert!(s.is_non_null(Binding::Local(LocalId::new(0))));
     }
 
     #[test]
@@ -217,7 +216,7 @@ mod tests {
         // null, so nothing is proven non-null.
         let mut s = NullScope::new();
         propagate_from_condition(&not(cmp(CmpOp::NotEq, local(0), null_lit())), &mut s);
-        assert!(!s.is_non_null(NullKey::Local(LocalId::new(0))));
+        assert!(!s.is_non_null(Binding::Local(LocalId::new(0))));
     }
 
     #[test]
@@ -225,7 +224,7 @@ mod tests {
         // else-branch of `if (!(x != null))` ≡ `!(!(x != null))` ≡ `x != null`.
         let mut s = NullScope::new();
         propagate_from_negated_condition(&not(cmp(CmpOp::NotEq, local(0), null_lit())), &mut s);
-        assert!(s.is_non_null(NullKey::Local(LocalId::new(0))));
+        assert!(s.is_non_null(Binding::Local(LocalId::new(0))));
     }
 
     #[test]
@@ -242,8 +241,8 @@ mod tests {
             }),
         );
         propagate_from_condition(&cond, &mut s);
-        assert!(s.is_non_null(NullKey::Local(LocalId::new(0))));
-        assert!(s.is_non_null(NullKey::Local(LocalId::new(1))));
+        assert!(s.is_non_null(Binding::Local(LocalId::new(0))));
+        assert!(s.is_non_null(Binding::Local(LocalId::new(1))));
     }
 
     #[test]
@@ -261,8 +260,8 @@ mod tests {
             }),
         );
         propagate_from_negated_condition(&cond, &mut s);
-        assert!(s.is_non_null(NullKey::Local(LocalId::new(0))));
-        assert!(s.is_non_null(NullKey::Local(LocalId::new(1))));
+        assert!(s.is_non_null(Binding::Local(LocalId::new(0))));
+        assert!(s.is_non_null(Binding::Local(LocalId::new(1))));
     }
 
     #[test]
@@ -289,6 +288,6 @@ mod tests {
         );
         let mut s = NullScope::new();
         propagate_from_condition(&cmp(CmpOp::NotEq, field, null_lit()), &mut s);
-        assert!(!s.is_non_null(NullKey::Local(LocalId::new(0))));
+        assert!(!s.is_non_null(Binding::Local(LocalId::new(0))));
     }
 }

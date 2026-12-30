@@ -128,7 +128,7 @@ impl Offences<'_> {
     /// Flag the parameter a place expression is rooted at, if it is watched.
     fn flag_root(&mut self, place: &HirExpr, offence: Offence) {
         if let Some(root) = capture::place_root(place, None) {
-            self.flag(ParamId::new(root), offence);
+            self.flag(root, offence);
         }
     }
 }

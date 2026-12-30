@@ -17,7 +17,7 @@
 
 use axle_hir_core::ids::TypeId;
 
-use axle_hir::expr::{HirExpr, PlaceStep, RootBinding};
+use axle_hir::expr::{Binding, HirExpr, PlaceStep};
 
 /// The deepest field chain the lattice keys. A design bound on the key set,
 /// not a measurement: a deeper chain is left uncharged.
@@ -45,7 +45,7 @@ impl FieldChain {
         receiver: &HirExpr,
         owner: TypeId,
         index: u32,
-    ) -> Option<(RootBinding, FieldChain)> {
+    ) -> Option<(Binding, FieldChain)> {
         let mut steps = [None; MAX_FIELD_CHAIN];
         steps[0] = Some(FieldStep { owner, index });
         let mut len = 1;
@@ -64,7 +64,7 @@ impl FieldChain {
                 PlaceStep::Index(_) | PlaceStep::TupleElement(_) => return None,
             }
         }
-        let root = RootBinding::named_by(walk.reached())?;
+        let root = Binding::named_by(walk.reached())?;
         // Collected innermost first; the key reads outermost first.
         steps[..len].reverse();
         Some((root, FieldChain { steps }))
@@ -173,8 +173,8 @@ mod tests {
             FieldChain::of(&parameter, TypeId::new(1), 0).expect("a field of a parameter is keyed");
         let (local_root, _) = FieldChain::of(&field(local(3), 1, 0), TypeId::new(2), 5)
             .expect("a field of a local is keyed");
-        assert_eq!(param_root, RootBinding::Param(ParamId::new(4)));
-        assert_eq!(local_root, RootBinding::Local(LocalId::new(3)));
+        assert_eq!(param_root, Binding::Param(ParamId::new(4)));
+        assert_eq!(local_root, Binding::Local(LocalId::new(3)));
     }
 
     /// `a.b` is inside `a` only when the chain of `a` is its prefix. Two chains of

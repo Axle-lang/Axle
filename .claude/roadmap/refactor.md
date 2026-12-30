@@ -2432,7 +2432,7 @@ although `x` is mandatory.
 |---|---|---|
 | "the locals a `for` pattern binds" written by hand | `place/storage_names.rs`, `handle_flow/walk/control.rs` (`pattern_locals`), `loop_arena_scope/annotate.rs`, `licm/invariance.rs`, `loop_invariant_divisor.rs`, `branch_outline/region.rs`, `gather_prefetch/declared.rs`, `relational/graph/cfg/stmt.rs` | `HirForPattern::locals() -> &[LocalId]` |
 | three recognisers of a place's root, with different contracts (depth, `SelfExpr`) | `place/root.rs`, `place/receiver.rs`, `StorageName::root_of` | say in each doc how it differs from the other two |
-| bare `u32` identifiers | `PlaceRoot::Local(u32)`, `RootBinding::{Param, Local}(u32)` | `LocalId`, `ParamId` |
+| bare `u32` identifiers | `PlaceRoot::Local(u32)`, `Binding::{Param, Local}(u32)` | `LocalId`, `ParamId` |
 | a `_ =>` arm on `HirTypeDef` | `ownership/retention.rs`, `build` | name the variants |
 
 **Checks and sema constructor**

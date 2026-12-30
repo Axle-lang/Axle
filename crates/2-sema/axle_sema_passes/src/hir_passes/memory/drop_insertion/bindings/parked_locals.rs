@@ -29,7 +29,7 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::{LocalId, ParamId};
 
-use axle_hir::expr::{CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{Binding, CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 
@@ -38,25 +38,9 @@ use axle_sema_facts::ownership::retention::OwnershipFacts;
 /// Whether the callee keeps the argument at a position past the call.
 pub(in super::super) type RetainsArgument<'a> = &'a dyn Fn(&HirCallTarget, usize) -> bool;
 
-/// A binding a body reads by its bare name.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Name {
-    Local(LocalId),
-    Param(ParamId),
-}
-
-impl Name {
-    /// The binding `expr` is, when it is nothing else.
-    fn of(expr: &HirExpr) -> Option<Self> {
-        expr.reads_local()
-            .map(Self::Local)
-            .or_else(|| expr.reads_param().map(Self::Param))
-    }
-}
-
 /// The locals and parameters a body parks — see the module doc.
 pub(in super::super) struct ParkedLocals {
-    names: HashSet<Name>,
+    names: HashSet<Binding>,
 }
 
 impl ParkedLocals {
@@ -88,28 +72,28 @@ impl ParkedLocals {
 
     /// Whether the body parks `local`.
     pub(in super::super) fn contains(&self, local: LocalId) -> bool {
-        self.names.contains(&Name::Local(local))
+        self.names.contains(&Binding::Local(local))
     }
 
     /// Whether the body parks `param`.
     pub(in super::super) fn contains_param(&self, param: ParamId) -> bool {
-        self.names.contains(&Name::Param(param))
+        self.names.contains(&Binding::Param(param))
     }
 }
 
 /// A `let` that only gives a binding a second name.
 struct Rename {
     alias: LocalId,
-    origin: Name,
+    origin: Binding,
 }
 
 struct Scan<'a> {
     facts: &'a OwnershipFacts,
     retains: RetainsArgument<'a>,
-    parked: HashSet<Name>,
+    parked: HashSet<Binding>,
     renames: Vec<Rename>,
     /// The names a `drop` releases directly.
-    dropped: Vec<Name>,
+    dropped: Vec<Binding>,
 }
 
 impl Scan<'_> {
@@ -122,7 +106,7 @@ impl Scan<'_> {
     /// hands the caller the same block. Only the returned operand reads through
     /// them; an argument or a rename keeps reading the bare name.
     fn visit_returned(&mut self, value: &HirExpr) {
-        let returned_name = |operand: &HirExpr| Name::of(operand.peel_object_casts());
+        let returned_name = |operand: &HirExpr| Binding::named_by(operand.peel_object_casts());
         match &value.kind {
             HirExprKind::Block(block)
                 if block.result.as_deref().and_then(returned_name).is_some() =>
@@ -165,7 +149,7 @@ impl Scan<'_> {
             return walk_hir_stmt(self, stmt);
         };
         for base in operands.bases {
-            if Name::of(base).is_none() {
+            if Binding::named_by(base).is_none() {
                 self.visit_expr(base);
             }
         }
@@ -183,7 +167,7 @@ impl Scan<'_> {
             let renamed = self
                 .renames
                 .iter()
-                .any(|rename| rename.origin == *name || Name::Local(rename.alias) == *name);
+                .any(|rename| rename.origin == *name || Binding::Local(rename.alias) == *name);
             if renamed {
                 self.parked.insert(*name);
             }
@@ -197,7 +181,7 @@ impl Scan<'_> {
         loop {
             let before = self.parked.len();
             for rename in &self.renames {
-                let alias = Name::Local(rename.alias);
+                let alias = Binding::Local(rename.alias);
                 if self.parked.contains(&alias) {
                     self.parked.insert(rename.origin);
                 } else if self.parked.contains(&rename.origin) {
@@ -215,15 +199,16 @@ impl HirVisit for Scan<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
             HirStmtKind::Return(Some(value)) => self.visit_returned(value),
-            HirStmtKind::VariableDecl(decl) => match decl.init.as_ref().and_then(Name::of) {
+            HirStmtKind::VariableDecl(decl) => match decl.init.as_ref().and_then(Binding::named_by)
+            {
                 Some(origin) => self.renames.push(Rename {
                     alias: decl.local,
                     origin,
                 }),
                 None => walk_hir_stmt(self, stmt),
             },
-            HirStmtKind::Free(operand) if Name::of(operand).is_some() => {
-                self.dropped.extend(Name::of(operand));
+            HirStmtKind::Free(operand) if Binding::named_by(operand).is_some() => {
+                self.dropped.extend(Binding::named_by(operand));
             }
             HirStmtKind::ArrayFill(_) | HirStmtKind::ArrayCopy(_) | HirStmtKind::ArrayMove(_) => {
                 self.visit_bulk_array(stmt)
@@ -235,18 +220,18 @@ impl HirVisit for Scan<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
             HirExprKind::Local(id) => {
-                self.parked.insert(Name::Local(*id));
+                self.parked.insert(Binding::Local(*id));
             }
             HirExprKind::Param(id) => {
-                self.parked.insert(Name::Param(*id));
+                self.parked.insert(Binding::Param(*id));
             }
-            HirExprKind::Index(index) if Name::of(&index.receiver).is_some() => {
+            HirExprKind::Index(index) if Binding::named_by(&index.receiver).is_some() => {
                 self.visit_expr(&index.idx);
             }
-            HirExprKind::ArrayLen(len) if Name::of(&len.receiver).is_some() => {}
-            HirExprKind::Field(field) if Name::of(&field.receiver).is_some() => {}
-            HirExprKind::Await(wait) if Name::of(&wait.future).is_some() => {}
-            HirExprKind::AwaitTimeout(wait) if Name::of(&wait.future).is_some() => {
+            HirExprKind::ArrayLen(len) if Binding::named_by(&len.receiver).is_some() => {}
+            HirExprKind::Field(field) if Binding::named_by(&field.receiver).is_some() => {}
+            HirExprKind::Await(wait) if Binding::named_by(&wait.future).is_some() => {}
+            HirExprKind::AwaitTimeout(wait) if Binding::named_by(&wait.future).is_some() => {
                 self.visit_expr(&wait.deadline);
             }
             HirExprKind::Assign(assign) => match assign.target {
@@ -262,7 +247,7 @@ impl HirVisit for Scan<'_> {
                     self.visit_expr(callee);
                 }
                 for (position, argument) in call.args.iter().enumerate() {
-                    match Name::of(argument) {
+                    match Binding::named_by(argument) {
                         Some(name) => {
                             if (self.retains)(&call.target, position) {
                                 self.parked.insert(name);
@@ -278,17 +263,17 @@ impl HirVisit for Scan<'_> {
 
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {
         match lvalue {
-            HirLValue::Index { receiver, idx, .. } if Name::of(receiver).is_some() => {
+            HirLValue::Index { receiver, idx, .. } if Binding::named_by(receiver).is_some() => {
                 self.visit_expr(idx);
             }
-            HirLValue::Field { receiver, .. } if Name::of(receiver).is_some() => {}
+            HirLValue::Field { receiver, .. } if Binding::named_by(receiver).is_some() => {}
             _ => walk_hir_lvalue(self, lvalue),
         }
     }
 
     fn visit_capture_source(&mut self, source: &CaptureSource) {
         if let CaptureSource::Local(id) = source {
-            self.parked.insert(Name::Local(*id));
+            self.parked.insert(Binding::Local(*id));
         }
     }
 }

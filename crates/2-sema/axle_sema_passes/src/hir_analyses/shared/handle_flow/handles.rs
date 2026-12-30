@@ -10,10 +10,10 @@ use std::collections::HashMap;
 
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 use axle_hir::program::HirFunction;
 
-use super::flow::{Binding, Target};
+use super::flow::Target;
 
 /// Whether a tracked binding holds one handle or an array of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,14 +66,7 @@ impl Handles {
 
     /// The tracked binding `e` reads, if it reads one.
     pub(super) fn binding(&self, e: &HirExpr) -> Option<Binding> {
-        let b = if let HirExprKind::Local(id) = e.kind {
-            Binding::Local(id)
-        } else if let HirExprKind::Param(id) = e.kind {
-            Binding::Param(id)
-        } else {
-            return None;
-        };
-        self.tracks(b).then_some(b)
+        Binding::named_by(e).filter(|binding| self.tracks(*binding))
     }
 
     /// What consuming the value of `e` drains: a binding's handle, every

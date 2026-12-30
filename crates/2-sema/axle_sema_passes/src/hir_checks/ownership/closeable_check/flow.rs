@@ -31,6 +31,7 @@ use std::mem;
 
 use axle_hir_core::ids::LocalId;
 
+use axle_hir::expr::Binding;
 use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind, HirTryCatchStmt};
 use axle_hir::visitor::walk_hir_stmt;
 
@@ -40,23 +41,23 @@ use axle_sema_kernel::dataflow::loop_jumps::{Jump, LoopJumps};
 
 use self::loops::LoopFloors;
 use super::release::{FlatReleases, ReleaseRules};
-use super::resource::{Path, Resolver, Resource, Tracked};
+use super::resource::{Path, Resolver, Tracked};
 
 /// The walk of one function.
 pub(super) struct Walk<'a> {
     rules: ReleaseRules<'a>,
-    owed: &'a HashMap<Resource, Tracked>,
-    aliases: HashMap<LocalId, Resource>,
+    owed: &'a HashMap<Binding, Tracked>,
+    aliases: HashMap<LocalId, Binding>,
     path: Path,
     /// The resources each open block declared, innermost last.
-    frames: Vec<Vec<Resource>>,
+    frames: Vec<Vec<Binding>>,
     loops: LoopJumps<Path, LoopFloors>,
-    unreleased: HashSet<Resource>,
+    unreleased: HashSet<Binding>,
 }
 
 impl<'a> Walk<'a> {
     /// A walk over a function whose owed resources are `owed`.
-    pub(super) fn over(rules: ReleaseRules<'a>, owed: &'a HashMap<Resource, Tracked>) -> Self {
+    pub(super) fn over(rules: ReleaseRules<'a>, owed: &'a HashMap<Binding, Tracked>) -> Self {
         Walk {
             rules,
             owed,
@@ -72,9 +73,9 @@ impl<'a> Walk<'a> {
     /// own parameters are `parameters` and whose body is `body`.
     pub(super) fn unreleased_in(
         mut self,
-        parameters: &[Resource],
+        parameters: &[Binding],
         body: &HirBlock,
-    ) -> HashSet<Resource> {
+    ) -> HashSet<Binding> {
         self.frames.push(parameters.to_vec());
         self.block(body);
         self.leave_frame();
@@ -117,7 +118,7 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn declare(&mut self, resource: Resource) {
+    fn declare(&mut self, resource: Binding) {
         self.path.declare(resource);
         if let Some(frame) = self.frames.last_mut() {
             frame.push(resource);
@@ -150,7 +151,7 @@ impl<'a> Walk<'a> {
                     self.expr(init);
                     self.note_alias(decl.local, &decl.name, init);
                 }
-                let resource = Resource::Local(decl.local);
+                let resource = Binding::Local(decl.local);
                 if self.owed.contains_key(&resource) {
                     self.declare(resource);
                     // A binding declared without a value owns nothing until a
@@ -264,7 +265,7 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn flat_releases_in(&self, block: &HirBlock) -> Vec<Resource> {
+    fn flat_releases_in(&self, block: &HirBlock) -> Vec<Binding> {
         FlatReleases::in_block(&self.rules, self.resolver(), block)
     }
 }

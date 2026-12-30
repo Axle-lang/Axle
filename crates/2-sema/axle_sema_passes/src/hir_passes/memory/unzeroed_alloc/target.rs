@@ -5,7 +5,7 @@
 use axle_common::DataInit;
 use axle_hir_core::ids::LocalId;
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary, RootBinding};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind, HirRangeBinary};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 
 use crate::hir_analyses::alloc_routing::array_repeat_freed_when_uninit;
@@ -19,12 +19,12 @@ pub(super) enum FillCount {
     /// A scalar the allocation reads bare (`new T[n]`). Sound as a loop bound
     /// only while nothing between the allocation and the loop writes it, which
     /// the callers check through [`Self::binding`].
-    Binding(RootBinding),
+    Binding(Binding),
 }
 
 impl FillCount {
     /// The binding the count is read from, when it is not a literal.
-    pub(super) fn binding(self) -> Option<RootBinding> {
+    pub(super) fn binding(self) -> Option<Binding> {
         match self {
             Self::Literal(_) => None,
             Self::Binding(binding) => Some(binding),
@@ -55,7 +55,7 @@ impl FillCount {
                 last_bound.is_some_and(|bound| range.hi.as_int_literal() == Some(bound))
             }
             Self::Binding(binding) => {
-                !range.inclusive && RootBinding::named_by(&range.hi) == Some(binding)
+                !range.inclusive && Binding::named_by(&range.hi) == Some(binding)
             }
         }
     }
@@ -65,7 +65,7 @@ impl FillCount {
     pub(super) fn is_limit(self, limit: &HirExpr) -> bool {
         match self {
             Self::Literal(count) => limit.as_int_literal() == Some(count),
-            Self::Binding(binding) => RootBinding::named_by(limit) == Some(binding),
+            Self::Binding(binding) => Binding::named_by(limit) == Some(binding),
         }
     }
 }
@@ -147,7 +147,7 @@ impl FillTarget {
             // the fill loop's bound `0..n` is matched against. A narrowing does not.
             None => {
                 let counted = allocation.count.peel_widening_int_casts();
-                FillCount::Binding(RootBinding::named_by(counted)?)
+                FillCount::Binding(Binding::named_by(counted)?)
             }
         };
         Some(FillTarget {

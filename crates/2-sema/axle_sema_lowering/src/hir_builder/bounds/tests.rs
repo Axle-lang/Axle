@@ -4,9 +4,8 @@ use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::ArraySize;
 use axle_hir_core::verdict::BoundsCheckPolicy;
 
-use axle_hir::expr::HirExprKind;
+use axle_hir::expr::{Binding, HirExprKind};
 
-use super::scope::PlaceKey;
 use super::*;
 
 fn lit(v: i128) -> HirExpr {
@@ -43,7 +42,7 @@ fn dyn_arr() -> HirType {
 
 /// A receiver expression of a given type — the array being indexed.
 /// Its place is `Local(0)`, so a length bound recorded against
-/// `PlaceKey::Local(0)` links to it.
+/// `Binding::Local(LocalId::new(0))` links to it.
 fn recv_of(ty: &HirType) -> HirExpr {
     HirExpr::new(
         HirNodeId::new(0),
@@ -104,7 +103,7 @@ fn literal_in_range_is_elided() {
 fn induction_range_in_bounds_is_elided() {
     // `i ∈ [0, 4)` against `i32[4]` — provably safe.
     let mut s = BoundsScope::new();
-    s.bind_place(PlaceKey::Local(0), IntRange::from_range(0, 4));
+    s.bind_place(Binding::Local(LocalId::new(0)), IntRange::from_range(0, 4));
     let (p, n) = run(&static_arr(4), &local(0), &s);
     assert_eq!(p, BoundsCheckPolicy::Elided);
     assert_eq!(n, 0);
@@ -158,13 +157,16 @@ fn dynamic_array_negative_literal_is_checked_and_errors() {
 fn scope_with_len_bound() -> BoundsScope {
     let mut s = BoundsScope::new();
     s.bind_place(
-        PlaceKey::Local(1),
+        Binding::Local(LocalId::new(1)),
         IntRange {
             lo: Some(0),
             hi: None,
         },
     );
-    s.bind_len_bound(PlaceKey::Local(1), PlaceKey::Local(0));
+    s.bind_len_bound(
+        Binding::Local(LocalId::new(1)),
+        Binding::Local(LocalId::new(0)),
+    );
     s
 }
 
@@ -197,7 +199,10 @@ fn dynamic_array_len_bound_without_nonneg_lower_is_checked() {
     // reinterpreted unsigned would slip past. Without the lower bound
     // the guard must stay.
     let mut s = BoundsScope::new();
-    s.bind_len_bound(PlaceKey::Local(1), PlaceKey::Local(0));
+    s.bind_len_bound(
+        Binding::Local(LocalId::new(1)),
+        Binding::Local(LocalId::new(0)),
+    );
     let (p, _) = run(&dyn_arr(), &local(1), &s);
     assert_eq!(p, BoundsCheckPolicy::Checked);
 }
@@ -215,7 +220,7 @@ fn invalidate_array_local_drops_dependent_len_bound() {
     // Reassigning the array (`Local(0)`) invalidates `i`'s bound
     // against its length even though the *index* was untouched.
     let mut s = scope_with_len_bound();
-    s.invalidate_place(PlaceKey::Local(0));
+    s.invalidate_place(Binding::Local(LocalId::new(0)));
     let (p, _) = run(&dyn_arr(), &local(1), &s);
     assert_eq!(p, BoundsCheckPolicy::Checked);
 }
@@ -225,7 +230,7 @@ fn address_of_index_poisons_its_len_bound() {
     // `&i` (index `Local(1)`) opens an opaque mutation channel, so the
     // proof `i < length(arr)` must be dropped — `arr[i]` re-guards.
     let mut s = scope_with_len_bound();
-    s.invalidate_place(PlaceKey::Local(1));
+    s.invalidate_place(Binding::Local(LocalId::new(1)));
     let (p, _) = run(&dyn_arr(), &local(1), &s);
     assert_eq!(p, BoundsCheckPolicy::Checked);
 }
@@ -236,14 +241,17 @@ fn address_of_array_param_poisons_dependent_len_bound() {
     // through the pointer, so every index bounded by it re-guards.
     let mut s = BoundsScope::new();
     s.bind_place(
-        PlaceKey::Local(1),
+        Binding::Local(LocalId::new(1)),
         IntRange {
             lo: Some(0),
             hi: None,
         },
     );
-    s.bind_len_bound(PlaceKey::Local(1), PlaceKey::Param(3));
-    s.invalidate_place(PlaceKey::Param(3));
+    s.bind_len_bound(
+        Binding::Local(LocalId::new(1)),
+        Binding::Param(ParamId::new(3)),
+    );
+    s.invalidate_place(Binding::Param(ParamId::new(3)));
     // Receiver is the param array `Param(3)`.
     let recv = HirExpr::new(
         HirNodeId::new(0),
@@ -269,7 +277,7 @@ fn test_check_index_access_empty_range_is_checked_without_error() {
     // 5..2` or contradictory narrowing) is dead code: no spurious
     // E0293, no elision, just the conservative `Checked`.
     let mut s = BoundsScope::new();
-    s.bind_place(PlaceKey::Local(0), IntRange::from_range(5, 2));
+    s.bind_place(Binding::Local(LocalId::new(0)), IntRange::from_range(5, 2));
     let (p, n) = run(&static_arr(6), &local(0), &s);
     assert_eq!(p, BoundsCheckPolicy::Checked);
     assert_eq!(n, 0);
@@ -280,7 +288,7 @@ fn test_check_index_access_empty_range_small_array_no_false_oob() {
     // Same inverted range against a smaller array must NOT raise the
     // out-of-bounds error (the bug the empty-range guard closes).
     let mut s = BoundsScope::new();
-    s.bind_place(PlaceKey::Local(0), IntRange::from_range(5, 2));
+    s.bind_place(Binding::Local(LocalId::new(0)), IntRange::from_range(5, 2));
     let (p, n) = run(&static_arr(4), &local(0), &s);
     assert_eq!(p, BoundsCheckPolicy::Checked);
     assert_eq!(n, 0);
@@ -290,7 +298,7 @@ fn test_check_index_access_empty_range_small_array_no_false_oob() {
 fn test_check_index_access_degenerate_equal_range_is_checked() {
     // `lo == hi` is the canonical empty range (zero-width): unknown.
     let mut s = BoundsScope::new();
-    s.bind_place(PlaceKey::Local(0), IntRange::from_range(3, 3));
+    s.bind_place(Binding::Local(LocalId::new(0)), IntRange::from_range(3, 3));
     let (p, n) = run(&static_arr(8), &local(0), &s);
     assert_eq!(p, BoundsCheckPolicy::Checked);
     assert_eq!(n, 0);
@@ -303,7 +311,10 @@ fn test_check_index_access_window_top_past_u64_max_is_out_of_bounds() {
     // as inside the bound and elide a guard on an access past the end.
     // Judged in `i128` the top stays past the bound and is reported (E0293).
     let mut s = BoundsScope::new();
-    s.bind_place(PlaceKey::Local(0), IntRange::from_range(0, 1i128 << 64));
+    s.bind_place(
+        Binding::Local(LocalId::new(0)),
+        IntRange::from_range(0, 1i128 << 64),
+    );
     let (p, n) = run(&static_arr(4), &local(0), &s);
     assert_eq!(p, BoundsCheckPolicy::Checked);
     assert_eq!(n, 1);

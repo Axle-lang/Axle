@@ -9,7 +9,7 @@
 use axle_diagnostics::{SourceId, Span, SyntheticReason};
 use axle_hir_core::ids::{LocalId, ParamId};
 
-use axle_hir::expr::{HirExpr, RootBinding};
+use axle_hir::expr::{Binding, HirExpr};
 
 use super::field_chain::FieldChain;
 
@@ -33,7 +33,7 @@ pub(super) enum BindingKey {
     /// tracker reports where the binding leaves scope or the function
     /// returns, not this key.
     Field {
-        root: RootBinding,
+        root: Binding,
         chain: FieldChain,
     },
     /// A **slot** of an array local or parameter, addressed by a constant
@@ -42,23 +42,23 @@ pub(super) enum BindingKey {
     /// to the runtime, where a released slot is emptied (see
     /// `drop_insertion::bindings::explicit_free`).
     Element {
-        root: RootBinding,
+        root: Binding,
         index: i128,
     },
 }
 
 impl BindingKey {
     /// The key the binding a field or element hangs from is filed under.
-    pub(super) fn of_root(root: RootBinding) -> BindingKey {
+    pub(super) fn of_root(root: Binding) -> BindingKey {
         match root {
-            RootBinding::Local(id) => BindingKey::Local(id),
-            RootBinding::Param(id) => BindingKey::Param(id),
+            Binding::Local(id) => BindingKey::Local(id),
+            Binding::Param(id) => BindingKey::Param(id),
         }
     }
 
     /// The whole local or parameter `expr` names, with no projection.
     pub(super) fn named_by(expr: &HirExpr) -> Option<BindingKey> {
-        RootBinding::named_by(expr.peel_transparent()).map(BindingKey::of_root)
+        Binding::named_by(expr.peel_transparent()).map(BindingKey::of_root)
     }
 
     /// Whether this key addresses a field place.

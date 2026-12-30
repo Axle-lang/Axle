@@ -19,9 +19,7 @@
 
 use axle_diagnostics::Span;
 
-use axle_hir::expr::{
-    HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, PlaceRef, RootBinding,
-};
+use axle_hir::expr::{Binding, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, PlaceRef};
 use axle_hir::pattern::HirPattern;
 
 use super::diagnostics::{field_path_of, key_of, FieldPath};
@@ -162,7 +160,7 @@ enum TransferSource {
     /// A field read through a step the lattice does not key (an element, a tuple
     /// slot, a chain past the bound). Nothing is charged, but the binding still
     /// answers the `own`-from-borrow test.
-    UnkeyedField(RootBinding),
+    UnkeyedField(Binding),
 }
 
 impl TransferSource {

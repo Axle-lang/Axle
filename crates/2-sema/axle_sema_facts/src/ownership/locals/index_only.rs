@@ -49,7 +49,7 @@ use std::collections::HashSet;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue, RootBinding};
+use axle_hir::expr::{Binding, CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 
@@ -240,7 +240,7 @@ impl HirVisit for NamedLocals<'_> {
             // `&buf[i]` is a pointer into the buffer: the root is named even
             // though the operand is an element access.
             HirExprKind::AddrOf(place) => {
-                if let Some(RootBinding::Local(id)) = place.root_binding() {
+                if let Some(Binding::Local(id)) = place.root_binding() {
                     self.named.insert(id);
                 }
                 walk_hir_expr(self, expr);

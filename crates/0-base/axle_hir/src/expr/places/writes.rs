@@ -29,7 +29,7 @@
 //! whose argument contains an assignment answers [`None`] here, because the
 //! assignment is its own node and the walk reaches it.
 
-use crate::expr::{HirExpr, HirExprKind, HirLValue, PlaceStep, RootBinding};
+use crate::expr::{Binding, HirExpr, HirExprKind, HirLValue, PlaceStep};
 
 /// What an expression writes.
 ///
@@ -81,11 +81,11 @@ impl ExprWrite<'_> {
     /// reach is a choice of how much a caller declines: `Rooted` over-reports,
     /// `Rebinding` is the tightest claim and is right only for a caller that
     /// separately closes the through-pointer hole.
-    pub fn binding(&self, reach: WriteReach) -> Option<RootBinding> {
+    pub fn binding(&self, reach: WriteReach) -> Option<Binding> {
         match self {
             ExprWrite::Place(target) => target.binding_at(reach),
             ExprWrite::AddrOf(operand) => match reach {
-                WriteReach::Rebinding => RootBinding::named_by(operand),
+                WriteReach::Rebinding => Binding::named_by(operand),
                 WriteReach::SlotBytes => operand.slot_bytes_binding_of_address(),
                 WriteReach::Rooted => operand.root_binding(),
             },
@@ -95,20 +95,13 @@ impl ExprWrite<'_> {
 
 impl HirLValue {
     /// The binding a store to this destination reaches at `reach`.
-    fn binding_at(&self, reach: WriteReach) -> Option<RootBinding> {
+    fn binding_at(&self, reach: WriteReach) -> Option<Binding> {
         match reach {
             WriteReach::Rooted => self.root_binding(),
-            WriteReach::Rebinding => match self {
-                HirLValue::Local(id) => Some(RootBinding::Local(*id)),
-                HirLValue::Param(id) => Some(RootBinding::Param(*id)),
-                HirLValue::Field { .. }
-                | HirLValue::Index { .. }
-                | HirLValue::Deref(_)
-                | HirLValue::Error => None,
-            },
+            WriteReach::Rebinding => Binding::stored_by(self),
             WriteReach::SlotBytes => match self {
-                HirLValue::Local(id) => Some(RootBinding::Local(*id)),
-                HirLValue::Param(id) => Some(RootBinding::Param(*id)),
+                HirLValue::Local(id) => Some(Binding::Local(*id)),
+                HirLValue::Param(id) => Some(Binding::Param(*id)),
                 HirLValue::Field { receiver, .. } | HirLValue::Index { receiver, .. } => {
                     receiver.slot_bytes_binding_as_receiver()
                 }
@@ -123,7 +116,7 @@ impl HirExpr {
     /// The binding whose slot bytes a projection out of `self` lands in: none
     /// when `self` is pointer-like, since the projection then lands in the
     /// pointee. The one answer a store and an address-of both ask.
-    fn slot_bytes_binding_as_receiver(&self) -> Option<RootBinding> {
+    fn slot_bytes_binding_as_receiver(&self) -> Option<Binding> {
         match self.ty.is_pointer_like() {
             true => None,
             false => self.root_binding(),
@@ -132,7 +125,7 @@ impl HirExpr {
 
     /// The binding whose slot bytes `&self` may be used to write: a field or
     /// element projection answers like a store to it, anything else its root.
-    fn slot_bytes_binding_of_address(&self) -> Option<RootBinding> {
+    fn slot_bytes_binding_of_address(&self) -> Option<Binding> {
         match self.place_step() {
             Some(PlaceStep::Field(field) | PlaceStep::SafeField(field)) => {
                 field.receiver.slot_bytes_binding_as_receiver()
@@ -343,7 +336,7 @@ mod tests {
         let pointed = field_store(local_of_type(POINTER_RECEIVER, pointer_type()));
         assert_eq!(
             ExprWrite::Place(&inline).binding(WriteReach::SlotBytes),
-            Some(RootBinding::Local(LocalId::new(INLINE_RECORD)))
+            Some(Binding::Local(LocalId::new(INLINE_RECORD)))
         );
         assert_eq!(
             ExprWrite::Place(&pointed).binding(WriteReach::SlotBytes),
@@ -357,11 +350,11 @@ mod tests {
         let deref = HirLValue::Deref(Box::new(local_of_type(ADDRESSED, pointer_type())));
         assert_eq!(
             ExprWrite::Place(&pointed).binding(WriteReach::Rooted),
-            Some(RootBinding::Local(LocalId::new(POINTER_RECEIVER)))
+            Some(Binding::Local(LocalId::new(POINTER_RECEIVER)))
         );
         assert_eq!(
             ExprWrite::Place(&deref).binding(WriteReach::Rooted),
-            Some(RootBinding::Local(LocalId::new(ADDRESSED)))
+            Some(Binding::Local(LocalId::new(ADDRESSED)))
         );
         assert_eq!(
             ExprWrite::Place(&deref).binding(WriteReach::SlotBytes),
@@ -383,7 +376,7 @@ mod tests {
         assert_eq!(write.binding(WriteReach::SlotBytes), None);
         assert_eq!(
             write.binding(WriteReach::Rooted),
-            Some(RootBinding::Local(LocalId::new(POINTER_RECEIVER)))
+            Some(Binding::Local(LocalId::new(POINTER_RECEIVER)))
         );
     }
 
@@ -405,7 +398,7 @@ mod tests {
         assert_eq!(write.binding(WriteReach::Rebinding), None);
         assert_eq!(
             write.binding(WriteReach::SlotBytes),
-            Some(RootBinding::Local(LocalId::new(INLINE_RECORD)))
+            Some(Binding::Local(LocalId::new(INLINE_RECORD)))
         );
     }
 }

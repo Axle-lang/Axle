@@ -81,7 +81,7 @@ fn clean_after(stmts: Vec<HirStmt>) -> bool {
     };
     let program = HirProgram::new();
     let ownership = OwnershipFacts::build(&program);
-    clean_move_in_locals(&function, &ownership).contains(&PAYLOAD.0)
+    clean_move_in_locals(&function, &ownership).contains(&PAYLOAD)
 }
 
 #[test]

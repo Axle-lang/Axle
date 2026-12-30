@@ -29,7 +29,7 @@
 //! verdict from what the handovers left lent.
 
 mod appearances;
-mod binding;
+mod block_scope;
 mod entry;
 mod fate;
 mod joined_tasks;

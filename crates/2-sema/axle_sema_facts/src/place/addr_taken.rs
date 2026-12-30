@@ -23,7 +23,7 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::{LocalId, ParamId};
 
-use axle_hir::expr::{ExprWrite, HirExpr, RootBinding};
+use axle_hir::expr::{Binding, ExprWrite, HirExpr};
 use axle_hir::query::BindingWrites;
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
@@ -47,10 +47,10 @@ impl AddressTaken {
 
     /// Whether the function hands out `binding`'s address — a store channel a
     /// structural check cannot follow.
-    pub fn holds(&self, binding: RootBinding) -> bool {
+    pub fn holds(&self, binding: Binding) -> bool {
         match binding {
-            RootBinding::Local(id) => self.locals.contains(&id),
-            RootBinding::Param(id) => self.params.contains(&id),
+            Binding::Local(id) => self.locals.contains(&id),
+            Binding::Param(id) => self.params.contains(&id),
         }
     }
 
@@ -91,11 +91,11 @@ struct Collector {
 impl HirVisit for Collector {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let Some(ExprWrite::AddrOf(operand)) = expr.kind.write() {
-            match RootBinding::named_by(operand) {
-                Some(RootBinding::Local(id)) => {
+            match Binding::named_by(operand) {
+                Some(Binding::Local(id)) => {
                     self.taken.locals.insert(id);
                 }
-                Some(RootBinding::Param(id)) => {
+                Some(Binding::Param(id)) => {
                     self.taken.params.insert(id);
                 }
                 None => {}
