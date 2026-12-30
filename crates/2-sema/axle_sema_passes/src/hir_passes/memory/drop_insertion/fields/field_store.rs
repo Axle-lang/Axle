@@ -775,12 +775,11 @@ mod tests {
         });
     }
 
-    /// A constructor's first store through another object's receiver says
-    /// nothing about this object's fields: it neither releases anything nor
-    /// marks the pair as stored, so the first store to `self` is still the one
-    /// that displaces what `zero_init` left.
+    /// The object a constructor is given holds a value already, which the first store
+    /// into it releases. That store says nothing about the object being built, whose
+    /// own first store still displaces nothing.
     #[test]
-    fn test_field_store_constructor_store_through_another_receiver_does_not_mark_the_field() {
+    fn test_field_store_constructor_store_into_an_argument_releases_and_marks_nothing() {
         with_field_plan(eligible(), |w| {
             open_scope(w);
             w.field_stores = constructor_of(holder());
@@ -790,8 +789,8 @@ mod tests {
             );
             assert_eq!(
                 released_after(w, &store(parent, other_value())),
-                0,
-                "another object's old field value is not this constructor's to release"
+                1,
+                "the argument was built before the constructor ran"
             );
             assert_eq!(
                 released_after(w, &store(self_recv(), other_value())),

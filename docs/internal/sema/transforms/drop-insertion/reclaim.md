@@ -62,7 +62,7 @@ The decline reasons are `Decline` in `fields/decline.rs`, the constructor and sp
 | `BlockValue` | the store is the value of a block, so no statement can follow it to run the release |
 | `FirstStore` | nothing is displaced: the slot holds what `zero_init` left |
 | `NotStraightLine` | a constructor store inside a branch or nested block, where whether an earlier store ran is not known |
-| `NotSelfReceiver` | a constructor store whose receiver is not `self` |
+| `NotSelfReceiver` | a constructor store whose receiver is neither `self` nor a parameter |
 | `EarlierWriteUnplaced` | a constructor's first top-level store into a field something else may have written: a store of `self` to it in a branch, or the base constructor for a field a base class declares |
 
 `field_plan`'s eligibility is whole-program, and it is solved before any body is
@@ -275,10 +275,14 @@ Inside a **constructor**, a field's first store displaces nothing, because the s
 holds what `zero_init` left. A store releases only when an earlier store to the same
 field sits in the body's own statement list. That covers a field initialiser that
 the constructor assigns over. The "same field" is a place, so it carries the
-receiver: only a store through `self` is about this object's `zero_init` value. A
-store through another object's receiver (`parent.next = …`) neither displaces a
-value this constructor placed nor marks the pair as stored, so the first `self`
-store of that field is still its initialisation.
+receiver: only a store through `self` is about this object's `zero_init` value, and
+no other store marks the pair as stored.
+
+| Receiver, in a constructor | The first store |
+|---|---|
+| `self` | fills the field: nothing to release |
+| a parameter (`parent.next = …`) | releases what the field held: the argument was built before |
+| anything else | a declared leak (`NotSelfReceiver`): it may name the object being built |
 
 "Nothing displaced" is filed as `StoreReclaims`, a store releasing nothing, only when
 no store of `self` reached the field before in any position and the field is the

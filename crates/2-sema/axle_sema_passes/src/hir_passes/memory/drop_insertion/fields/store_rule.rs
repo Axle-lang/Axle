@@ -39,6 +39,9 @@ pub(in super::super) enum FieldStoreRule {
     /// A first store displaces nothing only when no store at all reached the
     /// field before it: not one in a branch, and not the base constructor's,
     /// which writes the fields a base class declares.
+    ///
+    /// An object the constructor is given follows the rule of the other functions: it
+    /// was evaluated before this one existed, so it is another object.
     Constructor {
         /// The class the constructor builds; a field another class declares is
         /// a base field `super(..)` may already have written.
@@ -96,7 +99,9 @@ impl FieldStoreRule {
                 stored,
                 reached,
             } => {
-                if !straight_line {
+                if receiver.peel_casts().reads_param().is_some() {
+                    Ok(())
+                } else if !straight_line {
                     Err(Decline::NotStraightLine)
                 } else if !matches!(receiver.kind, HirExprKind::SelfExpr) {
                     // `stored` tracks this object's `zero_init` fields; another

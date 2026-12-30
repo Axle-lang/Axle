@@ -1,0 +1,43 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: -1 -2 read 4 5 3 -3 -5 -4
+// EXPECTED_STDOUT: -1 -2 -4 read 6 5 3 -3 -5 -6
+// ALLOC_BALANCED
+//
+// The object a constructor is given is built already: a store into its field puts out
+// a value, as the same store does in any other function.
+
+class Node {
+    pub v : i64;
+    Node(v : i64) { self.v = v; }
+    drop() { print(" -${self.v}"); }
+}
+
+class Holder {
+    pub counted : Shared<Node>;
+    pub owned : Node;
+    Holder() { self.counted = share new Node(1); self.owned = new Node(2); }
+}
+
+class Refill {
+    pub inner : Node;
+    Refill(mut h : Holder, again : bool) {
+        self.inner = new Node(3);
+        h.counted = share new Node(4);
+        h.owned = new Node(5);
+        if (again) { h.counted = share new Node(6); }
+    }
+}
+
+fn run(again : bool) : void {
+    var h = new Holder();
+    let r = new Refill(mut h, again);
+    print(" read ${h.counted.v} ${h.owned.v} ${r.inner.v}");
+}
+
+fn main() : i32 {
+    run(false);
+    println("");
+    run(true);
+    println("");
+    return 0;
+}
