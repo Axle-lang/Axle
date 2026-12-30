@@ -292,7 +292,7 @@ Two things are recorded for every `let` before that:
 | Same, promoted off the heap by the escape passes | nothing | the frame reclaims the children; the synthesized dtor would corrupt it |
 | Struct value whose fields own storage | `StackDtor` over the fields' buffers only | the frame reclaims the value; a copy comes back `Held` |
 | Same, a literal that took some fields and carries others | `StackDtorClearing`, as an acquisition | the whole value states no origin; the split is the acquisition |
-| Frame `T[N]` of structs holding storage, proven the only route | `ByType`, as an acquisition | the literal that filled the slots has no backing of its own |
+| Frame `T[N]` whose slots owe a release, proven the only route | `ByType`, as an acquisition | the literal that filled the slots has no backing of its own |
 | `let g = make(...)` returning a fresh heap-env closure | `DropClosureEnv` with the stamped layout | this binding is the environment's sole owner |
 | A directly-bound `Closure` literal | nothing | a heap-env literal has escaped, so freeing it could dangle |
 | Branch initialiser (`?:`, `match`, `match type`, `??`) | one release for whichever arm ran, if every arm agrees | see [A branch initialiser](#a-branch-initialiser) |
@@ -326,8 +326,8 @@ Notes on the rows, in order:
     set after the `let`: a store of a fresh object takes the field over and clears
     it, any other store sets it
     ([aggregates.md](../../../memory/ownership/aggregates.md#who-releases-the-value)).
-- **Frame `T[N]` of structs.** The literal that filled the slots has no backing of its
-  own to derive provenance from.
+- **Frame `T[N]`.** The literal that filled the slots has no backing of its own to derive
+  provenance from. A copy (`let b = a`) files nothing: `a` releases what both name.
 - **Heap-env closure.** The environment's layout names the co-owned `Shared<T>` fields.
 - **Directly-bound `Closure` literal.** A heap-env literal has escaped (`env_tier` is
   `Heap` only when non-escape could not be proven). The `Return` handler's escape-skip
@@ -431,7 +431,7 @@ rows overlap: a payload binder is asked before any other array without a plan.
 | Stdlib handle class | `CloseStdlibHandle` | the teardown `FunctionId` was resolved at registration |
 | Heap buffer with a plan | `FreeArray` or `DropArray` | see the notes below |
 | Struct or stack class | `StackDtor` | never a dynamic array; see the notes below |
-| Inline `T[N]` of structs | per-slot teardown | filed only for a binding the element proof cleared |
+| Inline `T[N]` | one `ReclaimSlot` per slot | filed only for a binding the element proof cleared |
 | Payload binder that took a `T[]` out of a union | `FreeArray` | the variant owned it outright |
 | Dynamic array without a plan | `FreeArray` over the buffer | the element discriminator picks the per-slot release |
 | Single owned heap object | `DropOwnedObject` or `DropTraitObject` | a class-erased shape dispatches at run time |

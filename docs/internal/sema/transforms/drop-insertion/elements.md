@@ -18,9 +18,7 @@ the slot itself (`ArrayElementCleanup::ValueDtor`): the buffer's teardown runs t
 struct's destructor on each slot's address, and an overwriting store runs it on the
 slot it is about to write. A value stored into such a slot is a unique owner when
 it is a call proven to hand its result over, or a literal whose fields hold only
-storage obtained at that literal, on every path that yields it. A `T[N]` laid out in the frame is asked the same
-proof; it has no buffer and no length header, so its release is one `StackDtor`
-per slot, on that slot's address (`walk/inline_elements.rs`).
+storage obtained at that literal, on every path that yields it.
 
 A slot of a local **`T[][]`** holds a buffer, and owes the same release once the
 binding is proven the one route to it (`ArrayElementCleanup::FreeBuffer`, under
@@ -62,6 +60,32 @@ to an array beside it.
  other[j], h.node()                      no: the array is refused
  a + b on strings, a T[N]                no: released elsewhere, or in the frame
 ```
+
+### An array laid out in the frame
+
+A literal bound without a `T[]` annotation is a `T[N]`: its slots lie in the frame, with no buffer to free
+and no length header to walk. It is asked the same proof, and its release is one `ReclaimSlot` per slot,
+as many as its type counts (`walk/inline_elements.rs`).
+
+```text
+ let a = [new Node(1), make()];        a : Node[2]
+
+ frame   ┌──────┬──────┐
+         │ a[0] │ a[1] │
+         └──┬───┴──┬───┘
+            ▼      ▼                   at every exit of the scope of a:
+          Node   Node                  ReclaimSlot(a[0]); ReclaimSlot(a[1]);
+```
+
+| The binding is | Its slots |
+|---|---|
+| proven the only holder of what its slots hold | released at every exit of its scope |
+| a copy, `let b = a` | left to `a`: both name the same objects, and `b` cannot be written |
+| anything else | left, and the decision journal says `SlotMayHaveAnotherOwner` |
+
+`InlineElements::of` (`elements/slot_shapes.rs`) chooses the release by the element's type, with the
+`ArrayElementCleanup` a dynamic array of the same element uses. The texts of an array are the
+analysis of strings' own.
 
 What makes a buffer whose slots owe that walk is a fact about the **binding**,
 and it is asked wherever the binding receives its value:

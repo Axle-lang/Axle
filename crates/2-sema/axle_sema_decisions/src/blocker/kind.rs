@@ -163,6 +163,9 @@ pub enum Blocker {
     /// A choice yields an object this frame made on one branch and somebody
     /// else's on another, so no one release serves both.
     ChoiceMixesOwners,
+    /// Something else may hold what a slot of the array holds, so the array
+    /// releases none of its slots.
+    SlotMayHaveAnotherOwner,
     /// A store on some paths only gives the name storage of another owner, and
     /// the name leaves or is copied where no flag can follow it.
     LoanNoFlagFollows,

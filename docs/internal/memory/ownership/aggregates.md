@@ -200,7 +200,7 @@ the slot's **address**, with nothing to load, test or free (`ArrayElementCleanup
 | Array | Release | Where |
 |---|---|---|
 | `new Buf[n]`, or a literal bound to a `Buf[]` | `FreeArray` walks the slots, then frees the buffer once | `drop_insertion::walk::emit_dec` |
-| a literal bound to a `Buf[N]` laid out in the frame | one `StackDtor` per slot; there is no buffer and no length header, so the count is the type's | `drop_insertion::walk::inline_elements` |
+| a literal bound to a `Buf[N]` laid out in the frame | one `ReclaimSlot` per slot, which runs the destructor on its address; there is no buffer and no length header, so the count is the type's | `drop_insertion::walk::inline_elements` |
 | a slot written a second time (`xs[0] = make(5);`, `xs[i % n] = make(i);`) | `ReclaimSlot` runs the destructor on the slot before the store, once the value is evaluated. The index is read twice, so it is a name, a literal or arithmetic over those | `drop_insertion::walk::element_store` |
 
 Each is granted under the proof that the array is the only route to what its slots hold

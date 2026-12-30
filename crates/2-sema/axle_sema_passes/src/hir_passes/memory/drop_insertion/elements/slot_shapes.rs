@@ -2,17 +2,16 @@
 //!
 //! Entry: a binding's declared type and the program's type facts. Exit: one
 //! answer per slot shape — a teardown to dispatch, a count to balance, a heap
-//! object or an inner buffer to free, a struct laid out in a frame array.
+//! object or an inner buffer to free, an array laid out in the frame.
 //!
 //! Each reads the type alone: who may release the slots is
 //! [`super::elem_ownership`]'s question.
 
-use std::collections::HashSet;
-
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, SlotOwnership};
 
-use axle_hir::program::{self, HirTypeDef};
+use axle_hir::program;
 
 use crate::hir_passes::memory::slot_tables::SlotTables;
 
@@ -39,9 +38,7 @@ impl SlotTables<'_> {
         match asked_of {
             AskedOf::ObjectArrays => holds_objects,
             AskedOf::TeardownArrays => {
-                holds_objects
-                    || has_refcount_slot(ty)
-                    || InlineValueElements::of(ty, self.destructors, self.types).is_some()
+                holds_objects || has_refcount_slot(ty) || InlineElements::of(ty, self).is_some()
             }
         }
     }
@@ -68,21 +65,23 @@ impl SlotTables<'_> {
     }
 }
 
-/// The struct elements of a `T[N]` laid out in the frame, each owing a
-/// teardown of the storage its fields hold.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(in super::super) struct InlineValueElements {
-    pub(in super::super) struct_id: TypeId,
+/// The elements of a `T[N]` laid out in the frame, each owing a release: an object, a
+/// counted handle, an inner buffer, or a struct whose fields hold storage.
+#[derive(Clone, PartialEq, Debug)]
+pub(in super::super) struct InlineElements {
+    /// The declared type of one slot.
+    pub(in super::super) element: HirType,
+    /// How many slots the type lays out.
     pub(in super::super) count: u64,
+    /// What releases one slot, once the array is proven its only holder.
+    pub(in super::super) release: ArrayElementCleanup,
 }
 
-impl InlineValueElements {
-    /// `Some` when `ty` is a static array of a struct with a destructor.
-    pub(in super::super) fn of(
-        ty: &HirType,
-        has_dtor: &HashSet<TypeId>,
-        types: &[(TypeId, HirTypeDef)],
-    ) -> Option<Self> {
+impl InlineElements {
+    /// `Some` when `ty` is a static array whose slots owe a release here.
+    ///
+    /// The texts of an array are released by the analysis of strings.
+    pub(in super::super) fn of(ty: &HirType, slots: &SlotTables<'_>) -> Option<Self> {
         let HirType::Array {
             size: ArraySize::Static(count),
             elem,
@@ -90,14 +89,17 @@ impl InlineValueElements {
         else {
             return None;
         };
-        let HirType::User(struct_id) = elem.as_ref() else {
-            return None;
-        };
-        (has_dtor.contains(struct_id) && axle_hir::program::is_struct_value(types, *struct_id))
-            .then_some(Self {
-                struct_id: *struct_id,
-                count: *count,
-            })
+        let owned = ElementOwnership::of_every_slot(SlotOwnership::Owned);
+        let release = slots.cleanup_of(elem, owned);
+        let owes = !matches!(
+            release,
+            ArrayElementCleanup::None | ArrayElementCleanup::FreeString
+        );
+        owes.then(|| Self {
+            element: elem.as_ref().clone(),
+            count: *count,
+            release,
+        })
     }
 }
 

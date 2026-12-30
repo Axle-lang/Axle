@@ -35,7 +35,7 @@ pub(super) enum BoundStorage {
     FrameObject(TypeId),
     /// A struct value whose fields own storage.
     StructValue(TypeId),
-    /// A `T[N]` in the frame whose struct elements hold storage only it reaches.
+    /// A `T[N]` in the frame whose elements owe a release.
     InlineElements,
     /// The heap environment of a closure nobody else names.
     ClosureEnvironment(ClosureEnvDrop),
@@ -76,10 +76,7 @@ impl Walker<'_> {
         if let Some(class) = self.struct_value_with_dtor(decl) {
             return BoundStorage::StructValue(class);
         }
-        // The proof is the acquisition: the literal that filled the slots has no backing
-        // of its own to derive one from.
-        let is_sole_owner = self.sole_object_owners.contains(&local);
-        if is_sole_owner && self.inline_value_elements(&decl.ty).is_some() {
+        if self.inline_elements(&decl.ty).is_some() {
             return BoundStorage::InlineElements;
         }
         if let Some(environment) = self.closure_env_held_by(decl) {

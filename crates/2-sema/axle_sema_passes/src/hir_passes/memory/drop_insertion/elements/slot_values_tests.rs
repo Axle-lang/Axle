@@ -1,6 +1,8 @@
 //! What a slot takes over, off real front-end output: an array whose every slot is the
 //! only holder of its object runs a teardown that walks the slots.
 
+use axle_hir::stmt::HirStmtKind;
+
 use crate::tests::{self, FreeArrays};
 
 const NODE: &str = "class Node {
@@ -61,5 +63,45 @@ fn test_slot_values_an_object_somebody_else_holds_is_left_alone() {
     ];
     for body in bodies {
         assert_eq!(teardown_of(body).walking, 0, "{body}");
+    }
+}
+
+/// How many slots `job` releases one by one, running `body` over arrays its frame
+/// holds.
+fn slots_released(body: &str) -> usize {
+    let program = tests::analyze_code_uninlined(&format!(
+        "{NODE}fn job(c : bool, own given : Node, h : Holder) : i32 {{ {body} }}\nfn main() : i32 {{ return 0; }}"
+    ));
+    tests::count_stmts(&program, "job", |kind| {
+        matches!(kind, HirStmtKind::ReclaimSlot { .. })
+    })
+}
+
+#[test]
+fn test_slot_values_each_slot_of_a_frame_array_is_released() {
+    let bodies = [
+        "let a = [new Node(7), new Node(9)]; return a[0].v;",
+        "let a = [c ? new Node(7) : made(8), given]; return a[0].v;",
+        "let a = [share new Node(7), share new Node(9)]; return a[0].v;",
+        "let a = [new i32[3], new i32[4]]; return a[0][1];",
+        "let a = [Pair { left: made(1), right: made(2) }, Pair { left: made(3), right: made(4) }]; return a[0].left.v;",
+        // A copy names the same objects, which the first name releases.
+        "let a = [new Node(7), new Node(9)]; let b = a; return b[0].v + a[1].v;",
+        "let a = [new Node(7), new Node(9)]; let e = a[0]; return e.v + a[1].v;",
+    ];
+    for body in bodies {
+        assert_eq!(slots_released(body), 2, "{body}");
+    }
+}
+
+#[test]
+fn test_slot_values_a_frame_array_beside_another_owner_is_left_alone() {
+    let bodies = [
+        "let a = [h.lent(), new Node(9)]; return a[0].v;",
+        "let t = new Node(3); let a = [t, t]; return a[0].v;",
+        "let a = [1, 2]; return a[0];",
+    ];
+    for body in bodies {
+        assert_eq!(slots_released(body), 0, "{body}");
     }
 }

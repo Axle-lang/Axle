@@ -101,6 +101,7 @@ impl Blocker {
             | Blocker::OutlivesItsSlot
             | Blocker::SharesAHeapSlot
             | Blocker::ChoiceMixesOwners
+            | Blocker::SlotMayHaveAnotherOwner
             | Blocker::LoanNoFlagFollows
             | Blocker::EnvironmentHeldElsewhere
             | Blocker::SizeNotStatic

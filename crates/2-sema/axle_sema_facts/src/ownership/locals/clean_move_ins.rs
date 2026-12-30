@@ -76,7 +76,7 @@ pub fn clean_move_in_locals(
     let mut c = CleanCollect {
         ownership,
         known,
-        transferred: f.locals_stamped(|local| local.role == LocalRole::TransferredParam),
+        transferred: f.locals_in_role(LocalRole::TransferredParam),
         given_new: HashMap::new(),
         def_depth: HashMap::new(),
         repeats_open: 0,
@@ -246,9 +246,9 @@ impl<Known: Premises> CleanCollect<'_, Known> {
                     self.record_move(local);
                 }
             }
-            // A heap literal parks each element in its buffer, which then owns
-            // it: a move into a container slot, so a second one is a shared owner.
-            HirExprKind::HeapArrayInit { elements, .. } => {
+            // A literal parks each element in the array it builds, on the heap or in
+            // the frame: a move into a slot, so a second one is a shared owner.
+            HirExprKind::HeapArrayInit { elements, .. } | HirExprKind::ArrayInit(elements) => {
                 for element in elements {
                     self.record_moves_in(element);
                 }
@@ -323,11 +323,6 @@ impl<Known: Premises> HirVisit for CleanCollect<'_, Known> {
             HirExprKind::StructInit(init) => {
                 for fld in &init.fields {
                     self.disqualify_read(&fld.value);
-                }
-            }
-            HirExprKind::ArrayInit(elems) => {
-                for el in elems {
-                    self.disqualify_read(el);
                 }
             }
             HirExprKind::ArrayRepeat { value, .. } => self.disqualify_read(value),

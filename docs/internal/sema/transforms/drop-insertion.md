@@ -164,7 +164,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
   | a trait value | yes | yes |
   | buffers (`T[][]`) | yes | yes |
   | `Shared<U>` / `Weak<U>` | yes | no: a count frees no storage |
-  | structs laid in a frame's `T[N]`, with a destructor | yes | no |
+  | any of these but a text, or structs with a destructor, laid in a frame's `T[N]` | yes | no |
   | scalars | no | no |
 
   What a field owns of its payload (an owned `string`, slots no other owner holds) is

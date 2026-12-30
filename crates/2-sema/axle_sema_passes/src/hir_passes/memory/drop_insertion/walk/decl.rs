@@ -111,9 +111,7 @@ impl Walker<'_> {
             BoundStorage::StructValue(class) => {
                 flags = self.file_struct_value_release(decl, class, span);
             }
-            BoundStorage::InlineElements => {
-                self.file_release_acquired(local, ReleasePlan::ByType);
-            }
+            BoundStorage::InlineElements => self.file_inline_elements(decl),
             BoundStorage::ClosureEnvironment(environment) => {
                 self.file_release(local, init, ReleasePlan::ClosureEnv(environment));
             }

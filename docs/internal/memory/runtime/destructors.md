@@ -42,7 +42,7 @@ Sema chooses the statement; the page named in the last column explains the choic
 | stack object of a class with `drop()` | `StackDtor`: a direct call to the destructor at frame pop, no `free` (the frame reclaims the storage) | [`synthesised-destructors.md`](synthesised-destructors.md) |
 | struct local whose fields hold storage | `StackDtor` over the local's **address**: the fields' storage is released, the value itself dies with the frame | [`../ownership/aggregates.md`](../ownership/aggregates.md#who-releases-the-value) |
 | `T[]` of such structs | `FreeArray` with `ValueDtor`: the destructor on each slot's address, then the buffer | [`../ownership/aggregates.md`](../ownership/aggregates.md#an-array-of-structs) |
-| `T[N]` of such structs, laid out in the frame | one `StackDtor` per slot, on that slot's address | [`../ownership/aggregates.md`](../ownership/aggregates.md#an-array-of-structs) |
+| `T[N]` laid out in the frame, whose slots hold objects, handles, buffers or such structs | one `ReclaimSlot` per slot | [`elements.md`](../../sema/transforms/drop-insertion/elements.md#an-array-laid-out-in-the-frame) |
 | struct taken by an `own` parameter and not handed on | `StackDtor` on the parameter's entry binding, at every exit | [`../ownership/aggregates.md`](../ownership/aggregates.md#who-releases-the-value) |
 | `string` binding | `StringFree`; a reassigned accumulator frees each superseded value | [`exit-chain.md`](exit-chain.md) |
 | enum local with an owning payload | `DropEnumPayload`: the tag selects the variant's payload release | [`../../codegen/lowering/memory/lifecycle.md`](../../codegen/lowering/memory/lifecycle.md) |

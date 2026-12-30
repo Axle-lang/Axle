@@ -127,6 +127,9 @@ impl Blocker {
             Blocker::ChoiceMixesOwners => {
                 "make every branch yield a new object, or bind the new one to a name first"
             }
+            Blocker::SlotMayHaveAnotherOwner => {
+                "fill every slot with a new object, and give none of them to another owner"
+            }
             Blocker::LoanNoFlagFollows => {
                 "give the lent value a name of its own, or copy the name before the store"
             }
