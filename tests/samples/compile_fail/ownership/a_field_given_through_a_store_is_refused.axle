@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0502
+// `(held = other).item` is the field of the object `other` names, which still owns it.
+// Reading it through a store does not make it free to give away.
+class Item {
+    pub n : i32;
+    Item(n : i32) { self.n = n; }
+}
+
+class Holder {
+    pub item : Item;
+    Holder(n : i32) { self.item = new Item(n); }
+}
+
+fn main() : i32 {
+    var held = new Holder(1);
+    let other = new Holder(2);
+    let into = new Holder(3);
+    into.item = (held = other).item;
+    return into.item.n;
+}

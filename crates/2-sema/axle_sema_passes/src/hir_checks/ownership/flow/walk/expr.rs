@@ -182,7 +182,11 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         HirExprKind::Assign(a) => {
             walk_expr(t, &a.value, state);
             apply_store_consume(t, &a.target, &a.value, expr.span, state);
-            apply_lvalue_write(&a.target, state);
+            // A store that rebinds the name it is written through lands in the
+            // object the name held before, so the field it names now is not refilled.
+            if !a.rebinds_a_name_of_its_target() {
+                apply_lvalue_write(&a.target, state);
+            }
             if let Some(binding) = rmw_target_key(&a.target) {
                 dependents::rebind(t, binding, Some(&*a.value), state);
             }

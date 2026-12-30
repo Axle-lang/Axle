@@ -237,6 +237,11 @@ releases the field when it is torn down. The verdict is raised once per field, a
 the transfer, and only while the field is still charged to its object. A field
 refilled after the hand-off (`h.buf = new i8[8]`) is clear again.
 
+A store read as a value names an object too. `(h = other).buf` is a field of the
+object `other` names, and `(h = new Holder(8)).buf` one of the object `h` now holds.
+A store whose value moves the name it is written through (`h.buf = (h = …).buf`)
+lands in the object `h` held before, so it refills nothing.
+
 A local bound from the field is the same hand-over. `let c = h.buf;` copies the
 pointer, so `new Wrapper(c)` gives the field away exactly as `new Wrapper(h.buf)`
 does, and is refused at `c`. A local the function rebinds, or bound from a field

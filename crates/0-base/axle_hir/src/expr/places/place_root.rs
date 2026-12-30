@@ -55,6 +55,16 @@ impl Binding {
         }
     }
 
+    /// The binding that names the object `value` is: a bare name, or, for a store
+    /// read as a value, the name whose object was stored, else the one it was
+    /// stored in.
+    pub fn naming_object(value: &HirExpr) -> Option<Binding> {
+        let HirExprKind::Assign(store) = &value.kind else {
+            return Self::named_by(value);
+        };
+        Self::naming_object(&store.value).or_else(|| Self::stored_by(&store.target))
+    }
+
     /// The binding a closure captures from `source`.
     pub fn captured_from(source: &CaptureSource) -> Option<Binding> {
         match source {
@@ -260,7 +270,7 @@ mod tests {
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{AccessBytes, HirLenSource, IndexSignedness, LoadAbiAttrs};
 
-    use crate::expr::{HirCastExpr, HirFieldExpr, HirIndexExpr};
+    use crate::expr::{HirAssignExpr, HirCastExpr, HirFieldExpr, HirIndexExpr};
 
     use super::*;
 
@@ -358,6 +368,41 @@ mod tests {
 
     fn param_root(id: u32) -> Option<Binding> {
         Some(Binding::Param(ParamId::new(id)))
+    }
+
+    fn stored(target: HirLValue, value: HirExpr) -> HirExpr {
+        node(
+            HirExprKind::Assign(HirAssignExpr {
+                target,
+                value: Box::new(value),
+            }),
+            HirType::I32,
+        )
+    }
+
+    #[test]
+    fn test_binding_naming_object_of_a_stored_name_is_that_name_through_every_store() {
+        let once = stored(HirLValue::Local(LocalId::new(1)), param(2));
+        assert_eq!(Binding::naming_object(&once), param_root(2));
+
+        let twice = stored(HirLValue::Local(LocalId::new(3)), once);
+        assert_eq!(Binding::naming_object(&twice), param_root(2));
+        assert_eq!(Binding::naming_object(&local(4)), local_root(4));
+    }
+
+    #[test]
+    fn test_binding_naming_object_of_an_unnamed_value_is_the_name_it_was_stored_in() {
+        let made = || field_of(local(9));
+        let in_local = stored(HirLValue::Local(LocalId::new(1)), made());
+        assert_eq!(Binding::naming_object(&in_local), local_root(1));
+
+        let outer = stored(HirLValue::Local(LocalId::new(3)), in_local);
+        assert_eq!(Binding::naming_object(&outer), local_root(1));
+        assert_eq!(Binding::naming_object(&made()), None);
+        assert_eq!(
+            Binding::naming_object(&stored(HirLValue::Error, made())),
+            None
+        );
     }
 
     /// A write inside what a name holds gives the name no new value.
