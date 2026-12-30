@@ -1,0 +1,131 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: filled 3
+// EXPECTED_STDOUT: drop 4
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: filled 7
+// EXPECTED_STDOUT: early 0
+// EXPECTED_STDOUT: drop 6
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: early 5
+// EXPECTED_STDOUT: drop 8
+// EXPECTED_STDOUT: drop 7
+// EXPECTED_STDOUT: given 15
+// EXPECTED_STDOUT: drop 8
+// EXPECTED_STDOUT: drop 7
+// EXPECTED_STDOUT: given 8
+// EXPECTED_STDOUT: drop 10
+// EXPECTED_STDOUT: drop 12
+// EXPECTED_STDOUT: turns 122
+// EXPECTED_STDOUT: drop 21
+// EXPECTED_STDOUT: drop 20
+// EXPECTED_STDOUT: raises -1
+// EXPECTED_STDOUT: drop 23
+// EXPECTED_STDOUT: drop 22
+// EXPECTED_STDOUT: raises 23
+// ALLOC_BALANCED
+//
+// A struct or an enum declared without a value holds nothing until a store fills it, and
+// no null says so. Each path that filled it releases its objects once; the others release
+// nothing.
+
+class Node {
+    pub v : i32;
+    Node(v : i32) { self.v = v; }
+    drop() { println("drop ${self.v}"); }
+}
+
+struct Pack {
+    left : Node;
+    right : Node;
+}
+
+enum Slot {
+    Full(Node),
+    Empty,
+}
+
+@inline(never)
+fn take(own p : Pack) : i32 {
+    return p.left.v + p.right.v;
+}
+
+@inline(never)
+fn check(v : i32) : i32 !Exception {
+    if (v > 5) {
+        throw Exception("too big");
+    }
+    return v;
+}
+
+fn filled(c : bool) : i32 {
+    var p : Pack;
+    if (c) {
+        p = Pack { left: new Node(1), right: new Node(2) };
+    } else {
+        p = Pack { left: new Node(3), right: new Node(4) };
+    }
+    return p.left.v + p.right.v;
+}
+
+fn left_early(c : bool) : i32 {
+    var p : Pack;
+    if (c) {
+        return 0;
+    }
+    p = Pack { left: new Node(5), right: new Node(6) };
+    return p.left.v;
+}
+
+fn given_on_one_path(c : bool) : i32 {
+    let p = Pack { left: new Node(7), right: new Node(8) };
+    if (c) {
+        return take(own p);
+    }
+    return p.right.v;
+}
+
+fn on_each_turn() : i32 {
+    var sum = 0;
+    for i of 0..3 {
+        var s : Slot;
+        if (i == 1) {
+            s = Slot::Empty;
+        } else {
+            s = Slot::Full(new Node(10 + i));
+        }
+        sum += match s {
+            Slot::Full(n) => n.v,
+            Slot::Empty => 100,
+        };
+    }
+    return sum;
+}
+
+fn raises_once_filled(v : i32) : i32 {
+    try {
+        var p : Pack;
+        if (v > 5) {
+            p = Pack { left: new Node(20), right: new Node(21) };
+        } else {
+            p = Pack { left: new Node(22), right: new Node(23) };
+        }
+        return check(v) + p.left.v;
+    } catch e : Exception {
+        return -1;
+    }
+}
+
+fn main() : i32 {
+    println("filled ${filled(true)}");
+    println("filled ${filled(false)}");
+    println("early ${left_early(true)}");
+    println("early ${left_early(false)}");
+    println("given ${given_on_one_path(true)}");
+    println("given ${given_on_one_path(false)}");
+    println("turns ${on_each_turn()}");
+    println("raises ${raises_once_filled(9)}");
+    println("raises ${raises_once_filled(1)}");
+    return 0;
+}

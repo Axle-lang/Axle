@@ -76,7 +76,7 @@ impl HirVisit for Scan<'_> {
                 *self.stores.entry(*target).or_default() += 1;
                 self.note_store_under_a_choice(*target, &assign.value);
                 if self.results.release_by_name(&assign.value) != ReleaseByName::ServesNothing {
-                    self.lent_starts.note_owned_store(*target);
+                    self.unowned_starts.note_owned_store(*target);
                 }
                 let owner = self.owner_of_stored(&assign.value);
                 self.parting.note_store(*target, owner);

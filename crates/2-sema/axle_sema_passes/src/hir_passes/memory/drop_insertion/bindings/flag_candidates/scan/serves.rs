@@ -152,12 +152,12 @@ impl Scan<'_> {
         let holds_storage_of_another = set
             .members()
             .any(|member| self.borrowed_stores.contains(&member));
-        let keeps_what_was_lent_on_some_paths = self.lent_starts.contains(set.owner)
+        let keeps_its_start_on_some_paths = self.unowned_starts.contains(set.owner)
             && !self.store_splits_the_value(set.owner, owner_depth);
         let judged_by_the_set_it_joins = set.adopted_by.is_some();
         moved_somewhere_else
             || holds_storage_of_another
-            || keeps_what_was_lent_on_some_paths
+            || keeps_its_start_on_some_paths
             || judged_by_the_set_it_joins
             || self.a_store_parts_the_names(set, departures)
     }

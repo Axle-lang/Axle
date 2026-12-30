@@ -5,9 +5,9 @@
 //! sets every clause accepts.
 
 mod exits;
-mod lent_start;
 mod serves;
 mod stored;
+mod unowned_start;
 mod walk;
 
 use std::collections::{HashMap, HashSet};
@@ -29,8 +29,8 @@ use crate::hir_passes::memory::drop_insertion::bindings::owner_set::OwnerSet;
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
 use crate::hir_passes::memory::drop_insertion::bindings::release_by_name::ReleaseByName;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
-use lent_start::LentStarts;
 pub(in crate::hir_passes::memory::drop_insertion) use serves::{FlagRefusal, RefusedSet};
+use unowned_start::UnownedStarts;
 
 /// What the move collector knows of the body's departures.
 #[derive(Clone, Copy)]
@@ -50,8 +50,8 @@ pub(in crate::hir_passes::memory::drop_insertion) struct FlagCandidates {
     /// One no flag serves must release nothing: past the store its exit would
     /// free what that owner still holds.
     pub(in crate::hir_passes::memory::drop_insertion) lent_on_some_paths: Vec<LocalId>,
-    /// The owners of the served sets that start on a value the caller lent.
-    pub(in crate::hir_passes::memory::drop_insertion) lent_starts: HashSet<LocalId>,
+    /// The owners of the served sets that start on nothing this body releases.
+    pub(in crate::hir_passes::memory::drop_insertion) unowned_starts: HashSet<LocalId>,
     /// The owner sets no flag serves, each with the clause that refused it.
     pub(in crate::hir_passes::memory::drop_insertion) refused: Vec<RefusedSet>,
 }
@@ -71,7 +71,7 @@ pub(in crate::hir_passes::memory::drop_insertion) fn flag_candidates(
         results,
         types,
         null_starts,
-        lent_starts: LentStarts::of(f),
+        unowned_starts: UnownedStarts::of(f),
         transferred: f.locals_in_role(LocalRole::TransferredParam),
         release_slot: match f.is_machine() {
             true => ReleaseSlot::StaysPut,
@@ -100,12 +100,12 @@ pub(in crate::hir_passes::memory::drop_insertion) fn flag_candidates(
         early_exits: EarlyExits::default(),
     };
     scan.visit_block(&f.body);
-    scan.acquired.extend(scan.lent_starts.given_a_value());
+    scan.acquired.extend(scan.unowned_starts.given_a_value());
     let (sets, refused) = scan.verdict(departures);
     let owners = sets.iter().map(|set| set.owner);
     FlagCandidates {
-        lent_starts: owners
-            .filter(|owner| scan.lent_starts.contains(*owner))
+        unowned_starts: owners
+            .filter(|owner| scan.unowned_starts.contains(*owner))
             .collect(),
         sets,
         lent_on_some_paths: scan.lent_on_some_paths(),
@@ -124,8 +124,8 @@ pub(super) struct Scan<'a> {
     pub(super) types: ReclaimableTypes<'a>,
     /// The bindings that start at null and own what a store gives them.
     pub(super) null_starts: &'a NullStarts,
-    /// The bindings that start on a value the caller lent.
-    pub(super) lent_starts: LentStarts,
+    /// The bindings that start on nothing this body releases.
+    pub(super) unowned_starts: UnownedStarts,
     /// The bindings of `own` parameters handed on along some paths only
     /// (`bindings::own_param_binding`): storage the caller transferred, which
     /// the binding releases as it would an allocation of its own.
@@ -267,8 +267,10 @@ impl Scan<'_> {
             self.acquired.push(decl.local);
             return;
         }
-        if self.types.admits(&decl.ty) {
-            self.lent_starts.note_declaration(decl);
+        // A cancel tears a machine's frame down by its slots, whatever a flag says.
+        let release_reads_a_flag = self.release_slot == ReleaseSlot::MayMove;
+        if release_reads_a_flag && self.types.admits(&decl.ty) {
+            self.unowned_starts.note_declaration(decl, self.types);
         }
         let Some(init) = &decl.init else {
             return;

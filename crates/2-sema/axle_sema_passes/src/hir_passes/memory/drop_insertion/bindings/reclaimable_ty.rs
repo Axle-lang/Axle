@@ -106,11 +106,12 @@ impl ReclaimableTypes<'_> {
     /// can hold a null that a release skips. A struct or an enum is its own
     /// storage: it has no null to start at.
     pub(in super::super) fn admits_null(&self, ty: &HirType) -> bool {
-        let is_inline_value = match ty.peel_nullable() {
-            HirType::User(tid) => !self.traits.contains(tid),
-            _ => false,
-        };
-        self.admits(ty) && !is_inline_value
+        self.admits(ty) && !self.is_inline_value(ty.peel_nullable())
+    }
+
+    /// `true` for a struct or an enum, whose binding is the value itself.
+    pub(in super::super) fn is_inline_value(&self, ty: &HirType) -> bool {
+        matches!(ty, HirType::User(id) if !self.traits.contains(id))
     }
 }
 

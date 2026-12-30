@@ -4,7 +4,7 @@
 use axle_common::DataInit;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
-use axle_hir_core::positions::VariantIndex;
+use axle_hir_core::positions::{FieldIndex, VariantIndex};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
     ArrayCountCheck, ArrayCountProof, FrameConfinement, HirAllocStrategy,
@@ -12,7 +12,7 @@ use axle_hir_core::verdict::{
 
 use axle_hir::expr::{
     CallEffect, HirAllocation, HirCallExpr, HirCallTarget, HirConditional, HirExpr, HirExprKind,
-    HirNewArray,
+    HirFieldInit, HirNewArray, HirStructInit,
 };
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
@@ -104,6 +104,21 @@ fn enum_value(payload: Vec<HirExpr>) -> HirExpr {
         discriminant: 0,
         payload,
     })
+}
+
+fn struct_value(fields: Vec<HirExpr>) -> HirExpr {
+    let fields = FieldIndex::numbered(&fields)
+        .map(|(index, value)| HirFieldInit {
+            index,
+            value: value.clone(),
+            span: Span::dummy(),
+        })
+        .collect();
+    expr(HirExprKind::StructInit(HirStructInit {
+        ty: TypeId::new(3),
+        name_span: Span::dummy(),
+        fields,
+    }))
 }
 
 fn choice(when_true: HirExpr, when_false: HirExpr) -> HirExpr {
@@ -221,4 +236,19 @@ fn test_release_by_name_serves_no_choice_between_borrowed_values() {
         release_of(&choice(null(), null())),
         ReleaseByName::ServesNothing
     );
+}
+
+/// The destructor of a struct releases every field, so one the literal only carries for
+/// its owner keeps the whole value out.
+#[test]
+fn test_release_by_name_serves_a_struct_that_took_every_field_over() {
+    let served = |fields: Vec<HirExpr>| release_of(&struct_value(fields));
+
+    assert_eq!(served(vec![object(), number()]), ReleaseByName::Serves);
+    let borrowed = HirExpr {
+        ty: owned_object(),
+        ..read()
+    };
+    let mixed = served(vec![object(), borrowed]);
+    assert_eq!(mixed, ReleaseByName::ServesNothing);
 }

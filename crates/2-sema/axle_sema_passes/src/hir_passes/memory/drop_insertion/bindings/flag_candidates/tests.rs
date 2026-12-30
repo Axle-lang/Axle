@@ -509,3 +509,44 @@ fn test_flag_candidates_lent_start_without_a_choice_of_owner_has_no_flag() {
         assert!(flagged_over_a_lent_node(body).is_empty(), "{body}");
     }
 }
+
+const PACK: &str = "struct Pack { node : Node; }
+enum Slot { Full(Node), Empty }
+fn eat_pack(own p : Pack) : i32 { return p.node.v; }
+";
+
+/// The flagged names of `fn caller(c : bool) : i32 { <body> }`, with [`PACK`] in scope.
+fn flagged_beside_a_pack(body: &str) -> Vec<String> {
+    flagged_caller_names(&format!(
+        "{NODE}{PACK}fn caller(c : bool) : i32 {{ {body} }}"
+    ))
+}
+
+/// A struct or an enum has no null to say that nothing was stored yet: the flag does.
+#[test]
+fn test_flag_candidates_a_value_filled_on_some_paths_is_flagged() {
+    let bodies = [
+        "var p : Pack; if (c) { p = Pack { node: new Node(1) }; } else { p = Pack { node: new Node(2) }; } return p.node.v;",
+        "var p : Slot; if (c) { p = Slot::Full(new Node(1)); } else { p = Slot::Empty; } return match p { Slot::Full(n) => n.v, Slot::Empty => 0 };",
+        "var p : Pack; if (c) { return 7; } else { p = Pack { node: new Node(2) }; } return p.node.v;",
+        "var p : Pack; if (c) { p = Pack { node: new Node(1) }; } return 4;",
+        "var p : Pack; if (c) { p = Pack { node: new Node(1) }; } else { p = Pack { node: new Node(2) }; } return eat_pack(own p);",
+        "var s = 0; for i of 0..3 { var p : Pack; if (c) { p = Pack { node: new Node(i) }; } else { p = Pack { node: new Node(9) }; } s += p.node.v; } return s;",
+    ];
+    for body in bodies {
+        assert_eq!(flagged_beside_a_pack(body), ["p"], "{body}");
+    }
+}
+
+#[test]
+fn test_flag_candidates_a_value_whose_start_is_known_has_no_flag() {
+    let bodies = [
+        "var p : Pack; p = Pack { node: new Node(1) }; return p.node.v;",
+        "var p = Pack { node: new Node(1) }; if (c) { p = Pack { node: new Node(2) }; } return p.node.v;",
+        "var p : Slot; if (c) { p = Slot::Empty; } else { p = Slot::Empty; } return 0;",
+    ];
+    for body in bodies {
+        let flagged = flagged_beside_a_pack(body);
+        assert!(flagged.is_empty(), "{body}: {flagged:?}");
+    }
+}

@@ -12,8 +12,9 @@
 //!     │
 //!     └─ can the name free it?   [`CalleeReturns::release_by_name`]
 //!           an object, a heap array, a call's result     yes
+//!           a struct that took every field over          yes, through its destructor
 //!           a choice, some branches of which are ours    the branch that ran says
-//!           a buffer literal, a frame array, a struct    no: another plan serves it
+//!           a buffer literal, a frame array              no: another plan serves it
 //! ```
 //!
 //! Entry: the value a declaration or a store carries, and what callees hand over.
@@ -61,7 +62,9 @@ impl CalleeReturns<'_> {
         let value = value.peel_casts();
         let has_a_plan = match value.storage_origin() {
             StorageOrigin::Branch => return self.release_of_a_choice(value),
-            StorageOrigin::Object(_) | StorageOrigin::Call(_) => true,
+            StorageOrigin::Object(_) | StorageOrigin::Call(_) | StorageOrigin::StructLiteral(_) => {
+                true
+            }
             // The frame gives a stack or an arena array back itself: the release
             // would hand the allocator a frame address.
             StorageOrigin::ZeroedBuffer => !reclaimed_with_frame(value),
@@ -81,8 +84,7 @@ impl CalleeReturns<'_> {
             | StorageOrigin::Unshared
             | StorageOrigin::Environment
             | StorageOrigin::FrameObject => false,
-            StorageOrigin::StructLiteral(_)
-            | StorageOrigin::TupleLiteral
+            StorageOrigin::TupleLiteral
             | StorageOrigin::Block(_)
             | StorageOrigin::Cast
             | StorageOrigin::Awaited

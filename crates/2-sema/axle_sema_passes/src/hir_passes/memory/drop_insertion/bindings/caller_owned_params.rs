@@ -17,7 +17,7 @@
 //! handed-over result. A copy given its value under a branch or a loop holds
 //! one owner's value or the other's at the exit, which only a drop flag tells
 //! apart: a name the flag planner took is left to it
-//! (`flag_candidates::scan::lent_start`). One the planner refused stays on the
+//! (`flag_candidates::scan::unowned_start`). One the planner refused stays on the
 //! caller's backing. A release at the exit would free the caller's value on the
 //! path that skipped the store, so the stored value leaks, and an allocation is
 //! filed as that declared leak.

@@ -9,6 +9,7 @@
 //!    │     storage in the frame   StackDtor
 //!    │
 //!    └─ otherwise its type says it all
+//!          struct                 StackDtor
 //!          enum, stdlib handle    DropEnumPayload, CloseStdlibHandle
 //!          task, string           CancelFutureHandle, StringFree
 //!          T[N], T[]              one release per slot, FreeArray
@@ -182,6 +183,11 @@ impl Walker<'_> {
 
     /// The release the type of the name settles by itself.
     fn release_by_type(&mut self, name: &ReleasedName) -> HirStmt {
+        if let HirType::User(id) = name.ty {
+            if self.tables.value_destructors.contains(&id) {
+                return self.release_frame_storage(name, id);
+            }
+        }
         if let Some(release) = self.release_of_registered_type(name) {
             return HirStmt::new(release, name.span);
         }

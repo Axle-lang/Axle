@@ -54,7 +54,7 @@ impl Walker<'_> {
         }
         let fresh = self.adopted_params.contains(&local)
             || self.null_starts.contains(local)
-            || self.drop_flags.starts_lent(local)
+            || self.drop_flags.starts_unowned(local)
             || decl
                 .init
                 .as_ref()
@@ -63,7 +63,7 @@ impl Walker<'_> {
         let owns_storage = self.local_tys.get(&local).is_some_and(|ty| {
             ty.peel_nullable().is_dynamic_array()
                 || self.owned_object_drop(ty).is_some()
-                || self.tables.is_owning_enum(ty)
+                || self.tables.is_owning_value(ty)
         });
         match fresh && owns_storage {
             true => FlagIntent::Mint(local),
@@ -141,7 +141,7 @@ impl Walker<'_> {
             self.withhold_moved(local);
             return;
         }
-        let state = match self.drop_flags.starts_lent(local) {
+        let state = match self.drop_flags.starts_unowned(local) {
             true => FlagState::Set,
             false => FlagState::Clear,
         };
