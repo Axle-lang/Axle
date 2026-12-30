@@ -13,7 +13,7 @@ verdicts on it are taken. Nothing downstream can recover a fact lowering got wro
 
 - `hir_builder/`: `ctx/` (the `LowerCtx` carrier, scope doors, generics state), `expr/`, `stmt/` (blocks, loops, `var_decl`, `return`, defer, destructuring), `function/`, `type_def/`, `types/`, `narrowing/`, `bounds/`, `annotation/`, `visibility/`, `stdlib_class/` (synthesis and `instantiate/`), `synthesis/`, `pre_passes/`, `tables/`.
 - `crates/2-sema/axle_sema_passes/src/hir_checks/{ownership, flow, exceptions, traits, types, ffi, concurrency, ctor_field_init}`.
-- `crates/2-sema/axle_sema_core/src/{error, assignability, int_eval}`: the codes, the `msg/*` factories, the assignability rules and the literal-integer evaluator.
+- `crates/2-sema/axle_sema_core/src/{error, assignability}`: the codes, the `msg/*` factories, the assignability rules and the literal-integer evaluator.
 
 ## Read first
 

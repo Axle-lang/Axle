@@ -243,7 +243,7 @@ impl OwnershipFacts {
     /// the callee's retention states, and that is what [`Self::nobody_keeps`] asks
     /// of the parameter, not of the result.
     fn result_cannot_name_an_argument(&self, target: &HirCallTarget, result: &HirType) -> bool {
-        if result.names_no_storage() || matches!(target, HirCallTarget::VectorBuiltin { .. }) {
+        if result.is_primitive_or_void() || matches!(target, HirCallTarget::VectorBuiltin { .. }) {
             return true;
         }
         let is_a_string = matches!(result.peel_nullable(), HirType::String);

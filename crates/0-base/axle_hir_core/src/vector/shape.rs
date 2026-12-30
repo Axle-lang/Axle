@@ -232,15 +232,7 @@ impl VectorElem {
     /// Smallest and largest value a lane holds, for an integer lane — the
     /// bounds a saturating conversion clamps to. `None` for a float lane.
     pub fn int_range(self) -> Option<(i128, i128)> {
-        if self.is_float() {
-            return None;
-        }
-        let bits = self.bits();
-        Some(if self.is_signed() {
-            (-(1i128 << (bits - 1)), (1i128 << (bits - 1)) - 1)
-        } else {
-            (0, (1i128 << bits) - 1)
-        })
+        self.to_hir_type().int_range()
     }
 
     /// Project to the equivalent [`axle_hir_core::ty::HirType`] scalar — a bijection

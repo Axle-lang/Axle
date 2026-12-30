@@ -77,7 +77,7 @@ reads the **source** type's signedness (`zext` from `u32`, `sext` from `i32`;
 `4000000000` and `-294967296` are the same bits.
 
 **Branch joins.** A ternary's two branches and a `match`'s arms meet on
-`join_branch_types`: the type one side reaches losslessly from the other (the
+`HirType::join_lossless`: the type one side reaches losslessly from the other (the
 wider of the pair), so `c ? 1 : x` with `x : i64` is an `i64` and a later arm wider
 than the first widens the whole match. A pair with no lossless join (`i32` and
 `u32`) is refused. Every arm is then brought to the join by an explicit cast in
@@ -85,7 +85,7 @@ the tree. A `??` fallback is the same: a literal takes the payload's type, and a
 narrower value is widened to it.
 
 **Binary operators** keep the signedness mix refused (E0037): a comparison or an
-arithmetic operation has no slot to take its type from, and `join_numeric` does
+arithmetic operation has no slot to take its type from, and `HirType::join_numeric` does
 not pick a reading for it.
 
 ### Nullable
@@ -300,9 +300,9 @@ type like the initialiser of a `let` with that annotation. A tail of another typ
 ## Numeric promotion
 
 When a binary operator receives two different numeric types
-(`i32 + i64`), `promote_numeric(a: &HirType, b: &HirType) ->
-Option<HirType>` returns the common type. Same rules as widening:
-take the wider. Returns `None` when neither operand is numeric (e.g.
+(`i32 + i64`), `HirType::promote_numeric` returns the common type: the
+wider of the two, any float being wider than any integer. It returns
+`None` when either operand is not numeric (e.g.
 `bool + i32` or `string + i32` — those go through dedicated paths
 such as `StringifyAndConcat`).
 

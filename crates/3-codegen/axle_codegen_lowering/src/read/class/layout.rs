@@ -65,18 +65,11 @@ pub(crate) fn inlined_child(
     {
         return None;
     }
-    match &cg
-        .type_def(host)?
+    cg.type_def(host)?
         .declared_fields()
         .get(logical as usize)?
         .ty
-    {
-        HirType::HeapOwned(inner) => match inner.as_ref() {
-            HirType::User(child) => Some(*child),
-            _ => None,
-        },
-        _ => None,
-    }
+        .directly_owned_user()
 }
 
 /// Whether `host` stores any child inline, i.e. whether its body must be

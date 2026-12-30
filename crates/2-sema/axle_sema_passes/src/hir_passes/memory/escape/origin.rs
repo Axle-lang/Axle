@@ -237,7 +237,7 @@ impl HirVisit for OriginMap<'_> {
             // A number or a truth value holds no pointer, so `let t = b.n`
             // reads `b`'s field without keeping `b`'s allocation: recording the
             // origin would escape the object the moment `t` is returned.
-            if let Some(init) = v.init.as_ref().filter(|init| !init.ty.holds_no_pointer()) {
+            if let Some(init) = v.init.as_ref().filter(|init| !init.ty.is_value_primitive()) {
                 let origins = self.resolve_all(init);
                 if !origins.is_empty() {
                     self.origins.insert(v.local, origins);

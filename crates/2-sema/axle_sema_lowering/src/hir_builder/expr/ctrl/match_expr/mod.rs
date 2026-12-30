@@ -28,7 +28,7 @@ use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirExpr, HirExprKind, HirMatch, HirMatchArm};
 use axle_hir::pattern::HirPattern;
 
-use crate::assignability::{join_branch_types, AssignContext};
+use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::binary;
@@ -174,7 +174,7 @@ fn numeric_arms_join(arms: &[HirMatchArm], first: HirType) -> HirType {
         if !arm.body.ty.is_numeric() {
             continue;
         }
-        if let Some(next) = join_branch_types(&joined, &arm.body.ty) {
+        if let Some(next) = joined.join_lossless(&arm.body.ty) {
             joined = next;
         }
     }

@@ -43,7 +43,7 @@ impl BeforeAWait {
         if address_taken.moves_unseen(operand, later) || lives_in_the_resume_frame(&operand.kind) {
             return Self::Stays;
         }
-        match is_place_or_aggregate(&operand.kind) && !operand.ty.holds_no_pointer() {
+        match is_place_or_aggregate(&operand.kind) && !operand.ty.is_value_primitive() {
             true => Self::OperandsNamed,
             false => Self::Named,
         }

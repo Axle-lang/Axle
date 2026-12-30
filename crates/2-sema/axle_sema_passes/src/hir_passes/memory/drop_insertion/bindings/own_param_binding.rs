@@ -181,7 +181,9 @@ impl PartialHandOffBinder<'_> {
     /// storage is left out, since the slot proof is asked of the parameter.
     fn flag_can_guard(&self, ty: &HirType) -> bool {
         match ty.is_dynamic_array() {
-            true => ty.array_element().is_some_and(HirType::names_no_storage),
+            true => ty
+                .array_element()
+                .is_some_and(HirType::is_primitive_or_void),
             false => is_drop_owned_object(ty, |id| self.tables.trait_ids.contains(&id)),
         }
     }

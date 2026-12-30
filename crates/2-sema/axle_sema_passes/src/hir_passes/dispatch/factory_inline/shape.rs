@@ -185,7 +185,7 @@ impl ArgumentPassing {
     /// object, never storage it would owe a release for: the object's owner
     /// keeps it, as it does across the call.
     fn of(arg: &HirExpr) -> Option<Self> {
-        let bindable = arg.ty.holds_no_pointer() || arg.ty.is_class_reference();
+        let bindable = arg.ty.is_value_primitive() || arg.ty.is_class_reference();
         match (
             arg.is_duplicable_operand(),
             arg.is_relocatable_operand() && bindable,

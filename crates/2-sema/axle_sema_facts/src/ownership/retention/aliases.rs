@@ -107,7 +107,7 @@ impl OwnershipFacts {
         };
         named
             .into_iter()
-            .filter(|arg| !arg.ty.holds_no_pointer())
+            .filter(|arg| !arg.ty.is_value_primitive())
             .collect()
     }
 

@@ -167,7 +167,7 @@ impl FieldDisqualifier<'_> {
             self.project_scrutinee_into_binders(matched);
         }
         if let HirExprKind::Field(field) = &expr.kind {
-            if expr.ty.names_no_storage() {
+            if expr.ty.is_primitive_or_void() {
                 self.mark_read_in_place(&field.receiver);
             }
         }
@@ -352,7 +352,7 @@ impl HirVisit for FieldDisqualifier<'_> {
                 }
                 // A callee may hand its argument back, so a view passed to a
                 // call whose result names storage is carried by that result.
-                if !expr.ty.names_no_storage() {
+                if !expr.ty.is_primitive_or_void() {
                     self.views.bind_result(&self.callees, arg);
                 }
             }

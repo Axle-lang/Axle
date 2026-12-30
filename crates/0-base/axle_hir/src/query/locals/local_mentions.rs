@@ -51,7 +51,7 @@ struct StorageReads {
 
 impl HirVisit for StorageReads {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        self.found |= matches!(expr.kind, HirExprKind::Local(_)) && !expr.ty.names_no_storage();
+        self.found |= matches!(expr.kind, HirExprKind::Local(_)) && !expr.ty.is_primitive_or_void();
         walk_hir_expr(self, expr);
     }
 }

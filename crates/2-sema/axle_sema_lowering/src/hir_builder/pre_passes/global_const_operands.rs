@@ -6,18 +6,17 @@
 //! diagnostic about the operator.
 //!
 //! Two operands meet the way two locals of their types do: the language's own
-//! join ([`join_numeric`]) names the common type, so a constant adds an `i32`
+//! join ([`HirType::join_numeric`]) names the common type, so a constant adds an `i32`
 //! to an `i64` at `i64` and refuses a `u32` beside an `i32` exactly where a
 //! `let` does.
 
 use axle_diagnostics::Span;
-use axle_hir_core::ty::HirType;
+use axle_hir_core::ty::{HirType, NumericJoin};
 
 use axle_ast::expression::BinaryOp;
 use axle_hir::program::HirConstValue;
 
 use super::folded_const::FoldedConst;
-use crate::assignability::{join_numeric, NumericJoin};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 
@@ -59,7 +58,7 @@ impl MetOperands {
                 rhs: rhs.value,
             });
         }
-        match join_numeric(&lhs.ty, &rhs.ty) {
+        match lhs.ty.join_numeric(&rhs.ty) {
             NumericJoin::Ok(ty) => Ok(Self {
                 lhs: lhs.converted_to(&ty).value,
                 rhs: rhs.converted_to(&ty).value,

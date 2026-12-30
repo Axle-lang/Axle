@@ -22,7 +22,7 @@ use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirConditional, HirExpr, HirExprKind};
 
 use super::{binary, convert_expression};
-use crate::assignability::{join_branch_types, AssignContext};
+use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::stmt::block;
@@ -63,7 +63,7 @@ pub(crate) fn ternary(
     // result never narrows either; every other pair keeps the flow rule, and the
     // then-arm's type stands.
     let ty = match (t.ty.is_numeric(), e.ty.is_numeric()) {
-        (true, true) => join_branch_types(&t.ty, &e.ty),
+        (true, true) => t.ty.join_lossless(&e.ty),
         (false, _) | (_, false) => ctx
             .is_assignable_in(&t.ty, &e.ty, AssignContext::TernaryBranch)
             .then(|| t.ty.clone()),

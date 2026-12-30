@@ -167,7 +167,7 @@ impl<'e> FreshStorage<'e> {
         let all_here = payload.iter().all(|part| {
             let delivered = FreshStorage::of(part, results);
             owns_some |= delivered.is_released_by_the_binding();
-            delivered.is_released_by_the_binding() || part.ty.names_no_storage()
+            delivered.is_released_by_the_binding() || part.ty.is_primitive_or_void()
         });
         all_here && owns_some
     }

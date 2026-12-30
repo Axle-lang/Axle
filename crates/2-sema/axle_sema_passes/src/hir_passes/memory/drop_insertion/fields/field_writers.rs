@@ -125,14 +125,14 @@ impl FieldWriters {
             self.unbounded.insert(function);
         }
         if let HirExprKind::Assign(assign) = &expr.kind {
-            if !assign.value.ty.names_no_storage() {
+            if !assign.value.ty.is_primitive_or_void() {
                 self.releasers.note(function, target);
             }
         }
         if let HirExprKind::Call(call) = &expr.kind {
             self.note_call(function, facts, &call.target);
             let takes_over = call.args.iter().enumerate().any(|(i, arg)| {
-                !arg.ty.names_no_storage() && !facts.lends_arg(&call.target, i, &expr.ty)
+                !arg.ty.is_primitive_or_void() && !facts.lends_arg(&call.target, i, &expr.ty)
             });
             if takes_over {
                 self.releasers.note(function, Target::Anybodys);

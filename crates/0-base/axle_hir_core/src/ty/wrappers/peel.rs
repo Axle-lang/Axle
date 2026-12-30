@@ -60,12 +60,15 @@ impl HirType {
         }
     }
 
-    /// The class id of a non-nullable `HeapOwned<class>` object (`None` for a
-    /// primitive / buffer / shared / borrow / nullable type). The half of
-    /// [`Self::is_heap_owned_object`] that leaves `T | null` out, for a caller
-    /// that must keep a nullable owned field's child on the heap.
+    /// The class id of a `HeapOwned<class>` object that is never null (`None` for a
+    /// primitive / buffer / shared / borrow type).
+    ///
+    /// [`Self::is_heap_owned_object`] accepts a nullable one too, wherever the `null`
+    /// is written. This one leaves it out, for a caller that must keep a nullable owned
+    /// field's child on the heap.
     pub fn owned_object_class(&self) -> Option<TypeId> {
         match self {
+            HirType::HeapOwned(inner) if matches!(**inner, HirType::Nullable(_)) => None,
             HirType::HeapOwned(inner) => inner.peel_class_id(),
             HirType::User(_)
             | HirType::TraitObject { .. }
@@ -109,7 +112,8 @@ impl HirType {
     /// A `T | null` over such an object is one too: the container releases a
     /// nullable owned field with the same `free`, under a null guard.
     pub fn is_heap_owned_object(&self) -> bool {
-        self.peel_nullable().owned_object_class().is_some()
+        let owner = self.peel_nullable();
+        matches!(owner, HirType::HeapOwned(_)) && owner.peel_class_id().is_some()
     }
 
     /// The `T` of a `Future<T>`; `None` for every other shape.
@@ -404,6 +408,10 @@ mod tests {
             HirType::Nullable(Box::new(owned(cls()))).owned_object_class(),
             None
         );
+        assert_eq!(
+            owned(HirType::Nullable(Box::new(cls()))).owned_object_class(),
+            None
+        );
         assert_eq!(owned(HirType::I32).owned_object_class(), None);
         assert_eq!(
             HirType::HeapShared(Box::new(cls())).owned_object_class(),
@@ -415,6 +423,7 @@ mod tests {
     fn test_is_heap_owned_object_reads_through_a_nullable_but_not_a_buffer() {
         assert!(owned(cls()).is_heap_owned_object());
         assert!(HirType::Nullable(Box::new(owned(cls()))).is_heap_owned_object());
+        assert!(owned(HirType::Nullable(Box::new(cls()))).is_heap_owned_object());
         assert!(!owned(HirType::I32).is_heap_owned_object());
         assert!(!HirType::HeapShared(Box::new(cls())).is_heap_owned_object());
         assert!(!cls().is_heap_owned_object());

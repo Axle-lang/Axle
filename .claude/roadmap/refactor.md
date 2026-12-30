@@ -450,7 +450,7 @@ this pass touches the structure of the `Index` nodes.
 
 ## §31. `int_eval` folds a shared fact under a policy 🟢
 
-`axle_sema_core/src/int_eval/` folds a literal expression into `i64` under an overflow policy, and `hir_passes/const_fold` reads it precisely so that
+`axle_sema_core/src/int_eval.rs` folds a literal expression into `i64` under an overflow policy, and `hir_passes/const_fold` reads it precisely so that
 "the same overflow / division-by-zero rules that drive the overflow check of a `let` also decide what is folded" — a single-answer requirement, stated
 in prose and held only by the one `use`.
 
@@ -459,7 +459,7 @@ It does not descend into `axle_sema_facts` as is: the overflow policy
 is the part that is not one — the folding itself — the policy remaining
 a parameter of the calling site. To settle before moving anything.
 
-**Where**: `crates/2-sema/axle_sema_core/src/int_eval/{mod,limits}.rs` (folding) ;
+**Where**: `crates/2-sema/axle_sema_core/src/int_eval.rs` (folding) ;
 consumer `crates/2-sema/axle_sema_passes/src/hir_passes/numeric/const_fold.rs` (`use crate::int_eval`) ;
 two other foldings: `hir_builder/type_def/enum_.rs` (`eval_const_int`, width i64/i128 documented
 differently) and `hir_builder/expr/binary/arith.rs` (`eval_const_arith`) > **To reconfirm:** these two paths.
@@ -2444,7 +2444,7 @@ although `x` is mandatory.
 |---|---|---|
 | a larger fixed point written by hand: a local survives if each write is a bare function or the copy of a local that survives | `hir_checks/concurrency/closure_capture.rs`, `env_free_locals` | `dataflow::conjunctive::Requirements` |
 | two "writes of each local" visitors of the same shape | `closure_capture.rs` and `handle_origins.rs` (`LocalWrites`) | a single one, which returns what both read |
-| `try_eval` and `eval_operand` repeat the same three arms | `int_eval/mod.rs` | `eval_operand` calls `try_eval` then checks the width |
+| `try_eval` and `eval_operand` repeat the same three arms | `int_eval.rs` | `eval_operand` calls `try_eval` then checks the width |
 | two purity tests of a place that do not traverse the same shapes | `assignment/compound.rs` (`expr_is_pure_chain`), `drop_insertion/fields/field_store.rs` (`is_pure_place`) | a door on `HirExpr` / `PlaceRef` |
 | `peel_local` redoes `peel_casts().reads_local()` | `idioms/array_idioms/alias.rs` | call it |
 | `resolve_class_method` / `resolve_type_method` are free functions on the program | `hir_checks/traits/trait_conformance.rs` | methods of `HirProgram` |
@@ -3330,7 +3330,6 @@ Each of these is correct today only because the one caller does the right thing 
 - `hir_builder/pre_passes/mod.rs` `reg_fn`: after an E0003 clash with an import, the reserved function that `on_function` pushed stays in `program.functions`, where partial analysis (the LSP) can read it as real. Guard: a unit test asserting no function named after the import survives.
 - `hir_checks/main_present.rs` builds its E0001 at byte 0 of the first file; in a multi-file project the span names the wrong file (to reconfirm on a project with no `main`).
 - `hir_checks/exceptions/exception_check.rs` `check_trait_method_throws` skips a trait method index past the table without a word.
-- `signed_range_of` is also used for unsigned types: rename `int_range_of`.
 - Bare `u32` where a newtype belongs: `escape/seal.rs` (an `as u32` and a silent `None` on an edge), `drop_insertion/ledger/release_order.rs` (`len() as u32 + 1`), the match-exhaustiveness and lambda-capture indices.
 
 **Guard**: the one named on each line.

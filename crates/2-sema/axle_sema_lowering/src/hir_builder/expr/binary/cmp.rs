@@ -7,11 +7,11 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ops::CmpOp;
-use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::ty::{HirType, NumericJoin, ScalarSignedness};
 
 use axle_hir::expr::{HirCmpBinary, HirExpr, HirExprKind};
 
-use crate::assignability::{self, AssignContext, NumericJoin};
+use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::thin_fn;
@@ -126,7 +126,7 @@ fn build(
     // false in C for this reason). The node still types `Bool`, so nothing
     // downstream cascades on it.
     if matches!(
-        assignability::join_numeric(&lhs.ty, &rhs.ty),
+        lhs.ty.join_numeric(&rhs.ty),
         NumericJoin::SignednessMismatch
     ) {
         super::report_signedness_mix(ctx, &lhs.ty, &rhs.ty, span);
@@ -135,8 +135,10 @@ fn build(
     // (`i32 == f64` unifies to `F64`). For a non-numeric pair the `lhs.ty`
     // fallback is deliberately INERT — only the `String` / `User(enum)` branches
     // read `unified_ty`; every other pair goes through `cmp_pointers`.
-    let unified_ty =
-        assignability::promote_numeric(&lhs.ty, &rhs.ty).unwrap_or_else(|| lhs.ty.clone());
+    let unified_ty = lhs
+        .ty
+        .promote_numeric(&rhs.ty)
+        .unwrap_or_else(|| lhs.ty.clone());
     ctx.make_expr(
         span,
         HirType::Bool,

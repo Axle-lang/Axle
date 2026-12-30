@@ -17,6 +17,7 @@
 use std::collections::HashMap;
 
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ArrayElementCleanup;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
@@ -29,7 +30,6 @@ use axle_sema_facts::call::resolve::{resolve_target, CtorIndex};
 use axle_sema_facts::call::trait_rows::TraitRows;
 use axle_sema_facts::place::addr_taken::AddressTaken;
 
-use super::call_edges::owning_object_class;
 use super::compute::LocalTermination;
 use super::loop_class::{loop_class, LoopClass};
 
@@ -92,7 +92,7 @@ impl TerminationWalker<'_> {
             HirTypeDef::Enum { variants, .. } => variants
                 .iter()
                 .flat_map(|v| v.fields.iter())
-                .filter_map(owning_object_class)
+                .filter_map(HirType::directly_owned_user)
                 .collect(),
             HirTypeDef::Struct { .. }
             | HirTypeDef::Class { .. }

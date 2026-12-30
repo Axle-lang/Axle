@@ -120,7 +120,7 @@ Sema's checks, transforms and analyses are each authored as a schedule *table* r
 | [`hir_passes/`](#hir_passes) | HIR rewrites (pre-check, post-check, check-interleaved) |
 | [`hir_analyses/`](#hir_analyses) | Read-only post-check stamps |
 | [`pass/`](#pass) | The Axle half of the kernel's pass driver |
-| `assignability/`, `error/`, `int_eval/`, `options.rs`, `transform.rs` (in `axle_sema_core`) | What lowering and the passes share — the assignability rules, the named diagnostic factories, the literal-integer evaluator, the run options and the pass names |
+| `assignability/`, `error/`, `int_eval.rs`, `options.rs`, `transform.rs` (in `axle_sema_core`) | What lowering and the passes share — the assignability rules, the named diagnostic factories, the literal-integer evaluator, the run options and the pass names |
 
 #### `driver/`
 

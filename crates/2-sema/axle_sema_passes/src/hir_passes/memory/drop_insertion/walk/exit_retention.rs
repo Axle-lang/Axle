@@ -209,7 +209,7 @@ impl ExitEscapeCollector<'_> {
         if ty.is_strong_refcounted() {
             return false;
         }
-        let carries_no_pointer = ty.names_no_storage() || ty.is_scalar_buffer();
+        let carries_no_pointer = ty.is_primitive_or_void() || ty.is_scalar_buffer();
         arg.retains() || matches!(ty, HirType::Function(_)) || !carries_no_pointer
     }
 

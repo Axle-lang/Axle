@@ -11,7 +11,6 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::TypeId;
-use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{FieldSlot, RttiLayout};
 
 use axle_hir::program::{HirProgram, HirTypeDef};
@@ -41,7 +40,7 @@ pub(super) fn candidates(program: &HirProgram) -> HashMap<FieldSlot, TypeId> {
             continue;
         };
         for (index, field) in fields.iter().enumerate() {
-            if let Some(child) = owned_class(&field.ty) {
+            if let Some(child) = field.ty.directly_owned_user() {
                 if child_admits(program, child, &with_destructor, &frames, &hierarchical) {
                     out.insert(
                         FieldSlot {
@@ -158,19 +157,6 @@ fn tag_is_never_read(program: &HirProgram, id: TypeId) -> bool {
             .map(|facts| facts.rtti),
         Some(RttiLayout::Tagless)
     )
-}
-
-/// The class behind an owned class-typed field, or `None` for anything else —
-/// a primitive, an array, and every refcounted handle (`Shared` / `Weak`),
-/// which are shared by construction and so never inlinable.
-fn owned_class(ty: &HirType) -> Option<TypeId> {
-    match ty {
-        HirType::HeapOwned(inner) => match inner.as_ref() {
-            HirType::User(id) => Some(*id),
-            _ => None,
-        },
-        _ => None,
-    }
 }
 
 /// Drop any field whose inlining would make a type contain itself.

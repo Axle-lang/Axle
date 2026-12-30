@@ -22,7 +22,6 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::{access, convert_expression};
 use crate::hir_builder::scope::{Symbol, SymbolKind};
-use crate::int_eval::limits;
 
 /// Convert an AST pattern to a HIR pattern. A shape codegen does not lower
 /// is refused here with a diagnostic and carried as
@@ -155,7 +154,7 @@ fn int_literal_pattern(
     if !scrutinee_ty.is_integer() {
         return literal_kind_mismatch(ctx, pat_msg::INT_LITERAL_KIND, scrutinee_ty, span);
     }
-    if let Some(range) = limits::int_range_of(scrutinee_ty) {
+    if let Some(range) = scrutinee_ty.int_range() {
         if value < range.0 || value > range.1 {
             ctx.err(SemanticError::int_literal_out_of_range(
                 value,

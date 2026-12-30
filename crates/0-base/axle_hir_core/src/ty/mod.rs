@@ -47,6 +47,7 @@ pub use memory::element_class::{ClassAnswers, ElementClassFacts};
 pub use memory::tier::Tier;
 pub use numeric::bounded::{BoundedWindow, SlotWindow};
 pub use numeric::conversion::Conversion;
+pub use numeric::join::NumericJoin;
 pub use numeric::signedness::ScalarSignedness;
 pub use render::PrintRendering;
 pub use repr::align::ProvenAlign;

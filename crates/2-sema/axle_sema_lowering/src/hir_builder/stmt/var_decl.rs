@@ -22,7 +22,7 @@ use crate::hir_builder::expr;
 use crate::hir_builder::rebound::Rebind;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 use crate::hir_builder::types::resolve_type;
-use crate::int_eval::{self, limits};
+use crate::int_eval;
 
 pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
     // `auto x = expr` parses as `Some(AxleType::Inferred)` (see
@@ -230,7 +230,7 @@ fn check_const_overflow(ctx: &mut LowerCtx, init: &axle_hir::expr::HirExpr, slot
     let Some(value) = int_eval::try_eval(init) else {
         return;
     };
-    if limits::fits(value, slot_ty) {
+    if slot_ty.admits_integer(value) {
         return;
     }
     let pretty = ctx.pretty_type(slot_ty);

@@ -8,24 +8,13 @@
 //! Used by `var_decl` to detect overflow at assignment sites:
 //! `let x : i8 = 100 + 100;` is silently truncating even
 //! though sema can prove the right-hand value (200) doesn't fit
-//! `i8`'s `[-128, 127]` range. This module supplies the two pieces
-//! that gap needs:
+//! `i8`'s `[-128, 127]` range.
 //!
-//! - [`try_eval`] folds a pure literal expression tree into a
-//!   single `i128` value, short-circuiting on division by zero,
-//!   overflow during the fold itself, any non-constant subtree, or
-//!   an intermediate result that escapes the width it is computed in
-//!   (which would wrap at runtime — folding past it would miscompile).
-//! - [`limits::int_range_of`] reports the inclusive bounds of
-//!   each signed integer HIR type, and [`limits::fits`] — the helper
-//!   the overflow sites actually call (`var_decl`, `const_fold`,
-//!   `enum_`) — wraps it to answer "does this value fit this type?".
-//!
-//! The pieces are kept separate (one walks expressions, the others are
-//! a pure type→range table and its value-in-range wrapper) so each can
-//! be tested and reused independently.
-
-pub mod limits;
+//! [`try_eval`] folds a pure literal expression tree into a single `i128`,
+//! giving up on division by zero, an overflow of the fold itself, a subtree that
+//! is not constant, or an intermediate result that escapes the width it is
+//! computed in (which wraps at runtime, so folding past it would miscompile).
+//! Whether the value fits its slot is [`HirType::admits_integer`].
 
 use axle_hir_core::ops::{ArithOp, BitOp, UnaryOp};
 use axle_hir_core::ty::HirType;
@@ -89,18 +78,18 @@ fn eval_operand(expr: &HirExpr) -> Option<i128> {
         HirExprKind::IntLiteral(v) => Some(*v),
         HirExprKind::Unary(u) if matches!(u.op, UnaryOp::Neg) => {
             let v = eval_operand(&u.operand).and_then(i128::checked_neg)?;
-            limits::fits(v, &expr.ty).then_some(v)
+            expr.ty.admits_integer(v).then_some(v)
         }
         HirExprKind::ArithBinary(ab) => {
             let (lhs, rhs) = plain_operands(ab)?;
             let v = apply_arith(ab.op, lhs, rhs, &ab.unified_ty)?;
-            limits::fits(v, &ab.unified_ty).then_some(v)
+            ab.unified_ty.admits_integer(v).then_some(v)
         }
         HirExprKind::BitBinary(bb) => {
             let lhs = eval_operand(&bb.lhs)?;
             let rhs = eval_operand(&bb.rhs)?;
             let v = apply_bit(bb.op, lhs, rhs, &expr.ty)?;
-            limits::fits(v, &expr.ty).then_some(v)
+            expr.ty.admits_integer(v).then_some(v)
         }
         _ => None,
     }
@@ -145,7 +134,7 @@ fn apply_arith(op: ArithOp, lhs: i128, rhs: i128, ty: &HirType) -> Option<i128> 
 /// itself would be `0`. A zero divisor has no quotient either.
 fn quotient_fits(lhs: i128, rhs: i128, ty: &HirType) -> bool {
     lhs.checked_div(rhs)
-        .is_some_and(|quotient| limits::fits(quotient, ty))
+        .is_some_and(|quotient| ty.admits_integer(quotient))
 }
 
 /// Combine two evaluated integers through a bitwise / shift op. A shift
@@ -312,7 +301,7 @@ mod tests {
         let sum = try_eval(&arith(ArithOp::Add, lit(i128::from(i64::MAX)), lit(1)));
         assert_eq!(sum, Some(i128::from(i64::MAX) + 1));
         assert!(
-            !limits::fits(sum.expect("the sum folds"), &HirType::I64),
+            !HirType::I64.admits_integer(sum.expect("the sum folds")),
             "the caller's range check is what refuses this, and it must"
         );
     }
@@ -349,7 +338,7 @@ mod tests {
         // fold succeeds and the type check refuses it, naming the value.
         let v = try_eval(&neg);
         assert_eq!(v, Some(-i128::from(i64::MIN)));
-        assert!(!limits::fits(v.expect("the negation folds"), &HirType::I64));
+        assert!(!HirType::I64.admits_integer(v.expect("the negation folds")));
     }
 
     #[test]

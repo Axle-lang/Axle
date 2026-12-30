@@ -21,7 +21,6 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
 use crate::hir_builder::types::resolve_type;
 use crate::hir_builder::visibility::{resolve_rung, MemberForm};
-use crate::int_eval::limits;
 
 /// Backing type when no `: T` annotation is present.
 const DEFAULT_BACKING: HirType = HirType::I32;
@@ -64,7 +63,7 @@ pub(in crate::hir_builder) fn enum_def(
         // *another* type's definition (is this `User(id)` a payload-free enum?), and here
         // that definition may still be a placeholder. Asking now would make it declaration-order dependent.
         let discriminant = resolve_discriminant(ctx, decl, v, next);
-        if !limits::fits(discriminant, &backing) {
+        if !backing.admits_integer(discriminant) {
             let backing_name = ctx.pretty_type(&backing);
             ctx.err(SemanticError::enum_discriminant_out_of_range(
                 &decl.name,
@@ -90,7 +89,7 @@ pub(in crate::hir_builder) fn enum_def(
             name: v.name.clone(),
             fields,
             // Narrowed, not widened: the field is stamped at the backing type's width,
-            // and `limits::fits` above proved the value fits a backing type no wider than
+            // and `admits_integer` above proved the value fits a backing type no wider than
             // `i64`. A value that still does not convert has already been reported, so `0`
             // stands in for a variant the program will not compile with.
             discriminant: i64::try_from(discriminant).unwrap_or(0),
@@ -170,7 +169,7 @@ fn resolve_backing(ctx: &mut LowerCtx, decl: &EnumDecl, span: Span) -> HirType {
         return DEFAULT_BACKING;
     };
     let ty = resolve_type(ctx, ast_ty, span);
-    if limits::int_range_of(&ty).is_some() {
+    if ty.int_range().is_some() {
         ty
     } else {
         let pretty = ctx.pretty_type(&ty);
@@ -214,7 +213,7 @@ fn resolve_discriminant(
 ///
 /// **Width policy (deliberate):** the whole expression is evaluated in
 /// `i64`, then the caller (`enum_def`) validates the *final* value against
-/// the backing width via `limits::fits`. Intermediate sub-terms are **not**
+/// the backing width via `HirType::admits_integer`. Intermediate sub-terms are **not**
 /// reduced to the backing width. This differs from `int_eval`'s runtime-
 /// wrap semantics but is sound here because the discriminant *is* the
 /// constant baked into the tag — there is no runtime re-evaluation of the

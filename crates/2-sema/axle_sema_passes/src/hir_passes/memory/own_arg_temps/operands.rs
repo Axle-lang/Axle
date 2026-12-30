@@ -73,7 +73,7 @@ impl Residue {
         if address_taken.moves_unseen(operand, later) {
             return Residue::Inert;
         }
-        match operand.ty.holds_no_pointer() {
+        match operand.ty.is_value_primitive() {
             true => Residue::Spillable,
             false => Residue::Pinned,
         }
@@ -133,7 +133,7 @@ impl Binder<'_> {
     /// Only a value that holds no pointer: any other would leave the block with an
     /// owner of its own to settle.
     fn name_inside(&mut self, value: &mut HirExpr) {
-        if !value.ty.holds_no_pointer() || value.ty == HirType::Unit {
+        if !value.ty.is_value_primitive() || value.ty == HirType::Unit {
             return;
         }
         let mut stmts = self.lift_operand(value);

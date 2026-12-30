@@ -61,7 +61,7 @@ impl ViewSource {
         let HirExprKind::Call(call) = &call_expr.kind else {
             return None;
         };
-        if call_expr.ty.names_no_storage() {
+        if call_expr.ty.is_primitive_or_void() {
             return None;
         }
         if let Some(callee) = callees.facts.resolve(&call.target) {

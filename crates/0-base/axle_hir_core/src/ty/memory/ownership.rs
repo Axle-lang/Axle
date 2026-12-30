@@ -20,7 +20,23 @@ impl HirType {
     /// it. A struct value is a copy of its fields, so a second name on one is a
     /// second holder of what they own, and is not one.
     pub fn is_class_reference(&self) -> bool {
-        matches!(self, HirType::HeapOwned(inner) if matches!(**inner, HirType::User(_)))
+        self.directly_owned_user().is_some()
+    }
+
+    /// The user type an `own T` slot owns, when `T` is that type itself.
+    ///
+    /// `None` for an owned trait object, whose concrete class nothing here names,
+    /// for a nullable, and for every counted, lent or arena handle: a reader that
+    /// lays the object out or runs its destructor needs the class to be certain.
+    #[allow(clippy::wildcard_enum_match_arm)] // one nesting is asked for, and a new shape is not it
+    pub fn directly_owned_user(&self) -> Option<TypeId> {
+        match self {
+            HirType::HeapOwned(inner) => match inner.as_ref() {
+                HirType::User(id) => Some(*id),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     /// The class this type names **when a single holder owns it** — `T` for
@@ -93,6 +109,29 @@ mod tests {
             HirType::HeapOwned(Box::new(HirType::User(id))).sole_owned_class_id(),
             Some(id)
         );
+    }
+
+    /// Only `own T` over the type itself: the object behind anything else is of a
+    /// class the slot does not name, or somebody else's.
+    #[test]
+    fn test_directly_owned_user_answers_for_one_nesting_alone() {
+        let id = TypeId::new(7);
+        let class = || Box::new(HirType::User(id));
+        assert_eq!(HirType::HeapOwned(class()).directly_owned_user(), Some(id));
+
+        let types = [
+            HirType::User(id),
+            HirType::HeapShared(class()),
+            HirType::HeapWeak(class()),
+            HirType::Borrow(class()),
+            HirType::Nullable(Box::new(HirType::HeapOwned(class()))),
+            HirType::HeapOwned(Box::new(HirType::Nullable(class()))),
+            HirType::HeapOwned(Box::new(HirType::I32)),
+        ];
+        for ty in types {
+            assert_eq!(ty.directly_owned_user(), None, "{ty:?}");
+            assert!(!ty.is_class_reference(), "{ty:?}");
+        }
     }
 
     /// The co-owned and borrowing wrappers, which a scope must not release —

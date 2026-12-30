@@ -71,7 +71,7 @@ struct OwningVariant<'ctx, 'hir> {
     /// bits reproduce the stored tag.
     ///
     /// A value outside the range would desync the case and leak the variant's
-    /// owning fields; sema admits only what `limits::fits` accepts.
+    /// owning fields; sema admits only what `HirType::admits_integer` accepts.
     discriminant: i64,
     /// The LLVM types of every payload field, for the variant-struct GEP.
     field_tys: Vec<Repr<'ctx>>,
