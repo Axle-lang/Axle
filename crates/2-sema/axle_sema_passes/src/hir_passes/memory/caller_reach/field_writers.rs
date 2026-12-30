@@ -28,7 +28,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ids::FunctionId;
 use axle_hir_core::verdict::{FieldSlot, HirFunctionKind};
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
@@ -133,16 +133,12 @@ pub(in crate::hir_passes::memory) struct FieldWriters {
     /// overwrites a pointer-carrying place, runs a release statement or passes a
     /// pointer to a callee that takes it over.
     pub(super) releasers: ActingFunctions,
-    /// The classes some class extends: a method call on one may run a
-    /// descendant's override, a body the call does not name.
-    overridable_classes: HashSet<TypeId>,
 }
 
 impl FieldWriters {
     /// What every body of `program` does itself.
     pub(in crate::hir_passes::memory) fn of(program: &HirProgram, facts: &OwnershipFacts) -> Self {
         let mut writers = Self {
-            overridable_classes: program.base_class_ids(),
             constructors: program
                 .iter_user_functions()
                 .filter(|f| matches!(f.kind, HirFunctionKind::Constructor { .. }))
@@ -249,11 +245,6 @@ impl FieldWriters {
     }
 
     fn body_called(&self, target: &HirCallTarget, facts: &OwnershipFacts) -> BodyRun {
-        if let HirCallTarget::Method { class, .. } = target {
-            if self.overridable_classes.contains(class) {
-                return BodyRun::Unnamed;
-            }
-        }
         let named = facts.resolve(target);
         match (target, named) {
             (HirCallTarget::Constructor(_), Some(callee)) => BodyRun::Building(callee),

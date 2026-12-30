@@ -49,8 +49,9 @@ impl HirProgram {
 
     /// The ids of every class named as somebody's base.
     ///
-    /// A call through a base may run an override its target does not name. Answered
-    /// as a set because that is how the question is asked: *is this one*.
+    /// An object seen as one of these may be of a class with more fields. Its methods
+    /// are still the ones the static type names: only a trait slot dispatches on the
+    /// object. Answered as a set because that is how the question is asked: *is this one*.
     pub fn base_class_ids(&self) -> HashSet<TypeId> {
         self.class_like()
             .filter_map(|(_, def)| def.base_class())
