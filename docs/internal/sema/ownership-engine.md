@@ -498,9 +498,35 @@ by keeping both sides, and a question is answered only when the whole set agrees
 | a release | `First`, or `Second` when every path has released it already | `Unproven` |
 | the end of the body | `Settled`, or `Leaked` when a path made it and none settled it | `Unproven` |
 
-A name that may hold several storages settles none of them for certain. A drop
-flag is not read, so a release under one is `Unproven`: the engine never accuses
-a program it cannot follow.
+A name that may hold several storages, or one that a path emptied, settles none
+of them for certain. The engine never accuses a program it cannot follow.
+
+### The walk that feeds it
+
+`hir_checks::ownership::final_exit` runs between the last transform and the
+analyses. It reads the finished HIR and refuses nothing: it files what it finds
+on `Subject::FinalRelease`, and runs only while a recorder is live.
+
+```text
+ body ─► flow graph ─► effects of each node ─► solve ─► journal lines
+         (descent)     (final_exit::effects)   (final_exit::solve)
+```
+
+Each value is read with the use the code around it makes of it: given a name,
+looked at, or given away. A construct with no rule gives away what it reads,
+which is the silent direction.
+
+| Not followed | What it answers |
+|---|---|
+| a `try`, a `defer`, a jump or a loop inside an expression | the body is filed `BodyNotFollowed` |
+| a machine, a body carried from another build | not read |
+| a name released under a drop flag | given away: only the flag knows which path released it |
+| a counted handle, a `string`, a value with no header | no storage is made for it |
+| what a raise leaves owed | not judged: it is in the replay list of the raise |
+
+The corpus test `axle_sema/tests/final_release_agreement.rs` holds that no
+finished body of a `compile_pass` sample releases a value twice, and prints the
+leaks.
 
 ## What rides it
 

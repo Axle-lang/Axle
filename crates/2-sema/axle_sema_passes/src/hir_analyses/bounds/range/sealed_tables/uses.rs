@@ -146,7 +146,8 @@ impl<'c> TableUses<'c> {
 
 impl HirVisit for TableUses<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let Some(table) = released_table(&stmt.kind) {
+        // A release ends the table's life and reads no cell.
+        if let Some(table) = stmt.kind.released_storage().and_then(HirExpr::reads_local) {
             self.sanction(table);
         }
         let HirStmtKind::ForOf(for_of) = &stmt.kind else {
@@ -215,49 +216,6 @@ fn element_read(expr: &HirExpr) -> Option<LocalId> {
     } else {
         None
     }
-}
-
-/// The table a release statement frees, when it frees the local itself. A
-/// release ends the table's life and reads no cell.
-fn released_table(kind: &HirStmtKind) -> Option<LocalId> {
-    let operand = match kind {
-        HirStmtKind::Free(operand)
-        | HirStmtKind::FreeArray { ptr: operand, .. }
-        | HirStmtKind::DropArray { ptr: operand, .. }
-        | HirStmtKind::DropOwnedObject { ptr: operand, .. }
-        | HirStmtKind::DropTraitObject { ptr: operand, .. } => operand,
-        HirStmtKind::VariableDecl(_)
-        | HirStmtKind::Expression(_)
-        | HirStmtKind::Return(_)
-        | HirStmtKind::If(_)
-        | HirStmtKind::While(_)
-        | HirStmtKind::DoWhile(_)
-        | HirStmtKind::ForLoop(_)
-        | HirStmtKind::ForOf(_)
-        | HirStmtKind::Break
-        | HirStmtKind::Continue
-        | HirStmtKind::Throw(_)
-        | HirStmtKind::TryCatch(_)
-        | HirStmtKind::Synchronized(_)
-        | HirStmtKind::Defer(_)
-        | HirStmtKind::ReclaimSlot { .. }
-        | HirStmtKind::StringFree(_)
-        | HirStmtKind::MutexDestroy(_)
-        | HirStmtKind::CloseStdlibHandle { .. }
-        | HirStmtKind::CancelFutureHandle { .. }
-        | HirStmtKind::StackDtor { .. }
-        | HirStmtKind::DropEnumPayload { .. }
-        | HirStmtKind::DropClosureEnv { .. }
-        | HirStmtKind::SuperCall(_)
-        | HirStmtKind::Block(_)
-        | HirStmtKind::LeaveTry(_)
-        | HirStmtKind::ArrayFill(_)
-        | HirStmtKind::ArrayCopy(_)
-        | HirStmtKind::ArrayMove(_)
-        | HirStmtKind::NestedItem(_)
-        | HirStmtKind::Error => return None,
-    };
-    operand.reads_local()
 }
 
 /// Classify one expression node. Exhaustive on purpose: a variant added to the

@@ -279,6 +279,18 @@ function, on the function:
 A result that is the same argument on every path is an exact answer, and files
 nothing.
 
+### What the finished body releases
+
+`Subject::FinalRelease` files what `hir_checks::ownership::final_exit` reads in a
+body once nothing rewrites it ([the walk](../ownership-engine.md#the-walk-that-feeds-it)).
+A body with nothing to say files nothing.
+
+| Filed when | `Blocker` |
+|---|---|
+| the body makes a value and no path gives it back | `NeverReleased` |
+| a statement releases what every path released before it | `ReleasedTwice` |
+| part of the body was not followed | `BodyNotFollowed` |
+
 ### The allocation tier
 
 `escape_promote` files one `AllocationTier` line per heap allocation it meets,

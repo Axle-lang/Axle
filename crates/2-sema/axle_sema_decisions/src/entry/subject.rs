@@ -67,6 +67,9 @@ pub enum Subject {
     /// whether its result may name one, whether a constructor keeps the object
     /// it builds. Every release a caller owes around the call rests on it.
     InputFlow,
+    /// What a finished body releases, read back after the last pass that
+    /// rewrites one: a value nobody gives back, or one given back twice.
+    FinalRelease,
     /// What a call to a function may write of its caller's memory.
     CalleeWrites,
     /// Did this pass change anything a later stage reads.
@@ -144,6 +147,7 @@ impl Subject {
             Subject::AliasRefcountPair => "alias refcount pair",
             Subject::NameRelease => "name release",
             Subject::InputFlow => "input flow",
+            Subject::FinalRelease => "final release",
             Subject::CalleeWrites => "callee writes",
             Subject::PassEffect => "pass effect",
             Subject::RemainderFold => "remainder fold",
@@ -165,7 +169,7 @@ impl Subject {
     }
 
     /// Every subject, for a caller listing what can be asked about.
-    pub const ALL: [Subject; 38] = [
+    pub const ALL: [Subject; 39] = [
         Subject::BoundsCheck,
         Subject::DivGuard,
         Subject::AllocationTier,
@@ -187,6 +191,7 @@ impl Subject {
         Subject::AliasRefcountPair,
         Subject::NameRelease,
         Subject::InputFlow,
+        Subject::FinalRelease,
         Subject::CalleeWrites,
         Subject::PassEffect,
         Subject::RemainderFold,
@@ -249,7 +254,8 @@ mod tests {
             Subject::ParameterRefcountConvention => Some(Subject::AliasRefcountPair),
             Subject::AliasRefcountPair => Some(Subject::NameRelease),
             Subject::NameRelease => Some(Subject::InputFlow),
-            Subject::InputFlow => Some(Subject::CalleeWrites),
+            Subject::InputFlow => Some(Subject::FinalRelease),
+            Subject::FinalRelease => Some(Subject::CalleeWrites),
             Subject::CalleeWrites => Some(Subject::PassEffect),
             Subject::PassEffect => Some(Subject::RemainderFold),
             Subject::RemainderFold => Some(Subject::ReallocFusion),

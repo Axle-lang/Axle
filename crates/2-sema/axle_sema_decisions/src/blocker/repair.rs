@@ -535,6 +535,14 @@ impl Blocker {
             Blocker::ResultMayNameAnInput => {
                 "return a new value on every path, or `self` on every path"
             }
+            Blocker::NeverReleased => "`drop` the value, or give it a name that owns it",
+            Blocker::ReleasedTwice => {
+                "nothing to write in the source: the compiler released one value twice"
+            }
+            Blocker::BodyNotFollowed => {
+                "move the `try`, the `defer` or the jump inside an expression to a function \
+                 of its own"
+            }
         }
     }
 }

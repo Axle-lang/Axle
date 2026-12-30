@@ -678,6 +678,13 @@ pub enum Blocker {
     /// A path of the function returns a value no walk tells apart from what it
     /// was handed, so a caller may not release the result as its own.
     ResultMayNameAnInput,
+    /// The finished body makes a value and no path of it gives the value back.
+    NeverReleased,
+    /// The finished body releases a value every path had released before.
+    ReleasedTwice,
+    /// The finished body holds control flow its releases cannot be read back
+    /// through, so nothing is known of them.
+    BodyNotFollowed,
 }
 
 #[cfg(test)]
