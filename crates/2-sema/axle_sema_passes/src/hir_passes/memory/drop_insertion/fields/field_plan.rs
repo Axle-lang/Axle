@@ -339,6 +339,7 @@ impl FieldEvidence {
                 function: f.id,
                 body: &f.body,
                 release_copies: f.locals_in_role(LocalRole::FieldReleaseCopy),
+                walked_arrays: f.locals_in_role(LocalRole::WalkedArray),
                 disqualified: &mut disqualified,
                 carried: &mut carried,
                 stored: &mut stored,

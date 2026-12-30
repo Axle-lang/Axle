@@ -34,10 +34,11 @@ impl OwnershipScan<'_> {
     /// The candidate place an expression names outright, if any.
     pub(in super::super) fn place(&self, expr: &HirExpr) -> Option<Place> {
         match &expr.peel_transparent().kind {
-            HirExprKind::Local(id) => self
-                .candidates
-                .contains(&Place::Local(*id))
-                .then_some(Place::Local(*id)),
+            HirExprKind::Local(id) => {
+                let itself = Place::Local(*id);
+                let walked = self.walks.get(id).copied();
+                walked.or_else(|| self.candidates.contains(&itself).then_some(itself))
+            }
             HirExprKind::Field(fe) => {
                 let place = Place::Field(FieldSlot {
                     origin: fe.origin,

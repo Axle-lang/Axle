@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 3
+// EXPECTED_STDOUT: -1 -2 7
+// EXPECTED_STDOUT: 3 found
+// EXPECTED_STDOUT: -3 -4 -5 -6 end
+// ALLOC_BALANCED
+
+// A loop over the field names its array and each of its objects, and holds none of them
+// once it is over: a later store releases what the field held.
+class Item {
+    pub size : i64;
+    Item(size : i64) { self.size = size; }
+    drop() { print("-${self.size} "); }
+}
+
+class Bag {
+    items : Item[];
+
+    Bag() { self.items = [new Item(1), new Item(2)]; }
+
+    @inline(never)
+    pub fn renew(mut self, first : i64) : void {
+        self.items = [new Item(first), new Item(first + 1)];
+    }
+
+    @inline(never)
+    pub fn total(self) : i64 {
+        var sum : i64 = 0;
+        for (item of self.items) { sum = sum + item.size; }
+        return sum;
+    }
+
+    @inline(never)
+    pub fn firstAbove(self, least : i64) : i64 {
+        for (item of self.items) {
+            if (item.size > least) { return item.size; }
+        }
+        return 0;
+    }
+}
+
+fn main() : i32 {
+    var bag = new Bag();
+    println("${bag.total()}");
+    bag.renew(3);
+    println("${bag.total()}");
+    println("${bag.firstAbove(2)} found");
+    bag.renew(5);
+    drop bag;
+    println("end");
+    return 0;
+}

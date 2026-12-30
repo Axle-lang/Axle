@@ -45,6 +45,54 @@ fn array_store_releases_beside(body: &str) -> bool {
     FreeArrays::of(&program, "replace").walking == 1
 }
 
+/// A loop names each object in turn, and the array for as long as it runs.
+#[test]
+fn test_walked_array_no_longer_read_when_replaced_is_released() {
+    let bodies = [
+        "var s = 0; for (k of h.kids) { s = s + k.v; } return s + replace(mut h);",
+        "var s = 0; for (k of h.kids) { s = s + k.cost(); } replace(mut h); return s;",
+        "replace(mut h); var s = 0; for (k of h.kids) { s = sum(s, k, 1); } return s;",
+        "for (k of h.kids) { if (k.v > 1) { return k.v; } } return replace(mut h);",
+        "var s = 0; for (a of h.kids) { for (b of h.kids) { s = s + a.v * b.v; } } return s + replace(mut h);",
+        "var s = 0; for (k of h.kids) { let p = k.part; if (p.v == 2) { continue; } s = s + p.v; } return s + replace(mut h);",
+        "var s = 0; for (k of h.kids) { s = s + k.v; break; } replace(mut h); return s;",
+    ];
+    for body in bodies {
+        assert!(slot_store_releases_beside(body), "{body}");
+        assert!(array_store_releases_beside(body), "{body}");
+    }
+}
+
+/// The next turn reads the array again, so replacing it under the loop frees it too soon.
+#[test]
+fn test_walked_array_replaced_under_its_loop_is_left_alone() {
+    let bodies = [
+        "var s = 0; for (k of h.kids) { s = s + k.v; replace(mut h); } return s;",
+        "var s = 0; for (k of h.kids) { s = s + k.v; h.kids = new Card[2]; } return s;",
+        "for (a of h.kids) { for (b of h.kids) { replace(mut h); } } return 0;",
+    ];
+    for body in bodies {
+        assert!(!array_store_releases_beside(body), "{body}");
+    }
+}
+
+/// The object is read, or held, past the store that would release it.
+#[test]
+fn test_walked_array_whose_object_is_still_read_is_left_alone() {
+    let bodies = [
+        "for (k of h.kids) { let n = replace(mut h); return k.v + n; } return 0;",
+        "for (k of h.kids) { let q = k; replace(mut h); return q.v; } return 0;",
+        "for (k of h.kids) { return readLate(k, mut h); } return 0;",
+        "for (k of h.kids) { let p = k.part; replace(mut h); return p.v; } return 0;",
+        "var b = new Card[2]; var i = 0; for (k of h.kids) { b[i] = k; i = i + 1; } h.kids = b; return 0;",
+        "for (k of c ? h.kids : new Card[1]) { let n = replace(mut h); return k.v + n; } return 0;",
+    ];
+    for body in bodies {
+        assert!(!slot_store_releases_beside(body), "{body}");
+        assert!(!array_store_releases_beside(body), "{body}");
+    }
+}
+
 /// Whether `h.kids = <second>` releases the cards of an array that is `<first>`.
 fn replacing_releases(first: &str, second: &str) -> bool {
     let program = tests::analyze_code_uninlined(&format!(

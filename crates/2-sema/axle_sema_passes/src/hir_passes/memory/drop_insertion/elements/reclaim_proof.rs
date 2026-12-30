@@ -26,7 +26,7 @@
 //! mid-scope, so a second name for the displaced object — a `let k = arr[i]`, a
 //! storage-naming projection — would dangle from the store on.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::FieldSlot;
@@ -89,11 +89,30 @@ pub(super) struct OwnershipScan<'a> {
     pub(super) named: Vec<NamedSlot>,
     /// Places this body stores into.
     pub(super) stored_here: HashSet<Place>,
+    /// The names a `for` loop walks an array under ([`LocalRole::WalkedArray`]).
+    pub(super) walked_arrays: HashSet<LocalId>,
+    /// The candidate each of them stands for, once its declaration was met.
+    pub(super) walks: HashMap<LocalId, Place>,
 }
 
 impl OwnershipScan<'_> {
     fn reject(&mut self, place: Place) {
         self.rejected.insert(place);
+    }
+
+    /// Record `local` as the name a `for` loop walks the candidate `init` under: it then
+    /// stands for the place, and its slots are read as the place's own. `false` for any
+    /// other declaration, which is judged as one.
+    #[must_use]
+    fn note_walk(&mut self, local: LocalId, init: Option<&HirExpr>) -> bool {
+        if !self.walked_arrays.contains(&local) {
+            return false;
+        }
+        let Some(place) = init.and_then(|init| self.place(init)) else {
+            return false;
+        };
+        self.walks.insert(local, place);
+        true
     }
 
     fn reject_local_if_candidate(&mut self, local: LocalId) {
@@ -205,6 +224,9 @@ impl HirVisit for OwnershipScan<'_> {
                 None => self.visit_expr(expr),
             },
             HirStmtKind::VariableDecl(decl) => {
+                if self.note_walk(decl.local, decl.init.as_ref()) {
+                    return;
+                }
                 let read = decl.init.as_ref().and_then(|init| self.element_read(init));
                 match read {
                     Some((place, idx)) => {

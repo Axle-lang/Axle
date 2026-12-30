@@ -55,6 +55,9 @@ pub(super) struct FieldDisqualifier<'a> {
     /// The locals of this function a destructor synthesiser minted as the copy
     /// of an enum field's value ([`LocalRole::FieldReleaseCopy`]).
     pub(super) release_copies: HashSet<LocalId>,
+    /// The locals of this function a `for` loop walks an array under
+    /// ([`LocalRole::WalkedArray`]).
+    pub(super) walked_arrays: HashSet<LocalId>,
     pub(super) disqualified: &'a mut HashSet<FieldSlot>,
     /// The fields a struct literal filled with a value another name releases.
     pub(super) carried: &'a mut HashSet<FieldSlot>,
@@ -93,7 +96,7 @@ impl FieldDisqualifier<'_> {
     /// `local` is initialised from `init`. A field read it may hold as a view is judged
     /// by how the local is read; any other makes the local an alias that disqualifies.
     pub(super) fn bind(&mut self, local: LocalId, init: &HirExpr) {
-        let viewed = self.field_views(init);
+        let viewed = self.field_views(local, init);
         let named = self.callees.fields_named_by(init);
         self.disqualified
             .extend(named.into_iter().filter(|key| !viewed.contains(key)));

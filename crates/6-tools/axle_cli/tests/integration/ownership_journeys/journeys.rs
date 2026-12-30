@@ -528,7 +528,7 @@ fn pick(yes : bool) : {ty} {
             | Journey::DeferredDrop
             | Journey::StaticFactory
             | Journey::GenericBox => &[(Item::Rows, 6)],
-            Journey::ObjectFieldReplaced => &[(Item::Objects, 36), (Item::Rows, 24)],
+            Journey::ObjectFieldReplaced => &[(Item::Rows, 24)],
             Journey::EnumReplaced => &[(Item::Rows, 24)],
             Journey::ArraySlot | Journey::SlotDropped => &[(Item::Rows, 18)],
             Journey::ArraySlotReplaced => &[

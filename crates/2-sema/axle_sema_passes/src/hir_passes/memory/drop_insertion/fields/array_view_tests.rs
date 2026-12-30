@@ -193,3 +193,25 @@ fn main() : i32 {{
     ));
     assert!(!grow_releases_the_displaced_buffer(&program, "Bag.grow"));
 }
+
+/// The name a loop walks the same buffer under is no source's to store through, so it only
+/// matters whether the buffer is replaced while the loop runs.
+#[test]
+fn test_array_view_of_objects_a_loop_walks_leaves_the_displaced_release() {
+    let released_beside = |body: &str| {
+        let program = tests::analyze_code_uninlined(&format!(
+            "{BAG}fn total(mut b : Bag) : i64 {{ var s : i64 = 0; {body} return s; }}
+fn main() : i32 {{ return 0; }}"
+        ));
+        grow_releases_the_displaced_buffer(&program, "Bag.grow")
+    };
+    assert!(released_beside(
+        "b.grow(1); for (n of b.items) { s = s + n.v; }"
+    ));
+    assert!(released_beside(
+        "for (n of b.items) { s = s + n.v; } b.grow(3);"
+    ));
+    assert!(!released_beside(
+        "for (n of b.items) { s = s + n.v; b.grow(3); }"
+    ));
+}

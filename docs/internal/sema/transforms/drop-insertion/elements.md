@@ -164,7 +164,7 @@ so `elements/element_reclaim.rs` admits a buffer only when its slots are
   | `c ? pair(k) : new T[n]` | when every value it may be is |
   | `pool.row()`, whose objects stay with the pool, `grown(self.kids)`, which copies them | no |
 
-One read is admitted: `let k = arr[i]` bound to a local that cannot escape the
+One read is admitted: `let k = arr[i]` (or the `k` of `for (k of arr)`) bound to a local that cannot escape the
 frame (`NamedSlot`). The binding is a borrow that dies with
 the call, and the object must stay while the name may be read:
 

@@ -25,17 +25,18 @@ use axle_hir::expr::{ExprWrite, HirCallExpr, HirExpr, HirExprKind, HirLValue, Hi
 use super::disqualifier::FieldDisqualifier;
 
 impl FieldDisqualifier<'_> {
-    /// The whole-field reads `init` can be that are bound to a local, and so held as
-    /// views: what the field owns stays the field's.
+    /// The whole-field reads `init` can be that `local` holds as views: what the field
+    /// owns stays the field's.
     ///
     /// The holder must be a name the function does not own the release of
     /// (`h.slot`, not `make().slot`, whose temporary is released at the end of
     /// the statement under the view).
-    pub(super) fn field_views(&self, init: &HirExpr) -> Vec<FieldSlot> {
+    pub(super) fn field_views(&self, local: LocalId, init: &HirExpr) -> Vec<FieldSlot> {
+        let is_walked = self.walked_arrays.contains(&local);
         self.callees
             .values_named_by(init)
             .into_iter()
-            .filter(|leaf| self.is_viewable(&leaf.ty))
+            .filter(|leaf| is_walked || self.is_viewable(&leaf.ty))
             .filter(|leaf| {
                 let HirExprKind::Field(field) = &leaf.kind else {
                     return false;
@@ -56,7 +57,9 @@ impl FieldDisqualifier<'_> {
     /// the holder's destructor on the strength of the field's shared-slot
     /// proof, which sees stores into the field and not stores through a local
     /// alias of its buffer (`let d = self.items; d[0] = other.obj;`): a view
-    /// there would let the destructor release an object another holder keeps.
+    /// there would let the destructor release an object another holder keeps. The array
+    /// a `for` loop walks is the exception: no source can store through its name
+    /// ([`Self::field_views`]).
     pub(super) fn is_viewable(&self, ty: &HirType) -> bool {
         ty.is_scalar_buffer()
             || ty.peel_nullable().is_class_reference()

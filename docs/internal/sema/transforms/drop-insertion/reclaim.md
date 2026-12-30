@@ -247,8 +247,22 @@ is no view (a string, a buffer whose slots hold objects), disqualify what they c
 A buffer whose slots hold objects is never a view. Its slots are released by the
 holder's destructor on the field's shared-slot proof, which sees the stores into the
 field and not a store through a local alias of its buffer (`let d = self.items;
-d[0] = other.obj;`), so the alias keeps the field disqualified. Two facts decide,
-both gathered by the field walk:
+d[0] = other.obj;`), so the alias keeps the field disqualified. The name a `for` loop
+walks the array under is the exception: no source can store through it
+(`LocalRole::WalkedArray`).
+
+```text
+ for (item of self.items) { … }
+        │
+        ▼
+ let $for_array = self.items;            a view, alive until the loop ends
+ for $i of 0..$for_array.length {
+     let item = $for_array[$i];          a name for a slot of `self.items`
+     …                                   self.items = next   here: left alone
+ }                                       self.items = next   after: released
+```
+
+Two facts decide, both gathered by the field walk:
 
 - *How the local is read* (`fields/local_views.rs`). A read the table does not name
   lets the view leave, and the field is disqualified as for a kept call.

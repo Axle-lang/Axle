@@ -30,12 +30,12 @@
 //! so one key names exactly one physical slot: an upcast or a subclass cannot
 //! alias it through a view this walk never saw.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{FieldSlot, HirFunctionKind};
+use axle_hir_core::verdict::{FieldSlot, HirFunctionKind, LocalRole};
 
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir::visitor::walk_hir_function;
@@ -70,6 +70,43 @@ pub(in super::super) struct ElementProofInputs<'a> {
     pub(in super::super) writers: &'a FieldWriters,
 }
 
+impl OwnershipScan<'_> {
+    /// The places `function` may release while it still reads one of their objects by
+    /// name, or walks them in a loop.
+    fn places_lost_in(self, function: FunctionId, life: &mut ViewLife) -> Vec<Place> {
+        let mut lost = Vec::new();
+        for slot in self.named {
+            if slot.may_be_lost_in(function, life) {
+                lost.push(slot.place);
+            }
+        }
+        for (name, place) in self.walks {
+            if place.may_be_replaced_under(function, name, life) {
+                lost.push(place);
+            }
+        }
+        lost
+    }
+}
+
+impl Place {
+    /// Whether the whole array may be released in `function` while `name` still leads to
+    /// it: by a store over the field, or with its holder.
+    fn may_be_replaced_under(
+        self,
+        function: FunctionId,
+        name: LocalId,
+        life: &mut ViewLife,
+    ) -> bool {
+        let Place::Field(field) = self else {
+            return true;
+        };
+        let whole = FieldPart::Whole(field);
+        life.may_release_a_holder_under(function, name)
+            || life.may_rebind_under(function, name, whole)
+    }
+}
+
 impl NamedSlot {
     /// Whether the object may be released in `function` while its name is alive: by a
     /// store into the slot, by one that replaces the buffer, or with the holder of both.
@@ -77,9 +114,9 @@ impl NamedSlot {
         let Place::Field(field) = self.place else {
             return true;
         };
-        life.may_release_a_holder_under(function, self.name)
-            || life.may_rebind_under(function, self.name, FieldPart::Element(field))
-            || life.may_rebind_under(function, self.name, FieldPart::Whole(field))
+        let slot = FieldPart::Element(field);
+        self.place.may_be_replaced_under(function, self.name, life)
+            || life.may_rebind_under(function, self.name, slot)
     }
 }
 
@@ -168,13 +205,11 @@ impl ElementProofInputs<'_> {
                 escapes: &escapes,
                 named: Vec::new(),
                 stored_here: HashSet::new(),
+                walked_arrays: f.locals_in_role(LocalRole::WalkedArray),
+                walks: HashMap::new(),
             };
             walk_hir_function(&mut scan, f);
-            let named = scan.named;
-            let lost = named
-                .iter()
-                .filter(|slot| slot.may_be_lost_in(f.id, &mut life))
-                .map(|slot| slot.place);
+            let lost = scan.places_lost_in(f.id, &mut life);
             rejected.extend(lost);
         }
         rejected
@@ -227,6 +262,8 @@ impl LocalElementOwners {
             escapes: &escapes,
             named: Vec::new(),
             stored_here: HashSet::new(),
+            walked_arrays: HashSet::new(),
+            walks: HashMap::new(),
         };
         walk_hir_function(&mut scan, f);
         scan.reject_named_then_stored();
