@@ -1,99 +1,31 @@
-//! Null-narrowing propagation from `if` conditions.
+//! Null-narrowing propagation from `if` conditions: the names a condition proves
+//! non-null, marked in the [`NullScope`] of the branch it guards.
 //!
-//! Reads a bool `HirExpr` and marks bindings as proven non-null
-//! in the supplied [`NullScope`]. Understands:
-//!
-//! - `x != null` / `null != x` → `x` non-null
-//! - `a && b` → propagate both sides (intersection of facts)
-//! - `!cond` → the falsity of `cond` (double-negation re-enters the
-//!   positive path, so the then-branch of `if (!(x == null))` proves
-//!   `x` non-null)
-//!
-//! The negated entry point [`propagate_from_negated_condition`]
-//! handles the else-branch dual:
-//!
-//! - `!(x == null)` ≡ `x != null` → `x` non-null
-//! - `!(a || b)` ≡ `!a && !b` → propagate both halves negated
-//! - `!(!cond)` ≡ `cond` → propagate the positive
-//!
-//! `&&` negation expands to `!a || !b` — a disjunctive set of facts
-//! that the flat [`NullScope`] can't represent without unions, so
-//! that branch is intentionally skipped (matches the choice made by
-//! [`crate::hir_builder::bounds::propagate`]).
+//! What a condition proves is the HIR's answer
+//! ([`HirExpr::null_tests_when`]). This module keeps the half narrowing reads: a
+//! name known to *be* `null` is left as it was.
 
-use axle_hir_core::ops::{CmpOp, LogicOp, UnaryOp};
-
-use axle_hir::expr::{Binding, HirExpr, HirExprKind};
+use axle_hir::expr::{ConditionOutcome, HirExpr, Nullness};
 
 use super::null_scope::NullScope;
 
-/// Tighten `scope` based on the truth of `cond`. Idempotent: calling
-/// twice with the same condition is harmless — `mark_non_null` is a
-/// set insert.
+/// Tighten `scope` based on the truth of `cond`: the then-branch of an `if`.
 pub(crate) fn propagate_from_condition(cond: &HirExpr, scope: &mut NullScope) {
-    match &cond.kind {
-        HirExprKind::LogicBinary(lb) if matches!(lb.op, LogicOp::And) => {
-            propagate_from_condition(&lb.lhs, scope);
-            propagate_from_condition(&lb.rhs, scope);
-        }
-        // `!(…)` in a then-branch is the falsity of its operand, so
-        // `!(x == null)` re-enters the negated path and proves `x` non-null.
-        HirExprKind::Unary(u) if matches!(u.op, UnaryOp::LogicalNot) => {
-            propagate_from_negated_condition(&u.operand, scope);
-        }
-        HirExprKind::CmpBinary(cb) => apply_null_cmp(cb.op, &cb.lhs, &cb.rhs, scope),
-        _ => {}
-    }
+    mark_proven_non_null(cond, ConditionOutcome::Holds, scope);
 }
 
-/// Tighten `scope` based on the **falsity** of `cond` — used by the
-/// else-branch of an `if`. Negates the comparison ([`CmpOp::negated`]) before
-/// delegating, so the else of `x == null` reads as `x != null` and marks `x` as
-/// non-null in the else frame. Only `==` and `!=` against `null` narrow
-/// anything; the other operators negate to operators the propagator ignores.
+/// Tighten `scope` based on the **falsity** of `cond`: its else-branch, or what
+/// follows a guard that leaves.
 pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut NullScope) {
-    match &cond.kind {
-        // `!(a || b)` ≡ `!a && !b` — propagate both halves negated.
-        HirExprKind::LogicBinary(lb) if matches!(lb.op, LogicOp::Or) => {
-            propagate_from_negated_condition(&lb.lhs, scope);
-            propagate_from_negated_condition(&lb.rhs, scope);
-        }
-        // `!(!cond)` ≡ `cond` — the else of `if (!(x != null))` proves
-        // `x` non-null through the positive path.
-        HirExprKind::Unary(u) if matches!(u.op, UnaryOp::LogicalNot) => {
-            propagate_from_condition(&u.operand, scope);
-        }
-        HirExprKind::CmpBinary(cb) => apply_null_cmp(cb.op.negated(), &cb.lhs, &cb.rhs, scope),
-        _ => {}
-    }
+    mark_proven_non_null(cond, ConditionOutcome::Fails, scope);
 }
 
-/// `local <op> null` → mark `local` non-null when `op == NotEq`.
-/// `null <op> local` is symmetric and accepted in either order so
-/// `null != x` works the same as `x != null`. Other ops (`==`,
-/// `<`, …) tighten nothing — they either don't constrain nullness
-/// or model the equality direction the negation entry point will
-/// flip.
-fn apply_null_cmp(op: CmpOp, lhs: &HirExpr, rhs: &HirExpr, scope: &mut NullScope) {
-    if !matches!(op, CmpOp::NotEq) {
-        return;
-    }
-    if let Some(key) = key_compared_to_null(lhs, rhs) {
-        scope.mark_non_null(key);
-    }
-}
-
-/// Recognise either `local-or-param != null` or `null !=
-/// local-or-param` and return the binding's key. Anything else
-/// (field reads, call results, two non-null operands, …) yields
-/// `None` — narrowing requires a stable identity on at least one
-/// side and a literal `null` on the other.
-fn key_compared_to_null(lhs: &HirExpr, rhs: &HirExpr) -> Option<Binding> {
-    match (&lhs.kind, &rhs.kind) {
-        (compared, HirExprKind::NullLiteral) | (HirExprKind::NullLiteral, compared) => {
-            compared.named_binding()
+fn mark_proven_non_null(cond: &HirExpr, outcome: ConditionOutcome, scope: &mut NullScope) {
+    for (name, nullness) in cond.null_tests_when(outcome) {
+        match nullness {
+            Nullness::NotNull => scope.mark_non_null(name),
+            Nullness::Null => {}
         }
-        _ => None,
     }
 }
 
@@ -101,11 +33,12 @@ fn key_compared_to_null(lhs: &HirExpr, rhs: &HirExpr) -> Option<Binding> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+    use axle_hir_core::ops::{CmpOp, LogicOp, UnaryOp};
     use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::AccessBytes;
 
-    use axle_hir::expr::{HirCmpBinary, HirLogicBinary};
+    use axle_hir::expr::{Binding, HirCmpBinary, HirExprKind, HirLogicBinary};
 
     use super::*;
 

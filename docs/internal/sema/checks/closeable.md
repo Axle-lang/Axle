@@ -74,7 +74,16 @@ if (c) { p.close(); } then: Released      else: Held
 | Skipped: pattern bindings | a `for … of` variable, a `match` or `catch` binder: each names storage another owner keeps; only `let` / `const` declare a resource |
 | Released | the reserved `close` called on the binding (through `Cast` wrappers); a `defer` / `try (…)` close; `return local`, or the implicit tail `f.body.result` that is the bare local; the binding passed to a parameter declared `own`; the binding passed to an `own` parameter of a constructor (`new C(f)`, `super(f)`); a store of the binding into a field, a slot or a pointee; the binding as a field of a struct literal |
 | Not a release | passing the binding to a borrowed or `mut` parameter: the callee only looks at it |
-| Rebound | an assignment to the binding starts a new value that owes a release of its own, and drops the old one: when the binding is still `Held` at the store, the value it held is never closed and the binding is reported (`let p = open1(); p = open2(); p.close();`). A binding already closed, handed over or declared without a value is not |
+| Rebound | an assignment to the binding starts a new value that owes a release of its own, and drops the old one: when the binding is still `Held` at the store, the value it held is never closed and the binding is reported (`let p = open1(); p = open2(); p.close();`). A binding already closed, handed over, declared without a value or set to `null` is not |
+
+A branch that finds the binding at `null` has nothing to close
+(`HirExpr::null_tests_when`, which null narrowing reads too), so the usual test
+is enough:
+
+```text
+if (p != null) { p.close(); }     then: Released    else: p is null, Released
+                                  join: Released
+```
 
 A call is read as the release only when the method name *is* `close`: the
 segment after the dotted `Class.close`, the bare `close`, or the trailing

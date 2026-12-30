@@ -15,7 +15,7 @@ use axle_hir_core::ops::CastKind;
 use axle_hir_core::verdict::{ArithOverflow, PlainOverflow, ReadOnlyArgSource};
 
 use crate::expr::writes::ExprWrite;
-use crate::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue, MutationRef};
+use crate::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue, LiteralRef, MutationRef};
 
 impl HirExpr {
     /// `true` for what mints a fresh task row nothing else names: a `spawn`, a
@@ -194,6 +194,11 @@ impl HirExpr {
             return None;
         };
         Some((assign.target.as_local()?, assign.value.as_ref()))
+    }
+
+    /// `true` for a bare `null`, or one widened to the type of its place.
+    pub fn is_null_literal(&self) -> bool {
+        self.peel_casts().as_literal() == Some(LiteralRef::Null)
     }
 
     /// The local this expression writes, when it writes a bare local.
@@ -1074,5 +1079,22 @@ mod tests {
             .stored_into_local()
             .is_none());
         assert!(local_read().stored_into_local().is_none());
+    }
+
+    /// A `null` stays one under a widening; a value read as nullable is none.
+    #[test]
+    fn test_is_null_literal_reads_through_casts_and_refuses_a_value() {
+        let null = || {
+            HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::Nullable(Box::new(HirType::I32)),
+                HirExprKind::NullLiteral,
+            )
+        };
+        assert!(null().is_null_literal());
+        assert!(cast_over(CastKind::NullableWrap, null()).is_null_literal());
+        assert!(!cast_over(CastKind::NullableWrap, int_literal(0)).is_null_literal());
+        assert!(!local_read().is_null_literal());
     }
 }

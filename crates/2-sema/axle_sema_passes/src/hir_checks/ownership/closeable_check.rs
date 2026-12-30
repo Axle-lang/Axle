@@ -262,7 +262,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             local.ty.clone(),
-            HirExprKind::NullLiteral,
+            HirExprKind::Param(ParamId::new(0)),
         );
         HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {

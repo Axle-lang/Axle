@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0511
+//
+// The test that fails says that `port` is null or that `ready` is false: the resource may
+// still be open there.
+
+class Port : Closeable {
+    id : i32;
+    Port(id : i32) { self.id = id; }
+    pub fn close(self) : void { }
+}
+
+fn job(ready : bool) : void {
+    var port : Port | null = null;
+    port = new Port(1);
+    if (port != null && ready) { port.close(); }
+}
+
+fn main() : i32 {
+    job(false);
+    return 0;
+}

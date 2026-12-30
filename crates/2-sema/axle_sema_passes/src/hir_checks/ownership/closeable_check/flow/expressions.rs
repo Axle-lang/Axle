@@ -12,7 +12,8 @@ use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming;
 
 use axle_hir::expr::{
-    Binding, ControlFlowRef, HirExpr, HirExprKind, HirLValue, HirMatch, HirMatchType, MutationRef,
+    Binding, ConditionOutcome, ControlFlowRef, HirAssignExpr, HirExpr, HirExprKind, HirMatch,
+    HirMatchType, MutationRef,
 };
 use axle_hir::stmt::HirStmt;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
@@ -39,8 +40,10 @@ impl Walk<'_> {
             ControlFlowRef::Ternary(choice) => {
                 self.expr(&choice.cond);
                 let entry = self.path.clone();
+                self.follow(&choice.cond, ConditionOutcome::Holds);
                 self.expr(&choice.then_expr);
                 let after_then = mem::replace(&mut self.path, entry);
+                self.follow(&choice.cond, ConditionOutcome::Fails);
                 self.expr(&choice.else_expr);
                 self.path = self.path.join(&after_then);
             }
@@ -100,21 +103,26 @@ impl Walk<'_> {
             self.hand_over(handed);
         }
         if let Some(MutationRef::Assign(assign)) = expr.as_mutation() {
-            self.rebind(&assign.target);
+            self.rebind(assign);
         }
     }
 
     /// A store into a tracked binding gives it a new value to close, and
-    /// drops the old one: a value still open at the store is never closed.
-    fn rebind(&mut self, target: &HirLValue) {
-        let Some(resource) = Binding::stored_by(target) else {
+    /// drops the old one: a value still open at the store is never closed. A store
+    /// of `null` gives it none.
+    fn rebind(&mut self, store: &HirAssignExpr) {
+        let Some(resource) = Binding::stored_by(&store.target) else {
             return;
         };
-        if self.owed.contains_key(&resource) {
-            if self.path.holds(resource) {
-                self.unreleased.insert(resource);
-            }
-            self.path.declare(resource);
+        if !self.owed.contains_key(&resource) {
+            return;
+        }
+        if self.path.holds(resource) {
+            self.unreleased.insert(resource);
+        }
+        self.path.declare(resource);
+        if store.value.is_null_literal() {
+            self.path.release(resource);
         }
     }
 

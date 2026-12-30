@@ -31,7 +31,7 @@ use std::mem;
 
 use axle_hir_core::ids::LocalId;
 
-use axle_hir::expr::Binding;
+use axle_hir::expr::{Binding, ConditionOutcome, HirExpr, Nullness};
 use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind, HirTryCatchStmt};
 use axle_hir::visitor::walk_hir_stmt;
 
@@ -154,9 +154,9 @@ impl<'a> Walk<'a> {
                 let resource = Binding::Local(decl.local);
                 if self.owed.contains_key(&resource) {
                     self.declare(resource);
-                    // A binding declared without a value owns nothing until a
-                    // store gives it one.
-                    if decl.init.is_none() {
+                    // Declared without a value or at `null`, it owns nothing
+                    // until a store gives it something.
+                    if decl.init.as_ref().is_none_or(HirExpr::is_null_literal) {
                         self.path.release(resource);
                     }
                 }
@@ -231,14 +231,27 @@ impl<'a> Walk<'a> {
     fn branch(&mut self, branch: &HirIfStmt) {
         self.expr(&branch.condition);
         let entry = self.path.clone();
+        self.follow(&branch.condition, ConditionOutcome::Holds);
         self.block(&branch.then_block);
         let after_then = mem::replace(&mut self.path, entry);
+        self.follow(&branch.condition, ConditionOutcome::Fails);
         match &branch.else_arm {
             Some(HirElse::Block(block)) => self.block(block),
             Some(HirElse::ElseIf(chain)) => self.stmt(chain),
             None => {}
         }
         self.path = self.path.join(&after_then);
+    }
+
+    /// The path past `condition` once it went `outcome`: a name it finds at `null`
+    /// holds nothing to close.
+    pub(super) fn follow(&mut self, condition: &HirExpr, outcome: ConditionOutcome) {
+        for (name, nullness) in condition.null_tests_when(outcome) {
+            match nullness {
+                Nullness::Null => self.path.release(name),
+                Nullness::NotNull => {}
+            }
+        }
     }
 
     /// `try` / `catch` / `finally`. The protected block is walked on the path

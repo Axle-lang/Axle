@@ -1,8 +1,9 @@
 # Nullable narrowing — flow-sensitive
 
 A `T | null` binding is read as `T` only where the flow has proven it is not
-null. The narrowing lives in `hir_builder/narrowing/`: `null_propagate.rs`
-reads the condition and `null_scope.rs` holds the frame stack. It is the
+null. The narrowing lives in `hir_builder/narrowing/`:
+`HirExpr::null_tests_when` says what a condition proves, `null_propagate.rs` marks
+it, and `null_scope.rs` holds the frame stack. It is the
 null-side twin of [`type-narrowing.md`](type-narrowing.md).
 
 The page answers two questions: which conditions prove a binding non-null, and
