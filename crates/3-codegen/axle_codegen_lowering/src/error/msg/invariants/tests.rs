@@ -43,14 +43,6 @@ fn test_string_id_out_of_range_embeds_id() {
     assert_eq!(string_id_out_of_range(42), "string id 42 out of range");
 }
 
-#[test]
-fn test_interior_nul_in_string_embeds_err() {
-    assert_eq!(
-        interior_nul_in_string("nul byte found in provided data"),
-        "interior NUL in string literal: nul byte found in provided data"
-    );
-}
-
 /// [`int_literal_non_integer_type`] / [`float_literal_non_float_type`]
 /// are structurally identical factories one letter apart
 /// (`int`/`float`, `integer`/`float`) — the textbook copy-paste

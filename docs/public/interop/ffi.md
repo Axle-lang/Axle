@@ -616,6 +616,9 @@ concrete hazards:
   compiler marshals the argument to a NUL-terminated `i8*` for that call.
   Do not reach for its bytes yourself and assume a terminator. Keep the
   `string` alive for as long as C reads the pointer.
+- **C stops at the first NUL.** An Axle `string` may hold a NUL byte
+  (`"a\0b"` has a length of 3), and C reads the terminator there: `strlen`
+  answers 1. Pass the length beside the pointer when the text may hold one.
 - **No null or bounds check on `*p`.** Dereferencing a `ptr<T>` emits a
   raw load. A null, dangling, or past-the-end pointer is an immediate
   segfault (or worse, a silent read of unrelated memory). The pointer

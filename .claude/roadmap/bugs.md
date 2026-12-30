@@ -104,7 +104,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1169` | A generic class that implements a trait cannot be passed as that trait | 🟠 | Requested by a server program |
 | `§1170` | A static call on a generic class does not parse as a statement | 🟡 | Requested by a server program |
 | `§1172` | Ten shapes of plain code whose objects are never freed | 🟠 | Requested by a server program |
-| `§1173` | A string literal holding `\0` stops codegen with an internal error | 🟡 | Requested by a server program |
 | `§1174` | `new S()` on a struct zero-fills and ignores the field defaults | 🟠 | Requested by a server program |
 | `§1175` | An `own` parameter is not dropped when a callee's error leaves the function | 🟠 | Requested by a server program |
 | `§1176` | Overwriting an element of a `Shared<T>[]` does not release the old one | 🟠 | Requested by a server program |
@@ -2556,20 +2555,6 @@ fn main() : void {
 
 **Guard**: each program above, frees equal to allocations in every case.
 **Size**: to be measured; one cause or several is the first question.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
-
-### §1173 — A string literal holding `\0` stops codegen with an internal error 🟡
-
-"Internal codegen error: interior NUL in string literal". The escape is accepted by the lexer and the checker.
-
-**Repro**:
-
-```axle
-fn main() : i32 { let s : string = "a\0b"; println("${s.byteLength}"); return 0; }
-```
-
-**Guard**: the program above prints 3, or the escape is refused at the literal.
-**Size**: S
 **Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
 ### §1174 — `new S()` on a struct zero-fills and ignores the field defaults 🟠

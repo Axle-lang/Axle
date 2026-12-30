@@ -40,11 +40,6 @@ pub fn string_id_out_of_range(id: impl Display) -> String {
     format!("string id {} out of range", id)
 }
 
-/// A string literal holding a NUL the kernel's C-string constant cannot carry.
-pub fn interior_nul_in_string(err: impl Display) -> String {
-    format!("interior NUL in string literal: {}", err)
-}
-
 /// `IntLiteral` carries a non-integer `HirType`.
 pub fn int_literal_non_integer_type(ty: impl Debug) -> String {
     format!("IntLiteral with non-integer HirType: {:?}", ty)

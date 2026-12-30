@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 3 97 0 98
+// EXPECTED_STDOUT: 5 true false
+// A string carries its length, so `\0` in a literal is a byte like another: it is
+// counted, read back, joined and compared.
+fn main() : i32 {
+    let text : string = "a\0b";
+    println("${text.byteLength} ${text.byteAt(0)} ${text.byteAt(1)} ${text.byteAt(2)}");
+
+    let joined = text + "\0c";
+    let same = joined == "a\0b\0c";
+    let cut = text == "a";
+    println("${joined.byteLength} ${same} ${cut}");
+    return 0;
+}
