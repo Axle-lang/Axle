@@ -623,7 +623,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§1060` | `std::text`: quoting, JSON numbers, version, offsets and base64 strictness answer against their docs | [`bugs.md`](bugs.md) |
 | `§1061` | `std::sys`: a long argument reads as empty, a long path reads as empty, `Process` loses its child | [`bugs.md`](bugs.md) |
 | `§1062` | `std::time` and `std::net`: a recursion on `i64::MIN`, probes that multiply a deadline, closes that declare what they never raise | [`bugs.md`](bugs.md) |
-| `§1063` | The stdlib build script checks less than it claims, and folds an enum discriminant with a wrapping shift | [`bugs.md`](bugs.md) |
+| `§1063` | The stdlib build script checks less than it claims | [`bugs.md`](bugs.md) |
 | `§1064` | Runtime hygiene, third pass | [`refactor.md`](refactor.md) |
 | `§1065` | Dead surface and doubled rules in the stdlib `.axle` files | [`refactor.md`](refactor.md) |
 | `§1066` | No `i32` bit-reverse or rotate builtin, no float to integer bit cast, no string to pointer decay | [`features.md`](features.md) |

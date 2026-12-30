@@ -99,7 +99,7 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1060` | `std::text`: quoting, JSON numbers, version, offsets and base64 strictness answer against their docs | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1061` | `std::sys`: a long argument reads as empty, a long path reads as empty, `Process` loses its child | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1062` | `std::time` and `std::net`: a recursion on `i64::MIN`, probes that multiply a deadline, closes that declare what they never raise | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
-| `§1063` | The stdlib build script checks less than it claims, and folds an enum discriminant with a wrapping shift | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
+| `§1063` | The stdlib build script checks less than it claims | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1166` | A generic class built inside a generic `Thread::run` entry fails LLVM verification | 🟠 | Requested by a server program |
 | `§1167` | `ArrayList<Shared<Slot<K>>>` in a generic method, with a `spawn` on its elements, breaks codegen (`store_at`) | 🟡 | Requested by a server program |
 | `§1168` | A class with a base class never frees the array a field assignment replaces | 🟠 | Requested by a server program |
@@ -1966,16 +1966,15 @@ MISSING FACT: either per-instance state (a handle through `native/handles.rs`, o
 **Size**: M
 **Source**: scout hunt of stdlib and runtime natives, third pass.
 
-### §1063 — The stdlib build script checks less than it claims, and folds an enum discriminant with a wrapping shift 🟡
+### §1063 — The stdlib build script checks less than it claims 🟡
 
 - `#[axle_native]` duplicate-shim detection covers one file; a generic class shim is checked only at the `i32` mono-dimension (`native_scan.rs` `validate_coherence_source`), so a missing `u32` or `i64` shim surfaces at the user's link line.
 - `collect_files` in `fingerprint.rs` treats a symlink to a directory as a file, `fs::read` fails and the drift check answers `Unavailable`: follow it (cycle risk) or refuse. `handle.join().ok()?` turns a panicking reader thread into `Unavailable`; non-UTF-8 names hash by lossy spelling; the framing bytes are unescaped.
-- `eval_enum_discriminant` (`build.rs`) and `axle_sema` `enum_.rs` `apply_bin` share the `checked_shl` flaw: `2 << 127` folds to 0. Fix both together, as one exhaustive `pub` fn in `axle_sema`, with a `compile_fail` sample.
 - `ast_type_to_shallow_ref` uses the `<unmodeled>` sentinel and a wildcard arm; several build panics stand where `issues` belongs (`build.rs`, `metadata.rs`, `generic_body_refs.rs`, `wait_export.rs`); `runtime_metadata` panics inside a `OnceLock`; coherence issues are pushed in `HashMap` order.
 - `axle_stdlib_drift` includes `build_modules/fingerprint.rs` by `#[path]`, so moving `build_modules` breaks it with a path error.
 - `STDLIB_SOURCE_DIR` embeds the build machine's absolute path in every binary (see the docs drift entry).
 
-**Guard**: a native-scan test with a duplicate shim in two files and a missing `u32` shim; a fingerprint test over a symlinked directory; `compile_fail` for `2 << 127`.
+**Guard**: a native-scan test with a duplicate shim in two files and a missing `u32` shim; a fingerprint test over a symlinked directory.
 **Where**: `crates/5-stdlib/axle_stdlib/build.rs`, `crates/5-stdlib/axle_stdlib/build_modules/`, `crates/2-sema/axle_sema/src/`, `crates/5-stdlib/axle_stdlib/src/lib.rs`
 **Size**: M
 **Source**: scout hunt of stdlib and runtime natives, third pass.
