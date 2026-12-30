@@ -31,6 +31,8 @@
 │                               E0032, order-independent     │
 │    preregister_inheritance  — every `extends Base : Trait` │
 │                               clause onto its reserved slot│
+│    define_enums             — variants, payloads and tags  │
+│                               of every enum                │
 │    (record_exports          — workspace only)              │
 │    lower_declarations       — bodies → HIR                 │
 │    freeze():                                               │

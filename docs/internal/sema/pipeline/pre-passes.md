@@ -13,10 +13,10 @@ earlier one settled.
 ```text
 AST ─► preregister_ids ─► preregister_signatures ─► preregister_field_layouts
     ─► preregister_method_tables ─► check_inheritance ─► preregister_inheritance
-    ─► lower_declarations ─► HIR bodies
+    ─► define_enums ─► lower_declarations ─► HIR bodies
 ```
 
-## The 7 passes
+## The 8 passes
 
 | Pass | Role |
 |---|---|
@@ -26,6 +26,7 @@ AST ─► preregister_ids ─► preregister_signatures ─► preregister_fiel
 | [`preregister_method_tables`](#preregister_method_tables) | Install the method table of every type that declares methods. |
 | [`check_inheritance`](#check_inheritance) | Validate the inheritance graph once every type id is registered, independent of declaration order (E0032). |
 | [`preregister_inheritance`](#preregister_inheritance) | Resolve every class's and exception's `extends Base : Trait` clause onto its reserved slot, once. |
+| [`define_enums`](#define_enums) | Write every enum's definition: variants, payload types, tags, methods. |
 | `lower_declarations` | Walks bodies. Builds `HirFunction` / `HirTypeDef` payloads in the reserved slots. |
 
 **A refused declaration is skipped by every later pass.** When pass 1 refuses a
@@ -42,6 +43,7 @@ Each pass that walks the declarations asks `IdTable::declared_type` instead of
 | `preregister_method_tables` |
 | `check_inheritance` |
 | `preregister_inheritance` |
+| `define_enums` |
 | the fid join `class_method_fids` |
 
 A pass that resolved the bare name would install the refused class's constructor
@@ -65,8 +67,8 @@ as missing, in a cascade after the one error that mattered.
   The `self` it records for instance methods is the canonical
   `HeapOwned<User(class)>` pointer form `HirParameter::self_param` emits.
 - It also records the **`HirFunctionKind`** — see below.
-- It covers **`struct`** methods as well as a class's. Without that hook a
-  struct method would keep pass 1's placeholder, an empty parameter list, so
+- It covers a **`struct`**'s and an **`enum`**'s methods as well as a class's.
+  Without that hook such a method would keep pass 1's placeholder, an empty parameter list, so
   a sibling lowered earlier would resolve it as `E0006 wrong argument count`
   and the body would compile only once its callee happened to be declared
   above it.
@@ -82,12 +84,12 @@ as missing, in a cascade after the one error that mattered.
 
 ### `preregister_method_tables`
 
-- Installs the method table of every type that declares methods: name →
+- Installs the method table of every class, exception and `struct`: name →
   overloads, with the `MethodId` / `FunctionId` / rung of each.
-- A class or exception, a `struct` and an `enum` each go through the builder
-  its own lowering uses (`type_def::class_methods`,
-  `build_struct_method_table`, `build_enum_method_table`). Diagnostics are
+- Each goes through the builder its own lowering uses
+  (`type_def::class_methods`, `build_struct_method_table`). Diagnostics are
   silenced here, since pass 3 covers the same members on the same spans.
+- An `enum` gets its table with its definition, in [`define_enums`](#define_enums).
 - Without it, a type's table would exist only while that type was lowered, so
   a call written **above** the declaration it names would find no table and be
   refused with `E0015` (`C` has no method `m`): the type
@@ -121,6 +123,25 @@ synthesised base carries the variant that decides it.
   `SignatureTable::inheritance`, and the declaration's own lowering takes it
   (`class_inherit::inheritance_of`). A second resolution would report the
   clause's diagnostics twice and record its trait edges twice.
+
+### `define_enums`
+
+An enum is read by its *contents*: a body builds a variant, matches one, or names one
+that does not exist. All of that is on the declaration, with nothing to inherit and no
+body to infer from, so the definition is complete before any body lowers.
+
+| A body written above `enum Slot { Full(Obj), Empty }` | Answer |
+|---|---|
+| `Slot::Full(o)` | builds the variant |
+| `match (s) { Slot::Full(o) => …, Slot::Empty => … }` | binds the payload |
+| `Slot::Wrong` | `E0001`, no such variant |
+
+It runs last because a payload may be a generic application, whose bounds are checked
+against the supertypes `preregister_inheritance` records.
+`lower_declarations` lowers the enum's methods and never writes the definition again.
+
+Guards: `tests/samples/compile_pass/enums/an_enum_is_used_above_its_declaration.axle`,
+`tests/samples/compile_fail/enums/a_missing_variant_of_an_enum_declared_below_is_refused.axle`.
 
 ## A `class` and an `exception` are two declarations, one body grammar
 

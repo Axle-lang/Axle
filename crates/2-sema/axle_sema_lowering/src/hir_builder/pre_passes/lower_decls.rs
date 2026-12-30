@@ -208,9 +208,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         let Some(id) = ctx.declared_type_id(&e.name, DeclaredKind::Enum, span) else {
             return;
         };
-        let def = type_def::enum_def(ctx, id, e, span);
-        ctx.program.set_type(id, def);
-        ctx.stamp_type_declared_here(id);
+        // The definition is in place since `define_enums`; its bodies are left.
         lower_enum_methods(ctx, e, id, span);
         // Fill each defaulted trait method the enum omits, into the
         // `FunctionId` pass 1 reserved for it. Runs after the enum's own

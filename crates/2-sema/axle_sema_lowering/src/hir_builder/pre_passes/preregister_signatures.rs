@@ -14,7 +14,8 @@ use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_ast::declaration::{
-    ClassDecl, ClassMember, ExceptionDecl, FunctionDecl, HasGenericParams, Parameter, StructDecl,
+    ClassDecl, ClassMember, EnumDecl, ExceptionDecl, FunctionDecl, HasGenericParams, Parameter,
+    StructDecl,
 };
 use axle_ast::types::AxleType;
 use axle_hir::program::HirParameter;
@@ -319,6 +320,23 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
                 record_method(ctx, &s.name, Some(self_class), span, m);
             }
         });
+    }
+
+    /// An enum's methods, recorded for the same reason as a struct's. An enum
+    /// declares no type parameters.
+    fn on_enum(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::declaration::Declaration,
+        e: &EnumDecl,
+        span: Span,
+    ) {
+        let Some(self_class) = ctx.naming.ids.declared_type(&e.name) else {
+            return;
+        };
+        for m in &e.methods {
+            record_method(ctx, &e.name, Some(self_class), span, m);
+        }
     }
 
     fn on_exception(

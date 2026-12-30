@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0001
+// The variants of an enum are known whatever order the declarations come in, so a
+// name it does not declare is refused above the enum as it is below.
+fn main() : i32 {
+    let s = Slot::Wrong;
+    return 0;
+}
+
+enum Slot { Full, Empty }
