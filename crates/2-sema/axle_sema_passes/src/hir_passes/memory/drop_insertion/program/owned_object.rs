@@ -65,41 +65,46 @@ pub(in super::super) fn is_drop_owned_object(
 /// path owns it.
 ///
 /// `is_trait` is the only program fact the type cannot supply: `User(id)` names
-/// a class and a trait alike, and a trait needs the dispatch release rather than
-/// a concrete destructor. A caller that cannot answer passes `|_| false`; the
-/// binding then falls to the refcount path, which is a leak rather than a
-/// release through the wrong class.
+/// a value and a trait alike, and a trait needs the dispatch release. It must be
+/// answered from the type table: `None` for a trait would have its object released
+/// as a counted handle, which it is not.
 pub(in super::super) fn owned_object_drop(
     ty: &HirType,
     is_trait: impl Fn(TypeId) -> bool,
 ) -> Option<OwnedObjectDrop> {
     match ty {
-        HirType::HeapOwned(_) => Some(object(false)),
+        HirType::HeapOwned(_) => Some(OwnedObjectKind::Class.never_null()),
         HirType::Nullable(inner) if matches!(inner.as_ref(), HirType::HeapOwned(_)) => {
-            Some(object(true))
+            Some(OwnedObjectKind::Class.or_null())
         }
-        HirType::TraitObject { trait_id, .. } => Some(trait_object(*trait_id, false)),
-        HirType::User(id) if is_trait(*id) => Some(trait_object(*id, false)),
+        HirType::TraitObject { trait_id, .. } => {
+            Some(OwnedObjectKind::Trait(*trait_id).never_null())
+        }
+        HirType::User(id) if is_trait(*id) => Some(OwnedObjectKind::Trait(*id).never_null()),
         HirType::Nullable(inner) => match inner.as_ref() {
-            HirType::TraitObject { trait_id, .. } => Some(trait_object(*trait_id, true)),
-            HirType::User(id) if is_trait(*id) => Some(trait_object(*id, true)),
+            HirType::TraitObject { trait_id, .. } => {
+                Some(OwnedObjectKind::Trait(*trait_id).or_null())
+            }
+            HirType::User(id) if is_trait(*id) => Some(OwnedObjectKind::Trait(*id).or_null()),
             _ => None,
         },
         _ => None,
     }
 }
 
-fn object(nullable: bool) -> OwnedObjectDrop {
-    OwnedObjectDrop {
-        kind: OwnedObjectKind::Class,
-        nullable,
+impl OwnedObjectKind {
+    fn never_null(self) -> OwnedObjectDrop {
+        OwnedObjectDrop {
+            kind: self,
+            nullable: false,
+        }
     }
-}
 
-fn trait_object(trait_id: TypeId, nullable: bool) -> OwnedObjectDrop {
-    OwnedObjectDrop {
-        kind: OwnedObjectKind::Trait(trait_id),
-        nullable,
+    fn or_null(self) -> OwnedObjectDrop {
+        OwnedObjectDrop {
+            kind: self,
+            nullable: true,
+        }
     }
 }
 

@@ -144,7 +144,9 @@ impl FateTables<'_> {
     /// The handover `arg` gets whatever statement it sits in.
     ///
     /// A strong reference is co-owned: a name the frame keeps is raised for
-    /// the task, a fresh reference is handed over. A handle is abandoned.
+    /// the task, a fresh reference is handed over. A handle held by a local is
+    /// abandoned to the task; one read out of a field or an element stays its
+    /// holder's to close.
     ///
     /// A fresh value nobody names — `spawn f(new Obj())` — is transferred,
     /// since no frame release exists for it to replace. A named owned value is

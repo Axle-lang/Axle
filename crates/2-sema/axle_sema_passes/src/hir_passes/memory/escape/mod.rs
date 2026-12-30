@@ -142,13 +142,6 @@ pub(in crate::hir_passes) fn peel_escape_receiver(
     }
 }
 
-/// Rewrite all non-escaped `HeapAlloc` nodes in `program` to
-/// `StackAlloc`, then promote remaining scope-only-escaping allocs
-/// to `ArenaAlloc`.
-///
-/// Run by the pass tables after the full HIR is built.
-/// Splits `program` so `stdlib_handle_classes` can be borrowed
-/// while function bodies are iterated mutably.
 /// **Mandatory.** Stamp every allocation and closure with whether it outlives
 /// the scope that made it ([`axle_hir_core::verdict::AllocEscape`]).
 ///
@@ -191,6 +184,8 @@ pub(crate) fn stamp_escapes(program: &mut HirProgram) {
     stamp_frame_confinement(program);
 }
 
+/// Rewrite each `HeapAlloc` that does not outlive its frame to a `StackAlloc`, then
+/// what only escapes its scope to an `ArenaAlloc`. Reads what [`stamp_escapes`] wrote.
 pub(crate) fn promote_stack_allocations(program: &mut HirProgram) {
     let facts = OwnershipFacts::build(program);
 

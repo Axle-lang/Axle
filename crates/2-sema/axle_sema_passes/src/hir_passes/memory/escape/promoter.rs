@@ -175,14 +175,12 @@ impl<'h> HirVisitMut for StackPromoter<'h> {
         );
 
         if is_promotable {
-            // Swap out the kind in-place, carrying the shared alloc payload.
-            let old = mem::replace(&mut expr.kind, HirExprKind::Error);
-            if let HirExprKind::HeapAlloc(alloc) = old {
-                expr.kind = HirExprKind::StackAlloc(alloc);
-                // Type annotation is intentionally kept as HeapOwned: codegen
-                // dispatches on kind (not ty), and stack-allocated class
-                // instances are semantically still "owned" values.
-            }
+            // The type stays `HeapOwned`: codegen reads the kind, and an object of the
+            // stack is still one its name owns.
+            expr.kind = match mem::replace(&mut expr.kind, HirExprKind::Error) {
+                HirExprKind::HeapAlloc(alloc) => HirExprKind::StackAlloc(alloc),
+                other => other,
+            };
         }
     }
 }

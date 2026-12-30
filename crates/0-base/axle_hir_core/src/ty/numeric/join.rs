@@ -3,8 +3,9 @@
 //! Two questions, kept apart because they refuse different pairs. The branches of
 //! a `?:` or a `match` meet where **no value is lost**
 //! ([`HirType::join_lossless`]); the operands of an operator meet at the **wider**
-//! of the two ([`HirType::join_numeric`]), where `i64 + f32` is an `f32`. Both
-//! refuse a signed integer beside an unsigned one of the same width.
+//! of the two ([`HirType::join_numeric`]), where `i64 + f32` is an `f32`. A signed
+//! integer beside an unsigned one loses nothing when it is the wider, so branches
+//! may meet there; an operator refuses the mix whatever the widths.
 
 use axle_common::IntBits;
 

@@ -212,7 +212,7 @@ impl Walker<'_> {
     /// name is assigned once, by [`Self::fresh_local`]; the decl reuses it
     /// rather than re-spelling the `__ret{n}` convention. Shared by the
     /// exit-value hoist of a `return` and a `throw` (`walk::exit_value`) and
-    /// the block-result hoist (`walk::walker::Walker::rewrite_block`).
+    /// the block-result hoist (`walk::rewrite`).
     pub(in super::super) fn hoist_into_temp(
         &mut self,
         init: HirExpr,

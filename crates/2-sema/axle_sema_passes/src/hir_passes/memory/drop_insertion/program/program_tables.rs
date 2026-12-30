@@ -51,12 +51,11 @@ pub(in super::super) struct ProgramTables<'a> {
     pub(in super::super) element_fields: &'a FieldElementOwners,
     pub(in super::super) destructors: &'a HashSet<TypeId>,
     pub(in super::super) owning_enums: &'a HashSet<TypeId>,
-    /// Every `TypeId` that names a struct — see `walk::walker::Walker::struct_values`.
+    /// Every `TypeId` that names a struct.
     pub(in super::super) struct_values: &'a HashSet<TypeId>,
-    /// The structs that carry a teardown — see
-    /// `walk::walker::Walker::value_destructors`.
+    /// The structs that carry a teardown.
     pub(in super::super) value_destructors: &'a HashSet<TypeId>,
-    /// Every `TypeId` that names a trait — see `walk::walker::Walker::trait_ids`.
+    /// Every `TypeId` that names a trait.
     pub(in super::super) trait_ids: &'a HashSet<TypeId>,
     /// Every stdlib class whose value is a registry index — an array slot of one
     /// holds a number, never an allocation to free.
@@ -95,8 +94,7 @@ pub(in super::super) struct ProgramTables<'a> {
     /// ([`axle_hir::program::HirProgram::stdlib_handle_teardowns`]). Gates the scope-exit
     /// `CloseStdlibHandle` a handle local receives.
     pub(in super::super) handle_teardowns: &'a HashMap<TypeId, FunctionId>,
-    /// What decides whether an awaited value is the awaiter's — see
-    /// `walk::walker::Walker::awaited`.
+    /// What decides whether an awaited value is the awaiter's.
     pub(in super::super) results: ResultProofs<'a>,
 }
 

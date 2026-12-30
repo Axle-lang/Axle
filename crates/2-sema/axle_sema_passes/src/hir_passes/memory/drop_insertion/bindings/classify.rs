@@ -101,8 +101,7 @@ impl Walker<'_> {
         let HirType::User(tid) = &decl.ty else {
             return None;
         };
-        (self.tables.struct_values.contains(tid) && self.tables.destructors.contains(tid))
-            .then_some(*tid)
+        self.tables.value_destructors.contains(tid).then_some(*tid)
     }
 
     /// Per-slot cleanup for a local `T[]`'s element type (`SlotTables::cleanup_of`).

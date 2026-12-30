@@ -196,10 +196,9 @@ pub(super) enum Premise {
 impl Premise {
     /// `Holds` exactly when `proved`.
     pub(super) fn of(proved: bool) -> Self {
-        if proved {
-            Self::Holds
-        } else {
-            Self::Missing
+        match proved {
+            true => Self::Holds,
+            false => Self::Missing,
         }
     }
 
@@ -275,10 +274,9 @@ pub(super) enum SolveOutcome {
 impl SolveOutcome {
     /// The outcome of a solve that did or did not reach its fixpoint.
     pub(super) fn of(converged: bool) -> Self {
-        if converged {
-            Self::Converged
-        } else {
-            Self::IterationCapReached
+        match converged {
+            true => Self::Converged,
+            false => Self::IterationCapReached,
         }
     }
 }
