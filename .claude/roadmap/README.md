@@ -696,7 +696,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1202` | A generic class given as argument to a generic trait loses its own arguments | [`bugs.md`](bugs.md) |
 | `§1203` | An owned local is never freed when the function returns through a ternary, or returns what a call made from it | [`bugs.md`](bugs.md) |
 | `§1204` | A class field read into a local anywhere is never freed again when it is replaced | [`bugs.md`](bugs.md) |
-| `§1212` | One checked nullable stored in an array, and no element is freed any more | [`bugs.md`](bugs.md) |
 | `§1214` | A method that takes a generic instance cannot be called from a method declared above it | [`bugs.md`](bugs.md) |
 | `§1215` | `axle check --deep` fails with codegen errors on an `ArrayList` of a `std::concurrent` class, though the program builds | [`bugs.md`](bugs.md) |
 | `§1217` | A class local assigned to a nullable local that the function returns is never freed | [`bugs.md`](bugs.md) |

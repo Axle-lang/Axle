@@ -114,7 +114,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1202` | A generic class given as argument to a generic trait loses its own arguments | 🟠 | Requested by a server program |
 | `§1203` | An owned local is never freed when the function returns through a ternary, or returns what a call made from it | 🔴 | Requested by a server program |
 | `§1204` | A class field read into a local anywhere is never freed again when it is replaced | 🔴 | Requested by a server program |
-| `§1212` | One checked nullable stored in an array, and no element is freed any more | 🔴 | Requested by a server program |
 | `§1214` | A method that takes a generic instance cannot be called from a method declared above it | 🟠 | Requested by a server program |
 | `§1215` | `axle check --deep` fails with codegen errors on an `ArrayList` of a `std::concurrent` class, though the program builds | 🟠 | Requested by a server program |
 | `§1217` | A class local assigned to a nullable local that the function returns is never freed | 🔴 | Requested by a server program |
@@ -2814,40 +2813,6 @@ fn main() : i32 {
 **Workaround**: read through the field (`h.part.value`) without a local, or refill the object in place instead of
 replacing it.
 **Guard**: the five rows, frees equal to allocations.
-**Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-23.
-
-### §1212 — One checked nullable stored in an array, and no element is freed any more 🔴
-
-A shape that switches off the release of the elements of an array of objects. It acts on the whole program, from
-a function that is never called; nothing near the leak points to it. Neighbour of the element-to-element row of
-`§1172`.
-
-**Repro**: 500 allocations, 100 frees, at `-O 0` and `-O 2`. Only the arrays are freed, never their elements.
-
-```axle
-class Part { pub value : i32 = 0; Part(value : i32) { self.value = value; } }
-class Table {
-    pub parts : Part[];
-    Table() { self.parts = new Part[4]; for (i of 0..4) { self.parts[i] = new Part(i); } }
-}
-fn make(i : i32) : Part | null { return new Part(i); }
-fn neverCalled(mut t : Table) : void {
-    let made : Part | null = make(1);
-    if (made != null) { t.parts[0] = made; }
-}
-fn once() : void { var t : Table = new Table(); }
-fn main() : i32 { for (i of 0..100) { once(); } return 0; }
-```
-
-| variant, `-O 0` and `-O 2` | allocations / frees |
-|---|---|
-| as written | 500 / 100 |
-| storing `new Part(made.value)` in place of `made` | 500 / 500 |
-| elements stored from a `new`, a `let` that is not nullable, or an `own` parameter | 500 / 500 |
-
-**Workaround**: hold the elements as `Shared<T>`, or `drop` each one in the `drop()` of the owner.
-**Guard**: the three rows, frees equal to allocations.
 **Size**: to be measured.
 **Source**: requested by a server program, axle 0.25.0, 2026-12-23.
 
