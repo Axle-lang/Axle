@@ -179,6 +179,9 @@ impl HirVisit for ExitEscapeCollector<'_> {
                     }
                 }
             }
+            HirExprKind::StructInit(_) | HirExprKind::EnumCtor { .. } => {
+                self.visit_literal_parts(expr);
+            }
             HirExprKind::Match(matched) if matched.scrutinised_local().is_some() => {
                 self.visit_arm_values(matched);
             }
@@ -231,6 +234,27 @@ impl ExitEscapeCollector<'_> {
         }
         let carries_no_pointer = self.retention.facts.names_no_storage(ty) || ty.is_scalar_buffer();
         arg.retains() || matches!(ty, HirType::Function(_)) || !carries_no_pointer
+    }
+
+    /// What a struct literal or an enum value hands out: each value put in it that
+    /// names storage. `n: s.v` puts a copy of a number in, and keeps no `s`.
+    ///
+    /// A strong `Shared<T>` part is let go too. `refcount_balance` raised a count
+    /// for the literal, so the binding the handle was read from still owes its own:
+    ///
+    /// ```text
+    ///  let s = share new Obj();     count 1, owed by `s`
+    ///  return Pack { s: s };        count 2: the caller's literal, and `s`
+    ///  └─ the exit releases `s`     count 1, owed by the caller
+    /// ```
+    fn visit_literal_parts(&mut self, literal: &HirExpr) {
+        for part in literal.literal_parts().into_iter().flatten() {
+            let is_its_own =
+                part.ty.is_strong_refcounted() || self.retention.leaves_as_plain_data(part);
+            if !is_its_own {
+                self.visit_expr(part);
+            }
+        }
     }
 
     /// What a `match` over a local hands out: one of its arm values, and

@@ -531,6 +531,7 @@ fn pick(yes : bool) : {ty} {
                 (Item::Holder, 24),
             ],
             Journey::ObjectBuilt
+            | Journey::EnumBuilt
             | Journey::SharedCell
             | Journey::DeferredDrop
             | Journey::StaticFactory
@@ -538,7 +539,6 @@ fn pick(yes : bool) : {ty} {
             Journey::ObjectFieldReplaced => {
                 &[(Item::Objects, 36), (Item::Rows, 24), (Item::Struct, 12)]
             }
-            Journey::EnumBuilt => &[(Item::Rows, 6), (Item::Shared, 2)],
             Journey::EnumReplaced => &[(Item::Rows, 24)],
             Journey::ArraySlot | Journey::SlotDropped => &[(Item::Rows, 18)],
             Journey::ArraySlotReplaced => &[
@@ -556,7 +556,6 @@ fn pick(yes : bool) : {ty} {
                 (Item::Array, 4),
                 (Item::Objects, 40),
                 (Item::Rows, 22),
-                (Item::Shared, 4),
                 (Item::EnumPayload, 8),
                 (Item::Struct, 4),
                 (Item::Holder, 12),

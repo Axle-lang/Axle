@@ -82,6 +82,7 @@ mod relational_unsat_state;
 mod release_journal;
 mod release_pairing;
 mod release_shapes_soundness;
+mod returned_literal_counts;
 mod same_frame_try_release;
 mod short_trip_loops;
 mod site_constructor;
