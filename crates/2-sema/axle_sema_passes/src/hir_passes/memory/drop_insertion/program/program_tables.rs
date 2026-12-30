@@ -36,6 +36,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::Reclaim
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::SoleUseTemps;
 use crate::hir_passes::memory::drop_insertion::bindings::value_positions::PositionFacts;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::FieldElementOwners;
+use crate::hir_passes::memory::drop_insertion::elements::lent_array_params::LentArrayParams;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
@@ -74,6 +75,9 @@ pub(in super::super) struct ProgramTables<'a> {
     /// owns. Read by the element proof (a call-initialised buffer becomes a
     /// candidate) and by the exit's third producer fact.
     pub(in super::super) owned_arrays: &'a OwnedArrayProducers,
+    /// The borrowed array parameters whose body leaves every object to the caller. Read by
+    /// the element proof, for an array lent to a call.
+    pub(in super::super) lent_arrays: &'a LentArrayParams,
     pub(in super::super) returns_owned_fresh: &'a [ReturnedStorage],
     /// `returns_owned_closure[fid.index()]` — see
     /// `program::closure_env::compute_returns_owned_closure`.

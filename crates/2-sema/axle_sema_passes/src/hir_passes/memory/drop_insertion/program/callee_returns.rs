@@ -388,8 +388,8 @@ impl CalleeReturns<'_> {
     /// A struct leaves a slot only as a copy the callee wrote out, or as a value
     /// nothing proves fresh and which its receiver therefore does not release:
     /// the slots are still the buffer's alone when the call returns. An object
-    /// slot is a pointer the callee can park, so an array of objects is never
-    /// lent.
+    /// slot is a pointer the callee can park, which its type does not tell: the
+    /// body does (`elements::lent_array_params`).
     pub(in crate::hir_passes) fn lends_buffer_of(
         &self,
         buffer: &HirType,

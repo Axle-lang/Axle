@@ -58,6 +58,7 @@ use super::array_aliases::ArrayAliases;
 use super::body_values::BodyValues;
 use super::deferred_buffer::deferred_acquired;
 use super::elem_disqualifier::DisqualifyInputs;
+use super::lent_array_params::LentArrayParams;
 use super::owned_array_producers::OwnedArrayProducers;
 use super::slot_shapes::AskedOf;
 use super::slot_values::SlotValues;
@@ -71,6 +72,8 @@ pub(in super::super) struct ElementTables<'a> {
     /// The clean move-in temps of every body, as the author wrote it.
     pub(in super::super) clean_move_ins: &'a CleanMoveIns,
     pub(in super::super) results: ResultProofs<'a>,
+    /// The borrowed array parameters whose body parks no object of the array.
+    pub(in super::super) lent_arrays: &'a LentArrayParams,
 }
 
 impl<'a> ElementTables<'a> {
@@ -91,6 +94,7 @@ impl<'a> ElementTables<'a> {
             values,
             owned_arrays,
             clean_temps: self.clean_move_ins.in_body(f),
+            lent_arrays: self.lent_arrays,
             asked_of,
         }
     }
@@ -112,6 +116,8 @@ pub(in super::super) struct ElementFacts<'a, 'b> {
     /// owe no release of their own (`clean_move_in_locals`): the one kind of
     /// local a literal may take over as a unique owner.
     pub(in super::super) clean_temps: &'a HashSet<LocalId>,
+    /// The parameters an array is lent to and keeps its objects.
+    pub(in super::super) lent_arrays: &'a LentArrayParams,
     /// Which arrays the proof answers for.
     pub(in super::super) asked_of: AskedOf,
 }

@@ -13,6 +13,15 @@ use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
 use super::Disqualifier;
 
+/// Whether a call is over when the next expression runs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum CallRuns {
+    /// `look(arr)`.
+    ToItsEnd,
+    /// `spawn look(arr)`: the task runs beside its launcher.
+    InATask,
+}
+
 impl Disqualifier<'_> {
     /// `Some((candidate, assign))` when `e` stores into one of this array's
     /// slots, those of its rows included.
@@ -34,15 +43,32 @@ impl Disqualifier<'_> {
             && self.own_args.hands_over(&call.target, position)
     }
 
-    /// `true` when argument `position` of `call` lends a candidate's whole buffer to a
-    /// callee that keeps nothing (`CalleeReturns::lends_buffer_of`).
-    pub(super) fn lends_the_whole_array(&self, call: &HirCallExpr, position: usize) -> bool {
-        call.args.get(position).is_some_and(|arg| {
-            self.bare_candidate(arg).is_some()
+    /// `true` when argument `position` of `call` lends a candidate whole to a callee that
+    /// keeps nothing of it: not the buffer, and no object of its slots.
+    ///
+    /// The slots of an array of structs hold no pointer to park
+    /// (`CalleeReturns::lends_buffer_of`). The body of the callee answers for the others
+    /// ([`LentArrayParams`](super::super::lent_array_params::LentArrayParams)), over the
+    /// call alone: a task may still read the array when its launcher releases it.
+    pub(super) fn lends_the_whole_array(
+        &self,
+        call: &HirCallExpr,
+        position: usize,
+        runs: CallRuns,
+    ) -> bool {
+        let given = call.args.get(position);
+        let Some(array) = given.filter(|arg| self.bare_candidate(arg).is_some()) else {
+            return false;
+        };
+        let (callees, target) = (self.callees, &call.target);
+        let leaves_every_object = || {
+            !callees.retains_arg(target, position)
                 && self
-                    .callees
-                    .lends_buffer_of(&arg.ty, &call.target, position)
-        })
+                    .lent_arrays
+                    .leaves_every_object(callees.facts, target, position)
+        };
+        callees.lends_buffer_of(&array.ty, target, position)
+            || (runs == CallRuns::ToItsEnd && leaves_every_object())
     }
 
     /// `expr`, the store `store`, in value position: a block tail, a `return`, an

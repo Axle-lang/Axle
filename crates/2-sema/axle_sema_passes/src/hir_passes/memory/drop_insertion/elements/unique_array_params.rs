@@ -33,7 +33,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::verdict::CallerElements;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
@@ -50,16 +50,9 @@ use super::appearance_modes::OwnArgs;
 use super::body_values::BodyValues;
 use super::elem_ownership::{ElementFacts, ElementTables};
 use super::owned_array_producers::OwnedArrayProducers;
-use super::param_elements::SoleOwners;
+use super::param_elements::{ArrayParamSlot, SoleOwners};
 use super::slot_shapes::AskedOf;
 use super::taken_element::{TakenElement, TakenElementOwners};
-
-/// One parameter of one function: the key the kernel solves over.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(in super::super) struct ArrayParamSlot {
-    function: FunctionId,
-    position: usize,
-}
 
 /// The solved verdict of every asked slot.
 pub(in super::super) struct UniqueArrayParams {

@@ -2675,7 +2675,6 @@ to these shapes, on `class Node { pub v : i32; Node(v : i32) { self.v = v; } }`:
 | `eat(own p)`, with `p` a struct whose field is an enum with a payload | 1 / 0 |
 | `n.cell = new Node(1); n.cell = null; n.cell = new Node(4); let c = n.cell;`, a nullable field read into a name | 2 / 1 |
 | `xs[0] = new Cell(new Node(k));` in a loop, the slot read once as `xs[0].item.v` | 9 / 3 |
-| `look(g)` with `g : Node[]` and `look` reading `it[1].v`: the elements are no longer released | 4 / 1 |
 | `let c = cond ? own a : own b;` on two structs | 2 / 1 |
 
 **Where**: `fields/field_plan.rs` for the first and the fourth, `returns_fresh` for the second, the synthesised

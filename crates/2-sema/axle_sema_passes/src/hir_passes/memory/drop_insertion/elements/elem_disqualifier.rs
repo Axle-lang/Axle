@@ -4,7 +4,7 @@
 //! Deny by default: every appearance of a candidate disqualifies it unless it
 //! is a statement-position `arr[i] = <fresh object>` store, an `arr.length`
 //! read, an element or something inside one that is only looked at or written into
-//! ([`looks`]), or an array of structs lent whole to a parameter that keeps nothing
+//! ([`looks`]), or an array lent whole to a parameter that keeps nothing of it
 //! (a `let k = arr[i]` is a second *name*, never a second owner).
 //! Enumerating the leaking positions instead fails open on the position nobody
 //! thought of, silently; asked this way round, a `return arr[i]` at an
@@ -40,6 +40,7 @@ use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeRe
 use super::appearance_modes::{OwnArgs, Returns};
 use super::array_aliases::{self, ArrayAliases};
 use super::elem_ownership::ElementFacts;
+use super::lent_array_params::LentArrayParams;
 use super::slot_values::SlotValues;
 use super::taken_element::TakenElement;
 use super::unrowed_kinds::stmt_kinds_without_row;
@@ -80,6 +81,7 @@ impl DisqualifyInputs<'_, '_, '_> {
             candidates,
             function: f,
             callees: facts.callees,
+            lent_arrays: facts.lent_arrays,
             // The same question the candidate set asks: a `null` binding filled by
             // a store the producer verdict clears is an acquisition, not a
             // rebinding of storage this walk never examined.
@@ -105,6 +107,8 @@ struct Disqualifier<'a> {
     function: &'a HirFunction,
     /// What a call hands the caller, and the callee conventions behind it.
     callees: CalleeReturns<'a>,
+    /// The parameters whose body parks no object of the array it borrows.
+    lent_arrays: &'a LentArrayParams,
     /// The bindings whose value arrives by a store — the acquisition is not a
     /// rebinding, and [`Self::visit_expr`] clears it.
     deferred: &'a HashSet<LocalId>,

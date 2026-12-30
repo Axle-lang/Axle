@@ -19,9 +19,9 @@
 //! destructor that would release it again.
 //!
 //! `slot_shapes` says which declared types hold slots that owe anything at all.
-//! `param_elements` asks the same proof of an `own` array parameter, and
-//! `unique_array_params` is the program verdict that every caller gave such a
-//! parameter a buffer whose objects it alone held.
+//! `param_elements` asks the same proof of an array parameter. `unique_array_params` is the
+//! program verdict that every caller gave an `own` one a buffer whose objects it alone
+//! held; `lent_array_params`, that a borrowed one leaves every object to its caller.
 
 pub(super) mod appearance_modes;
 pub(super) mod array_aliases;
@@ -31,6 +31,7 @@ pub(super) mod elem_disqualifier;
 pub(super) mod elem_ownership;
 pub(super) mod element_reclaim;
 pub(super) mod fresh_arrays;
+pub(super) mod lent_array_params;
 #[cfg(test)]
 mod named_slot_tests;
 pub(super) mod owned_array_producers;

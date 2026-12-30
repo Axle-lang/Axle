@@ -89,6 +89,7 @@ impl<'a> ElementOwners<'a> {
             slots: tables.slots(),
             values: &values,
             owned_arrays: tables.owned_arrays,
+            lent_arrays: tables.lent_arrays,
             clean_temps: &clean_temps,
             asked_of: AskedOf::TeardownArrays,
         };

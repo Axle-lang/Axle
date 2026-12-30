@@ -1,0 +1,133 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: [1][2] counted 2
+// EXPECTED_STDOUT: [3][4] handed back 5
+// EXPECTED_STDOUT: [5][6] recursed 6
+// EXPECTED_STDOUT: [7][8] asked 8
+// EXPECTED_STDOUT: [9][10] in the frame 10
+// EXPECTED_STDOUT: [11][12] literal 2
+// EXPECTED_STDOUT: [13][14] checked 13
+// EXPECTED_STDOUT: [13][14] raised 0
+// ALLOC_BALANCED
+
+// An array lent to a function is still its caller's, objects included. The caller releases
+// them at the end of its scope, unless the function gave one of them a second owner.
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+
+    drop() {
+        print("[${self.v}]");
+    }
+}
+
+trait Reader {
+    fn read(self, nodes : Node[]) : i32;
+}
+
+class Last : Reader {
+    Last() {}
+
+    fn read(self, nodes : Node[]) : i32 {
+        return nodes[nodes.length - 1].v;
+    }
+}
+
+@inline(never)
+fn count(nodes : Node[]) : i32 {
+    return nodes.length as i32;
+}
+
+@inline(never)
+fn first(nodes : Node[]) : Node {
+    return nodes[0];
+}
+
+@inline(never)
+fn fill(mut nodes : Node[], v : i32) : void {
+    nodes[0] = new Node(v);
+}
+
+@inline(never)
+fn down(nodes : Node[], turns : i32) : i32 {
+    if (turns == 0) {
+        return nodes[1].v;
+    }
+    return down(nodes, turns - 1);
+}
+
+@inline(never)
+fn second(nodes : Node[2]) : i32 {
+    return nodes[1].v;
+}
+
+@inline(never)
+fn checked(nodes : Node[], limit : i32) : i32 !Exception {
+    if (nodes[0].v > limit) {
+        throw Exception("over");
+    }
+    return nodes[0].v;
+}
+
+@inline(never)
+fn ask(reader : Reader, nodes : Node[]) : i32 {
+    return reader.read(nodes);
+}
+
+@inline(never)
+fn pair(v : i32) : Node[] {
+    var nodes : Node[] = new Node[2];
+    fill(mut nodes, v);
+    nodes[1] = new Node(v + 1);
+    return nodes;
+}
+
+fn counted() : i32 {
+    let nodes = pair(1);
+    return count(nodes);
+}
+
+fn handed_back() : i32 {
+    let nodes = pair(3);
+    let node = first(nodes);
+    return node.v + count(nodes);
+}
+
+fn recursed() : i32 {
+    let nodes = pair(5);
+    return down(nodes, 3);
+}
+
+fn asked() : i32 {
+    let nodes = pair(7);
+    let last = new Last();
+    return ask(last, nodes);
+}
+
+fn in_the_frame() : i32 {
+    let nodes = [new Node(9), new Node(10)];
+    return second(nodes);
+}
+
+fn literal() : i32 {
+    return count([new Node(11), new Node(12)]);
+}
+
+fn raised(limit : i32) : i32 {
+    let nodes = pair(13);
+    return checked(nodes, limit) catch _ { 0; };
+}
+
+fn main() : i32 {
+    println(" counted ${counted()}");
+    println(" handed back ${handed_back()}");
+    println(" recursed ${recursed()}");
+    println(" asked ${asked()}");
+    println(" in the frame ${in_the_frame()}");
+    println(" literal ${literal()}");
+    println(" checked ${raised(20)}");
+    println(" raised ${raised(0)}");
+    return 0;
+}

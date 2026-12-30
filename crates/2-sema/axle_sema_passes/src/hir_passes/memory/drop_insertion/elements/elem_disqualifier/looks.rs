@@ -21,6 +21,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_match_arm, HirVisit};
 
 use crate::hir_passes::memory::drop_insertion::elements::unrowed_kinds::expr_kinds_without_row;
 
+use super::stores::CallRuns;
 use super::Disqualifier;
 
 impl Disqualifier<'_> {
@@ -44,6 +45,9 @@ impl Disqualifier<'_> {
 
     /// Visit what `expr` reads, in the position `expr` puts it.
     pub(super) fn visit_operands(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Spawn(launch) = &expr.kind {
+            return self.visit_launched(&launch.call);
+        }
         match &expr.kind {
             // `arr.length` reads the header, never a slot.
             HirExprKind::ArrayLen(read) if self.bare_candidate(&read.receiver).is_some() => {
@@ -66,7 +70,7 @@ impl Disqualifier<'_> {
             HirExprKind::Match(asked) if self.is_a_part(&asked.scrutinee) => {
                 self.visit_match_on_a_part(asked);
             }
-            HirExprKind::Call(call) => self.visit_call(call),
+            HirExprKind::Call(call) => self.visit_call(call, CallRuns::ToItsEnd),
             HirExprKind::Assign(store) => self.visit_store_used_as_a_value(expr, store),
             HirExprKind::Compound(update) => self.visit_compound_store(expr, update),
             expr_kinds_without_row!() => walk_hir_expr(self, expr),
@@ -76,9 +80,9 @@ impl Disqualifier<'_> {
     /// An argument the callee keeps nothing of is looked at, a method's receiver
     /// (`arr[i].play()`) being argument 0. What the result may name is judged where
     /// the result goes.
-    fn visit_call(&mut self, call: &HirCallExpr) {
+    fn visit_call(&mut self, call: &HirCallExpr, runs: CallRuns) {
         for (position, arg) in call.args.iter().enumerate() {
-            if self.takes_over(call, position) || self.lends_the_whole_array(call, position) {
+            if self.takes_over(call, position) || self.lends_the_whole_array(call, position, runs) {
                 self.visit_ahead_of_name(arg);
                 continue;
             }
@@ -86,6 +90,17 @@ impl Disqualifier<'_> {
                 true => self.visit_expr(arg),
                 false => self.look_at(arg),
             }
+        }
+    }
+
+    /// Visit the call a launch hands to a task. Its result goes to the handle, which this
+    /// walk does not follow.
+    fn visit_launched(&mut self, launched: &HirExpr) {
+        self.disqualify(self.arrays_behind(launched));
+        if let HirExprKind::Call(call) = &launched.kind {
+            self.visit_call(call, CallRuns::InATask);
+        } else {
+            walk_hir_expr(self, launched);
         }
     }
 

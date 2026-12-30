@@ -31,14 +31,14 @@ evidence: a `drop()` may free its rows by hand.
 The uses that leave a buffer the only route to its elements are an allowlist, and everything else refuses:
 a statement-position store of a unique owner, `arr.length`, a field read or written through a slot
 (`arr[i].f`, `arr[i].f = v`), a scalar read or written through the buffer a `T[][]` slot holds (`arr[i][j]`,
-`arr[i].length`, `arr[i][j] = v`), an element lent to a parameter proven to keep nothing, and — for a buffer whose
-slots hold values — the whole buffer lent to one (`OwnershipFacts::slots_hold_values`). The stricter reclaim proof
-clears the same lend, a scalar read or written through a buffer an element holds (`arr[i].buf[k]`,
+`arr[i].length`, `arr[i][j] = v`), an element lent to a parameter proven to keep nothing, and the whole
+buffer [lent to one](#an-array-lent-to-a-function). The stricter reclaim proof clears that last lend only when the
+slots hold values (`OwnershipFacts::slots_hold_values`), a scalar read or written through a buffer an element holds (`arr[i].buf[k]`,
 `arr[i].buf.length`, or the slot's own buffer `arr[i][k]`, `arr[i][k] = v`), and a store at an index that is
 arithmetic over names and literals.
 
-The lend is decided in one place, `CalleeReturns::lends_buffer_of` (`program/callee_returns.rs`): the buffer's
-slots hold values and the callee keeps nothing. Each walk only asks whether the argument is one of *its*
+The lend of a buffer whose slots hold values is decided in one place, `CalleeReturns::lends_buffer_of`
+(`program/callee_returns.rs`): the callee keeps nothing. Each walk only asks whether the argument is one of *its*
 candidates (a `LocalId` for the teardown walk, a `Place` for the reclaim walk), so the two proofs cannot
 conclude differently about the same array. What a slot takes over is also one answer (below). The walks share no
 other row table: the reclaim walk is keyed by `Place` and refuses more (a second name, a storage-naming projection),
@@ -249,7 +249,8 @@ allowlist.
 | Value-position store (`Assign`) | disqualifies | the assignment's value is the pointer just parked in the slot, so its consumer is a second owner |
 | `all = list();` on a binding declared without a value, or `let all = await h;` | cleared | that store is where the buffer arrives; the producer verdict judges its value, not the rebinding rule. For a handle kept in a local, it judges every function the handle may have launched |
 | `let k = arr[i]` | cleared | a second name, never a second owner; the binding is not an exposure, and every use of `k` goes through the same rows |
-| Bare candidate in any position | disqualifies | the buffer leaves the scope, as argument, cast operand, field or returned value |
+| `look(arr)`, the array lent to a borrowed parameter whose body keeps none of its objects | cleared | the caller holds the array and its objects before the call and after it ([An array lent to a function](#an-array-lent-to-a-function)) |
+| Bare candidate in any other position | disqualifies | the buffer leaves the scope, as argument, cast operand, field or returned value |
 | Element read outside a cleared position | disqualifies | the object goes somewhere the walk cannot follow; the alias `k` gets the same verdict |
 | `arr.length` | cleared | reads the header, never a slot |
 | A **part** looked at: `arr[i].f`, `arr[i].f.g`, `arr[i][j]`, `arr[i].f.length`, `pick(arr[i]).v`, `arr[i].f == null` | cleared | the value is used and dropped inside the expression; see [A part of an element](#a-part-of-an-element) |
@@ -267,6 +268,44 @@ allowlist.
 | `let k = arr[i]`, under `OwnArgs::HandOver` | disqualifies | the second name outlives the hand-over, and the callee releases the object it names |
 | `return arr[i]` at a stable object slot of an array the body names (`names_a_slot_of_a_binding`) | cleared | the walk takes the object out of its slot before the teardown ([A returned element](#a-returned-element)); any other spelling of the slot is an element read |
 | `let b = arr`, or `let b = c ? arr : other`, `b` immutable | cleared, `b` a candidate too | a second name of the buffer, which `b` alone reaches once `arr` is re-bound ([A second name](#a-second-name)); the two names are judged as one group, so a refusal of either refuses both |
+
+## An array lent to a function
+
+A borrowed array is still the caller's, objects included, unless the function stores one of
+them somewhere. Its body tells (`elements/lent_array_params.rs`), read by the rows above, the
+parameter standing in for the array.
+
+```text
+ var a : Node[] = new Node[2];         fn look(a : Node[]) : i32 { return a[0].v; }
+ a[0] = new Node(1);                       │
+ a[1] = new Node(2);                       └─ every appearance of `a` is a cleared row
+ look(a);  ────────────────────────────►  `look` keeps nothing: `a` stays proven
+ }                                         the release at the end walks the slots
+```
+
+| The function | The array |
+|---|---|
+| reads elements, writes their fields, walks the array | stays proven |
+| puts a new object in a slot: `a[0] = new Node(7)` | stays proven: the caller's release finds it there |
+| hands an element back: `return a[0]` | stays proven; the result is [a part](#a-part-of-an-element) of the array at the call |
+| copies an element to a second place: `b[0] = a[0]`, `a[1] = a[0]` | refused |
+| lends it on, to itself included | what the last function answers |
+| is a trait method | proven when every body the slot can run is |
+| is a function value, a native, a body carried from another build | refused: nothing was read |
+| runs in a task, `spawn look(a)` | refused: the task may read after the launcher released |
+
+Functions that lend an array to each other are settled together: every parameter starts out
+as lent, one that fails is struck out, and the bodies that relied on it are read again.
+
+```text
+ round 1   even: lent    odd: lent       assumed
+ round 2   even: lent    odd: refused    `odd` runs a[1] = a[0]
+ round 3   even: refused odd: refused    `even` lends its array to `odd`
+ round 4   nothing changes: settled
+```
+
+Only the release at the end of the scope counts on it. A store that displaces an element of
+an array lent somewhere still leaves the old object (`elements/reclaim_lends.rs`).
 
 ## A part of an element
 

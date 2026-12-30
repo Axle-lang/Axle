@@ -505,9 +505,7 @@ fn pick(yes : bool) : {ty} {
                 (Item::EnumPayload, 4),
                 (Item::Holder, 6),
             ],
-            Journey::StructStays | Journey::ReassignedOnOnePath | Journey::TryFinally => {
-                &[(Item::Objects, 12), (Item::Rows, 6)]
-            }
+            Journey::StructStays => &[(Item::Objects, 12), (Item::Rows, 6)],
             Journey::StructOnOnePath => &[
                 (Item::Object, 8),
                 (Item::Array, 4),
@@ -548,12 +546,14 @@ fn pick(yes : bool) : {ty} {
                 (Item::Rows, 22),
                 (Item::EnumPayload, 8),
             ],
-            Journey::Swapped => &[(Item::Objects, 24), (Item::Rows, 12)],
-            Journey::Reassigned => &[(Item::Objects, 48), (Item::Rows, 24)],
-            Journey::Chosen => &[(Item::Objects, 24), (Item::Rows, 12)],
+            Journey::Swapped
+            | Journey::Reassigned
+            | Journey::ReassignedOnOnePath
+            | Journey::Chosen
+            | Journey::BreakAfterMake
+            | Journey::TryFinally => &[],
             Journey::NullableField => &[(Item::Rows, 12)],
-            Journey::BreakAfterMake => &[(Item::Objects, 60), (Item::Rows, 30)],
-            Journey::ReturnedEarly => &[(Item::Objects, 36), (Item::Rows, 18)],
+            Journey::ReturnedEarly => &[(Item::Objects, 24), (Item::Rows, 12)],
         }
     }
 }

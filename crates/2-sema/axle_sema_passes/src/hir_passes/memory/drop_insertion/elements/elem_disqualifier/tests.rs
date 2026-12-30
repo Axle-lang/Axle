@@ -81,8 +81,26 @@ fn test_disqualify_second_name_of_a_rebound_array_walks_both_generations() {
     assert_eq!(releases.bare, 0);
 }
 
+/// `park` gives an object of the array a second owner, whichever name lends it.
 #[test]
-fn test_disqualify_second_name_lent_away_refuses_its_whole_group() {
+fn test_disqualify_second_name_lent_to_a_parking_callee_refuses_its_whole_group() {
+    let program = tests::analyze_code_uninlined(&format!(
+        "{MK}@inline(never)
+fn park(xs : Node[], mut kept : Node[]) : void {{ kept[0] = xs[0]; }}
+fn main() : i32 {{
+    let a : Node[] = mk(1);
+    let b : Node[] = a;
+    var kept : Node[] = new Node[1];
+    park(b, mut kept);
+    return kept[0].n - 1;
+}}
+"
+    ));
+    assert_eq!(FreeArrays::of(&program, "main").walking, 0);
+}
+
+#[test]
+fn test_disqualify_second_name_lent_to_a_looking_callee_is_walked_once() {
     let program = tests::analyze_code_uninlined(&format!(
         "{MK}@inline(never)
 fn count(xs : Node[]) : i32 {{ return xs.length as i32; }}
@@ -93,7 +111,7 @@ fn main() : i32 {{
 }}
 "
     ));
-    assert_eq!(FreeArrays::of(&program, "main").walking, 0);
+    assert_eq!(FreeArrays::of(&program, "main").walking, 1);
 }
 
 #[test]

@@ -24,6 +24,7 @@ use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::elements::element_reclaim::FieldElementOwners;
 use super::elements::fresh_arrays::FreshArrayProducers;
+use super::elements::lent_array_params::LentArrayParams;
 use super::elements::owned_array_producers::OwnedArrayProducers;
 use super::fields::field_plan::FieldPlan;
 use super::program::callee_returns::TraitDispatch;
@@ -69,6 +70,7 @@ pub(super) struct Fixture {
     results: ResultFacts,
     fresh_arrays: FreshArrayProducers,
     owned_arrays: OwnedArrayProducers,
+    lent_arrays: LentArrayParams,
 }
 
 /// A `finally` that runs nothing.
@@ -104,6 +106,7 @@ impl Fixture {
             results: ResultFacts::from_stamps(&HirProgram::new()),
             fresh_arrays: FreshArrayProducers::default(),
             owned_arrays: OwnedArrayProducers::default(),
+            lent_arrays: LentArrayParams::default(),
         }
     }
 
@@ -135,6 +138,7 @@ impl Fixture {
                 owned_arrays: &self.owned_arrays,
             },
             owned_arrays: &self.owned_arrays,
+            lent_arrays: &self.lent_arrays,
             returns_owned_fresh: &self.returns_owned_fresh,
             trait_dispatch: &self.trait_dispatch,
             returns_owned_closure: &self.returns_owned_closure,
