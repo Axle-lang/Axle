@@ -100,7 +100,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1166` | A generic class built inside a generic `Thread::run` entry fails LLVM verification | 🟠 | Requested by a server program |
 | `§1167` | `ArrayList<Shared<Slot<K>>>` in a generic method, with a `spawn` on its elements, breaks codegen (`store_at`) | 🟡 | Requested by a server program |
 | `§1168` | A class with a base class never frees the array a field assignment replaces | 🟠 | Requested by a server program |
-| `§1169` | A generic class that implements a trait cannot be passed as that trait | 🟠 | Requested by a server program |
 | `§1170` | A static call on a generic class does not parse as a statement | 🟡 | Requested by a server program |
 | `§1172` | Ten shapes of plain code whose objects are never freed | 🟠 | Requested by a server program |
 | `§1174` | `new S()` on a struct zero-fills and ignores the field defaults | 🟠 | Requested by a server program |
@@ -2166,51 +2165,6 @@ fn main() : i32 {
 **Size**: to be measured.
 **Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
-### §1169 — A generic class that implements a trait cannot be passed as that trait 🟠
-
-The program type-checks, then the build stops with "Global is external, but doesn't have external or weak linkage! ptr @Bus.post". Probably the family of `§1166`: a method of a generic class is declared and never emitted.
-
-**Repro**:
-
-```axle
-pub trait Emitter { fn post(mut self, x : i32) : i32; }
-pub trait Handler { fn handle(mut self, x : i32, mut e : Emitter) : i32; }
-pub class Bus<H : Handler> : Emitter {
-    h : H;
-    Bus(own h : H) { self.h = h; }
-    pub fn post(mut self, x : i32) : i32 { return self.h.handle(x, mut self); }
-}
-pub class Hd : Handler {
-    Hd() {}
-    pub fn handle(mut self, x : i32, mut e : Emitter) : i32 { return x > 0 ? e.post(x - 1) : 7; }
-}
-fn main() : i32 {
-    var b : Bus<Hd> = new Bus<Hd>(new Hd());
-    println("${b.post(3)}");
-    return 0;
-}
-```
-
-Seen with `axle run`.
-
-Wider than the call: merely declaring a generic class that implements a trait, never instantiating
-it, breaks any program that uses that trait as a value (parameter or `let` of the trait type). Same message,
-`Global is external ... ptr @Look.get`.
-
-```axle
-trait Nm { fn name(self) : i32; }
-trait Res { fn get(self) : i32; }
-class Look<S : Nm> : Res { s : S; Look(own s : S) { self.s = s; } pub fn get(self) : i32 { return self.s.name(); } }
-class Plain : Res { Plain() {} pub fn get(self) : i32 { return 7; } }
-fn use_(r : Res) : i32 { return r.get(); }
-fn main() : i32 { println("${use_(new Plain())}"); return 0; }
-```
-
-**Workaround**: a static method on a generic class that takes the parts as parameters.
-**Guard**: the program above prints 7.
-**Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
-
 ### §1170 — A static call on a generic class does not parse as a statement 🟡
 
 `G<i32>::run(3);` is read as the start of a declaration and refused ("a declaration begins with `let` or `var`"). The same call on the right of `let r : i32 =` is accepted.
@@ -2944,8 +2898,7 @@ fn f(n : i32) : Node ! Boom {
 
 ### §1201 — A field of type `B : Port` cannot be passed where a `Port` is expected 🟠
 
-Inside a generic class, a value of the type parameter does not convert to the trait that bounds it. Neighbour of
-`§1169`, which is about the generic class itself passed as its trait.
+Inside a generic class, a value of the type parameter does not convert to the trait that bounds it.
 **Repro**: E0001, "Argument type mismatch: expected Port, found T0".
 
 ```axle

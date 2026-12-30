@@ -61,13 +61,8 @@ pub(crate) fn proven_teardowns(
 }
 
 fn holder_can_be_a_value(program: &HirProgram, holder: TypeId) -> bool {
-    if program.class_is_abstract_instance(holder) {
-        return false;
-    }
     match program.type_def(holder) {
-        HirTypeDef::Class { type_params, .. } | HirTypeDef::Struct { type_params, .. } => {
-            type_params.is_empty()
-        }
+        HirTypeDef::Class { .. } | HirTypeDef::Struct { .. } => !program.is_open_generic(holder),
         HirTypeDef::Exception { .. } => true,
         HirTypeDef::Enum { .. } | HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => false,
     }

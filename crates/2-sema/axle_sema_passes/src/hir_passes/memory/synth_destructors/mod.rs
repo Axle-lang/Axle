@@ -127,8 +127,8 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 /// The plan of every destructor this run synthesises.
 ///
-/// An abstract instance gets none: like a template it is never a value, its
-/// fields being typed over the enclosing template's parameters.
+/// A class or struct still waiting for its type arguments gets none: it is never
+/// a value, and its fields are typed over parameters no teardown can release.
 fn synthesis_plans(
     program: &HirProgram,
     teardowns: &TeardownSet,
@@ -138,7 +138,7 @@ fn synthesis_plans(
     program
         .types
         .iter()
-        .filter(|(tid, _)| !program.class_is_abstract_instance(*tid))
+        .filter(|(tid, _)| !program.is_open_generic(*tid))
         .filter_map(|(tid, def)| {
             let own_from = teardowns.own_fields_from(*tid);
             let chain_base = teardowns.nearest_base_with_destructor(*tid);

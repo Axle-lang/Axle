@@ -684,7 +684,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1166` | A generic class built inside a generic `Thread::run` entry fails LLVM verification | [`bugs.md`](bugs.md) |
 | `§1167` | `ArrayList<Shared<Slot<K>>>` in a generic method, with a `spawn` on its elements, breaks codegen (`store_at`) | [`bugs.md`](bugs.md) |
 | `§1168` | A class with a base class never frees the array a field assignment replaces | [`bugs.md`](bugs.md) |
-| `§1169` | A generic class that implements a trait cannot be passed as that trait | [`bugs.md`](bugs.md) |
 | `§1170` | A static call on a generic class does not parse as a statement | [`bugs.md`](bugs.md) |
 | `§1172` | Ten shapes of plain code whose objects are never freed | [`bugs.md`](bugs.md) |
 | `§1174` | `new S()` on a struct zero-fills and ignores the field defaults | [`bugs.md`](bugs.md) |

@@ -428,11 +428,13 @@ parameters. Its methods are cloned with those parameters substituted in, so the
 body of `Box<T>` type-checks against `Wrapper`'s actual members: a `Pair<K, V>`
 holding `Wrapper<V>` reads `V` back, not `Wrapper`'s own first parameter.
 
-An abstract instance is never emitted. `HirProgram::class_is_abstract_instance`
-(closed over nested applications, `Wrapper<Pair<T, T>>`) is the one question the
-rest of the pipeline asks: `hir_analyses::template_body` stamps its methods
-`is_template_body`, `synth_destructors` and `trait_dispatch_rows` skip it, and
-`method_substitution` does not substitute its `type_args` a second time — its
+An abstract instance is never emitted, and neither is the template itself.
+`HirProgram::is_open_generic` answers `true` for both, and it is the question asked
+by whoever lists what runs: `hir_analyses::template_body` stamps their methods
+`is_template_body`, `synth_destructors` and `trait_dispatch_rows` skip them. A row
+for either would send a trait call to a function nobody defines.
+`HirProgram::class_is_abstract_instance` (closed over nested applications,
+`Wrapper<Pair<T, T>>`) is the narrower one: `method_substitution` does not substitute its `type_args` a second time — its
 signatures were substituted in the enclosing class's parameter space when it was
 cut. Its bound check (`<U: Ord>`) and its flat-ABI check wait for the concrete
 instance.

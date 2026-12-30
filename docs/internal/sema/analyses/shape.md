@@ -171,8 +171,7 @@ has already cloned a fully-substituted instance per `Class<T1,…>` site, and
 only the instance is reachable. The same holds for a method of an **abstract
 instance** — a class applied to a type parameter of the template that names it
 (`Wrapper<T>` inside `Box<T>`), which has empty `type_params` and non-empty
-`type_args`, so `HirProgram::class_is_abstract_instance` decides it rather than
-the shape above.
+`type_args`. `HirProgram::is_open_generic` answers for both shapes.
 
 Codegen reads the flag through `emits_a_body` (`crates/3-codegen/axle_codegen_lowering/src/units.rs`),
 which answers `false` for a native declaration, a template body, and a function sema

@@ -107,16 +107,8 @@ fn classes_without_layout_in_emitted_bodies(program: &HirProgram) -> Vec<String>
         found: Vec<String>,
     }
     impl Scan<'_> {
-        fn is_layoutless(&self, class: TypeId) -> bool {
-            let is_template = matches!(
-                self.program.types.get(class.index()),
-                Some((_, HirTypeDef::Class { type_params, .. })) if !type_params.is_empty()
-            );
-            is_template || self.program.class_is_abstract_instance(class)
-        }
-
         fn note(&mut self, class: TypeId) {
-            if self.is_layoutless(class) {
+            if self.program.is_open_generic(class) {
                 let name = self.program.type_def(class).name().to_string();
                 self.found.push(format!("{} names `{name}`", self.function));
             }
@@ -540,4 +532,31 @@ class Box<T> {
             .contains("`show` cannot take a value whose type depends on the type parameter")),
         "{errors:?}"
     );
+}
+
+/// No value has the type of a template, so a call through the trait it implements
+/// cannot reach its methods.
+#[test]
+fn test_trait_dispatch_rows_of_a_generic_class_name_its_instances_only() {
+    let program = analyze_code_uninlined(
+        "\
+trait Resource { fn get(self) : i32; }
+class Held<T> : Resource {
+    value : T;
+    Held(value : T) { self.value = value; }
+    pub fn get(self) : i32 { return 1; }
+}
+fn read(resource : Resource) : i32 { return resource.get(); }
+fn main() : i32 { return read(new Held<i32>(7)) - 1; }
+",
+    );
+    let instance = id_of(&program, "Held<i32>");
+    let resource = id_of(&program, "Resource");
+    let declarers: Vec<TypeId> = program
+        .trait_dispatch_rows
+        .keys()
+        .filter(|(declared, _)| *declared == resource)
+        .map(|(_, class)| *class)
+        .collect();
+    assert_eq!(declarers, vec![instance]);
 }
