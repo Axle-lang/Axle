@@ -459,7 +459,7 @@ src/
   error.rs                                    71
   handles.rs                                 102
   lib.rs                                     160
-  stream.rs                                  173
+  stream.rs                                  170
 ```
 
 `axle_reactor`:

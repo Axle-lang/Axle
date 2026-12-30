@@ -59,7 +59,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1019` | A module or directory named `f32` cannot appear in a `use` path | 🟢 | front-end · parser (same family as §281) |
 | `§1020` | Two owned fields of a class cannot be swapped (E0765) | 🟢 | sema · ownership |
 | `§1079` | isLoopback answers false for loopback spellings the connection resolves | 🟢 | stdlib · security review |
-| `§1081` | A TLS close without close-notify is read as a normal end of an EOF-delimited HTTP body | 🟢 | stdlib · security review |
 | `§1082` | The HTTP client has no default timeout, and a timeout bounds each read, not the exchange | 🟢 | stdlib · security review |
 | `§1085` | A completed IO future that is cancelled never releases its result | 🟡 | concurrency · security review |
 | `§1087` | The offload pool queue is unbounded and cancelling a future leaves its job queued | 🟢 | concurrency · security review |
@@ -2001,19 +2000,6 @@ fn main() : i32 { try { } catch e : Shared<E> { } return 0; }   // compiles
 
 **Guard**: Table test of the spellings above (red for each before) and a `urlPort("http://h:abc/")` case that is not confused with "no port".
 **Where**: `crates/5-stdlib/axle_stdlib/axle/net/dns.axle`
-**Size**: S
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
-### §1081 — A TLS close without close-notify is read as a normal end of an EOF-delimited HTTP body 🟢
-
-`TlsStream::read` (`crates/5-stdlib/axle_tls/src/stream.rs:108`) maps the `UnexpectedEof` that rustls raises for a peer that closed without a close-notify alert to `Ok(0)`, the same answer as a clean end of stream. The doc on the function states that this is deliberate: "HTTP/1.1 framing by EOF depends on reading that case, and most servers on the web close that way".
-
-`readEofBody` (`crates/5-stdlib/axle_stdlib/axle/net/httpbody.axle:116`) reads until a read returns 0 or less and then accepts the body. A response delimited by connection close (no `Content-Length`, no chunking) can therefore be cut short by someone on the network path who injects a TCP close, and the client returns it as complete.
-
-Bodies with a declared length are protected: the length reader throws "connection closed before the declared HTTP body arrived" (`httpbody.axle:90`). Chunked bodies are said to be protected too; the chunked reader was not read here.
-
-**Guard**: A TLS loopback fixture that closes without close-notify mid-body of an EOF-delimited response: the client raises. The tracker already notes that no loopback TLS server fixture exists.
-**Where**: `crates/5-stdlib/axle_tls/src/stream.rs`, `crates/5-stdlib/axle_stdlib/axle/net/httpbody.axle`
 **Size**: S
 **Source**: security review of the tree at `c5038b5`, read and not run.
 

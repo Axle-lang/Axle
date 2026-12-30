@@ -101,16 +101,14 @@ impl TlsStream {
         })
     }
 
-    /// Decrypted bytes, or `0` at end of stream. A peer that closes without
-    /// the close-notify alert is reported as end of stream rather than as
-    /// an error: HTTP/1.1 framing by EOF depends on reading that case, and
-    /// most servers on the web close that way.
+    /// Decrypted bytes, or `0` once the peer has said it is done.
+    ///
+    /// Only the close-notify alert says so. A TCP close is not authenticated:
+    /// anybody on the path can send one, so a connection that ends without the
+    /// alert is a failure, or a body cut short would look complete to a reader
+    /// that has no declared length to check it against.
     pub(crate) fn read(&mut self, out: &mut [u8]) -> Result<usize, String> {
-        match self.inner.read(out) {
-            Ok(n) => Ok(n),
-            Err(e) if is_clean_close(&e) => Ok(0),
-            Err(e) => Err(format!("tls read: {e}")),
-        }
+        self.inner.read(out).map_err(|e| describe_read_failure(&e))
     }
 
     /// Encrypt and send. Answers what was taken; the caller loops.
@@ -138,14 +136,13 @@ impl TlsStream {
     }
 }
 
-/// `true` when the peer closed without the close-notify alert.
-///
-/// Only `UnexpectedEof`, which rustls synthesises for that case; HTTP/1.1
-/// framing by EOF depends on reading it as a clean end. Every other kind is a
-/// socket failure, `ConnectionAborted` included: read as an ending, a body
-/// cut short would look complete.
-fn is_clean_close(e: &io::Error) -> bool {
-    matches!(e.kind(), ErrorKind::UnexpectedEof)
+/// The reason a read failed, in the caller's words. rustls answers
+/// `UnexpectedEof` for a connection closed without the close-notify alert.
+fn describe_read_failure(e: &io::Error) -> String {
+    match e.kind() == ErrorKind::UnexpectedEof {
+        true => "tls read: the connection was cut before the peer ended it".to_string(),
+        false => format!("tls read: {e}"),
+    }
 }
 
 /// Resolve `host:port` and connect to the first address that answers.
@@ -173,8 +170,8 @@ fn open_socket(host: &str, port: u16, deadline: Option<Duration>) -> Result<TcpS
 
 #[cfg(test)]
 mod tests {
-    use std::io::Error;
     use std::net::TcpListener;
+    use std::thread;
 
     use super::*;
 
@@ -226,19 +223,36 @@ mod tests {
         }
     }
 
+    /// A peer that takes the first bytes of the session and closes the socket
+    /// has not ended the stream: no alert said so.
     #[test]
-    fn test_an_unexpected_eof_reads_as_end_of_stream() {
-        // HTTP/1.1 framing by EOF depends on this: a server that closes
-        // without close-notify has still delivered a complete body.
-        let e = Error::from(ErrorKind::UnexpectedEof);
-        assert!(is_clean_close(&e));
-        let e = Error::from(ErrorKind::ConnectionReset);
-        assert!(!is_clean_close(&e), "a reset is a failure, not an ending");
-        // Same argument, and the kind that was once let through: an abort off
-        // the socket read as an ending hands the caller a truncated body with
-        // the status code of a complete one.
-        let e = Error::from(ErrorKind::ConnectionAborted);
-        assert!(!is_clean_close(&e), "an abort is a failure, not an ending");
+    fn test_a_read_cut_off_by_a_tcp_close_is_a_failure_and_not_an_end() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("the loopback interface binds");
+        let port = listener.local_addr().expect("a bound address").port();
+        let peer = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().expect("the client connects");
+            let mut hello = [0u8; 4096];
+            socket.read(&mut hello).expect("the client speaks first")
+        });
+
+        let mut stream = TlsStream::connect("127.0.0.1", i32::from(port), 5000)
+            .unwrap_or_else(|e| panic!("the peer accepts: {e}"));
+        let answer = stream.read(&mut [0u8; 16]);
+
+        assert!(peer.join().expect("the peer closes") > 0);
+        let reason = answer.expect_err("a cut connection is not an end of stream");
+        assert!(
+            reason.contains("was cut before the peer ended it"),
+            "{reason}"
+        );
+    }
+
+    #[test]
+    fn test_every_other_read_failure_keeps_its_own_reason() {
+        for kind in [ErrorKind::ConnectionReset, ErrorKind::ConnectionAborted] {
+            let reason = describe_read_failure(&io::Error::from(kind));
+            assert!(!reason.contains("was cut before"), "{kind:?}: {reason}");
+        }
     }
 
     #[test]
