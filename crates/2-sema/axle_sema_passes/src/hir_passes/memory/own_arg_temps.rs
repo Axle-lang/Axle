@@ -25,7 +25,7 @@ use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirExpr, HirExprKind, StorageOrigin};
-use axle_hir::program::{HirProgram, NodeIdAllocator};
+use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
 
@@ -37,72 +37,81 @@ use super::arg_owner::{ArgsOwner, CtorArgument};
 use super::caller_reach::{CallerReach, FieldWriters};
 use crate::hir_passes::LocalMinter;
 
-/// Bind every owned rvalue argument of a root-position call.
+/// Name, in every body of `program`, the values whose release or whose life needs a
+/// name.
 ///
-/// Each body is lifted out of its function for the walk, so the rewrite holds
-/// no `&mut` into the program while it mints locals and node ids. A callee's
-/// answer comes from its stamps, read once into the facts before the walk.
+/// The functions leave the program for the walk: it writes one while it asks the
+/// program about types. What a callee does was read from its stamps beforehand.
 pub(crate) fn run(program: &mut HirProgram) {
     let facts = OwnershipFacts::build(program);
     let writers = FieldWriters::of(program, &facts);
     let reach = CallerReach::of(&writers, program);
+
     let mut ids = program.take_node_id_allocator();
-    let bodies: Vec<usize> = program
-        .functions
-        .iter()
-        .enumerate()
-        .filter(|(_, f)| f.holds_a_body())
-        .map(|(index, _)| index)
-        .collect();
-    for index in bodies {
-        let Some(f) = program.functions.get_mut(index) else {
-            continue;
-        };
-        let function = f.id;
-        let viewing = ViewingBody::of(f, reach.may_release_a_holder(function));
-        let mut minter = LocalMinter::for_function(f);
-        let mut body = mem::take(&mut f.body);
-        let address_taken = addr_taken::collect(&body);
-        let mut binder = Binder {
-            minter: &mut minter,
-            ids: &mut ids,
-            facts: &facts,
-            reach: &reach,
-            viewing: &viewing,
-            waiting_at_entry: Vec::new(),
-            address_taken: &address_taken,
-            program,
-        };
-        binder.rewrite_block(&mut body);
-        body.stmts
-            .splice(0..0, mem::take(&mut binder.waiting_at_entry));
-        binder.note_unnamed(function, &body);
-        if let Some(f) = program.functions.get_mut(index) {
-            f.body = body;
-            minter.commit_to(f);
-        }
+    let mut functions = mem::take(&mut program.functions);
+    let known = ProgramFacts {
+        facts: &facts,
+        reach: &reach,
+        types: program,
+    };
+    for function in functions.iter_mut().filter(|f| f.holds_a_body()) {
+        Binder::rewrite_function(function, known, &mut ids);
     }
+    program.functions = functions;
     program.restore_node_id_allocator(ids);
 }
 
-struct Binder<'a> {
-    minter: &'a mut LocalMinter,
-    ids: &'a mut NodeIdAllocator,
+/// What the walk of every body asks about the rest of the program.
+#[derive(Clone, Copy)]
+struct ProgramFacts<'a> {
     facts: &'a OwnershipFacts,
     /// Which calls may release an object the caller only reads.
     reach: &'a CallerReach<'a>,
+    /// The type declarations, read to tell a struct of plain data from one that owns
+    /// a resource. Its functions are out while the walk runs.
+    types: &'a HirProgram,
+}
+
+/// The walk over one body.
+struct Binder<'a> {
+    known: ProgramFacts<'a>,
+    ids: &'a mut NodeIdAllocator,
+    minter: LocalMinter,
     /// What the function does with the names it gives to views.
-    viewing: &'a ViewingBody,
-    /// The names declared at null where the body begins, for a handle whose view goes
-    /// to a name declared earlier.
-    waiting_at_entry: Vec<HirStmt>,
+    viewing: ViewingBody,
     /// The bindings of the function whose value a call can change through a
     /// pointer: a lifted call may run before a read of one of them that the
     /// source evaluated first.
-    address_taken: &'a AddressTaken,
-    /// The type declarations, read to tell a struct of plain data from one
-    /// that owns a resource.
-    program: &'a HirProgram,
+    address_taken: AddressTaken,
+    /// The names declared at null where the body begins, for a handle whose view goes
+    /// to a name declared earlier.
+    waiting_at_entry: Vec<HirStmt>,
+}
+
+impl<'a> Binder<'a> {
+    fn rewrite_function(
+        function: &mut HirFunction,
+        known: ProgramFacts<'a>,
+        ids: &'a mut NodeIdAllocator,
+    ) {
+        let releases = known.reach.may_release_a_holder(function.id);
+        let mut binder = Binder {
+            known,
+            ids,
+            minter: LocalMinter::for_function(function),
+            viewing: ViewingBody::of(function, releases),
+            address_taken: addr_taken::collect(&function.body),
+            waiting_at_entry: Vec::new(),
+        };
+
+        binder.rewrite_block(&mut function.body);
+        function
+            .body
+            .stmts
+            .splice(0..0, binder.waiting_at_entry.drain(..));
+        binder.note_unnamed(function.id, &function.body);
+        binder.minter.commit_to(function);
+    }
 }
 
 impl Binder<'_> {
@@ -114,7 +123,7 @@ impl Binder<'_> {
     /// unnamed leaks at worst, a view named twice is released twice.
     fn owes_release(&self, owner: ArgsOwner, arg: &HirExpr) -> bool {
         let owed = owner.owes_release_for(arg) || self.owes_a_struct_value(owner, arg);
-        owed && !self.facts.result_names_an_argument(arg) && !self.lends_plain_data(arg)
+        owed && !self.known.facts.result_names_an_argument(arg) && !self.lends_plain_data(arg)
     }
 
     /// Whether `arg` is a call result of a struct type whose fields own
@@ -124,8 +133,8 @@ impl Binder<'_> {
     /// the object's.
     fn owes_a_struct_value(&self, owner: ArgsOwner, arg: &HirExpr) -> bool {
         let is_call = matches!(arg.storage_origin(), StorageOrigin::Call(_));
-        let owning_struct = matches!(arg.ty, HirType::User(id) if self.program.is_struct_type(id))
-            && !self.program.is_inert_value_ty(&arg.ty);
+        let owning_struct = matches!(arg.ty, HirType::User(id) if self.known.types.is_struct_type(id))
+            && !self.known.types.is_inert_value_ty(&arg.ty);
         owner != ArgsOwner::Constructor && is_call && owning_struct
     }
 
@@ -135,7 +144,7 @@ impl Binder<'_> {
     fn lends_plain_data(&self, arg: &HirExpr) -> bool {
         matches!(
             &arg.kind,
-            HirExprKind::AddrOf(place) if self.program.is_inert_value_ty(&place.ty)
+            HirExprKind::AddrOf(place) if self.known.types.is_inert_value_ty(&place.ty)
         )
     }
 
@@ -146,7 +155,7 @@ impl Binder<'_> {
         let HirExprKind::Call(c) = &call.kind else {
             return false;
         };
-        !arg.ty.is_strong_refcounted() && self.facts.consumes_arg(&c.target, index)
+        !arg.ty.is_strong_refcounted() && self.known.facts.consumes_arg(&c.target, index)
     }
 
     /// The arguments of the root expression, with what owns them.
@@ -199,7 +208,8 @@ impl Binder<'_> {
     /// What the constructor `allocation` runs does with each argument, in
     /// order; empty for anything that is not a `new T(…)`.
     fn constructor_arguments(&self, allocation: &HirExpr) -> Vec<CtorArgument> {
-        self.facts
+        self.known
+            .facts
             .allocation_ctor_args(allocation)
             .into_iter()
             .map(|argument| match argument.retains() {
@@ -556,22 +566,23 @@ mod tests {
         address_taken: &AddressTaken,
         walk: impl FnOnce(&mut Binder<'_>) -> Vec<HirStmt>,
     ) -> Vec<HirStmt> {
-        let mut minter = LocalMinter::from_seed(10);
         let mut ids = NodeIdAllocator::new(100);
         let program = HirProgram::new();
         let facts = OwnershipFacts::build(&program);
         let writers = FieldWriters::of(&program, &facts);
         let reach = CallerReach::of(&writers, &program);
-        let viewing = ViewingBody::default();
-        let mut binder = Binder {
-            minter: &mut minter,
-            ids: &mut ids,
+        let known = ProgramFacts {
             facts: &facts,
             reach: &reach,
-            viewing: &viewing,
+            types: &program,
+        };
+        let mut binder = Binder {
+            known,
+            ids: &mut ids,
+            minter: LocalMinter::from_seed(10),
+            viewing: ViewingBody::default(),
+            address_taken: address_taken.clone(),
             waiting_at_entry: Vec::new(),
-            address_taken,
-            program: &program,
         };
         walk(&mut binder)
     }

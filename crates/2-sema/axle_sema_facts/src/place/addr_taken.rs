@@ -32,7 +32,7 @@ use axle_hir::visitor::{walk_hir_expr, HirVisit};
 /// through the resulting pointer can change one without a syntactic
 /// reassignment, so a value optimiser must treat these as volatile whenever
 /// the window it scans writes memory.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct AddressTaken {
     pub locals: HashSet<LocalId>,
     pub params: HashSet<ParamId>,

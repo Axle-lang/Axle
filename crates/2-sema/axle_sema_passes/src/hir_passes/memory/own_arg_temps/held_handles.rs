@@ -19,7 +19,7 @@ use axle_hir::expr::HirExpr;
 use axle_hir::stmt::HirStmt;
 
 use super::operand::Operand;
-use super::Binder;
+use super::{Binder, ProgramFacts};
 
 /// Whether the object behind an operand outlives its use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,7 +33,8 @@ pub(super) enum HolderDuringUse {
 impl Binder<'_> {
     /// What running `call` does to the objects its arguments are read from.
     pub(super) fn holders_during(&self, call: &HirExpr) -> HolderDuringUse {
-        match self.reach.call_releases_a_holder(call, self.facts) {
+        let ProgramFacts { reach, facts, .. } = self.known;
+        match reach.call_releases_a_holder(call, facts) {
             true => HolderDuringUse::MayBeReleased,
             false => HolderDuringUse::Stays,
         }
@@ -78,8 +79,9 @@ impl Binder<'_> {
             let evaluated = &*operands[index].expr;
             let released = during[index] == HolderDuringUse::MayBeReleased
                 || self
+                    .known
                     .reach
-                    .evaluation_releases_a_holder(evaluated, self.facts);
+                    .evaluation_releases_a_holder(evaluated, self.known.facts);
             if released {
                 during[index - 1] = HolderDuringUse::MayBeReleased;
             }

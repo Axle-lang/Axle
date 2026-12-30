@@ -258,6 +258,7 @@ impl Binder<'_> {
         is_awaited
             && expr.produced_by_call().is_some_and(|result| {
                 let named = self
+                    .known
                     .facts
                     .arguments_named_by_result(result.call, result.read_at);
                 !named.is_empty()
