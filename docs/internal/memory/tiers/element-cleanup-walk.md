@@ -195,8 +195,8 @@ the teardown walk's.
   statement-position stores of fresh unique owners (a `new U[n]` for a
   `T[][]`), and (for a field) a
   whole-field store of a fresh slot-owning buffer. A `let k = arr[i]` is admitted
-  only while `k` cannot escape the frame and no code runs while it is live
-  (`elements/binding_life.rs`); an element passed or returned, or a
+  only while `k` cannot escape the frame and nothing that runs while it may be read
+  can release the object (`caller_reach/view_life.rs`); an element passed or returned, or a
   storage-naming field read, refuses the place. Two sets
   carry it: `LocalElementOwners` (refining the body's teardown proof) and
   `FieldElementOwners` (a class's field, proved program-wide under the class that placed it).

@@ -258,7 +258,10 @@ both gathered by the field walk:
   callee, or code the walk cannot follow, which counts as a store of every field
   (a call that names no body, a function value or lambda, a launch, a suspension,
   a `synchronized` body, an address taken, a `super` call, a constructor the site
-  does not resolve, a method call on a class some other class extends). A callee
+  does not resolve, a method call on a class some other class extends). A trait call
+  runs one body among the declarers of its slot, so it may store what any of them
+  stores; a stdlib build does not know them all, and there it stores into every field.
+  A callee
   that is a native shim that returns stores no Axle field; one declared
   `@wait(parks)` counts as a store of every field, since the task it parks lets
   another one store while the view is held.

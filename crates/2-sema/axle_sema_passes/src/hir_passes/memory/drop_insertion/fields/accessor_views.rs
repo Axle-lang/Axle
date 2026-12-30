@@ -44,7 +44,7 @@ use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 
-use crate::hir_passes::memory::caller_reach::ViewLife;
+use crate::hir_passes::memory::caller_reach::{FieldPart, ViewLife};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 /// Where a kept view comes from.
@@ -115,11 +115,12 @@ impl View {
         if self.escapes {
             return true;
         }
+        let field = FieldPart::Whole(key);
         let Some(name) = self.name else {
-            return life.may_rebind(self.function, key);
+            return life.may_rebind(self.function, field);
         };
         let read_off_a_holder = matches!(self.source, ViewSource::Field(_));
-        life.may_rebind_under(self.function, name, key)
+        life.may_rebind_under(self.function, name, field)
             || (read_off_a_holder && life.may_release_a_holder_under(self.function, name))
     }
 }

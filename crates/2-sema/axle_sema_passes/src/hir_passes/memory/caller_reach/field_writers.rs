@@ -13,7 +13,10 @@
 //! callee that takes it over may do exactly that to the object the view was read
 //! from.
 //!
-//! Which way it errs: a call that names no body, a function value, a lambda, a
+//! A trait call runs one body among the declarers of its slot, and counts as a call to
+//! each of them.
+//!
+//! Which way it errs: a call whose bodies are not all known, a function value, a lambda, a
 //! launch, a suspension, a monitor, an address taken and a constructor the site
 //! does not resolve each make the function a writer of **every** field. The
 //! answer only ever grows, so a doubt keeps the field disqualified — a leak,
@@ -28,7 +31,7 @@ use std::collections::{HashMap, HashSet};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::verdict::{FieldSlot, HirFunctionKind};
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
@@ -64,13 +67,47 @@ enum Target {
     UnderConstruction,
 }
 
+/// What a store replaces in a field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(in crate::hir_passes::memory) enum FieldPart {
+    /// All it holds: `h.kids = …`.
+    Whole(FieldSlot),
+    /// What one slot of the buffer it holds names: `h.kids[i] = …`.
+    Element(FieldSlot),
+}
+
+impl FieldPart {
+    /// What `expr` itself stores into, with the object the field belongs to.
+    pub(super) fn stored_by(expr: &HirExpr) -> Option<(Self, &HirExpr)> {
+        if let Some(write) = expr.field_write() {
+            return Some((Self::Whole(write.slot()), write.receiver));
+        }
+        let HirExprKind::Assign(store) = &expr.kind else {
+            return None;
+        };
+        let HirLValue::Index { receiver, .. } = &store.target else {
+            return None;
+        };
+        let HirExprKind::Field(buffer) = &receiver.peel_transparent().kind else {
+            return None;
+        };
+        let field = FieldSlot {
+            origin: buffer.origin,
+            index: buffer.index,
+        };
+        Some((Self::Element(field), &buffer.receiver))
+    }
+}
+
 /// The body a call or a `new` runs, as far as the program names it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum BodyRun {
     /// No user code.
     Nothing,
     /// This function, on objects the caller has.
     Called(FunctionId),
+    /// One of these, on objects the caller has: the declarers a trait call may reach.
+    OneOf(Vec<FunctionId>),
     /// This constructor, on an object it is given to build.
     Building(FunctionId),
     /// A user body nobody can name here.
@@ -80,8 +117,8 @@ pub(super) enum BodyRun {
 /// What the walked bodies say about which functions store into which fields.
 #[derive(Default)]
 pub(in crate::hir_passes::memory) struct FieldWriters {
-    /// The functions that store into each field themselves.
-    pub(super) stores: HashMap<FieldSlot, ActingFunctions>,
+    /// The functions that store into each part of a field themselves.
+    pub(super) stores: HashMap<FieldPart, ActingFunctions>,
     /// The functions that may store into any field: they run code the walk
     /// cannot follow.
     pub(super) unbounded: HashSet<FunctionId>,
@@ -126,14 +163,13 @@ impl FieldWriters {
 
     /// `function` evaluates `expr`; record what that node alone lets it write.
     fn note_expr(&mut self, function: FunctionId, expr: &HirExpr, facts: &OwnershipFacts) {
-        let write = expr.field_write();
-        let target = match write.as_ref() {
-            Some(write) if self.builds(function, write.receiver) => Target::UnderConstruction,
+        let store = FieldPart::stored_by(expr);
+        let target = match store {
+            Some((_, holder)) if self.builds(function, holder) => Target::UnderConstruction,
             Some(_) | None => Target::OfAnyone,
         };
-        if let Some(write) = write {
-            let storing = self.stores.entry(write.slot()).or_default();
-            storing.note(function, target);
+        if let Some((part, _)) = store {
+            self.stores.entry(part).or_default().note(function, target);
         }
         if expr.kind.runs_code_the_walk_cannot_follow() {
             self.unbounded.insert(function);
@@ -144,6 +180,11 @@ impl FieldWriters {
         match self.body_run_by(expr, facts) {
             BodyRun::Nothing => {}
             BodyRun::Called(callee) => self.add_edge(function, callee),
+            BodyRun::OneOf(callees) => {
+                for callee in callees {
+                    self.add_edge(function, callee);
+                }
+            }
             BodyRun::Building(constructor) => self.add_construction(function, constructor),
             BodyRun::Unnamed => {
                 self.unbounded.insert(function);
@@ -217,9 +258,11 @@ impl FieldWriters {
         match (target, named) {
             (HirCallTarget::Constructor(_), Some(callee)) => BodyRun::Building(callee),
             (_, Some(callee)) => BodyRun::Called(callee),
+            (HirCallTarget::TraitMethod { .. }, None) => facts
+                .bodies_of_a_trait_call(target)
+                .map_or(BodyRun::Unnamed, BodyRun::OneOf),
             (
-                HirCallTarget::TraitMethod { .. }
-                | HirCallTarget::Indirect(_)
+                HirCallTarget::Indirect(_)
                 | HirCallTarget::Function(_)
                 | HirCallTarget::Method { .. }
                 | HirCallTarget::Constructor(_),

@@ -32,7 +32,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::{LocalId, ParamId, TypeId};
+use axle_hir_core::ids::{FunctionId, LocalId, ParamId, TypeId};
 use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, FieldSlot, HirFunctionKind};
@@ -44,9 +44,9 @@ use axle_sema_facts::ownership::clean_move_ins::CleanMoveIns;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::place::escape::{trivial_struct_types, FrameEscapes, FrameFacts};
 
-use crate::hir_passes::memory::drop_insertion::elements::binding_life::BindingLife;
+use crate::hir_passes::memory::caller_reach::{FieldPart, FieldWriters, ViewLife};
 use crate::hir_passes::memory::drop_insertion::elements::reclaim_proof::{
-    OwnershipScan, Place, ReadPolicy,
+    NamedSlot, OwnershipScan, Place, ReadPolicy,
 };
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
     CalleeReturns, TraitDispatch,
@@ -63,6 +63,21 @@ pub(in super::super) struct ElementProofInputs<'a> {
     pub(in super::super) returns_fresh: &'a [ReturnedStorage],
     pub(in super::super) dispatch: &'a TraitDispatch,
     pub(in super::super) clean_move_ins: &'a CleanMoveIns,
+    pub(in super::super) writers: &'a FieldWriters,
+}
+
+impl NamedSlot {
+    /// Whether the object may be released in `function` while its name is alive: by a
+    /// store into the slot, by one that replaces the buffer, or with the holder of both.
+    fn may_be_lost_in(&self, function: FunctionId, life: &mut ViewLife) -> bool {
+        let Place::Field { origin, index } = self.place else {
+            return true;
+        };
+        let field = FieldSlot { origin, index };
+        life.may_release_a_holder_under(function, self.name)
+            || life.may_rebind_under(function, self.name, FieldPart::Element(field))
+            || life.may_rebind_under(function, self.name, FieldPart::Whole(field))
+    }
 }
 
 /// The `T[]` fields of the program whose element slots are written, never read.
@@ -107,6 +122,7 @@ impl FieldElementOwners {
             returns_fresh,
             dispatch,
             clean_move_ins,
+            writers,
         } = inputs;
         if fields.is_empty() {
             return Self::default();
@@ -125,6 +141,7 @@ impl FieldElementOwners {
             })
             .collect();
         let mut rejected: HashSet<Place> = HashSet::new();
+        let mut life = ViewLife::of(writers, program, ownership);
         for f in program.iter_user_functions() {
             // A synthesised destructor, a user `drop()`, or a carried generic
             // body reads the field by design. None is a name a user store could
@@ -157,16 +174,16 @@ impl FieldElementOwners {
                 read_policy,
                 escapes: escapes.as_ref(),
                 own_params: &own_params,
-                read_here: HashSet::new(),
+                named: Vec::new(),
                 stored_here: HashSet::new(),
-                // The strict policy admits no binding, so nothing is tracked.
-                bindings: match read_policy {
-                    ReadPolicy::NonEscapingBinding => BindingLife::of(f),
-                    ReadPolicy::Strict => BindingLife::default(),
-                },
             };
             walk_hir_function(&mut scan, f);
-            scan.reject_read_then_written();
+            let named = scan.named;
+            let lost = named
+                .iter()
+                .filter(|slot| slot.may_be_lost_in(f.id, &mut life))
+                .map(|slot| slot.place);
+            rejected.extend(lost);
         }
         Self {
             owners: candidates
@@ -231,12 +248,11 @@ impl LocalElementOwners {
             read_policy: ReadPolicy::NonEscapingBinding,
             escapes: Some(&escapes),
             own_params: &own_params,
-            read_here: HashSet::new(),
+            named: Vec::new(),
             stored_here: HashSet::new(),
-            bindings: BindingLife::of(f),
         };
         walk_hir_function(&mut scan, f);
-        scan.reject_read_then_written();
+        scan.reject_named_then_stored();
         Self {
             owners: seeds
                 .iter()
@@ -608,6 +624,7 @@ mod tests {
     fn field_owners(program: &HirProgram) -> FieldElementOwners {
         let ownership = OwnershipFacts::build(program);
         let destructors = HashSet::from([TypeId::new(1)]);
+        let writers = FieldWriters::of(program, &ownership);
         FieldElementOwners::of(
             ElementProofInputs {
                 program,
@@ -615,6 +632,7 @@ mod tests {
                 returns_fresh: &[],
                 dispatch: &TraitDispatch::default(),
                 clean_move_ins: &CleanMoveIns::of(program, &ownership, &NoPremises),
+                writers: &writers,
             },
             &destructors,
         )

@@ -86,17 +86,25 @@ so `elements/element_reclaim.rs` admits a buffer only when its slots are
 
 One read is admitted: `let k = arr[i]` bound to a local that cannot escape the
 frame (`ReadPolicy::NonEscapingBinding`). The binding is a borrow that dies with
-the call, so it does not alias past a store in another function. Its live range
-is kept honest on two sides:
+the call, and the object must stay while the name may be read:
 
-- a body that reads through the binding **and** stores into the same place
-  refuses it (`reject_read_then_written`);
-- code that runs while the binding is still live — a call, a construction, a
-  release, a task-runtime entry (`NodeEffect`) — refuses the place
-  (`elements/binding_life.rs`), because it can store into the slot and release
-  the object the binding still names. A binding whose last use is an argument of
-  that very call is dead afterwards, so `let c = self.kid[0]; return c.measure();`
-  still reclaims.
+| The array is | The object may be released by | Refused when |
+|---|---|---|
+| a field | a store into the slot or the field, or the release of the holder, in this body or in one it calls | one of them runs while the name is alive |
+| a local | a store of its own body: no other can write its slots | the body stores into the array at all |
+
+The life of a name is the one the views of a field are judged by
+(`caller_reach/view_life.rs`, [`reclaim.md`](reclaim.md)):
+
+```text
+ let k = h.kids[0];            ─┐
+ let part = k.part;             │  `part` lies in the object, so `k` lives as long
+ total(k, h.replace());         │  `k` waits for the call: refused
+ return part.value;            ─┘
+```
+
+So `let k = self.kids[0]; return k.measure();` still reclaims when `measure` replaces
+nothing, and `let k = h.kids[0]; h.grow(); …` does once `k` is no longer read.
 
 A displaced **buffer** keeps the strict rule (`ReadPolicy::Strict`): any read
 refuses it.

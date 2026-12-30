@@ -131,7 +131,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 - **Files.** `elem_ownership`, `elem_disqualifier`, `elem_disqualifier::stores`,
   `appearance_modes`, `array_aliases`, `taken_element`, `deferred_buffer`,
   `owned_array_producers`, `param_elements`, `unique_array_params`,
-  `element_reclaim`, `reclaim_proof`, `fresh_arrays`, `binding_life`,
+  `element_reclaim`, `reclaim_proof`, `fresh_arrays`,
   `reclaim_lends`, `slot_shapes`, `unique_array_params`, `unrowed_kinds`
 
 **Folder.** `unwind/`

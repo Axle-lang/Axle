@@ -17,12 +17,13 @@
 
 pub(super) mod appearance_modes;
 pub(super) mod array_aliases;
-pub(super) mod binding_life;
 pub(super) mod deferred_buffer;
 pub(super) mod elem_disqualifier;
 pub(super) mod elem_ownership;
 pub(super) mod element_reclaim;
 pub(super) mod fresh_arrays;
+#[cfg(test)]
+mod named_slot_tests;
 pub(super) mod owned_array_producers;
 pub(super) mod param_elements;
 mod reclaim_lends;

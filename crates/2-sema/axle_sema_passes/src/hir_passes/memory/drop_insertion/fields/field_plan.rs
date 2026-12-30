@@ -98,6 +98,7 @@ pub(in super::super) struct FieldPlanInputs<'a> {
     /// The calls proven to mint their `string`: what a struct literal's temps
     /// are read against, as the release side reads them.
     pub(in super::super) strings: &'a OwnedStringProducers,
+    pub(in super::super) writers: &'a FieldWriters,
 }
 
 impl<'a> FieldPlanInputs<'a> {
@@ -109,6 +110,7 @@ impl<'a> FieldPlanInputs<'a> {
             returns_fresh: self.returns_owned_fresh,
             dispatch: self.dispatch,
             clean_move_ins: self.clean_move_ins,
+            writers: self.writers,
         }
     }
 }
@@ -300,6 +302,7 @@ impl FieldEvidence {
             dispatch,
             clean_move_ins,
             strings,
+            writers,
         } = inputs;
         let callees = CalleeReturns {
             facts: ownership,
@@ -342,8 +345,7 @@ impl FieldEvidence {
             walk_hir_function(&mut body, f);
         }
 
-        let writers = FieldWriters::of(program, ownership);
-        disqualified.extend(views.disqualified_keys(ViewLife::of(&writers, program, ownership)));
+        disqualified.extend(views.disqualified_keys(ViewLife::of(writers, program, ownership)));
         Self {
             stored,
             disqualified,
@@ -520,6 +522,7 @@ mod tests {
             dispatch: &dispatch,
             clean_move_ins: &CleanMoveIns::of(p, ownership, &callees),
             strings: &OwnedStringProducers::build(p),
+            writers: &FieldWriters::of(p, ownership),
         })
     }
 

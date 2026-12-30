@@ -251,6 +251,15 @@ impl OwnershipFacts {
         self.trait_rows.bodies(*trait_id, *method_index)
     }
 
+    /// Every body a trait call may run, one of which it does. `None` for any other target,
+    /// and for a slot a later program can add a body to.
+    pub fn bodies_of_a_trait_call(&self, target: &HirCallTarget) -> Option<Vec<FunctionId>> {
+        match self.is_open_trait_slot(target) {
+            true => None,
+            false => self.slot_bodies(target),
+        }
+    }
+
     /// The rung the resolved callee keeps argument `i` at, the refinement
     /// [`Self::retains_arg`] collapses to a bit: [`Keep::Nothing`] leaves the
     /// caller's binding alone, [`Keep::Retained`] keeps a hold without taking

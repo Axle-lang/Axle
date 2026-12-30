@@ -19,7 +19,6 @@
 use std::collections::HashMap;
 
 use axle_hir_core::ids::{FunctionId, LocalId};
-use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::expr::HirExpr;
 use axle_hir::program::{HirFunction, HirProgram};
@@ -28,15 +27,15 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisi
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
-use super::field_writers::FieldWriters;
+use super::field_writers::{FieldPart, FieldWriters};
 use super::name_lives::{BodySteps, Life, NameLives};
 use super::reach::CallerReach;
 
 /// What takes the storage away from under a view.
 #[derive(Clone, Copy)]
 enum Loss {
-    /// A store into this field, which releases what it held.
-    Rebound(FieldSlot),
+    /// A store into this part of a field, which releases what it held.
+    Rebound(FieldPart),
     /// The release of an object the function did not allocate: it may be the one the
     /// view was read from.
     HolderReleased,
@@ -65,24 +64,24 @@ impl<'a> ViewLife<'a> {
         }
     }
 
-    /// Whether running `function` may store into the field `key`, whatever it names.
+    /// Whether running `function` may store into `part`, whatever it names.
     pub(in crate::hir_passes::memory) fn may_rebind(
         &mut self,
         function: FunctionId,
-        key: FieldSlot,
+        part: FieldPart,
     ) -> bool {
-        self.reach.may_rebind(function, key)
+        self.reach.may_rebind(function, part)
     }
 
-    /// Whether the field `key` may be stored into while `local` of `function` is alive.
+    /// Whether `part` may be stored into while `local` of `function` is alive.
     pub(in crate::hir_passes::memory) fn may_rebind_under(
         &mut self,
         function: FunctionId,
         local: LocalId,
-        key: FieldSlot,
+        part: FieldPart,
     ) -> bool {
-        self.reach.may_rebind(function, key)
-            && self.happens_under(function, local, Loss::Rebound(key))
+        self.reach.may_rebind(function, part)
+            && self.happens_under(function, local, Loss::Rebound(part))
     }
 
     /// Whether an object `function` did not allocate may be released while its `local`
@@ -97,7 +96,7 @@ impl<'a> ViewLife<'a> {
     }
 
     fn happens_under(&mut self, function: FunctionId, local: LocalId, loss: Loss) -> bool {
-        let Some(body) = self.program.functions.get(function.index()) else {
+        let Some(body) = self.program.try_function(function) else {
             return true;
         };
         let lives = self
@@ -149,7 +148,7 @@ impl RunUnderAName<'_, '_> {
     fn expr_loses(&mut self, expr: &HirExpr) -> bool {
         expr.kind.runs_code_the_walk_cannot_follow()
             || match self.loss {
-                Loss::Rebound(key) => self.reach.node_rebinds(expr, key, self.facts),
+                Loss::Rebound(part) => self.reach.node_rebinds(expr, part, self.facts),
                 Loss::HolderReleased => self.reach.node_releases_a_holder(expr, self.facts),
             }
     }

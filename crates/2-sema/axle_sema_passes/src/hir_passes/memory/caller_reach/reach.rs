@@ -13,7 +13,6 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::FunctionId;
-use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::expr::HirExpr;
 use axle_hir::program::{HirFunction, HirProgram};
@@ -23,7 +22,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::dataflow::{propagate, propagate_bounded};
 
-use super::field_writers::{BodyRun, FieldWriters};
+use super::field_writers::{BodyRun, FieldPart, FieldWriters};
 
 /// What running each function of a program may do to the objects others hold.
 pub(in crate::hir_passes::memory) struct CallerReach<'a> {
@@ -33,8 +32,8 @@ pub(in crate::hir_passes::memory) struct CallerReach<'a> {
     doing_anything: Vec<bool>,
     /// The functions that may release an object, beside those.
     releasing: Releasing,
-    /// The functions that may rebind each field asked about, beside those.
-    rebinding: HashMap<FieldSlot, HashSet<FunctionId>>,
+    /// The functions that may store into each part asked about, beside those.
+    rebinding: HashMap<FieldPart, HashSet<FunctionId>>,
 }
 
 /// The functions that may release an object they did not allocate, by whose it is.
@@ -68,17 +67,17 @@ impl<'a> CallerReach<'a> {
         reach
     }
 
-    /// Whether running `function` may store into the field `key`.
+    /// Whether running `function` may store into `part`.
     pub(in crate::hir_passes::memory) fn may_rebind(
         &mut self,
         function: FunctionId,
-        key: FieldSlot,
+        part: FieldPart,
     ) -> bool {
         if self.may_do_anything(function) {
             return true;
         }
-        if !self.rebinding.contains_key(&key) {
-            let rebinding = match self.writers.stores.get(&key) {
+        if !self.rebinding.contains_key(&part) {
+            let rebinding = match self.writers.stores.get(&part) {
                 Some(storing) => {
                     let mut rebinding = self.runners(&storing.anywhere);
                     rebinding.extend(self.callers(&storing.own_object));
@@ -86,9 +85,9 @@ impl<'a> CallerReach<'a> {
                 }
                 None => HashSet::new(),
             };
-            self.rebinding.insert(key, rebinding);
+            self.rebinding.insert(part, rebinding);
         }
-        self.rebinding[&key].contains(&function)
+        self.rebinding[&part].contains(&function)
     }
 
     /// Whether running `function` may release an object it did not allocate.
@@ -112,6 +111,9 @@ impl<'a> CallerReach<'a> {
         match self.writers.body_run_by(call, facts) {
             BodyRun::Nothing => false,
             BodyRun::Called(callee) => self.may_release_a_holder(callee),
+            BodyRun::OneOf(callees) => callees
+                .into_iter()
+                .any(|callee| self.may_release_a_holder(callee)),
             BodyRun::Building(constructor) => self.may_build_and_release(constructor),
             BodyRun::Unnamed => true,
         }
@@ -130,15 +132,16 @@ impl<'a> CallerReach<'a> {
     pub(super) fn node_rebinds(
         &mut self,
         expr: &HirExpr,
-        key: FieldSlot,
+        part: FieldPart,
         facts: &OwnershipFacts,
     ) -> bool {
-        if expr.field_write().is_some_and(|write| write.slot() == key) {
+        if FieldPart::stored_by(expr).is_some_and(|(stored, _)| stored == part) {
             return true;
         }
         match self.writers.body_run_by(expr, facts) {
             BodyRun::Nothing => false,
-            BodyRun::Called(body) | BodyRun::Building(body) => self.may_rebind(body, key),
+            BodyRun::Called(body) | BodyRun::Building(body) => self.may_rebind(body, part),
+            BodyRun::OneOf(bodies) => bodies.into_iter().any(|body| self.may_rebind(body, part)),
             BodyRun::Unnamed => true,
         }
     }
@@ -274,18 +277,18 @@ mod tests {
 
     use axle_hir_core::ids::TypeId;
     use axle_hir_core::positions::FieldIndex;
-    use axle_hir_core::verdict::Wait;
+    use axle_hir_core::verdict::{FieldSlot, Wait};
 
     use super::*;
 
-    const KEY: FieldSlot = FieldSlot {
+    const KEY: FieldPart = FieldPart::Whole(FieldSlot {
         origin: TypeId::new(1),
         index: FieldIndex::new(0),
-    };
-    const OTHER_KEY: FieldSlot = FieldSlot {
+    });
+    const OTHER_KEY: FieldPart = FieldPart::Whole(FieldSlot {
         origin: TypeId::new(1),
         index: FieldIndex::new(1),
-    };
+    });
 
     /// A program of `count` functions, each with a body.
     fn program_of(count: usize) -> HirProgram {
@@ -297,12 +300,12 @@ mod tests {
     }
 
     /// Which functions of `program` may rebind `key`, by position.
-    fn rebinding(writers: &FieldWriters, program: &HirProgram, key: FieldSlot) -> Vec<bool> {
+    fn rebinding(writers: &FieldWriters, program: &HirProgram, part: FieldPart) -> Vec<bool> {
         let mut reach = CallerReach::of(writers, program);
         program
             .functions
             .iter()
-            .map(|f| reach.may_rebind(f.id, key))
+            .map(|f| reach.may_rebind(f.id, part))
             .collect()
     }
 

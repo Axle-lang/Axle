@@ -17,13 +17,33 @@ class Holder {
 fn replace(mut h : Holder) : i32 { h.part = new Part(2); return 0; }
 fn valueOf(p : Part) : i32 { return p.value; }
 fn sum(a : i32, p : Part, b : i32) : i32 { return a + p.value + b; }
+trait Step { fn step(self, mut h : Holder) : i32; }
+class Quiet : Step {
+    n : i32;
+    Quiet() { self.n = 0; }
+    fn step(self, mut h : Holder) : i32 { return self.n + h.part.value; }
+}
+";
+
+/// A second declarer of `Step.step`, which replaces the part it is lent.
+const REPLACER: &str = "class Replacer : Step {
+    n : i32;
+    Replacer() { self.n = 0; }
+    fn step(self, mut h : Holder) : i32 { return self.n + replace(mut h); }
+}
 ";
 
 /// Whether the store of `replace` releases what it displaces, in a program where `job`
 /// runs `body`.
 fn releases_the_replaced_part(body: &str) -> bool {
+    releases_the_replaced_part_beside("", body)
+}
+
+/// [`releases_the_replaced_part`], in a program that also declares `declarations`.
+fn releases_the_replaced_part_beside(declarations: &str, body: &str) -> bool {
+    let job = format!("fn job(mut h : Holder, stepper : Step, c : bool) : i32 {{ {body} }}");
     let program = tests::analyze_code_uninlined(&format!(
-        "{HOLDER}fn job(mut h : Holder, c : bool) : i32 {{ {body} }}\nfn main() : i32 {{ return 0; }}"
+        "{HOLDER}{declarations}{job}\nfn main() : i32 {{ return 0; }}"
     ));
     let releases = tests::count_stmts(&program, "replace", |kind| {
         matches!(
@@ -86,4 +106,27 @@ fn test_view_life_a_replacement_under_the_name_keeps_the_part() {
     for body in bodies {
         assert!(!releases_the_replaced_part(body), "{body}");
     }
+}
+
+/// `s.step(..)` runs the body of one declarer, and what the call may do is what any of them
+/// does: a name crosses the call when all are quiet, and does not when one replaces.
+#[test]
+fn test_view_life_a_trait_call_under_the_name_does_what_its_declarers_do() {
+    let bodies = [
+        "let p = h.part; let n = stepper.step(mut h); return n + p.value;",
+        "let p = h.piece(); if (c) { stepper.step(mut h); } return valueOf(p);",
+        "let p = h.part; var n = 0; for i of 0..3 { n = n + p.value + stepper.step(mut h); } return n;",
+        "let p = h.part; return sum(1, p, stepper.step(mut h));",
+    ];
+    for body in bodies {
+        assert!(releases_the_replaced_part(body), "{body}");
+        assert!(!releases_the_replaced_part_beside(REPLACER, body), "{body}");
+    }
+}
+
+/// The replacement is out of the life of the name, whichever declarer runs.
+#[test]
+fn test_view_life_a_trait_call_after_the_last_read_releases() {
+    let body = "let p = h.part; let n = p.value; return n + stepper.step(mut h);";
+    assert!(releases_the_replaced_part_beside(REPLACER, body));
 }

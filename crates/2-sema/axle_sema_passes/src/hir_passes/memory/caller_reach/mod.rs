@@ -22,6 +22,6 @@ mod name_lives;
 mod reach;
 mod view_life;
 
-pub(in crate::hir_passes::memory) use field_writers::FieldWriters;
+pub(in crate::hir_passes::memory) use field_writers::{FieldPart, FieldWriters};
 pub(in crate::hir_passes::memory) use reach::CallerReach;
 pub(in crate::hir_passes::memory) use view_life::ViewLife;

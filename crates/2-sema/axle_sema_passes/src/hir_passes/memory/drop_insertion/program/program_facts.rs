@@ -29,6 +29,7 @@ use super::unwind_owners;
 use crate::error::SemanticError;
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
 use crate::hir_analyses::memory::launch_result::ResultFacts;
+use crate::hir_passes::memory::caller_reach::FieldWriters;
 use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::ElementTables;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
     ElementProofInputs, FieldElementOwners,
@@ -231,6 +232,7 @@ impl ProgramFacts {
 
         // Whether a field is single-owner, and whether its element slots can be
         // released at an overwrite.
+        let writers = FieldWriters::of(program, ownership);
         let field_plan = FieldPlan::build(FieldPlanInputs {
             program,
             ownership,
@@ -238,6 +240,7 @@ impl ProgramFacts {
             dispatch: &trait_dispatch,
             clean_move_ins: &clean_move_ins,
             strings: &results.strings,
+            writers: &writers,
         });
         let element_fields = FieldElementOwners::of(
             ElementProofInputs {
@@ -246,6 +249,7 @@ impl ProgramFacts {
                 returns_fresh: &elements.returns_owned_fresh,
                 dispatch: &trait_dispatch,
                 clean_move_ins: &clean_move_ins,
+                writers: &writers,
             },
             &types.destructors,
         );
