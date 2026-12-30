@@ -17,6 +17,8 @@ use axle_hir_core::verdict::DepartureKind;
 
 use axle_hir::program::HirFunction;
 
+use axle_sema_kernel::dataflow;
+
 use super::sole_use_temps::SoleUseTemps;
 use super::value_positions::{PositionFacts, ValuePosition, ValuePositions};
 
@@ -59,6 +61,8 @@ pub(in super::super) struct DepartureKinds {
     by_local: HashMap<LocalId, Vec<DepartureKind<HirNodeId>>>,
     /// The locals a task borrows ([`ValuePositions::lent_to_tasks`]).
     lent_to_tasks: HashSet<LocalId>,
+    /// The locals a part of leaves, by itself or in a name that leaves.
+    lose_a_part: HashSet<LocalId>,
 }
 
 /// What the producers recorded of the ways one value leaves the frame.
@@ -68,6 +72,9 @@ pub(in super::super) enum RecordedDepartures {
     Unrecorded,
     /// No door either, but a task borrows the value for its run.
     LentToATask,
+    /// No door either, but a part of the value does leave (`[h.node]`): the value
+    /// and the holder of the part both reach it.
+    OnlyAPart,
     /// Exactly one way.
     One(DepartureKind<HirNodeId>),
     /// Several distinct ways: each hands the value to a holder that releases
@@ -81,6 +88,7 @@ impl DepartureKinds {
         let mut kinds = Self {
             by_local: HashMap::new(),
             lent_to_tasks: positions.lent_to_tasks.clone(),
+            lose_a_part: HashSet::new(),
         };
         let mut written_into: Vec<(LocalId, LocalId)> = Vec::new();
         for (local, position) in positions.local_departures() {
@@ -95,19 +103,54 @@ impl DepartureKinds {
             }
         }
         kinds.inherit_through(&written_into);
+        kinds.note_lost_parts(&positions.part_departures, &written_into);
         kinds
     }
 
     /// What was recorded of the ways `local` leaves.
     pub(in super::super) fn recorded(&self, local: LocalId) -> RecordedDepartures {
         match self.by_local.get(&local).map(Vec::as_slice) {
-            None | Some([]) => match self.lent_to_tasks.contains(&local) {
-                true => RecordedDepartures::LentToATask,
-                false => RecordedDepartures::Unrecorded,
-            },
+            None | Some([]) => self.recorded_without_a_door(local),
             Some([only]) => RecordedDepartures::One(only.clone()),
             Some([_, _, ..]) => RecordedDepartures::Several,
         }
+    }
+
+    fn recorded_without_a_door(&self, local: LocalId) -> RecordedDepartures {
+        match (
+            self.lent_to_tasks.contains(&local),
+            self.lose_a_part.contains(&local),
+        ) {
+            (true, _) => RecordedDepartures::LentToATask,
+            (false, true) => RecordedDepartures::OnlyAPart,
+            (false, false) => RecordedDepartures::Unrecorded,
+        }
+    }
+
+    /// Record each local a part of leaves: the part goes out by itself, or into a name
+    /// that leaves or loses a part in its turn (`let n = h.node; return [n];`).
+    fn note_lost_parts(
+        &mut self,
+        parts: &[(LocalId, ValuePosition)],
+        written_into: &[(LocalId, LocalId)],
+    ) {
+        let mut held_by: HashMap<LocalId, Vec<LocalId>> = HashMap::new();
+        for (source, target) in written_into {
+            held_by.entry(*target).or_default().push(*source);
+        }
+        let mut leaving: Vec<LocalId> = Vec::new();
+        for (owner, position) in parts {
+            match position {
+                ValuePosition::Departs(_) => leaving.push(*owner),
+                ValuePosition::Local(name) if self.by_local.contains_key(name) => {
+                    leaving.push(*owner);
+                }
+                ValuePosition::Local(name) => held_by.entry(*name).or_default().push(*owner),
+            }
+        }
+        self.lose_a_part = dataflow::propagate(leaving, |name| {
+            held_by.get(&name).cloned().unwrap_or_default()
+        });
     }
 
     /// Record that `local` leaves by `kind`; `true` when that way is new.
@@ -286,6 +329,41 @@ struct Pair {
             recorded_of(&source, "named", "node"),
             RecordedDepartures::Unrecorded
         );
+    }
+
+    /// The object stays in `h`; what `p` holds is a part of it. Read for a number or
+    /// kept in a name of the frame, no part leaves.
+    #[test]
+    fn test_departure_kinds_a_name_a_part_of_leaves_says_so() {
+        let classes = "class Node { pub v : i32; Node(v : i32) { self.v = v; } }
+class Hold { pub node : Node; Hold(v : i32) { self.node = new Node(v); } }
+";
+        let cases = [
+            (
+                "let p = [h.node]; return p[0].v;",
+                RecordedDepartures::OnlyAPart,
+            ),
+            (
+                "let n = h.node; let p = [n]; return p[0].v;",
+                RecordedDepartures::OnlyAPart,
+            ),
+            (
+                "let k = h; let p = [k.node]; return p[0].v;",
+                RecordedDepartures::OnlyAPart,
+            ),
+            (
+                "let p = [h.node.v]; return p[0];",
+                RecordedDepartures::Unrecorded,
+            ),
+            (
+                "let n = h.node; return n.v;",
+                RecordedDepartures::Unrecorded,
+            ),
+        ];
+        for (body, expected) in cases {
+            let source = format!("{classes}fn caller() : i32 {{ let h = new Hold(1); {body} }}");
+            assert_eq!(recorded_of(&source, "caller", "h"), expected, "{body}");
+        }
     }
 
     #[test]

@@ -203,6 +203,7 @@ impl Blocker {
             | Blocker::TemporaryHasNoName
             | Blocker::HolderHasNoDestructor
             | Blocker::LentToAnUnjoinedTask
+            | Blocker::PartHeldElsewhere
             | Blocker::LoanSharedAcrossTurns
             | Blocker::LoanOwnerEndsFirst
             | Blocker::LoanTurnsNotHeldApart

@@ -528,3 +528,46 @@ class Child { Child(mut hub : Hub) { hub.last = self; } }";
     );
     assert!(input_flow_of("Node::__ctor", parks).is_empty());
 }
+
+/// How many refusals `f` with `body` files because something else holds a part of an
+/// object. The program must compile.
+fn objects_with_a_part_held_elsewhere(body: &str) -> usize {
+    let source = format!(
+        "{NODE}class Hold {{ pub node : Node; Hold(v : i32) {{ self.node = new Node(v); }} }}
+fn f(c : bool) : i32 {{ {body} }}"
+    );
+    let recording = recorder().expect("a fresh thread is not recording");
+    analyze_code(&source).unwrap_or_else(|errors| panic!("{body}: {errors:?}"));
+    recording
+        .take()
+        .iter()
+        .filter(|line| line.outcome == Outcome::Declined(Blocker::PartHeldElsewhere))
+        .count()
+}
+
+/// `p` reads the node after `h` names another object, so the first `Hold` is left to
+/// leak, and the program compiles.
+#[test]
+fn test_release_journal_an_object_a_part_of_which_is_held_elsewhere_is_filed() {
+    let bodies = [
+        "let p = [h.node]; h = new Hold(2); return p[0].v + h.node.v;",
+        "let p : Node[] = [h.node]; h = new Hold(2); return p[0].v + h.node.v;",
+        "let p = [h.node]; if (c) { h = new Hold(2); } return p[0].v + h.node.v;",
+        "let p = [h.node]; h = new Hold(2); h = new Hold(3); return p[0].v + h.node.v;",
+        "let k = new Hold(5); k.node = h.node; h = new Hold(2); return k.node.v + h.node.v;",
+        "let n = h.node; let p = [n]; h = new Hold(2); return p[0].v + h.node.v;",
+        "var s = 0; for i of 0..3 { let p = [h.node]; h = new Hold(i); s = s + p[0].v; } return s;",
+    ];
+    for body in bodies {
+        let filed = objects_with_a_part_held_elsewhere(&format!("var h = new Hold(1); {body}"));
+        assert!(filed > 0, "{body}");
+    }
+}
+
+/// A number read out of the object is no part of it.
+#[test]
+fn test_release_journal_an_object_read_for_a_number_files_no_held_part() {
+    let numbers =
+        "var h = new Hold(1); let p = [h.node.v]; h = new Hold(2); return p[0] + h.node.v;";
+    assert_eq!(objects_with_a_part_held_elsewhere(numbers), 0);
+}

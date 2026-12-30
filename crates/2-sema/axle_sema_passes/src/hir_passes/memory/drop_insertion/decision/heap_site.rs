@@ -151,11 +151,16 @@ impl HeapSite {
             (RecordedDepartures::One(kind), _) => Some(kind.clone()),
             (RecordedDepartures::Several, _)
             | (
-                RecordedDepartures::Unrecorded | RecordedDepartures::LentToATask,
+                RecordedDepartures::Unrecorded
+                | RecordedDepartures::LentToATask
+                | RecordedDepartures::OnlyAPart,
                 Handover::Conditional { .. } | Handover::LaterInBlock,
             ) => Some(DepartureKind::HandedOn),
             (RecordedDepartures::LentToATask, Handover::Always) => Some(DepartureKind::Leaks {
                 reason: LeakReason::LentToAnUnjoinedTask,
+            }),
+            (RecordedDepartures::OnlyAPart, Handover::Always) => Some(DepartureKind::Leaks {
+                reason: LeakReason::PartHeldElsewhere,
             }),
             (RecordedDepartures::Unrecorded, Handover::Always) => None,
         }
@@ -282,6 +287,18 @@ mod tests {
             lent.decision().normal,
             ReleaseOwner::Leaked {
                 reason: LeakReason::LentToAnUnjoinedTask,
+            }
+        );
+    }
+
+    /// Whoever holds the part reads it after the frame: freeing the value would free it.
+    #[test]
+    fn test_heap_site_a_part_of_which_leaves_is_a_declared_leak() {
+        let parted = HeapSite::in_place(SITE, AllocEscape::Escapes, RecordedDepartures::OnlyAPart);
+        assert_eq!(
+            parted.decision().normal,
+            ReleaseOwner::Leaked {
+                reason: LeakReason::PartHeldElsewhere,
             }
         );
     }

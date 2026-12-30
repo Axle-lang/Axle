@@ -514,6 +514,9 @@ impl Blocker {
             Blocker::LentToAnUnjoinedTask => {
                 "await the task on every path before the function ends"
             }
+            Blocker::PartHeldElsewhere => {
+                "give the part away before the object is replaced, or copy what is read of it"
+            }
             Blocker::NoSingleReleaser => {
                 "nothing — the compiler refuses this program as its own defect"
             }

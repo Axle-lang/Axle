@@ -658,6 +658,8 @@ pub enum Blocker {
     /// A task borrows the value and nothing proves the frame waits for it
     /// before its exit.
     LentToAnUnjoinedTask,
+    /// Something else holds a part of the value, which releasing it would free.
+    PartHeldElsewhere,
     /// No single rule claims the release of an allocation, which is refused
     /// as an internal error.
     NoSingleReleaser,

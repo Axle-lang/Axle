@@ -8,7 +8,7 @@ use super::Blocker;
 
 impl Blocker {
     /// Every refusal, in declaration order.
-    pub const ALL: [Blocker; 187] = [
+    pub const ALL: [Blocker; 188] = [
         Blocker::NoUpperRelation,
         Blocker::IndexNotProvenNonNegative,
         Blocker::ObligationNeverPosed,
@@ -183,6 +183,7 @@ impl Blocker {
         Blocker::TemporaryHasNoName,
         Blocker::HolderHasNoDestructor,
         Blocker::LentToAnUnjoinedTask,
+        Blocker::PartHeldElsewhere,
         Blocker::NoSingleReleaser,
         Blocker::FieldReleaseNotFiled,
         Blocker::LoanSharedAcrossTurns,
@@ -389,7 +390,8 @@ mod tests {
             Blocker::StoredOffDeclaringBlock => Some(Blocker::TemporaryHasNoName),
             Blocker::TemporaryHasNoName => Some(Blocker::HolderHasNoDestructor),
             Blocker::HolderHasNoDestructor => Some(Blocker::LentToAnUnjoinedTask),
-            Blocker::LentToAnUnjoinedTask => Some(Blocker::NoSingleReleaser),
+            Blocker::LentToAnUnjoinedTask => Some(Blocker::PartHeldElsewhere),
+            Blocker::PartHeldElsewhere => Some(Blocker::NoSingleReleaser),
             Blocker::NoSingleReleaser => Some(Blocker::FieldReleaseNotFiled),
             Blocker::FieldReleaseNotFiled => Some(Blocker::LoanSharedAcrossTurns),
             Blocker::LoanSharedAcrossTurns => Some(Blocker::LoanOwnerEndsFirst),

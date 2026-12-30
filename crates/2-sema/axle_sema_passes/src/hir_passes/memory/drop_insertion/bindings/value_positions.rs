@@ -29,7 +29,7 @@ use std::ptr;
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::verdict::DepartureKind;
 
-use axle_hir::expr::{HirArraySegment, HirExpr, HirExprKind, HirLValue, HirStructInit};
+use axle_hir::expr::{Binding, HirArraySegment, HirExpr, HirExprKind, HirLValue, HirStructInit};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -66,6 +66,9 @@ pub(in super::super) struct ValuePositions {
     /// Each local read at a position, and each object a launch hands over
     /// through a chain of field reads, with where it goes.
     pub(super) local_departures: Vec<(LocalId, ValuePosition)>,
+    /// Each local a part of is read at a position (`h` for `[h.node]`), with where
+    /// the part goes. The local itself stays.
+    pub(super) part_departures: Vec<(LocalId, ValuePosition)>,
     /// The locals a task borrows for its run: read by a launch argument that
     /// leaves by no door.
     pub(super) lent_to_tasks: HashSet<LocalId>,
@@ -150,9 +153,23 @@ impl PositionScan<'_> {
         if expr.id.names_one_node() {
             self.positions.by_node.insert(expr.id, position.clone());
         }
+        self.note_part(expr, &position);
         let named = expr.peel_transparent();
         if !ptr::eq(named, expr) {
             self.place(named, position);
+        }
+    }
+
+    /// Record the local `read` takes a part of, when the part can name storage.
+    fn note_part(&mut self, read: &HirExpr, position: &ValuePosition) {
+        let is_a_part = read.place_steps().next().is_some();
+        if !is_a_part || self.facts.calls.facts.names_no_storage(&read.ty) {
+            return;
+        }
+        if let Some(Binding::Local(owner)) = read.root_binding() {
+            self.positions
+                .part_departures
+                .push((owner, position.clone()));
         }
     }
 

@@ -36,6 +36,7 @@ The producer facts and the owner each earns:
 | escape verdict `Unproven` | `Leaks { EscapeUnproven }` | `Leaked` |
 | a launch whose argument handover is `Abandoned` | `Leaks { HandleAbandoned }` | `Leaked` |
 | escape verdict `Escapes`, no door recorded, lent to a launch | `Leaks { LentToAnUnjoinedTask }` | `Leaked` |
+| escape verdict `Escapes`, no door recorded, a part of it leaves (`[h.node]`) | `Leaks { PartHeldElsewhere }` | `Leaked` |
 | a `share new` initialiser | `Counted` | `Counted` |
 | a stack object with a destructor, a branch of objects the frame releases | none | `Frame` |
 | a stack or arena allocation, an array buffer routed to the frame or the arena | `HeldByTier` | `TierReclaims`: nothing releases it |

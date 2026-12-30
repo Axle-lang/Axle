@@ -76,4 +76,7 @@ pub enum LeakReason {
     /// before its exit, so releasing the value there could free what the task
     /// still reads.
     LentToAnUnjoinedTask,
+    /// Something else holds a part of the value (`let p = [h.node];`), and it may be
+    /// read after the frame: releasing the value would release that part with it.
+    PartHeldElsewhere,
 }

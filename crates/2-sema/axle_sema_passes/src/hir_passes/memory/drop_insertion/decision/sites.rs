@@ -105,7 +105,9 @@ impl AllocationSite {
             (
                 SiteTier::HeapBuffer,
                 SitePosition::InPlace,
-                InPlace::WrittenInto(RecordedDepartures::Unrecorded),
+                InPlace::WrittenInto(
+                    RecordedDepartures::Unrecorded | RecordedDepartures::OnlyAPart,
+                ),
             ) => Some(in_frame().facts()),
             (
                 SiteTier::HeapBuffer,
