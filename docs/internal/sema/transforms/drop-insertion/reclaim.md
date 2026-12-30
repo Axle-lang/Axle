@@ -260,7 +260,7 @@ order, and a case nobody can prove keeps leaking and never releases a value twic
 
    | The new value | Order | Why |
    |---|---|---|
-   | a read of a name (`s = c`) | `release(old); s = c` | a read cannot raise and cannot read what it displaces |
+   | a read of a name (`s = c`) | `release(old); s = c` | a read cannot raise and cannot read what it displaces. A call that hands a name back can do both, so it takes the order below |
    | anything else (`s = f(s)`, `s = new T[n]`, `s = g()`) | `let old = s; s = V; release(old)` | `V` sees a live buffer, and a `V` that raises leaves `s` holding what it held, so scope exit releases it once |
 
    The second order is the one a displaced field gets (`fields/snapshot.rs`; both
@@ -273,6 +273,33 @@ order, and a case nobody can prove keeps leaking and never releases a value twic
    statement walk splices it after the store; a store that is a block's tail
    makes `finalize_block_tail` run the store ahead of the frame's exit entries
    and put the release right behind it.
+
+**The order of the calls.** One statement holding a store runs these steps
+(`walk/stmt.rs`), and each reads what the one above it settled:
+
+```text
+ s = V;
+  │
+  ├─► flag_moves_before          mark the flagged names V gives away
+  ├─► note_own_moves             a name handed to a callee stops owing its release
+  ├─► claim_store_release        a name that held nothing files its first release
+  ├─► stamp_throwing_calls       snapshot what a raise inside V must release
+  │
+  ├─► defuse_realiased_assigns   the stores nested in V, and the names lent to one
+  │      StoredNames::of ─┬─ exactly one name ──► rebind_stored_name
+  │                       └─ one of several ────► lend_owners_outlived_by
+  │      either way: note_reached_by_store, what the name reads from here on
+  │
+  ├─► reclaim_reassigned_local   the store the statement is
+  │      ├─ settled elsewhere ─────────► nothing
+  │      ├─ s owns the old value alone ─► release_displaced_here ──► rebind_stored_name
+  │      └─ otherwise ─────────────────► leave_displaced
+  │
+  └─► flagged_store              the release a drop flag guards
+
+ emitted:   let old = s;   s = V;   release(old);
+            └─ ahead ──┘            └ store_epilogue ┘
+```
 
 The two steps share one entry. `defuse_realiased_assigns` moves the names of nested
 stores; the store a statement or a block's tail *is* is moved by
@@ -381,8 +408,50 @@ has a place in the owner's block, then at the loop.
 ```
 
 The release of `c` passes to `a` when `a` can run it on every path. When it cannot, `c`
-keeps none either (`Walker::lend_what_outlives_its_owner`): its block ends first, and the
+keeps none either (`Walker::lend_owners_outlived_by`): its block ends first, and the
 release would free what `a` still reads. The value leaks.
+
+```text
+ {                                    a's block ─────────────────────────┐
+     let c = make();                  c's block ──────────┐              │
+     a = yes ? c : make();            a may read c        │              │
+ }                                    release(c)?  ◄──────┘  no: lent    │
+ a.v                                  still reads c's object             │
+                                      ◄──────────────────────────────────┘
+```
+
+The value need not be spelled as a name. `StoredNames::of` reads every store of the
+statement against what each callee hands back, and sorts it:
+
+| The store | Read as | What follows |
+|---|---|---|
+| `a = c`, `a = c.me()` when `me` returns `self` | exactly `c` (`CalleeReturns::local_that_is`) | the name moves, as above |
+| `a = yes ? c : make()`, `a = pick(c, d)`, `a = yes ? c.row : e` | the storage of one of several names, or a part of it (`locals_reached_by`) | each of those whose block ends before `a`'s releases nothing (`lend_owners_outlived_by`) |
+| `a = make()` | nobody's storage | a new value |
+
+A name that held nothing before the store (`var a : T | null = null`) leaves nothing
+behind, and reads another's storage from there on all the same.
+
+**The owner may be several names away.** The names a store reads are followed to every
+name they were themselves read from, by the relation the exits use
+([Pointing into](../../ownership-engine.md#pointing-into-the-reach-relation)):
+
+```text
+ { let t = make();
+   let u = yes ? t : make();        u ──► t
+   let w = u;                       w ──► u ──► t
+   a = w; }                         a reads w, so u, so t:  t ends first, t is lent
+```
+
+A store changes what its own name reads, for the stores after it
+(`Walker::note_reached_by_store`):
+
+| The store of `u` | Afterwards `u` reads |
+|---|---|
+| `u = v;` in the block that declares `u` | `v`, and nothing it read before |
+| `if (c) { u = v; }`, a turn of a loop, `f(c && (u = v).ok)` | `v`, or what it read before |
+
+A name read from `u` before the store still reads what `u` held then (`Reach::rebind`).
 
 ### An array literal is not a second name
 
@@ -392,6 +461,10 @@ the store is a new value and not a rename: `a` holds the buffer alone, and owes
 its elements at the next store and at the end of the body
 (`HirExpr::stored_local`). A block that ends in a name from outside, or that
 hands its buffer to one, still counts as that name.
+
+The rule is the same behind a branch, in a loop and in a call's argument: a reader that
+asks which names a value may be is answered the literal's block itself, never the name
+inside it (`HirExpr::value_leaves_through_casts`).
 
 ### A second name inherits the old value
 

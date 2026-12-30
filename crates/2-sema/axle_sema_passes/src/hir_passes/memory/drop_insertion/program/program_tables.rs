@@ -28,7 +28,9 @@ use super::returns_fresh::ReturnedStorage;
 use crate::hir_analyses::memory::launch_result::ResultProofs;
 use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
 use crate::hir_passes::memory::drop_insertion::bindings::departure_doors::DepartureDoors;
-use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{self, MovedLocals};
+use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
+    self, MoveSources, MovedLocals,
+};
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::SoleUseTemps;
 use crate::hir_passes::memory::drop_insertion::bindings::value_positions::PositionFacts;
@@ -217,6 +219,10 @@ impl<'a> ProgramTables<'a> {
         f: &HirFunction,
         rebound_locals: &HashSet<LocalId>,
     ) -> MovedLocals {
-        moved_out::collect_moved_out(&f.body, self.departure_doors(), rebound_locals)
+        let sources = MoveSources {
+            doors: self.departure_doors(),
+            results: self.callee_returns(),
+        };
+        moved_out::collect_moved_out(&f.body, sources, rebound_locals)
     }
 }

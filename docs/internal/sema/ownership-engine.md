@@ -408,6 +408,15 @@ nothing to release, while the owner it points into is released on the way out.
 - `record(name, sources)` adds edges, drops a name's edge onto itself, and keeps
   no entry for a name with no source, so a consumer may ask it of every
   declaration.
+- `rebind(name, sources)` replaces a name's edges once the name is bound again. What
+  it reached goes first to every name read from it, which still holds that value:
+
+  ```text
+  u = t;  w = u;      w ──► u ──► t
+  u = v;              w ──► u ──► v
+                      └───────────► t
+  ```
+
 - `withdraw(name, unreachable)` removes the sources no value computed from the
   name can reach.
 - `close(seed)` adds everything reachable from the seed. Each name is expanded

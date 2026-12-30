@@ -35,8 +35,14 @@ impl HirExpr {
 
     /// Every leaf `self`'s value can be, peeling the branching constructs of
     /// [`Self::value_children`] and the casts around each of them.
+    ///
+    /// The block of an array literal is a leaf: its tail names the buffer the
+    /// block made, and that name is no value the program had before.
     pub fn value_leaves_through_casts(&self) -> Vec<&HirExpr> {
         let carrier = self.peel_casts();
+        if carrier.fills_a_buffer_it_allocated() {
+            return vec![carrier];
+        }
         match carrier.value_children() {
             Some(children) => children
                 .into_iter()
@@ -67,6 +73,7 @@ impl HirFieldExpr {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
     use axle_hir_core::ops::CastKind;
@@ -78,6 +85,7 @@ mod tests {
         HirCastExpr, HirConditional, HirExprKind, HirMatch, HirMatchArm, HirNullCoalesce,
     };
     use crate::pattern::HirPattern;
+    use crate::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
     const OWNER: TypeId = TypeId::new(1);
     const FIRST: FieldIndex = FieldIndex::new(0);
@@ -96,6 +104,49 @@ mod tests {
 
     fn local() -> HirExpr {
         node(HirType::I32, HirExprKind::Local(LocalId::new(0)))
+    }
+
+    /// `{ let buffer = []; buffer }`, what an array literal of pointers lowers to.
+    fn array_literal() -> HirExpr {
+        let buffer = HirVariableDecl {
+            local: LocalId::new(3),
+            name: "buffer".to_string(),
+            ty: HirType::I32,
+            init: Some(node(HirType::I32, HirExprKind::ArrayInit(Vec::new()))),
+            mutability: Mutability::Immutable,
+        };
+        let made = HirStmt::new(HirStmtKind::VariableDecl(buffer), Span::dummy());
+        let yielded = node(HirType::I32, HirExprKind::Local(LocalId::new(3)));
+        let block = HirBlock::with_result(vec![made], yielded, Span::dummy());
+        node(HirType::I32, HirExprKind::Block(Box::new(block)))
+    }
+
+    /// The name the literal's block ends in is its own, under a branch too.
+    #[test]
+    fn test_value_leaves_through_casts_an_array_literal_is_one_leaf() {
+        let literal = array_literal();
+        let [leaf] = literal.value_leaves_through_casts()[..] else {
+            panic!("a literal is one leaf");
+        };
+        assert!(std::ptr::eq(leaf, &literal));
+
+        let choice = node(
+            HirType::I32,
+            HirExprKind::Ternary(HirConditional {
+                cond: Box::new(local()),
+                then_expr: Box::new(array_literal()),
+                else_expr: Box::new(local()),
+            }),
+        );
+        let leaves = choice.value_leaves_through_casts();
+        assert!(
+            matches!(leaves[0].kind, HirExprKind::Block(_)),
+            "{leaves:?}"
+        );
+        assert!(
+            matches!(leaves[1].kind, HirExprKind::Local(_)),
+            "{leaves:?}"
+        );
     }
 
     fn field(index: FieldIndex) -> HirExpr {

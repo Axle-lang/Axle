@@ -87,6 +87,8 @@ mod exit_paths_tests;
 #[cfg(test)]
 mod exit_scene;
 #[cfg(test)]
+mod outlived_names_tests;
+#[cfg(test)]
 mod test_support;
 #[cfg(test)]
 mod tests;

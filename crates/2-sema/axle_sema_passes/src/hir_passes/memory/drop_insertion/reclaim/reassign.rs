@@ -22,12 +22,11 @@
 
 use axle_hir_core::ids::LocalId;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::visitor::HirVisit;
+use axle_hir::expr::HirExpr;
 
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, Withheld};
 use crate::hir_passes::memory::drop_insertion::position::StoreSite;
-use crate::hir_passes::memory::drop_insertion::program::collectors::AssignPairs;
+use crate::hir_passes::memory::drop_insertion::program::collectors::StoredNames;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 impl Walker<'_> {
@@ -80,33 +79,57 @@ impl Walker<'_> {
     /// [`ReleaseLedger::alias`]: axle_sema_ownership::ledger::ReleaseLedger::alias
     /// [`ReleaseLedger::repoint`]: axle_sema_ownership::ledger::ReleaseLedger::repoint
     pub(in super::super) fn defuse_realiased_assigns(&mut self, e: &HirExpr) {
-        self.defuse_assigns(e)
-    }
-
-    fn defuse_assigns(&mut self, e: &HirExpr) {
-        // The store the expression *is* moves its name after the release of
-        // the value it displaces has been built (`store_generation`), which
-        // reads the plan the name has until it moves. The walk is pre-order,
-        // so that store is the first pair; asked of the shape, not of a node
-        // id a nested store may share.
-        let is_own_pair = if let HirExprKind::Assign(a) = &e.kind {
-            a.target.as_local().is_some() && a.value.stored_local().is_some()
-        } else {
-            false
-        };
-        let mut collector = AssignPairs::default();
-        collector.visit_expr(e);
-        let mut nested = collector.pairs.into_iter();
-        if is_own_pair {
-            nested.next();
+        let stores = StoredNames::of(e, self.callee_returns());
+        for (site, store) in stores.possible {
+            if self.release_is_a_count(store.target) {
+                continue;
+            }
+            self.lend_owners_outlived_by(store.target, store.sources.iter().copied());
+            self.note_reached_by_store(site, store.target, store.sources);
         }
-        for pair in nested {
-            if pair.src == pair.target {
+        for (site, pair) in stores.pairs {
+            self.note_reached_by_store(site, pair.target, vec![pair.src]);
+            // The store the statement is moves its name after the release of the
+            // value it displaces has been built (`store_generation`), which reads
+            // the plan the name has until it moves.
+            if site == StoreSite::Statement || pair.src == pair.target {
                 continue;
             }
             // A nested store releases nothing of what it displaces, so whether
             // the old backing was handed on is not a question anyone asks.
             let _ = self.rebind_stored_name(pair, StoreSite::Nested);
+        }
+    }
+
+    /// From this store on, a value read through `target` may be storage one of
+    /// `sources` owns.
+    ///
+    /// A statement in the block that declares `target` runs on every path to what
+    /// follows, so it ends what `target` reached before. Any other store may be
+    /// skipped, and only adds.
+    ///
+    /// ```text
+    ///   u = v;                     u reaches v
+    ///   if (c) { u = v; }          u reaches v, and what it reached before
+    ///   f(c ? (u = v) : w);        the same
+    /// ```
+    fn note_reached_by_store(
+        &mut self,
+        site: StoreSite,
+        target: LocalId,
+        mut sources: Vec<LocalId>,
+    ) {
+        sources.retain(|source| !self.release_is_a_count(*source));
+        let beside_its_target = self.decl_scope.get(&target) == Some(&self.current_scope());
+        let runs_on_every_path = match site {
+            StoreSite::Statement => beside_its_target,
+            StoreSite::Nested => false,
+        };
+        match runs_on_every_path {
+            true => self.borrow_aliases.rebind(target, sources),
+            false => {
+                self.borrow_aliases.record(target, sources);
+            }
         }
     }
 

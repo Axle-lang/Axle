@@ -87,8 +87,13 @@ impl HirVisit for MovedOutCollector<'_> {
             HirExprKind::Prefetch(_) => {}
             HirExprKind::Call(call) => {
                 for (index, arg) in call.args.iter().enumerate() {
-                    if self.calls.keeps_argument(expr, index) {
-                        self.move_what_literals_hold(arg);
+                    if !self.calls.keeps_argument(expr, index) {
+                        continue;
+                    }
+                    // A bare name is one of the moves counted below.
+                    match arg.peel_to_local() {
+                        Some(_) => self.move_what_literals_hold(arg),
+                        None => self.move_with(arg),
                     }
                 }
                 for id in self.calls.moved_arguments(expr) {
@@ -136,10 +141,7 @@ impl HirVisit for MovedOutCollector<'_> {
                     if arg.ty.is_strong_refcounted() {
                         continue;
                     }
-                    self.move_what_literals_hold(arg);
-                    if let Some(id) = arg.peel_to_local() {
-                        self.move_beyond_calls(id);
-                    }
+                    self.move_with(arg);
                 }
             }
 
@@ -153,14 +155,7 @@ impl HirVisit for MovedOutCollector<'_> {
                     HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_)
                 ) =>
             {
-                // Seen through the wrappers that name the same storage: a buffer
-                // stored into a `T | null` field arrives as `a as T | null`, and
-                // reading only a bare local left the scope releasing storage the
-                // field's owner releases too.
-                self.move_what_literals_hold(&a.value);
-                if let Some(id) = a.value.peel_to_local() {
-                    self.move_beyond_calls(id);
-                }
+                self.move_with(&a.value);
             }
 
             // Not an ownership-transferring position for a source local, so a

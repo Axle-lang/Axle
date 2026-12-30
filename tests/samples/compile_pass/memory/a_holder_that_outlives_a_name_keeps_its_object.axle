@@ -1,0 +1,120 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+//
+// A value handed back by a call, or picked by a branch, is the object of the
+// name it came from. When that name's block ends before the holder does, the
+// object must stay alive for the holder. The exit code names the form that lost
+// its object.
+
+class Tag {
+    pub value : i32;
+    pub items : i32[];
+
+    Tag(value : i32) {
+        self.value = value;
+        self.items = new i32[4];
+    }
+
+    pub fn itself(self) : Tag {
+        return self;
+    }
+}
+
+class Slot {
+    pub tag : Tag | null;
+
+    Slot() {
+        self.tag = null;
+    }
+}
+
+class Box {
+    pub tag : Tag;
+
+    Box(own tag : Tag) {
+        self.tag = tag;
+    }
+}
+
+fn make(value : i32) : Tag {
+    return new Tag(value);
+}
+
+// Reuses the memory of an object freed too early.
+fn overwrite(value : i32) : i32 {
+    var total = 0;
+    for i of 0..4 {
+        let other = make(value + 1000);
+        total += other.value;
+    }
+    return total;
+}
+
+fn handedBackIntoAName(value : i32) : i32 {
+    var held = make(0);
+    {
+        let tag = make(value);
+        held = tag.itself();
+    }
+    overwrite(value);
+    return held.value;
+}
+
+fn pickedIntoAName(value : i32) : i32 {
+    var held = make(0);
+    {
+        let tag = make(value);
+        held = value >= 0 ? tag : make(1);
+    }
+    overwrite(value);
+    let read = held.value;
+    drop held;
+    return read;
+}
+
+fn storedOverNull(value : i32) : i32 {
+    var held : Tag | null = null;
+    {
+        let tag = make(value);
+        held = tag;
+    }
+    overwrite(value);
+    if (held == null) { return -1; }
+    let read = held.value;
+    drop held;
+    return read;
+}
+
+fn handedBackIntoAField(value : i32) : i32 {
+    let slot = new Slot();
+    {
+        let tag = make(value);
+        slot.tag = tag.itself();
+    }
+    overwrite(value);
+    let held = slot.tag;
+    if (held == null) { return -1; }
+    return held.value;
+}
+
+fn handedBackIntoAnObject(value : i32) : i32 {
+    let box = boxed(value);
+    overwrite(value);
+    return box.tag.value;
+}
+
+fn boxed(value : i32) : Box {
+    let tag = make(value);
+    return new Box(tag.itself());
+}
+
+fn main() : i32 {
+    for value of 0..20 {
+        if (handedBackIntoAName(value) != value) { return 1; }
+        if (pickedIntoAName(value) != value) { return 2; }
+        if (storedOverNull(value) != value) { return 3; }
+        if (handedBackIntoAField(value) != value) { return 4; }
+        if (handedBackIntoAnObject(value) != value) { return 5; }
+    }
+    return 0;
+}

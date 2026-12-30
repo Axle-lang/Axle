@@ -109,14 +109,29 @@ A **door** is an operand slot a value leaves its frame through. One table lists 
 | `SharedOperand` | the operand of `share`, which becomes counted storage there | yes |
 | `LaunchedCallee`, `LaunchArg(i)` | what a `spawn` hands its task | never: the name carries no flag |
 
+```text
+ s.f = V        a[i] = V        E::K(V)        keep(own V)        new C(V)
+      └────────────┴───────────────┴───────────────┘                  │
+                           │                               does a teardown release
+                           │                               what the object holds?
+                           ▼                                 yes │        │ no
+                 move_with(V)  ◄─────────────────────────────────┘        ▼
+                   │                                     move_what_the_object_outlives(V)
+                   ├─ V is a name ───────► that name leaves              │
+                   ├─ V picks, or ───────► every name it may be          └─► only the names whose
+                   │  is handed back       leaves                            block closes first
+                   └─ V is new ──────────► nobody leaves
+```
+
 A strong-refcounted constructor argument or enum payload is co-owned, not moved, and is no
 door. Two readers look at an operand, and see through different wrappers:
 
-| Operand | The door table (`named_at_the_door`) | The move set (`peel_to_local`) |
+| Operand | The door table (`named_at_the_door`) | The move set (`CalleeReturns::locals_named_by`) |
 |---|---|---|
 | `own found`, narrowed from `T \| null` to `T` | sees through the cast: a door | a move |
 | `{ f(); x }` | does not see through a block: no door | a move, withheld body-wide |
 | `share x`, under any wrapper | sees through all of them, as the withholding it lifts is | a move |
+| `yes ? x : y`, `x.me()`, `pick(x, y)` | names no single value: no door | a move of each, withheld body-wide |
 
 A block's tail is no name the walk can mark: it rewrites a value block before the statement
 holding it, and a flag declared inside the block is out of scope at the door.
@@ -127,7 +142,9 @@ The planner and the walk both read this table, which is the point of it:
   `bindings::flag_candidates`) counts each name's doors, and makes a name flaggable only when
   every door is marked and none sits in a deferred body, a closure or a launch;
   a constructor door whose object this body never tears down (`MovedOutCollector::teardown_will_run`)
-  refuses the name a flag, since the table lists the door while nothing walks through it. A
+  refuses the name a flag, since the table lists the door while nothing walks through it. The name
+  keeps its release then, unless its block closes before the object's: in
+  `{ let t = make(); b = new Box(t); }` an outer `b` still reads `t`, so `t` is withheld. A
   departure `moved_out` reads where the table lists no door for the name (a value read through a
   block tail or `*&`) refuses it a flag too: the walk sets nothing there, so a flag would leave
   the exit releasing what the new holder releases. The candidate scan refuses every member that

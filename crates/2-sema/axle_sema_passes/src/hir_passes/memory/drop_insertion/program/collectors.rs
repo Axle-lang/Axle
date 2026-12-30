@@ -16,8 +16,9 @@
 //! "which name is this" and "which local is this".
 
 use std::collections::HashSet;
+use std::mem;
 
-use axle_hir_core::ids::{LocalId, ParamId, TypeId};
+use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, HirTypeDef};
@@ -29,6 +30,8 @@ use axle_hir::visitor::{walk_hir_expr, HirVisit};
 pub(crate) use axle_sema_facts::place::receiver::{FieldHolder, RootedField};
 
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
+use crate::hir_passes::memory::drop_insertion::position::StoreSite;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 /// Enum `TypeId`s with ≥1 resource-owning payload field (`string` or an
 /// owning object `HeapOwned<User>`) — a local of one gets a scope-exit
@@ -107,15 +110,48 @@ pub(in super::super) fn init_reads_projection(expr: &HirExpr) -> bool {
     )
 }
 
-/// Collects every `target = src` reassignment between two bare locals
-/// reachable in an expression — the top-level `a = c` *and* one nested in
-/// a compound expression, an argument, or a value-position block arm — so
-/// the single-owner alias defuse is not blind to a reassignment buried
-/// below the statement root. A non-local target or a non-peelable RHS is
-/// skipped (it cannot collapse a single-owner backing).
-#[derive(Default)]
-pub(in super::super) struct AssignPairs {
-    pub(in super::super) pairs: Vec<AssignedName>,
+/// Every store into a local reachable in an expression that gives it storage
+/// another local names — the top-level `a = c` *and* one nested in a compound
+/// expression, an argument, or a value-position block arm, so a reassignment
+/// buried below the statement root is not missed.
+///
+/// `a = c.itself()` is `a = c` when the callee hands its argument back: the two
+/// are told apart by nothing the release depends on.
+#[derive(Debug, Default)]
+pub(in super::super) struct StoredNames {
+    /// The stores of exactly one local.
+    pub(in super::super) pairs: Vec<(StoreSite, AssignedName)>,
+    /// The stores of what may be a local's storage, or may be another's.
+    pub(in super::super) possible: Vec<(StoreSite, PossibleNames)>,
+}
+
+/// One store whose value may be, or lie in, the storage of any of `sources`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in super::super) struct PossibleNames {
+    pub(in super::super) target: LocalId,
+    pub(in super::super) sources: Vec<LocalId>,
+}
+
+impl StoredNames {
+    /// The stores of `expr`, outermost first, read against what each callee
+    /// hands back.
+    pub(in super::super) fn of(expr: &HirExpr, results: CalleeReturns<'_>) -> Self {
+        let mut scan = StoreScan {
+            results,
+            site: StoreSite::Statement,
+            found: Self::default(),
+        };
+        scan.visit_expr(expr);
+        scan.found
+    }
+}
+
+struct StoreScan<'a> {
+    results: CalleeReturns<'a>,
+    /// Where the expression about to be visited sits: only the root is the
+    /// statement itself.
+    site: StoreSite,
+    found: StoredNames,
 }
 
 /// One `target = src` between two locals, with the node it was written at.
@@ -127,22 +163,33 @@ pub(in super::super) struct AssignPairs {
 /// id cannot stand in for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in super::super) struct AssignedName {
-    pub(in super::super) at: axle_hir_core::ids::HirNodeId,
+    pub(in super::super) at: HirNodeId,
     pub(in super::super) target: LocalId,
     pub(in super::super) src: LocalId,
 }
 
-impl HirVisit for AssignPairs {
+impl StoreScan<'_> {
+    fn note_store(&mut self, site: StoreSite, at: HirNodeId, target: LocalId, value: &HirExpr) {
+        match self.results.local_that_is(value) {
+            Some(src) => {
+                let pair = AssignedName { at, target, src };
+                self.found.pairs.push((site, pair));
+            }
+            None => {
+                let sources = self.results.locals_reached_by(value);
+                let store = PossibleNames { target, sources };
+                self.found.possible.push((site, store));
+            }
+        }
+    }
+}
+
+impl HirVisit for StoreScan<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
+        let site = mem::replace(&mut self.site, StoreSite::Nested);
         if let HirExprKind::Assign(assign) = &expr.kind {
-            if let (Some(target), Some(src)) =
-                (assign.target.as_local(), assign.value.stored_local())
-            {
-                self.pairs.push(AssignedName {
-                    at: expr.id,
-                    target,
-                    src,
-                });
+            if let Some(target) = assign.target.as_local() {
+                self.note_store(site, expr.id, target, &assign.value);
             }
         }
         walk_hir_expr(self, expr);

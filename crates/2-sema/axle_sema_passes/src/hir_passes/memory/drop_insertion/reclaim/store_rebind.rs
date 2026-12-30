@@ -158,7 +158,10 @@ impl Walker<'_> {
         let moved = self
             .releases
             .repoint(Backed::Local(target), Backed::Local(src));
+        // A name that held nothing (`var o : T | null = null`) leaves nothing
+        // behind, and reads the storage of another from here on all the same.
         if moved.left == moved.joined {
+            self.lend_owners_outlived_by(target, [src]);
             return DisplacedBacking::Abandoned;
         }
         let transfer = evidence.verdict(self.left_backing(&moved, site));
@@ -176,11 +179,9 @@ impl Walker<'_> {
             // emitted whatever the ledger decided. `target` is off both
             // backings' filings, so its entry would free storage this name no
             // longer holds (a no-op when it never did).
-            ReleaseTransfer::Stays => {
-                self.drop_scope_entry(target);
-                self.lend_what_outlives_its_owner(target);
-            }
+            ReleaseTransfer::Stays => self.drop_scope_entry(target),
         }
+        self.lend_owners_outlived_by(target, [src]);
         let handoff = match moved.successor {
             Some(Backed::Local(next)) => self.hand_left_backing_to(next, pair, transfer),
             Some(_) | None => DisplacedBacking::Abandoned,
@@ -233,19 +234,41 @@ impl Walker<'_> {
         }
     }
 
-    /// `target` reads storage from here on whose owner may be declared in a block
-    /// inside its own, which ends first: a release there would free what `target`
-    /// still reads.
-    fn lend_what_outlives_its_owner(&mut self, target: LocalId) {
-        let Some(Backed::Local(owner)) = self.releases.holder(&Backed::Local(target)).copied()
-        else {
-            return;
-        };
-        let scopes = (self.decl_scope.get(&target), self.decl_scope.get(&owner));
-        if let (Some(outer), Some(inner)) = scopes {
-            if outer != inner && self.exits.encloses(*outer, *inner) {
-                self.lend_on_some_paths(owner, LoanCause::OwnerEndsFirst);
-            }
+    /// `reader` holds from here on what `names` hold, which may be storage any name
+    /// they were read from owns. An owner whose block ends before `reader`'s
+    /// releases nothing, or `reader` would read what it freed.
+    ///
+    /// ```text
+    ///   { let t = make();
+    ///     let u = yes ? t : make();     u reaches t
+    ///     o = u; }                      o reads u, so o reads t: t is lent
+    /// ```
+    pub(super) fn lend_owners_outlived_by(
+        &mut self,
+        reader: LocalId,
+        names: impl IntoIterator<Item = LocalId>,
+    ) {
+        let reached = self.held_with(names.into_iter().collect());
+        let mut ending_first: Vec<LocalId> = reached
+            .into_iter()
+            .filter(|name| self.holds_its_own_release(*name) && self.ends_before(*name, reader))
+            .collect();
+        ending_first.sort_unstable();
+        for owner in ending_first {
+            self.lend_on_some_paths(owner, LoanCause::OwnerEndsFirst);
+        }
+    }
+
+    /// `true` when the release of what `name` holds is filed under `name`.
+    fn holds_its_own_release(&self, name: LocalId) -> bool {
+        self.releases.holder(&Backed::Local(name)) == Some(&Backed::Local(name))
+    }
+
+    /// `true` when `owner` is declared in a block strictly inside `reader`'s.
+    fn ends_before(&self, owner: LocalId, reader: LocalId) -> bool {
+        match (self.decl_scope.get(&reader), self.decl_scope.get(&owner)) {
+            (Some(outer), Some(inner)) => outer != inner && self.exits.encloses(*outer, *inner),
+            (None, _) | (_, None) => false,
         }
     }
 

@@ -117,11 +117,11 @@ impl Walker<'_> {
     /// the ledger holds for `local`, which after the move is the plan of the
     /// storage `local` joined. Where it runs depends on the new value. A read of
     /// a name cannot raise and cannot read what it displaces, so the release
-    /// goes ahead of the store. Any other value can do both, so the old value is
-    /// copied into a temp first and released after the store
-    /// (`let old = x; x = v; release(old)`): `v` sees a live buffer, and a `v`
-    /// that raises leaves `x` holding what it held for scope exit to release
-    /// once.
+    /// goes ahead of the store. Any other value can do both, a call handing a
+    /// name back included, so the old value is copied into a temp first and
+    /// released after the store (`let old = x; x = v; release(old)`): `v` sees a
+    /// live buffer, and a `v` that raises leaves `x` holding what it held for
+    /// scope exit to release once.
     fn release_displaced_here(
         &mut self,
         store: HirNodeId,
@@ -130,12 +130,17 @@ impl Walker<'_> {
         span: Span,
         out: &mut Vec<HirStmt>,
     ) -> SiteFacts {
-        let Some(src) = value.stored_local() else {
+        let Some(src) = self.callee_returns().local_that_is(value) else {
             let release = self.release_over_snapshot(local, span, out);
             self.store_epilogue.push(release);
             return displaced_released_site();
         };
-        let release = self.mk_dec_stmt(local, span);
+        let mut ahead = Vec::new();
+        let mut behind = Vec::new();
+        match value.stored_local() {
+            Some(_) => ahead.push(self.mk_dec_stmt(local, span)),
+            None => behind.push(self.release_over_snapshot(local, span, &mut ahead)),
+        }
         let pair = AssignedName {
             at: store,
             target: local,
@@ -145,7 +150,8 @@ impl Walker<'_> {
             DisplacedBacking::HandedOn => displaced_handed_on_site(),
             DisplacedBacking::StillNamed => displaced_leaked_site(LeakReason::DisplacedValueShared),
             DisplacedBacking::Abandoned => {
-                out.push(release);
+                out.extend(ahead);
+                self.store_epilogue.extend(behind);
                 displaced_released_site()
             }
         }
@@ -168,7 +174,7 @@ impl Walker<'_> {
             return displaced_handed_on_site();
         }
         let refused = DisplacedLeft::of_local(displaced).facts();
-        let Some(src) = assign.value.stored_local() else {
+        let Some(src) = self.callee_returns().local_that_is(&assign.value) else {
             return match self.hand_displaced_to_alias(local, &assign.value) {
                 AliasHandoff::HandedOn => displaced_handed_on_site(),
                 AliasHandoff::Refused => refused,

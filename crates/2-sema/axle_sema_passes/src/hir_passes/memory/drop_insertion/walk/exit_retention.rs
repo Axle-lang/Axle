@@ -79,7 +79,7 @@ impl Walker<'_> {
     /// ledger filed for each name's storage. After `out = doc;` the release may
     /// stay with `doc`, under the flag the two names share, and an exit that hands
     /// `out` out must spare it.
-    pub(super) fn held_with(&self, mut seed: HashSet<LocalId>) -> HashSet<LocalId> {
+    pub(in super::super) fn held_with(&self, mut seed: HashSet<LocalId>) -> HashSet<LocalId> {
         self.borrow_aliases.close(&mut seed);
         let holders: Vec<LocalId> = seed
             .iter()

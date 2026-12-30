@@ -251,14 +251,34 @@ impl CalleeReturns<'_> {
         }
     }
 
-    /// The local `value` is: the local itself, or the one argument a call
-    /// returns exactly ([`ResultAlias::Input`]). A store of it gives the target
-    /// that local's value, so the two names join one set.
+    /// The locals among [`Self::values_named_by`]: every name whose storage
+    /// `value` may be.
+    pub(in crate::hir_passes) fn locals_named_by(&self, value: &HirExpr) -> Vec<LocalId> {
+        self.values_named_by(value)
+            .into_iter()
+            .filter_map(HirExpr::stored_local)
+            .collect()
+    }
+
+    /// The locals whose storage `value` may name or lie in: those of
+    /// [`Self::locals_named_by`], and those a value read out of a field or a slot
+    /// is reached through, since they release it.
+    pub(in crate::hir_passes) fn locals_reached_by(&self, value: &HirExpr) -> Vec<LocalId> {
+        self.values_named_by(value)
+            .into_iter()
+            .filter(|named| !self.facts.names_no_storage(&named.ty))
+            .filter_map(|named| named.root_binding()?.local())
+            .collect()
+    }
+
+    /// The local `value` is: the local itself ([`HirExpr::stored_local`]), or
+    /// the one argument a call returns exactly ([`ResultAlias::Input`]). A store
+    /// of it gives the target that local's value, so the two names join one set.
     ///
     /// A result that may name one argument or another is not the argument:
     /// joining it would free the argument through the target.
     pub(in crate::hir_passes) fn local_that_is(&self, value: &HirExpr) -> Option<LocalId> {
-        if let Some(local) = value.peel_to_local() {
+        if let Some(local) = value.stored_local() {
             return Some(local);
         }
         let result = value.produced_by_call()?;
