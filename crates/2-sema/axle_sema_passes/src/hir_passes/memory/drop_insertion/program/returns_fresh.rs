@@ -1312,6 +1312,8 @@ fn maybe(refused : bool) : Box | null {
     return out;
 }
 
+fn takes() : void { let held = maybe(false); }
+
 fn borrowed(b : Box, taken : bool) : Box | null {
     var out : Box | null = null;
     if (taken) { let seen = b; out = seen; }
@@ -1329,10 +1331,14 @@ fn main() : i32 { return 0; }
         assert!(verdict_of(NAMED, "literalRewritten").caller_solely_owns());
     }
 
-    /// `out = made;` under a branch, through the widening to `Box | null`.
+    /// `out = made;` under a branch, through the widening to `Box | null`. The caller is asked,
+    /// not the finished body: the release written ahead of the store ends a block `out` may
+    /// share with another name, which a second reading has to refuse.
     #[test]
     fn test_returns_fresh_nullable_local_given_a_fresh_name_is_fresh() {
-        assert!(verdict_of(NAMED, "maybe").caller_solely_owns());
+        let program = crate::tests::analyze_code_uninlined(NAMED);
+        let is_release = |kind: &HirStmtKind| matches!(kind, HirStmtKind::DropOwnedObject { .. });
+        assert_eq!(crate::tests::count_stmts(&program, "takes", is_release), 1);
     }
 
     /// The name stored was read from a parameter: the caller still releases it.
@@ -1409,7 +1415,7 @@ fn main() : i32 { return 0; }
     /// object through two payloads.
     #[test]
     fn test_returns_fresh_an_enum_over_somebody_elses_object_is_unproven() {
-        for name in [
+        let names = [
             "lent",
             "field",
             "fieldBesideANewOne",
@@ -1417,7 +1423,8 @@ fn main() : i32 { return 0; }
             "fieldByName",
             "oneObjectTwice",
             "oneObjectUnderTwoNames",
-        ] {
+        ];
+        for name in names {
             assert_eq!(verdict_of(ENUMS, name), ReturnedStorage::Unproven, "{name}");
         }
     }

@@ -61,30 +61,34 @@ fn t_is_released_where_kept(body: &str) -> bool {
     flagged.iter().any(|name| name == "t") && releases_of_t(body) == 1
 }
 
-/// How many releases a function whose body is `body` gives the local `is_it`
+/// How many releases a function whose body is `body` gives the locals `is_it`
 /// picks by name.
 fn releases_of(body: &str, is_it: impl Fn(&str) -> bool) -> usize {
     let program = tests::analyze_code_uninlined(&format!(
         "{DECLARATIONS}fn scenario(yes : bool) : i32 {{ {body} }}\n"
     ));
-    let scenario = program
-        .functions
-        .iter()
-        .find(|f| f.name == "scenario")
-        .expect("the fixture declares `scenario`");
-    let local = scenario
-        .locals
-        .iter()
-        .find(|local| is_it(&local.name))
-        .expect("the fixture declares the local")
-        .id;
-    let mut releases = ReleasesOf { local, found: 0 };
-    releases.visit_block(&scenario.body);
-    releases.found
+    let scenario = tests::user_fn(&program, "scenario");
+    let picked = scenario.locals.iter().filter(|local| is_it(&local.name));
+    let releases = picked.map(|local| {
+        let mut releases = ReleasesOf {
+            local: local.id,
+            found: 0,
+        };
+        releases.visit_block(&scenario.body);
+        releases.found
+    });
+    releases.sum()
 }
 
 fn releases_of_t(body: &str) -> usize {
     releases_of(body, |name| name == "t")
+}
+
+/// The releases of a name two branches fill: one ahead of each store, one at the exit.
+const EACH_STORE_AND_THE_EXIT: usize = 3;
+
+fn releases_of_t_or_u(body: &str) -> usize {
+    releases_of(body, |name| name == "t" || name == "u")
 }
 
 /// The control: nothing outlives `t`, so its block releases it.
@@ -117,6 +121,44 @@ fn test_outlived_name_a_store_over_null_keeps_it() {
          if (o == null) { return 0; } return o.v;",
     );
     assert_eq!(stored, 0);
+}
+
+/// Each branch names its object, and the names of one are over in the other: the outer name
+/// is the one owner left, so its block releases it. A release also stands ahead of each store.
+#[test]
+fn test_outlived_name_filled_from_a_name_of_each_branch_releases_the_object() {
+    let bodies = [
+        "var o : Tag; if (yes) { let t = make(1); o = t; } else { let u = make(2); o = u; } return o.v;",
+        "var o : Tag; if (yes) { let t = make(1); let v = t; o = v; } else { let u = make(2); o = u; } return o.v;",
+    ];
+    for body in bodies {
+        assert_eq!(
+            releases_of(body, |name| name == "o"),
+            EACH_STORE_AND_THE_EXIT,
+            "{body}"
+        );
+        assert_eq!(releases_of_t_or_u(body), 0, "{body}");
+    }
+}
+
+/// The first branch stores a new object over nothing, which has nothing to release.
+#[test]
+fn test_outlived_name_filled_from_a_name_of_one_branch_releases_the_object() {
+    const THE_NAMED_STORE_AND_THE_EXIT: usize = 2;
+    let body =
+        "var o : Tag; if (yes) { o = make(1); } else { let u = make(2); o = u; } return o.v;";
+    let released = releases_of(body, |name| name == "o");
+    assert_eq!(released, THE_NAMED_STORE_AND_THE_EXIT);
+    assert_eq!(releases_of_t_or_u(body), 0);
+}
+
+/// `kept` still reads the object of the first branch when the second one stores its own.
+#[test]
+fn test_outlived_name_filled_from_a_branch_another_name_reads_is_not_released_twice() {
+    let body = "var kept = make(0); var o = make(3);
+        if (yes) { let t = make(1); o = t; kept = t; } else { let u = make(2); o = u; }
+        return o.v + kept.v;";
+    assert_eq!(releases_of_t_or_u(body), 0);
 }
 
 /// Both live in one block: the name that made the value still releases it.

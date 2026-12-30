@@ -400,11 +400,12 @@ order, and a case nobody can prove keeps leaking and never releases a value twic
    name's release (`holder(s)` is not `s`) releases nothing.
 2. **Where the new value's release lives.** `s = c` puts both names on `c`'s
    backing, and the release stays with `c`... unless `s` outlives `c`, the two
-   are filed alike (same plan, same type, `c` holds the release, neither is
-   withheld), and one static verdict holds on every path (below). Then it
+   are filed alike (same plan, same type or its nullable form, `c` holds the release,
+   neither is withheld), and one static verdict holds on every path (below). Then it
    **passes to `s`**: `c`'s block closes first, and a release left there frees a
    buffer `s` still reads. This is the grow loop: `buf = bigger;` as the last
-   word of the loop body.
+   word of the loop body. When `c` only reads what another name of its block holds
+   (`let made = mk(); let c = made; s = c;`), the release that passes is the one of `made`.
 3. **Where the release runs.** It depends on what computes the new value, and
    there are two orders, never a third:
 
@@ -468,10 +469,11 @@ store (`TransferEvidence::verdict`).
 | a statement (or tail) of `s`'s own block | any | passes: no path reaches `s`'s exit around it |
 | under a branch or in a loop body | `s` owned it alone | passes: a path that skips the store leaves `s` releasing a value only it held |
 | under a branch or in a loop body | only a name of the store's own block still reaches it, and `c` is declared there too (`{ let t = s; let c = mk(); s = c; }`) | passes: `t` inherits the old value, and a path that skips the store has neither `t` nor `c` |
+| under a branch or in a loop body | only names of blocks that have ended reach it (`if (k) { let c = mk(); s = c; } else { let d = mk(); s = d; }`: `c` is over when `d` is stored) | passes: nobody is left to read the old value |
 | under a branch or in a loop body | a name declared outside that block reaches it (`let b = s`), or `c` is | stays with `c`, or neither when `c`'s block ends before `s`'s: the other name inherits the old value, and a skipping path would release it twice |
 | nested inside a larger expression | any | stays with `c`, or neither when `c`'s block ends before `s`'s: it may sit under one arm |
 
-`let b = a; while (..) { let c = new T[n]; a = c; }` is the fourth row. `b`
+`let b = a; while (..) { let c = new T[n]; a = c; }` is the fifth row. `b`
 inherits the first buffer, and `a` reads the last `c` once the loop has ended, so no `c`
 is released ([below](#a-value-of-an-inner-block-taken-by-an-outer-name)).
 
