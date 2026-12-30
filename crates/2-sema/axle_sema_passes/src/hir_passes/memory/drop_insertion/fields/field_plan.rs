@@ -118,6 +118,11 @@ impl<'a> FieldPlanInputs<'a> {
 #[derive(Default)]
 pub(in super::super) struct FieldPlan {
     eligible: HashMap<FieldSlot, FieldRelease>,
+    /// The fields that would be eligible if no literal carried another name's
+    /// value in them, with the release of what a later store put there.
+    once_taken_over: HashMap<FieldSlot, FieldRelease>,
+    /// The fields some literal carries another name's value in.
+    carried: HashSet<FieldSlot>,
     /// The fields some function returns bare, eligible or not.
     viewed: HashSet<FieldSlot>,
 }
@@ -133,6 +138,22 @@ impl FieldPlan {
     /// is not eligible.
     pub(super) fn lookup(&self, origin: TypeId, index: FieldIndex) -> Option<&FieldRelease> {
         self.eligible.get(&FieldSlot { origin, index })
+    }
+
+    /// The release for a store into `(origin, index)` that displaces a value an
+    /// earlier store put there, when a literal carries another name's value in the
+    /// field and nothing else keeps it out of the plan.
+    pub(super) fn once_taken_over(
+        &self,
+        origin: TypeId,
+        index: FieldIndex,
+    ) -> Option<&FieldRelease> {
+        self.once_taken_over.get(&FieldSlot { origin, index })
+    }
+
+    /// Whether the field may hold a value another name releases.
+    pub(super) fn is_carried(&self, origin: TypeId, index: FieldIndex) -> bool {
+        self.carried.contains(&FieldSlot { origin, index })
     }
 
     /// The eligible fields of `class`, by flattened index: the ones a
@@ -177,15 +198,20 @@ impl FieldPlan {
         let releases = FieldReleases::of(inputs.program);
 
         let mut eligible = HashMap::new();
+        let mut once_taken_over = HashMap::new();
         // The eligible fields whose release would walk their element slots.
         let mut owned_element_fields: HashSet<FieldSlot> = HashSet::new();
         for &field in &evidence.stored {
-            if !evidence.has_one_holder(field) {
+            if !evidence.is_named_by_nothing_else(field) {
                 continue;
             }
             let Some(release) = releases.of_field(field, &evidence) else {
                 continue;
             };
+            if evidence.carried.contains(&field) {
+                once_taken_over.insert(field, release);
+                continue;
+            }
             if matches!(&release.cleanup, FieldCleanup::FreeArray(elem) if elem.releases_a_moved_element())
             {
                 owned_element_fields.insert(field);
@@ -195,6 +221,8 @@ impl FieldPlan {
 
         let mut plan = FieldPlan {
             eligible,
+            once_taken_over,
+            carried: evidence.carried,
             viewed: evidence.viewed,
         };
         plan.free_bare_where_elements_moved(inputs, &owned_element_fields);
@@ -253,6 +281,8 @@ impl FieldPlan {
 pub(super) struct FieldEvidence {
     stored: HashSet<FieldSlot>,
     disqualified: HashSet<FieldSlot>,
+    /// The fields some literal carries another name's value in.
+    carried: HashSet<FieldSlot>,
     /// The fields some function returns bare.
     viewed: HashSet<FieldSlot>,
     /// One family per struct type: a struct some value of which has a second
@@ -280,6 +310,7 @@ impl FieldEvidence {
 
         let mut stored = HashSet::new();
         let mut disqualified = HashSet::new();
+        let mut carried = HashSet::new();
         let mut holders = StructHolders::new();
         let mut views = AccessorViews::default();
         for f in program.iter_user_functions() {
@@ -301,6 +332,7 @@ impl FieldEvidence {
                 body: &f.body,
                 release_copies: f.locals_in_role(LocalRole::FieldReleaseCopy),
                 disqualified: &mut disqualified,
+                carried: &mut carried,
                 stored: &mut stored,
                 views: &mut views,
                 read_in_place: HashSet::new(),
@@ -314,14 +346,21 @@ impl FieldEvidence {
         Self {
             stored,
             disqualified,
+            carried,
             viewed: views.viewed(),
             holders: holders.close(),
         }
     }
 
-    /// `true` when `field` is the only name of every value it holds: nothing
-    /// disqualifies it, and no copy of its struct carries its handle away.
+    /// `true` when `field` is the only name of every value it holds.
     pub(super) fn has_one_holder(&self, field: FieldSlot) -> bool {
+        !self.carried.contains(&field) && self.is_named_by_nothing_else(field)
+    }
+
+    /// `true` when `field` is the only name of every value a **store** puts there:
+    /// nothing disqualifies it, and no copy of its struct carries its handle away. The
+    /// value a literal carried has its own name still.
+    fn is_named_by_nothing_else(&self, field: FieldSlot) -> bool {
         !self.disqualified.contains(&field) && self.is_never_copied(field.origin)
     }
 

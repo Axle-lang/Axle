@@ -25,7 +25,10 @@ this order:
 self.f = V;   ──►   let old = self.f;  self.f = V;  release(old);
 ```
 
-A live reader wins over every refusal: the store files the displaced value as
+A field some literal carries another name's value in is left alone when it has a reader:
+that name may be the one that releases the value, and the reader goes on reading it.
+
+Otherwise a live reader wins over every refusal: the store files the displaced value as
 handed on to that local, whatever `Decline` the store would otherwise have hit.
 The reader's own block releases the value, so filing the refusal (a declared
 leak) would claim a leak that does not happen.
@@ -58,6 +61,7 @@ The decline reasons are `Decline` in `fields/decline.rs`, the constructor and sp
 | `Decline` | Why the old value is left alone |
 |---|---|
 | `NotEligible` | whole-program eligibility refused the field: aliased out somewhere, a store that does not move a unique owner in, or a refcounted slot |
+| `Carried` | a struct literal carries another name's value in the field, and no flag says whether it still sits there, or a local still reads it |
 | `ImpureReceiver` | re-reading the receiver is not free of effect, so the release cannot address the object without evaluating it twice. A receiver is pure when it is `self`, a parameter, a local, a field chain over one, or one of its slots at an index that is arithmetic over names (`xs[i].buf = …`) |
 | `BlockValue` | the store is the value of a block, so no statement can follow it to run the release |
 | `FirstStore` | nothing is displaced: the slot holds what `zero_init` left |
@@ -85,8 +89,11 @@ writes it, so the proof of an inherited field sees every access under one key
 ([one key per field](../../lowering/ast-to-hir-contract.md#an-inherited-field-has-one-key)).
 
 A struct literal writes its fields too. A field it only **carries** (`Two { a: new Node(), b: named }`'s `b`)
-holds a value its own name keeps releasing, so the literal disqualifies it: a later `two.b = V` releases nothing it
-displaces. Which fields a literal carries is `Premises::takeover_of`, asked with the temps the release side asks
+holds a value its own name keeps releasing. The plan keeps such a field apart: a later
+`two.b = V` releases what it displaces only behind the flag that says an earlier store took the field over
+([a store into a carried field](../../../memory/ownership/aggregates.md#who-releases-the-value)).
+
+Which fields a literal carries is `Premises::takeover_of`, asked with the temps the release side asks
 the same literal with (`fields/disqualifier.rs`). The literal is not counted as a store, so a field only literals
 write never becomes a candidate.
 

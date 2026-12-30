@@ -61,6 +61,8 @@ pub(super) struct FieldDisqualifier<'a> {
     /// of an enum field's value ([`LocalRole::FieldReleaseCopy`]).
     pub(super) release_copies: HashSet<LocalId>,
     pub(super) disqualified: &'a mut HashSet<FieldSlot>,
+    /// The fields a struct literal filled with a value another name releases.
+    pub(super) carried: &'a mut HashSet<FieldSlot>,
     pub(super) stored: &'a mut HashSet<FieldSlot>,
     pub(super) views: &'a mut AccessorViews,
     /// The reads of a view-holding local that leave the view in place: the
@@ -149,23 +151,22 @@ impl FieldDisqualifier<'_> {
     }
 
     /// A struct literal writes each of its fields as a store does, and a field
-    /// it only carries holds a value whose own owner keeps releasing it: the
-    /// slot is not that value's sole reference, so a later store into it must
-    /// not release what it displaces (`two.b = new Node()` would free the
-    /// carried `named` under its live name).
+    /// it only carries holds a value whose own owner keeps releasing it. Only
+    /// that first value is another's: what a later store puts there is the
+    /// struct's, so the field is recorded apart from the disqualified ones.
     ///
     /// Asked with the temps the release side asks the same literal with
     /// (`bindings::value_positions`), so a field that side hands to the
     /// literal is exactly a field this one keeps eligible. The literal is not
     /// recorded as a store: that would make a field only literals write a
     /// candidate, which is eligibility this walk has no proof for.
-    fn disqualify_carried_fields(&mut self, literal: &HirStructInit) {
+    fn note_carried_fields(&mut self, literal: &HirStructInit) {
         let takeover = self.stored_values.takeover_of(literal);
         let carried = takeover.carried().map(|index| FieldSlot {
             origin: literal.ty,
             index,
         });
-        self.disqualified.extend(carried);
+        self.carried.extend(carried);
     }
 
     /// `operand` is read as an array in place — indexed, measured or iterated —
@@ -390,7 +391,7 @@ impl HirVisit for FieldDisqualifier<'_> {
             for fld in &init.fields {
                 self.disqualify_escaping(&fld.value);
             }
-            self.disqualify_carried_fields(init);
+            self.note_carried_fields(init);
         }
         if let HirExprKind::ArrayInit(elems) = &expr.kind {
             for el in elems {

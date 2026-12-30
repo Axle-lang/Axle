@@ -134,7 +134,9 @@ impl DisplacedLeft {
     pub(in super::super) fn of_field(why: Decline) -> Self {
         match why {
             Decline::FirstStore => DisplacedLeft::NothingDisplaced,
-            Decline::NotEligible => DisplacedLeft::Leaks(LeakReason::DisplacedValueShared),
+            Decline::NotEligible | Decline::Carried => {
+                DisplacedLeft::Leaks(LeakReason::DisplacedValueShared)
+            }
             Decline::ImpureReceiver
             | Decline::BlockValue
             | Decline::NotStraightLine

@@ -15,7 +15,8 @@
 //! field. Any other store gives the field back to a value it does not own. The
 //! store may run on one path only, so a carried field some store names gets a
 //! drop flag, set while the field holds a value it does not own: written after
-//! each store, read by the exit before it empties the field.
+//! each store, read by the exit before it empties the field, and by a later store
+//! before it releases what it displaces.
 //!
 //! Entry: a `let` of a struct value with a destructor, its initialiser a
 //! literal split by [`Premises::takeover_of`] with the temps the value positions read.
@@ -23,8 +24,7 @@
 //! the flags declared after the `let`, and at each exit one statement emptying
 //! the fields still carried before the `StackDtor`.
 //!
-//! Where it errs, it leaks: a store releases nothing it displaces, so a second
-//! takeover leaves the first value unreleased; a store parked in a block's
+//! Where it errs, it leaks: a store parked in a block's
 //! value hands the field back to its carried state; a buffer or a `string` is
 //! never taken over by a store, since its tier is a routing stamp the store's
 //! shape does not show; and a literal carrying a field no null can stand for
@@ -226,6 +226,30 @@ impl Walker<'_> {
     fn flag_of_carried_store(&self, store: &HirExpr) -> Option<LocalId> {
         let (local, index) = NamedFieldStores::written_by(store)?;
         self.still_carried_flag(local, index)
+    }
+
+    /// The flag of field `index` of `receiver`, when a literal carried it there.
+    pub(in super::super) fn flag_of_carried_field(
+        &self,
+        receiver: &HirExpr,
+        index: FieldIndex,
+    ) -> Option<LocalId> {
+        let holder = receiver.peel_transparent().reads_local()?;
+        self.still_carried_flag(holder, index)
+    }
+
+    /// `release`, of the value `store` displaces, for a field a literal carried: run
+    /// only when an earlier store took the field over, `if (!flag) { release }`. The
+    /// value the literal put there is released under its own name.
+    pub(in super::super) fn once_the_field_is_taken_over(
+        &mut self,
+        store: &HirExpr,
+        release: HirStmt,
+    ) -> HirStmt {
+        match self.flag_of_carried_store(store) {
+            Some(flag) => self.guarded_by_flag(flag, release, store.span),
+            None => release,
+        }
     }
 
     /// `true` when `store` writes a carried field whose flag the statement

@@ -11,6 +11,10 @@ pub(in super::super) enum Decline {
     /// Whole-program eligibility refused the field: aliased out somewhere, a
     /// store that does not move a unique owner in, or a refcounted slot.
     NotEligible,
+    /// A struct literal carries another name's value in this field, and that name
+    /// releases it. Nothing at the store says whether it still sits there, or a
+    /// local goes on reading what does.
+    Carried,
     /// Re-reading the receiver is not free of effect, so the release cannot
     /// address the object the store does without evaluating it twice.
     ImpureReceiver,

@@ -1,0 +1,104 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: twice -3 read 1 4 -4 -2 -1
+// EXPECTED_STDOUT: path -3 read 1 4 -4 -2 -1
+// EXPECTED_STDOUT: path read 1 4 -4 -2 -1
+// EXPECTED_STDOUT: loop -10 -11 read 1 12 -12 -2 -1
+// EXPECTED_STDOUT: itself -11 read 1 21 -21 -2 -1
+// EXPECTED_STDOUT: reader read 1 2 2 -3 -2 -1
+// ALLOC_BALANCED
+//
+// `Two { b: named }` puts an object in `b` that `named` still releases. What a store puts
+// there afterwards is the struct's own: the next store releases it, and never `named`'s.
+
+class Node {
+    pub n : i32;
+
+    Node(n : i32) {
+        self.n = n;
+    }
+    drop() {
+        print(" -${self.n}");
+    }
+}
+
+struct Two {
+    a : Node;
+
+    b : Node;
+}
+
+// Read into a name before it is stored into: a field's stores are judged together, so
+// this one is a type of its own.
+struct Pair {
+    a : Node;
+
+    b : Node;
+}
+
+fn keep(n : i32) : Node {
+    return new Node(n);
+}
+
+fn stored_twice() : void {
+    print("twice");
+    let named = keep(1);
+    var two = Two { a: new Node(2), b: named };
+    two.b = new Node(3);
+    two.b = new Node(4);
+    print(" read ${named.n} ${two.b.n}");
+}
+
+fn stored_on_one_path(first : bool) : void {
+    print("path");
+    let named = keep(1);
+    var two = Two { a: new Node(2), b: named };
+    if (first) { two.b = new Node(3); }
+    two.b = new Node(4);
+    print(" read ${named.n} ${two.b.n}");
+}
+
+fn stored_in_a_loop() : void {
+    print("loop");
+    let named = keep(1);
+    var two = Two { a: new Node(2), b: named };
+    for (k of 0..3) {
+        two.b = new Node(10 + k);
+    }
+    print(" read ${named.n} ${two.b.n}");
+}
+
+fn built_from_what_it_replaces() : void {
+    print("itself");
+    let named = keep(1);
+    var two = Two { a: new Node(2), b: named };
+    two.b = new Node(two.b.n + 10);
+    two.b = new Node(two.b.n + 10);
+    print(" read ${named.n} ${two.b.n}");
+}
+
+fn read_before_the_store() : void {
+    print("reader");
+    let named = keep(1);
+    let other = keep(2);
+    var pair = Pair { a: named, b: other };
+    let old = pair.b;
+    pair.b = new Node(3);
+    print(" read ${named.n} ${other.n} ${old.n}");
+    drop pair.b;
+}
+
+fn main() : i32 {
+    stored_twice();
+    println("");
+    stored_on_one_path(true);
+    println("");
+    stored_on_one_path(false);
+    println("");
+    stored_in_a_loop();
+    println("");
+    built_from_what_it_replaces();
+    println("");
+    read_before_the_store();
+    println("");
+    return 0;
+}

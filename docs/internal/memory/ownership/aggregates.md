@@ -146,7 +146,7 @@ StackDtor(&two);
 | Step | What it does |
 |---|---|
 | the struct's `let` | declares one flag, set, per carried object field some store names by the local |
-| a store of a fresh object | clears the flag after it runs, so a value that raises leaves it as it was |
+| a store of a fresh object | releases what it displaces if the flag is clear, then clears the flag; a value that raises leaves both as they were |
 | any other store | sets the flag after it runs |
 | a store left as a block's value | sets the flag before it, since nothing can follow it |
 | each exit | empties the field behind the flag, then runs the destructor |
@@ -160,12 +160,23 @@ These cases keep no release, and leak:
 |---|---|
 | a carried field no null can stand for (an inline struct or enum) | emptying it is not one store |
 | a local the body binds again | a later literal may carry a field this one took |
-| a second store into a field a store already took over | the store releases nothing it displaces |
+| a value read into a name before a store displaces it (`let old = two.b;`) | another name may release it: neither `old` nor the store does |
 | a buffer or a `string` stored into a carried field | its tier is a routing stamp the store does not show, so it is emptied with the field |
 | a store into a carried field left as a block's value | the flag is set before it |
 
-A carried field is disqualified from the field plan: the slot is not its value's only reference, so a store into it
-releases nothing it displaces.
+Only the value the literal put there belongs to another name. The field plan keeps such a
+field apart (`FieldPlan::once_taken_over`), and a store releases what it displaces behind
+the flag:
+
+```text
+ var two = Two { a: new Node(1), b: named };    flag set     b holds named's object
+ two.b = new Node(3);    if (!flag) release     skipped      named's own release is the only one
+                         flag = false
+ two.b = new Node(4);    if (!flag) release     frees 3      the struct was its only holder
+```
+
+Where no flag follows the field (a parameter, a literal that owes no release), the store
+releases nothing (`Decline::Carried`).
 
 A struct that leaves takes what it holds along. When it is stored into a field, a slot or an enum payload, or given to
 a callee that keeps it, its new holder releases every field, whoever released it before. So each name the literal carried
