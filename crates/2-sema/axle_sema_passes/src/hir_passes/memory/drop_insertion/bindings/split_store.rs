@@ -377,8 +377,9 @@ impl Walker<'_> {
         let (Some(plan), Some(ty)) = (plan, ty) else {
             return SnapshotHandover::Refused;
         };
-        let held = self.build_expr(span, ty, HirExprKind::Local(target));
+        let held = self.build_expr(span, ty.clone(), HirExprKind::Local(target));
         let snapshot = self.snapshot_into_temp(held, span, out);
+        self.pass_slots_to(snapshot, target, &ty);
         let displaced = self.releases.alias(Backed::Local(snapshot), name);
         self.honour(displaced);
         self.releases.withdraw(&name);

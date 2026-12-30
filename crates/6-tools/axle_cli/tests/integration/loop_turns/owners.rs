@@ -24,7 +24,7 @@ fn go(n : i32) : i32 {
 
 pub(super) const ARRAYS_OF_OBJECTS: Shape = Shape {
     answers: [1, 3, 3, 3, 3],
-    leaked: 20,
+    leaked: 0,
     source: r"
 fn go(n : i32) : i32 {
     var a = [new Node(1), new Node(2)];

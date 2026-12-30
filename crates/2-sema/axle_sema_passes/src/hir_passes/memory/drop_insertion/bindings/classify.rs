@@ -164,4 +164,23 @@ impl Walker<'_> {
         self.note_slots_left(elem, local, &given);
         given
     }
+
+    /// Give `snapshot`, which takes over the release of the array `target` names, what
+    /// is proven of its slots. Nothing proven, they are left, and the line names
+    /// `target`: the author never wrote the snapshot.
+    pub(in super::super) fn pass_slots_to(
+        &mut self,
+        snapshot: LocalId,
+        target: LocalId,
+        ty: &HirType,
+    ) {
+        if self.sole_object_owners.contains(&target) {
+            self.sole_object_owners.insert(snapshot);
+            return;
+        }
+        if let Some(elem) = ty.peel_nullable().array_element() {
+            let given = self.classify_array_element(elem, target);
+            self.note_slots_left(elem, target, &given);
+        }
+    }
 }

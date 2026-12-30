@@ -47,8 +47,9 @@ fn test_disqualify_rebinding_under_a_live_element_name_walks_nothing() {
     assert_eq!(FreeArrays::of(&program, "main").walking, 0);
 }
 
+/// The two names are one group: each buffer is walked by the name that keeps it.
 #[test]
-fn test_disqualify_rebinding_to_a_borrowed_buffer_walks_nothing() {
+fn test_disqualify_rebinding_to_another_array_walks_both() {
     let program = tests::analyze_code_uninlined(&format!(
         "{MK}fn main() : i32 {{
     let b : Node[] = mk(9);
@@ -58,7 +59,7 @@ fn test_disqualify_rebinding_to_a_borrowed_buffer_walks_nothing() {
 }}
 "
     ));
-    assert_eq!(FreeArrays::of(&program, "main").walking, 0);
+    assert_eq!(FreeArrays::of(&program, "main").walking, 2);
 }
 
 #[test]
@@ -183,9 +184,9 @@ fn test_disqualify_buffer_slot_dropped_by_hand_keeps_the_walk_for_the_rest() {
     assert_eq!(FreeArrays::of(&program, "main").walking, 1);
 }
 
-/// `a = c` re-binds the candidate to storage the walk never examined.
+/// A buffer of buffers is judged like a buffer of objects.
 #[test]
-fn test_disqualify_buffer_array_rebound_to_another_name_walks_nothing() {
+fn test_disqualify_buffer_array_rebound_to_another_name_walks_both() {
     let program = tests::analyze_code_uninlined(&format!(
         "{BUFFERS}    var c : i32[][] = new i32[][1];
     c[0] = new i32[4];
@@ -194,7 +195,7 @@ fn test_disqualify_buffer_array_rebound_to_another_name_walks_nothing() {
 }}
 "
     ));
-    assert_eq!(FreeArrays::of(&program, "main").walking, 0);
+    assert_eq!(FreeArrays::of(&program, "main").walking, 2);
 }
 
 /// Objects a holder keeps, and two ways to lend one.

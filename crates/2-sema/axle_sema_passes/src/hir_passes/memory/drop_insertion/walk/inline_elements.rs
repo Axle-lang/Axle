@@ -17,7 +17,8 @@
 //! ```text
 //!  what the binding is              its slots
 //!  proven the only holder           released at every exit
-//!  a copy, `let b = a`              left to `a`, whose slots name the same objects
+//!  a copy, `let b = a`,             left to `a`, or to `a` and `d`, whose slots name the
+//!  `let b = c ? a : d`              same objects
 //!  anything else                    left, with a line in the decision journal
 //! ```
 
@@ -32,6 +33,7 @@ use axle_hir::expr::{HirExpr, HirExprKind, HirIndexExpr};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
 use super::walker::Walker;
+use crate::hir_passes::memory::drop_insertion::elements::array_aliases::arrays_named_by;
 use crate::hir_passes::memory::drop_insertion::elements::slot_shapes::InlineElements;
 use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
 
@@ -46,14 +48,23 @@ impl Walker<'_> {
     /// The proof is the acquisition: the literal that filled the slots has no
     /// backing of its own to derive one from.
     pub(super) fn file_inline_elements(&mut self, decl: &HirVariableDecl) {
-        let copied = decl.init.as_ref().and_then(HirExpr::peel_to_local);
-        match (self.sole_object_owners.contains(&decl.local), copied) {
-            (true, None) => self.file_release_acquired(decl.local, ReleasePlan::ByType),
-            (true, Some(_)) => {}
-            (false, _) => {
-                self.slots_left.insert(decl.local);
-            }
+        if !self.sole_object_owners.contains(&decl.local) {
+            self.slots_left.insert(decl.local);
+            return;
         }
+        let is_a_copy = decl
+            .init
+            .as_ref()
+            .is_some_and(|init| self.copies_arrays(init));
+        if !is_a_copy {
+            self.file_release_acquired(decl.local, ReleasePlan::ByType);
+        }
+    }
+
+    /// `true` when `init` is a proven array read whole, or a choice between such
+    /// arrays: they release the slots, asked as the proof that grouped them asks.
+    fn copies_arrays(&self, init: &HirExpr) -> bool {
+        arrays_named_by(init, &|array| self.sole_object_owners.contains(&array)).is_some()
     }
 
     /// One statement releasing every slot, first slot first.

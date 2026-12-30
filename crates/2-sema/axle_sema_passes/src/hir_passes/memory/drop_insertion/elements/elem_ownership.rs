@@ -158,7 +158,7 @@ impl ElementFacts<'_, '_> {
         // The aliases are found from the arrays themselves, then join the set
         // so a store through one disqualifies the array it names.
         let aliases = ArrayAliases::of(f, &candidate_set);
-        candidate_set.extend(aliases.names());
+        candidate_set.extend(aliases.second_names());
         let mut disqualified = DisqualifyInputs {
             candidates: &candidate_set,
             facts: &self,

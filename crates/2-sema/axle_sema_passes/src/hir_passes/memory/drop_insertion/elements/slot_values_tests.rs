@@ -87,6 +87,7 @@ fn test_slot_values_each_slot_of_a_frame_array_is_released() {
         "let a = [Pair { left: made(1), right: made(2) }, Pair { left: made(3), right: made(4) }]; return a[0].left.v;",
         // A copy names the same objects, which the first name releases.
         "let a = [new Node(7), new Node(9)]; let b = a; return b[0].v + a[1].v;",
+        "let a = [new Node(7), new Node(9)]; let b = c ? a : a; return b[0].v;",
         "let a = [new Node(7), new Node(9)]; let e = a[0]; return e.v + a[1].v;",
     ];
     for body in bodies {
@@ -100,6 +101,9 @@ fn test_slot_values_a_frame_array_beside_another_owner_is_left_alone() {
         "let a = [h.lent(), new Node(9)]; return a[0].v;",
         "let t = new Node(3); let a = [t, t]; return a[0].v;",
         "let a = [1, 2]; return a[0];",
+        // The object is emptied out of the copy and still named by the array.
+        "let a = [new Node(7), new Node(9)]; let b = a; drop b[1]; return a[0].v;",
+        "let a = [new Node(7), new Node(9)]; let b = a; drop a[1]; return b[0].v;",
     ];
     for body in bodies {
         assert_eq!(slots_released(body), 0, "{body}");

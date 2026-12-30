@@ -38,7 +38,7 @@ use axle_hir::visitor::{walk_hir_function, walk_hir_lvalue, walk_hir_stmt, HirVi
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 use super::appearance_modes::{OwnArgs, Returns};
-use super::array_aliases::ArrayAliases;
+use super::array_aliases::{self, ArrayAliases};
 use super::elem_ownership::ElementFacts;
 use super::slot_values::SlotValues;
 use super::taken_element::TakenElement;
@@ -153,6 +153,35 @@ impl Disqualifier<'_> {
         }
     }
 
+    /// The candidates `value` names, when it names nothing else
+    /// ([`array_aliases::arrays_named_by`]).
+    fn whole_arrays_named_by(&self, value: &HirExpr) -> Option<HashSet<LocalId>> {
+        array_aliases::arrays_named_by(value, &|local| self.is_candidate(local))
+    }
+
+    /// `Some((a, d))` when `value` is `a = d`, a store giving a candidate the name of
+    /// another: both names are in one group ([`ArrayAliases`]).
+    fn joins_another_array<'e>(&self, value: &'e HirExpr) -> Option<(LocalId, &'e HirExpr)> {
+        let HirExprKind::Assign(store) = &value.kind else {
+            return None;
+        };
+        let HirLValue::Local(name) = store.target else {
+            return None;
+        };
+        let joins = self.is_candidate(name) && self.whole_arrays_named_by(&store.value).is_some();
+        joins.then_some((name, &store.value))
+    }
+
+    /// Judge what runs to choose between the arrays `value` names. The names
+    /// themselves go to another name of their group, which is no exposure.
+    fn visit_choice_of_arrays(&mut self, value: &HirExpr) {
+        if let HirExprKind::Ternary(choice) = &value.kind {
+            self.visit_expr(&choice.cond);
+            self.visit_choice_of_arrays(&choice.then_expr);
+            self.visit_choice_of_arrays(&choice.else_expr);
+        }
+    }
+
     /// Judge what runs before a candidate `e` names is read:
     /// `{ arr[0] = held(h); arr }` names `arr`, and that store fills one of its
     /// slots.
@@ -162,6 +191,16 @@ impl Disqualifier<'_> {
         }
     }
 
+    /// `true` when the slots of `array`, a candidate, are the only ones its objects lie
+    /// in: emptying one then hides the object from the teardown.
+    ///
+    /// Two names of a `T[]` share one buffer. A copy of a `T[N]` has slots of its own,
+    /// and the array it copies still releases what was taken out of the copy.
+    fn holds_the_only_slots(&self, array: &HirExpr) -> bool {
+        self.bare_candidate(array)
+            .is_some_and(|name| !array.ty.is_static_array() || !self.aliases.is_grouped(name))
+    }
+
     /// `true` when `e` is `candidate[slot]` and the release of it empties that
     /// slot afterwards: `explicit_free` clears on the same predicate, whatever the
     /// array, and only a candidate is judged here.
@@ -169,7 +208,7 @@ impl Disqualifier<'_> {
         let HirExprKind::Index(slot) = &e.kind else {
             return false;
         };
-        slot.names_a_stable_slot() && self.bare_candidate(&slot.receiver).is_some()
+        slot.names_a_stable_slot() && self.holds_the_only_slots(&slot.receiver)
     }
 
     /// `Some((array, index))` when `e` reads one element of a candidate.
@@ -188,8 +227,8 @@ impl Disqualifier<'_> {
     /// the caller receives the object's one name.
     fn taken_out_slot<'e>(&self, value: &'e HirExpr) -> Option<&'e HirIndexExpr> {
         let taken = TakenElement::of(value)?;
-        self.bare_candidate(&taken.slot.receiver)?;
-        Some(taken.slot)
+        self.holds_the_only_slots(&taken.slot.receiver)
+            .then_some(taken.slot)
     }
 
     /// Judge what a `return` hands out.
@@ -220,6 +259,11 @@ impl Disqualifier<'_> {
         if let Some((array, buffer)) = self.rebinds_to_acquired(value) {
             self.rebound.insert(array);
             self.judge_taken_over(array, buffer);
+            return;
+        }
+        if let Some((array, joined)) = self.joins_another_array(value) {
+            self.rebound.insert(array);
+            self.visit_choice_of_arrays(joined);
             return;
         }
         self.look_at(value);
@@ -262,12 +306,13 @@ impl HirVisit for Disqualifier<'_> {
 
             // `let b = arr` is a second name of the buffer, judged in one group with
             // `arr` (`ArrayAliases`): its own appearances go through the same rows.
-            HirStmtKind::VariableDecl(decl) if self.aliases.is_second_name(decl.local) => {}
-            HirStmtKind::VariableDecl(decl) => {
-                if let Some(init) = &decl.init {
-                    self.visit_initialiser(decl.local, init);
+            HirStmtKind::VariableDecl(decl) => match &decl.init {
+                Some(init) if self.aliases.is_second_name(decl.local) => {
+                    self.visit_choice_of_arrays(init);
                 }
-            }
+                Some(init) => self.visit_initialiser(decl.local, init),
+                None => {}
+            },
 
             HirStmtKind::ForOf(each) if self.walks_numbers_of_a_part(each) => {
                 self.look_at(&each.iterable);

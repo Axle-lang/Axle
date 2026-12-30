@@ -1,35 +1,41 @@
-//! Second names of a candidate buffer: `let b = a`, `b` never re-bound.
+//! The names that may stand for one candidate buffer.
 //!
-//! The two names reach one buffer until `a` is re-bound, and from then on `b`
-//! is the only name of the old one and releases it (`reclaim::alias_handoff`).
-//! Either name may be the one whose teardown walks the slots, so the element
-//! proof judges them as one group: the second name is a candidate in its own
-//! right, its declaration is not an exposure, and a refusal of either refuses
-//! both.
+//! ```text
+//!  let b = a;            b is a second name of a
+//!  let b = c ? a : d;    b is a second name of a or of d
+//!  a = d;                a leaves its buffer and joins d's
+//! ```
 //!
-//! Entry: the candidate set of one body. Exit: every immutable binding whose
-//! initialiser is a bare candidate, mapped to that candidate.
+//! Which name releases a buffer is the ledger's answer (`reclaim::store_rebind`,
+//! `reclaim::alias_handoff`). Any of them may be the one whose teardown walks the
+//! slots, so the element proof judges them as one group: a second name is a
+//! candidate in its own right, putting the name on is not an exposure, and a
+//! refusal of one refuses all.
+//!
+//! Entry: the candidate set of one body. Exit: every name such a declaration or
+//! store gives, mapped to the arrays it may stand for.
 
 use std::collections::{HashMap, HashSet};
 
 use axle_common::Mutability;
 use axle_hir_core::ids::LocalId;
 
-use axle_hir::expr::HirExprKind;
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirFunction;
-use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_function, walk_hir_stmt, HirVisit};
 
-/// The second names of one body's candidates.
+/// The groups of names over one body's candidates.
 #[derive(Default)]
 pub(in super::super) struct ArrayAliases {
-    /// Each second name, keyed to the name it was declared from.
-    of: HashMap<LocalId, LocalId>,
+    /// Each name, and the arrays it was given at its declaration or by a store.
+    given: HashMap<LocalId, HashSet<LocalId>>,
+    /// The names declared from an array, `let b = a`.
+    second_names: HashSet<LocalId>,
 }
 
 impl ArrayAliases {
-    /// Every `let b = a` in `f` whose `a` is one of `candidates`, or a second
-    /// name of one.
+    /// The groups `f` puts `candidates` in.
     pub(in super::super) fn of(f: &HirFunction, candidates: &HashSet<LocalId>) -> Self {
         let mut collector = Collector {
             candidates,
@@ -39,19 +45,19 @@ impl ArrayAliases {
         collector.aliases
     }
 
-    /// The second names.
-    pub(in super::super) fn names(&self) -> impl Iterator<Item = LocalId> + '_ {
-        self.of.keys().copied()
+    /// The names declared from an array.
+    pub(in super::super) fn second_names(&self) -> &HashSet<LocalId> {
+        &self.second_names
     }
 
     /// `true` when `local` is a second name.
     pub(in super::super) fn is_second_name(&self, local: LocalId) -> bool {
-        self.of.contains_key(&local)
+        self.second_names.contains(&local)
     }
 
-    /// `true` when `local` is a second name or a name one was declared from.
+    /// `true` when another name may stand for the buffer of `local`.
     pub(in super::super) fn is_grouped(&self, local: LocalId) -> bool {
-        self.of.contains_key(&local) || self.of.values().any(|source| *source == local)
+        self.given.contains_key(&local) || self.given.values().any(|given| given.contains(&local))
     }
 
     /// Spread a mark on one name to every name of its group, until nothing
@@ -59,10 +65,10 @@ impl ArrayAliases {
     pub(in super::super) fn spread_over_groups(&self, marked: &mut HashSet<LocalId>) {
         loop {
             let before = marked.len();
-            for (second, source) in &self.of {
-                if marked.contains(second) || marked.contains(source) {
-                    marked.insert(*second);
-                    marked.insert(*source);
+            for (name, given) in &self.given {
+                if marked.contains(name) || !given.is_disjoint(marked) {
+                    marked.insert(*name);
+                    marked.extend(given);
                 }
             }
             if marked.len() == before {
@@ -72,30 +78,85 @@ impl ArrayAliases {
     }
 }
 
+/// The arrays `value` names: a bare local, or a choice between such names.
+///
+/// `None` when one path yields anything else, a new buffer included: its slots have
+/// an owner the group would not speak for.
+pub(in super::super) fn arrays_named_by(
+    value: &HirExpr,
+    is_array: &impl Fn(LocalId) -> bool,
+) -> Option<HashSet<LocalId>> {
+    match &value.kind {
+        HirExprKind::Local(id) if is_array(*id) => Some(HashSet::from([*id])),
+        HirExprKind::Ternary(choice) => {
+            let mut arrays = arrays_named_by(&choice.then_expr, is_array)?;
+            arrays.extend(arrays_named_by(&choice.else_expr, is_array)?);
+            Some(arrays)
+        }
+        _ => None,
+    }
+}
+
 struct Collector<'c> {
     candidates: &'c HashSet<LocalId>,
     aliases: ArrayAliases,
 }
 
+impl Collector<'_> {
+    /// The candidates `value` names, by themselves or by a second name.
+    fn candidates_named_by(&self, value: &HirExpr) -> Option<HashSet<LocalId>> {
+        arrays_named_by(value, &|local| {
+            self.candidates.contains(&local) || self.aliases.is_second_name(local)
+        })
+    }
+
+    /// `let b = a`. A mutable `b` could be given a buffer the group never judged.
+    fn note_declaration(&mut self, decl: &HirVariableDecl) {
+        let Some(init) = decl.init.as_ref() else {
+            return;
+        };
+        if decl.mutability != Mutability::Immutable || init.ty != decl.ty {
+            return;
+        }
+        if let Some(arrays) = self.candidates_named_by(init) {
+            self.aliases.second_names.insert(decl.local);
+            self.give(decl.local, arrays);
+        }
+    }
+
+    /// `a = d`, a statement of its own, `a` a candidate too.
+    fn note_store(&mut self, stored: &HirExpr) {
+        let HirExprKind::Assign(store) = &stored.kind else {
+            return;
+        };
+        let HirLValue::Local(name) = store.target else {
+            return;
+        };
+        if !self.candidates.contains(&name) {
+            return;
+        }
+        if let Some(arrays) = self.candidates_named_by(&store.value) {
+            self.give(name, arrays);
+        }
+    }
+
+    fn give(&mut self, name: LocalId, arrays: HashSet<LocalId>) {
+        self.aliases.given.entry(name).or_default().extend(arrays);
+    }
+}
+
 impl HirVisit for Collector<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::VariableDecl(d) = &stmt.kind {
-            let source = match d.init.as_ref() {
-                Some(init) if init.ty == d.ty => match init.kind {
-                    HirExprKind::Local(source) => Some(source),
-                    _ => None,
-                },
-                _ => None,
-            };
-            let immutable = d.mutability == Mutability::Immutable;
-            if let Some(source) = source {
-                let known =
-                    self.candidates.contains(&source) || self.aliases.is_second_name(source);
-                if immutable && known {
-                    self.aliases.of.insert(d.local, source);
-                }
-            }
+        if let Some(decl) = stmt.as_variable_decl() {
+            self.note_declaration(decl);
+        }
+        if let HirStmtKind::Expression(value) = &stmt.kind {
+            self.note_store(value);
         }
         walk_hir_stmt(self, stmt);
     }
 }
+
+#[cfg(test)]
+#[path = "array_aliases_tests.rs"]
+mod tests;

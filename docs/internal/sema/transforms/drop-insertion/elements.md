@@ -80,7 +80,8 @@ as many as its type counts (`walk/inline_elements.rs`).
 | The binding is | Its slots |
 |---|---|
 | proven the only holder of what its slots hold | released at every exit of its scope |
-| a copy, `let b = a` | left to `a`: both name the same objects, and `b` cannot be written |
+| a copy, `let b = a` or `let b = c ? a : d` | left to the arrays it names: `b` holds the same objects, and cannot be written |
+| `drop b[1]`, `return b[1]`, `b` a copy | nobody: the object would leave the slot of `b` and stay in the slot of `a` |
 | anything else | left, and the decision journal says `SlotMayHaveAnotherOwner` |
 
 `InlineElements::of` (`elements/slot_shapes.rs`) chooses the release by the element's type, with the
@@ -230,13 +231,14 @@ allowlist.
 | Argument `arr[i]` to a non-retaining parameter | cleared | the callee borrows the object for the call; without this row `arr[i].play()` and `println(arr[i].name)` would disqualify every real program, a method receiver being argument 0 |
 | Compound store `arr[i] += x` | disqualifies | reads the old slot before storing, an element read in an unexamined position |
 | Statement-position `arr = <buffer acquired here>` on a candidate not filled by a store | cleared | every value the name holds is judged by the same rows, and the displaced one is released at the store with its slots; refused afterwards if any `let k = arr[i]` names one of its objects, which would outlive that mid-scope release |
-| Rebinding the array or an alias (lvalue `Local`) | disqualifies | the name stands for storage the walk never examined; asked on the lvalue so every present and future assignment spelling is covered |
+| Statement-position `arr = other`, or `arr = c ? other : third`, between candidates | cleared, one group | both buffers are judged by the same rows, and the ledger says which name releases each ([A second name](#a-second-name)) |
+| Any other rebinding of the array or an alias (lvalue `Local`) | disqualifies | the name stands for storage the walk never examined; asked on the lvalue so every present and future assignment spelling is covered |
 | Hand `drop arr` | cleared | it is the teardown itself and withholds the scope-exit release, so the walk it lowers to is the only one that visits the slots |
 | Hand `drop arr[i]` | cleared | it empties its slot, so the array's own walk finds nothing there and still visits the siblings; the reclaim proof clears the same shape, for a field's array as well (`drop self.items[i]`) |
 | Bare candidate handed to an asked `own` parameter, under `OwnArgs::HandOver` | cleared | the call is the end of the caller's story; the question is what the caller gave up |
 | `let k = arr[i]`, under `OwnArgs::HandOver` | disqualifies | the second name outlives the hand-over, and the callee releases the object it names |
 | `return arr[i]` at a stable object slot of an array the body names (`names_a_slot_of_a_binding`) | cleared | the walk takes the object out of its slot before the teardown ([A returned element](#a-returned-element)); any other spelling of the slot is an element read |
-| `let b = arr`, `b` immutable | cleared, `b` a candidate too | a second name of the buffer, which `b` alone reaches once `arr` is re-bound ([A second name](#a-second-name)); the two names are judged as one group, so a refusal of either refuses both |
+| `let b = arr`, or `let b = c ? arr : other`, `b` immutable | cleared, `b` a candidate too | a second name of the buffer, which `b` alone reaches once `arr` is re-bound ([A second name](#a-second-name)); the two names are judged as one group, so a refusal of either refuses both |
 
 ## A part of an element
 
@@ -348,11 +350,29 @@ statement of `arr`'s own block re-binds it to a value that is not a name
 (`arr = mk();`), `b` is the only name of the old buffer, and the store hands it
 the release (`reclaim/alias_handoff.rs`, [`reclaim.md`](reclaim.md#a-second-name-inherits-the-old-value)).
 
-Whichever name releases, its teardown walks the slots only when the proof
-cleared that name. `elements/array_aliases.rs` (`ArrayAliases`) collects every
-immutable `let b = arr` over a candidate and makes `b` a candidate; the
-appearance walk clears the declaration, judges `b`'s own appearances with the
-same rows, and spreads a refusal, and a re-binding, over the whole group. The
+Two questions, two owners:
+
+```
+ which name releases this buffer?       the release ledger        reclaim/, bindings/split_store.rs
+ does that release walk the slots?      the group's one answer    elements/array_aliases.rs
+```
+
+`ArrayAliases` puts in one group every name that may stand for one buffer:
+
+```
+ let b = a;           a ◄──── b                 b is declared from a
+ let b = c ? a : d;   a ◄──── b ────► d         from one of the two
+ a = d;               a ────► d                 a joins d
+```
+
+A name declared from an array is a candidate too, and its appearances go through the
+same rows. A refusal of one name, or a re-binding of one, is spread over the group: any of
+them may be the one whose teardown runs. A choice with a branch that names no array
+(`c ? a : mk()`) makes no group, and every array it names is refused.
+
+The value a store displaces may go to a hidden name
+([`drop-flags.md`](drop-flags.md#drop-flags)), which takes the group's answer with
+the release (`Walker::pass_slots_to`). The
 element-store reclaim judges one name at a time, so it is not seeded with a
 grouped name.
 

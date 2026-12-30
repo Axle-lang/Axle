@@ -1,12 +1,10 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a string or an element shared with a container is not released
 // Reassignment matrix — `a = c` moves ONE name, over an array of arrays.
 //
-// The outer buffer holds pointers to inner buffers. It releases them only when
-// the element proof shows it is the one route to them, and `a = c` re-binds a
-// name to storage that proof never examined, so here neither outer buffer
-// releases its inner ones and the four inner buffers leak. Each outer buffer
-// must still be released once across the store: a reassignment that lost its
+// The outer buffer holds pointers to inner buffers and is the one route to
+// them. The names that exchange outer buffers are judged as one group, so the
+// inner buffers go with the outer one, whichever name releases it. Each outer
+// buffer is released once across the store: a reassignment that lost its
 // releaser would leak it, one that duplicated it would free it twice.
 //
 // A double release aborts the process (a second `free`, a refcount that
