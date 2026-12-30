@@ -10,12 +10,9 @@
 //! no state there to spend. This rule refuses the transfer where it is
 //! written instead.
 //!
-//! Which transfers count is not decided here: the three verdicts are
-//! [`OwnershipFacts`]'s — [`OwnershipFacts::consumes_arg`] for a call,
-//! [`OwnershipFacts::allocation_ctor_args`] for a constructor,
-//! [`OwnershipFacts::store_consumes`] for a store into a place that outlives
-//! the binding — the ones the flow tracker applies, so the two rules agree on
-//! what moved. A `Shared<T>` handed on is co-ownership, never a sole transfer,
+//! Which transfers count is not decided here: [`OwnershipFacts::values_given_by`]
+//! lists them, from the verdicts the flow tracker applies, so the two rules agree
+//! on what moved. A `Shared<T>` handed on is co-ownership, never a sole transfer,
 //! and never reaches here.
 //!
 //! A local bound to such a field (`let s = self.store;`, `s = self.store;`, or
@@ -214,22 +211,8 @@ impl HirVisit for ReceiverMove<'_> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Call(c) = &expr.kind {
-            for (i, arg) in c.args.iter().enumerate() {
-                if self.facts.consumes_arg(&c.target, i) {
-                    self.refuse_if_receiver_field(arg);
-                }
-            }
-        }
-        for arg in self.facts.allocation_ctor_args(expr) {
-            if arg.consumes() {
-                self.refuse_if_receiver_field(arg.value);
-            }
-        }
-        if let HirExprKind::Assign(a) = &expr.kind {
-            if a.target.is_memory_place() && self.facts.store_consumes(&a.value.ty) {
-                self.refuse_if_receiver_field(&a.value);
-            }
+        for given in self.facts.values_given_by(expr) {
+            self.refuse_if_receiver_field(given);
         }
         self.walk_tracked_expr(expr);
         if let HirExprKind::Assign(a) = &expr.kind {

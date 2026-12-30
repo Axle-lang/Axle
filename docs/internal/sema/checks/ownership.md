@@ -17,6 +17,7 @@ hir_checks/ownership/
 ├── launch_borrow.rs   E0509         a borrowed object handed to a task or a thread
 ├── closeable_check/   E0511         a resource that does not reach its release on every path
 ├── borrow_escape.rs   E0513         a borrow leaves the call that lent it
+├── lent_result.rs     E0513         what a call hands back of a borrow, given to a new owner
 ├── receiver_move.rs   E0765, E0788  a field of self handed on, or returned from an own self with a drop()
 ├── place_aliases.rs                 which locals name a place somebody else owns
 ├── projection.rs                    a field projection spelled as the source wrote it
@@ -32,6 +33,7 @@ hir_checks/ownership/
 | `mut_value.rs` | E0793 | A `mut` struct or tuple parameter of a function with no caller storage |
 | `flow/` | E0501-E0506 | Fixpoint walker on the binding lattice |
 | `borrow_escape.rs` | E0513 | A `borrowed`/`mut` reference binding — or an owning field read out of one — escaping its owner |
+| `lent_result.rs` | E0513 | What a function hands back of a borrowed object, given to a new owner |
 | `launch_borrow.rs` | E0509 | A borrowed object (parameter, receiver, a field of either, a local bound to one) handed to `spawn`, `Thread::run` or `Thread::create` |
 | `closeable_check/` | E0511 | A binding of a closeable type that does not reach its release, or hand the duty on, on every path |
 | `place_aliases.rs` | — | The one tracker of which locals name a place somebody else owns, shared by the walkers above |
@@ -320,7 +322,7 @@ Two trackers follow the locals that name something somebody else owns:
 
 | Tracker | Readers | Answers | Order of the code |
 |---|---|---|---|
-| `ownership/place_aliases.rs` (`PlaceAliases::places`) | `receiver_move` (E0765), `launch_borrow` (E0509), `borrow_escape` (E0513) | every place the local may name here | a store on one path only adds |
+| `ownership/place_aliases.rs` (`PlaceAliases::places`) | `receiver_move` (E0765), `launch_borrow` (E0509), `borrow_escape` and `lent_result` (E0513) | every place the local may name here | a store on one path only adds |
 | `flow/dependents/` | the lattice (E0502, E0504, E0506) | what the local denotes here: another name's object, a field, or storage inside one | part of the flow state, joined with it |
 
 A rebinding to anything else clears those places only when it runs on every

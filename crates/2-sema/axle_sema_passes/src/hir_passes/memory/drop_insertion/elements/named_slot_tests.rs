@@ -99,8 +99,8 @@ fn replacing_releases(first: &str, second: &str) -> bool {
         "class Card {{ pub v : i32; Card(v : i32) {{ self.v = v; }} }}
 fn pair(k : i32) : Card[] {{ let p : Card[] = new Card[2]; p[0] = new Card(k); p[1] = new Card(k + 1); return p; }}
 fn made(k : i32) : Card {{ return new Card(k); }}
-class Spare {{ pub card : Card; Spare() {{ self.card = new Card(9); }} }}
-fn held(s : Spare) : Card {{ return s.card; }}
+class Spare {{ pub cards : Card[]; Spare() {{ self.cards = [new Card(9)]; }} }}
+fn held(s : Spare) : Card {{ return s.cards[0]; }}
 fn listed(k : i32) : Card[] {{ return [new Card(k), new Card(k + 1)]; }}
 fn relayed(k : i32) : Card[] {{ return pair(k); }}
 fn grown(old : Card[]) : Card[] {{ let p : Card[] = new Card[4]; for (i of 0..old.length) {{ p[i] = old[i]; }} return p; }}

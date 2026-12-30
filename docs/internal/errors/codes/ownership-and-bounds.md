@@ -289,7 +289,9 @@ unrelated class does not count, and a throw is not a path the check follows.
 it. Storing it anywhere that outlives the call is the escape the check refuses,
 inside a struct, a tuple, an array or an enum literal as much as by itself.
 Only `own` values and `Shared<T>` may outlive the call. The receiver `self` is
-exempt, so returning `self` for chaining is accepted.
+exempt, so returning `self` for chaining is accepted. A function may hand back a
+part of what it borrowed (`return s.card;`): its caller may read the result, not
+store it or give it away.
 
 **E0514.** A borrowed buffer is still owned by the caller, which releases it too.
 The callee's `drop` would not leak it; it would double-free it, and the crash

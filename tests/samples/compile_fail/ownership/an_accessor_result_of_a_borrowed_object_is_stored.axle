@@ -1,0 +1,41 @@
+// EXPECT_ERROR: E0513
+// `held` hands back the card `s` still owns. Stored in `h`, it would have two owners
+// and be released by both.
+class Card {
+    pub v : i32;
+
+    Card(v : i32) {
+        self.v = v;
+    }
+}
+
+class Spare {
+    pub card : Card;
+
+    Spare() {
+        self.card = new Card(1);
+    }
+}
+
+class Holder {
+    pub one : Card;
+
+    Holder() {
+        self.one = new Card(2);
+    }
+}
+
+fn held(s : Spare) : Card {
+    return s.card;
+}
+
+fn fill(mut h : Holder, s : Spare) : void {
+    h.one = held(s); // E0513: the card still belongs to `s`
+}
+
+fn main() : i32 {
+    let s = new Spare();
+    var h = new Holder();
+    fill(mut h, s);
+    return h.one.v + s.card.v;
+}

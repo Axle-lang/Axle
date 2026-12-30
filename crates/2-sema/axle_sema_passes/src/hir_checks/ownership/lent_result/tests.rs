@@ -1,0 +1,196 @@
+//! What a call hands back of a borrowed object, given away and kept as a look.
+
+use crate::tests::{accepts, raised_codes};
+
+/// `s` is borrowed and `h` is the new owner in every fixture.
+const TYPES: &str = "class Card { pub v : i32; pub next : Card | null;
+    Card(v : i32) { self.v = v; self.next = null; }
+    pub fn me(self) : Card { return self; } }
+class Spare {
+    pub card : Card; pub cards : Card[];
+    Spare() { self.card = new Card(1); self.cards = [new Card(2)]; }
+    pub fn get(self) : Card { return self.card; }
+    pub fn again(self) : Card { return self.get(); }
+    pub fn all(self) : Card[] { return self.cards; }
+    pub fn first(self) : Card { return self.cards[0]; }
+    pub fn made(self) : Card { return new Card(self.card.v); } }
+class Holder {
+    pub one : Card; pub cards : Card[];
+    Holder(own c : Card) { self.one = c; self.cards = new Card[1]; }
+    pub fn put(mut self, own c : Card) : void { self.one = c; } }
+struct Pair { pub card : Card; pub n : i32; }
+class Boxed { pub pair : Pair; Boxed() { self.pair = Pair { card: new Card(1), n: 1 }; } }
+fn held(s : Spare) : Card { return s.card; }
+fn pick(s : Spare, c : bool) : Card { return c ? s.card : new Card(5); }
+fn eat(own c : Card) : i32 { return c.v; }
+fn copied(c : Card) : Card { return new Card(c.v); }
+";
+
+const E0513: &str = "E0513";
+
+/// A function that runs `body` with a borrowed `s` and a `mut` holder `h`.
+fn job(body: &str) -> String {
+    format!("{TYPES}fn job(mut h : Holder, s : Spare, c : bool) : void {{ {body} }}")
+}
+
+/// A method of a class that owns two cards, running `body`.
+fn method(body: &str) -> String {
+    format!(
+        "{TYPES}class Both {{ pub a : Card; pub b : Card;
+    Both() {{ self.a = new Card(1); self.b = new Card(2); }}
+    pub fn second(self) : Card {{ return self.b; }}
+    pub fn run(mut self, mut h : Holder) : void {{ {body} }} }}"
+    )
+}
+
+#[test]
+fn test_lent_result_stored_in_a_longer_lived_place_is_refused() {
+    let refused = [
+        "h.one = held(s);",
+        "h.one = s.get();",
+        "h.one = s.again();",
+        "h.one = s.card.me();",
+        "h.one = s.get().me();",
+        "h.one = pick(s, c);",
+        "h.cards = s.all();",
+        "h.cards = [held(s)];",
+        "h.cards[0] = held(s);",
+        "h.one = c ? held(s) : new Card(3);",
+        "h.one = c ? new Card(3) : held(s);",
+        "for (i of 0..2) { h.one = s.get(); }",
+        "h.one.next = held(s).next;",
+    ];
+    for body in refused {
+        assert_eq!(raised_codes(&job(body)), [E0513], "{body}");
+    }
+}
+
+#[test]
+fn test_lent_result_given_to_a_callee_or_a_constructor_is_refused() {
+    let refused = [
+        "h.one.v = eat(held(s));",
+        "h.put(held(s));",
+        "let k = new Holder(held(s)); h.one.v = k.one.v;",
+        "h.put(c ? s.get() : new Card(1));",
+    ];
+    for body in refused {
+        assert_eq!(raised_codes(&job(body)), [E0513], "{body}");
+    }
+}
+
+#[test]
+fn test_lent_result_given_through_a_name_is_refused() {
+    let refused = [
+        "let k = held(s); h.one = k;",
+        "let k = held(s); let l = k; h.one = l;",
+        "let t = s; h.one = held(t);",
+        "var k = new Card(1); if (c) { k = held(s); } h.one = k;",
+        "var k = new Card(1); for (i of 0..3) { h.one = k; k = held(s); }",
+        "let a = new Card[1]; a[0] = held(s); h.cards = a;",
+        "let a = new Card[2]; a[0] = new Card(1); a[1] = held(s); let b = a; h.cards = b;",
+        "let d = h.cards; d[0] = held(s);",
+    ];
+    for body in refused {
+        assert!(raised_codes(&job(body)).contains(&E0513), "{body}");
+    }
+}
+
+#[test]
+fn test_lent_result_of_the_receiver_is_refused() {
+    let refused = [
+        "self.a = self.second(); h.one.v = 1;",
+        "h.one = self.second();",
+        "h.put(self.second());",
+        "let k = new Holder(self.second()); h.one.v = k.one.v;",
+        "let k = self.second(); h.one = k;",
+    ];
+    for body in refused {
+        assert_eq!(raised_codes(&method(body)), [E0513], "{body}");
+    }
+}
+
+#[test]
+fn test_lent_result_given_to_the_base_constructor_is_refused() {
+    let source =
+        format!("{TYPES}class Kept extends Holder {{ Kept(s : Spare) {{ super(held(s)); }} }}");
+    assert_eq!(raised_codes(&source), [E0513]);
+}
+
+/// What a store replaces keeps one owner when the new value comes out of it. The first
+/// element of a list is taken off that way.
+#[test]
+fn test_lent_result_put_back_where_it_was_read_is_accepted() {
+    let list = format!(
+        "{TYPES}class List {{ pub head : Card | null; pub spare : Card | null;
+    List() {{ self.head = null; self.spare = null; }}
+    pub fn first(self) : Card | null {{ return self.head; }}
+    pub fn run(mut self) : void {{ BODY }} }}
+fn after(c : Card) : Card | null {{ return c.next; }}"
+    );
+    let accepted = [
+        "let l = self.head; if (l != null) { self.head = after(l); }",
+        "let l = self.head; if (l != null) { let n = after(l); self.head = n; }",
+        "let l = self.head; if (l != null) { self.head = l.me(); }",
+    ];
+    for body in accepted {
+        let source = list.replace("BODY", body);
+        assert_eq!(raised_codes(&source), [""; 0], "{body}");
+    }
+    let refused = [
+        "let l = self.head; if (l != null) { self.spare = after(l); }",
+        "let l = self.spare; if (l != null) { self.head = after(l); }",
+        "self.spare = self.first();",
+        // One arm puts the value back, the other gives a second place what `spare` holds.
+        "let l = self.head; let m = self.spare; if (l != null && m != null) { self.head = m.v > 1 ? after(l) : after(m); }",
+    ];
+    for body in refused {
+        let source = list.replace("BODY", body);
+        assert_eq!(raised_codes(&source), [E0513], "{body}");
+    }
+    assert_eq!(raised_codes(&job("h.one = h.one.me();")), [""; 0]);
+    let walked_down = "var n = self.head; while (n != null) { self.spare = after(n); n = n.next; }";
+    assert!(raised_codes(&list.replace("BODY", walked_down)).contains(&E0513));
+}
+
+/// The caller owns what a function made, and a look gives nothing away.
+#[test]
+fn test_lent_result_accepts_a_new_object_and_a_look() {
+    let accepted = [
+        "h.one = s.made();",
+        "h.one = copied(held(s));",
+        "h.one = new Card(held(s).v);",
+        "h.one.v = held(s).v;",
+        "let k = held(s); h.one.v = k.v;",
+        "h.one = s.first();",
+        "var k = held(s); k = new Card(3); h.one = k;",
+        "h.one.v = held(s).v + s.get().v;",
+        "var g = [[new Card(1)], [new Card(2)]]; g[1][0] = held(s); h.one.v = g[1][0].v;",
+    ];
+    for body in accepted {
+        assert_eq!(raised_codes(&job(body)), [""; 0], "{body}");
+    }
+}
+
+#[test]
+fn test_lent_result_accepts_handing_it_back_to_the_caller() {
+    let accepted = [
+        "fn f(s : Spare) : Card { return held(s); }",
+        "fn f(s : Spare) : Card { let k = s.get(); return k; }",
+        "fn f(own s : Spare) : i32 { let k = held(s); return k.v; }",
+        "fn f(s : Spare) : Card[] { return [held(s), held(s)]; }",
+        "fn f(s : Spare) : Card[] { let a = new Card[1]; a[0] = held(s); return a; }",
+    ];
+    for source in accepted {
+        assert!(accepts(&format!("{TYPES}{source}")), "{source}");
+    }
+}
+
+/// A counted handle is shared by whoever receives it.
+#[test]
+fn test_lent_result_accepts_a_shared_handle() {
+    let source = "class Card { pub v : i32; Card() { self.v = 1; } }
+class Spare { pub card : Shared<Card>; Spare() { self.card = share new Card(); }
+    pub fn get(self) : Shared<Card> { return self.card; } }
+fn job(mut h : Spare, s : Spare) : void { h.card = s.get(); }";
+    assert!(accepts(source));
+}

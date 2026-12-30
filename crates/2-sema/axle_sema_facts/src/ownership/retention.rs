@@ -40,7 +40,9 @@ use crate::ownership::param::keep::Keep;
 use crate::ownership::param::store_away;
 
 mod aliases;
+mod given;
 mod kept;
+pub mod lent_results;
 mod released;
 mod stored_types;
 #[cfg(any(test, feature = "testing"))]

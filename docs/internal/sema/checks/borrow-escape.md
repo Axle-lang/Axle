@@ -39,6 +39,9 @@ here.
 | Piece | Location |
 |---|---|
 | The check | `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/borrow_escape.rs` |
+| The check behind a call | `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/lent_result.rs` |
+| Which results are lent | `crates/2-sema/axle_sema_facts/src/ownership/retention/lent_results.rs` (`LentResults`) |
+| Which operands are given away | `crates/2-sema/axle_sema_facts/src/ownership/retention/given.rs` (`OwnershipFacts::values_given_by`) |
 | Store-target classifier | `crates/2-sema/axle_sema_facts/src/ownership/values/escape.rs` (`EscapeKind::of_store`) |
 | Values a control-flow form yields | `crates/0-base/axle_hir/src/expr/project.rs` (`HirExpr::for_each_value_out`) |
 | Reference-type predicate | `HirType::is_escapable_ref` (`axle_hir_core/src/ty/classify/ownership.rs`) |
@@ -131,6 +134,60 @@ its elements or its payload (`HirExpr::values_put_in_place`). Each is judged on 
 A part of the caller's value put back into it, `p = Pair { a: p.a, b: made() }`, gains no second owner and is
 accepted.
 
+## Behind a call
+
+A function may hand back an object that still belongs to its argument. The caller reads the result as it would
+read the field: it may look at it or return it, and may not give it to a new owner.
+
+```text
+ fn held(s : Spare) : Card { return s.card; }
+
+ h.one = s.card       the field itself                 E0513, borrow_escape
+ h.one = held(s)      the same object, behind a call   E0513, lent_result
+ h.one = made(s)      a new object                     accepted
+```
+
+**Which results are lent.** `LentResults` answers for every function and every input, the receiver being input 0.
+Each `return` is followed back to where its value was read from, and the functions it calls are solved together:
+
+```text
+ return s.card ───────────────────────► input 0
+ return c ? s.card : new Card(1) ─────► input 0, or nothing
+ let c = s.card; return c ────────────► c ──► input 0
+ return held(s) ──────────────────────► held, input 0 ──► s ──► input 0
+ return s.cards[0] ───────────────────► nothing: an element is not followed
+```
+
+| Question | Answer |
+|---|---|
+| Which way does it err? | towards *not lent*: a program is refused only where a `return` was read and leads to the argument |
+| Two functions that only return each other's result? | neither lends: the least fixpoint starts from nothing |
+| A native function? | what the stdlib build declared of its result |
+| A trait call? | lent when one of the bodies it may run lends |
+| An `own` argument? | never lent: the function gives what it owned |
+
+**Which operands are given away.** `values_given_by` lists them once, for this check and for `receiver_move`:
+
+| Site | Given |
+|---|---|
+| `eat(x)`, `h.put(x)` | the arguments the callee takes |
+| `new Box(x)`, `super(x)` | the arguments the constructor takes |
+| `h.one = x`, `a[i] = x` | the value stored |
+
+**Whose object.** The refusal is for an object the *caller* owns: a parameter that is not `own`, or the receiver.
+An object that belongs to a local is left to `drop_insertion`, which withholds the release of the owner.
+
+**An array of the function.** A slot of it may hold a lent object: the array carries what its slots are given, and
+is judged where it goes. `return [held(s)];` leaves each object to its holder, and `h.cards = [held(s)];` is E0513.
+
+**What is put back.** A part of the value a store replaces gains no second owner, and is accepted:
+
+```text
+ let first = self.head;
+ self.head = first.after();      the old head is replaced by what followed it
+ self.spare = first.after();     E0513: the list still holds it
+```
+
 ## Exemptions (keep it non-breaking)
 
 1. **The receiver `self` is never a borrow binding here.** `self` is
@@ -212,6 +269,8 @@ Two further edges are left out on purpose:
 | `compile_fail/ownership/{return_borrow,store_borrow_in_field,let_alias_of_borrow_returned,store_field_of_borrow_in_field}.axle` | E0513 |
 | `compile_fail/ownership/{return_borrow_via_match_block_tail,s08_return_borrow_ternary}.axle` | E0513 through a conditional / block-bodied branch |
 | `compile_fail/ownership/{borrowed_param_stored_inside_a_tuple,borrowed_param_stored_inside_an_enum,borrowed_tuple_stored_over_a_mut_param}.axle` | E0513 for what a literal holds, and for a store over the caller's value |
+| `compile_fail/ownership/{an_accessor_result_of_a_borrowed_object_is_stored,an_accessor_result_of_self_is_given_away}.axle` | E0513 behind a call |
+| `compile_pass/ownership/an_accessor_result_is_read_and_a_new_object_is_stored.axle` | a look at a lent result, and the gift of a new object |
 | `compile_pass/memory/a_value_stored_over_a_mut_parameter_is_the_callers.axle` | a name of the callee stored there is released once, by the caller |
 | `compile_fail/ownership/store_owning_struct_in_field.axle` | the boundary of the value-type exemption (a `struct` carrying a `string` is still gated) |
 | `compile_pass/ownership/{copy_value_field_out_of_a_borrow,nullable_shared_field_of_a_borrow_stored}.axle` | the two edges of the owning-field rule: a scalar field stores freely, a `Shared<T> \| null` field is co-owned rather than refused |

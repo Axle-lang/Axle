@@ -1,0 +1,36 @@
+// EXPECT_ERROR: E0513
+// `second()` hands back a card `self` still owns, and `eat` would release it.
+class Card {
+    pub v : i32;
+
+    Card(v : i32) {
+        self.v = v;
+    }
+}
+
+fn eat(own c : Card) : i32 {
+    return c.v;
+}
+
+class Pair {
+    pub a : Card;
+    pub b : Card;
+
+    Pair() {
+        self.a = new Card(1);
+        self.b = new Card(2);
+    }
+
+    pub fn second(self) : Card {
+        return self.b;
+    }
+
+    pub fn total(self) : i32 {
+        return self.a.v + eat(self.second()); // E0513: the card still belongs to `self`
+    }
+}
+
+fn main() : i32 {
+    let p = new Pair();
+    return p.total();
+}

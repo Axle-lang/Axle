@@ -31,6 +31,16 @@ impl HirExpr {
         }
         enclosing
     }
+
+    /// What a chain of field reads starts from, `self` when it reads no field: `s` for
+    /// `s.head.next`, `f(s)` for `f(s).next`, and `s.kids[0]` for `s.kids[0].next`.
+    pub fn root_of_fields(&self) -> &HirExpr {
+        let mut at = self.peel_object_casts();
+        while let Some(PlaceStep::Field(field) | PlaceStep::SafeField(field)) = at.place_step() {
+            at = field.receiver.peel_object_casts();
+        }
+        at
+    }
 }
 
 #[cfg(test)]
@@ -99,5 +109,17 @@ mod tests {
     #[test]
     fn test_enclosing_values_of_a_name_are_empty() {
         assert!(root().enclosing_values().is_empty());
+    }
+
+    #[test]
+    fn test_root_of_fields_stops_at_the_first_value_that_is_no_field() {
+        let starts_at_the_name = [root(), field(field(root(), HEAD), NEXT)];
+        for value in starts_at_the_name {
+            assert!(value.root_of_fields().peel_to_local().is_some());
+        }
+        let slot = first_slot_of(field(root(), KIDS));
+        for value in [slot.clone(), field(slot, NEXT)] {
+            assert!(matches!(value.root_of_fields().kind, HirExprKind::Index(_)));
+        }
     }
 }

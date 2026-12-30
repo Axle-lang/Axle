@@ -1,0 +1,64 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 27
+// ALLOC_BALANCED
+// What an accessor hands back may be read, passed on as a loan and returned. A function
+// that makes its object gives it, whatever it read to make it.
+class Card {
+    pub v : i32;
+
+    Card(v : i32) {
+        self.v = v;
+    }
+}
+
+class Spare {
+    pub card : Card;
+
+    Spare(v : i32) {
+        self.card = new Card(v);
+    }
+
+    pub fn get(self) : Card {
+        return self.card;
+    }
+
+    pub fn made(self) : Card {
+        return new Card(self.card.v + 1);
+    }
+}
+
+class Holder {
+    pub one : Card;
+
+    Holder(own c : Card) {
+        self.one = c;
+    }
+}
+
+fn copied(c : Card) : Card {
+    return new Card(c.v);
+}
+
+fn again(s : Spare) : Card {
+    return s.get();
+}
+
+@inline(never)
+fn fill(mut h : Holder, s : Spare) : i32 {
+    h.one = s.made();
+    let first = h.one.v;
+    h.one = copied(again(s));
+    h.one.v += again(s).v;
+    return first + h.one.v;
+}
+
+fn main() : i32 {
+    var h = new Holder(new Card(0));
+    var sum = 0;
+    for (i of 1..4) {
+        let s = new Spare(i);
+        sum += fill(mut h, s);
+    }
+    println(sum + h.one.v);
+    return 0;
+}

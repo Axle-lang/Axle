@@ -367,7 +367,9 @@ contract is what lets escape analysis work:
   (`let b = a; eat(own a); b.v`) when the call releases it. Moving a
   value *into a field* also requires `own` — storing a user object or
   enum value into a field needs ownership, so a borrowed parameter
-  cannot be stored (**E0513**). A
+  cannot be stored (**E0513**). Neither can a part of it that a function
+  hands back: after `fn held(s : Spare) : Card { return s.card; }`,
+  `h.one = held(s)` is refused as `h.one = s.card` is. A
   `Shared<T>` handle is the exception: storing or returning one takes a
   counted reference of its own, so a borrowed `Shared<T>` parameter may
   be stored into a field or returned.

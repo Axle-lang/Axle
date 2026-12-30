@@ -407,6 +407,14 @@ impl SemanticError {
     );
 
     def_error!(
+        lent_result_given_away(owner: &str) = E0513,
+        "this value still belongs to `{owner}`, and it is given to a new owner here",
+        label = "a part of `{owner}`, handed back by a function",
+        hint = "`{owner}` still releases it, and its new owner would too. Give a new object \
+                made from it, or declare the field that holds it `Shared<T>`."
+    );
+
+    def_error!(
         borrow_escapes_owner(name: &str, via: &str) = E0513,
         "`{name}` is only borrowed for this call, and it is {via} here",
         label = "borrowed value leaves the call here",
