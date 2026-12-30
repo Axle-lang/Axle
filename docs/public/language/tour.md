@@ -985,14 +985,16 @@ fn main() : i32 {
 }
 ```
 
-The argument names a place — a local, a field (`bump(h.pos)`), an array element
-(`bump(xs[i])`). A temporary (`bump(make())`) has no place to write to and is
-handed a copy. A function with a `mut` struct parameter cannot be used as a
+A tuple and a fixed array `T[N]` work the same way. The argument names a place — a
+local, a field (`bump(mut h.pos)`), an array element (`bump(mut xs[i])`), a tuple
+element (`bump(mut t.0)`). A temporary (`bump(make())`) has no place to write to and is
+handed a copy. A function with such a parameter cannot be used as a
 function value (**E0792**): a call through a value passes every argument by
 value. For the same reason a constructor, an `extern "C"`
 function, a lambda and the target of a `spawn` cannot declare one (**E0793**):
-each works on a copy of its arguments. Take the struct by value there and
-return the new one.
+each works on a copy of its arguments. Take the value without `mut` there and
+return the new one. A constructor and an `extern "C"` function may take a
+`mut T[N]`, which reaches them as the caller's own array.
 
 A literal supplies **every** field — omitting one is **E0743**, because the slot
 would keep its zero bytes rather than a value you chose. A field whose value

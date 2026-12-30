@@ -11,7 +11,7 @@ at sema and never reaches LLVM.
 
 | Code | Trigger |
 |---|---|
-| E0792 | A function with a `mut` struct parameter named as a function value (`apply(bump, a)`): the parameter takes the caller's struct by address and a call through a value passes every argument by value (`check_function_value`) |
+| E0792 | A function with a `mut` parameter held by value (struct, tuple, `T[N]`) named as a function value (`apply(bump, a)`): the parameter takes the caller's value by address and a call through a value passes every argument by value (`check_function_value`) |
 | E0705 | Nested type declaration (`class` / `struct` / `trait` / `enum` / type alias in a fn body). Raised by the lowering (`hir_builder/stmt/nested.rs`) with the statement's span; this walk is the backstop for a `NestedItemRef::Type` marker, which no lowering builds |
 
 ### `spawn` target classification (E0710–E0713)

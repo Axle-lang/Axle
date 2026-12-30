@@ -12,7 +12,7 @@ escape its call.
 hir_checks/ownership/
 ├── mutate.rs          E0281         a mut parameter never written
 ├── receiver_mut.rs    E0283         a read-only self written or mutated
-├── mut_struct.rs      E0793         a mut struct parameter with no caller storage
+├── mut_value.rs       E0793         a mut value with no caller storage
 ├── flow/              E0501-E0506   move/use lattice over the control flow
 ├── launch_borrow.rs   E0509         a borrowed object handed to a task or a thread
 ├── closeable_check/   E0511         a resource that does not reach its release on every path
@@ -29,7 +29,7 @@ hir_checks/ownership/
 |---|---|---|
 | `mutate.rs` | E0281 | Counter: `mut` parameter never mutated or lent on |
 | `receiver_mut.rs` | E0283 | A read-only `self` receiver is mutated |
-| `mut_struct.rs` | E0793 | A `mut` struct parameter of a function with no caller storage |
+| `mut_value.rs` | E0793 | A `mut` struct or tuple parameter of a function with no caller storage |
 | `flow/` | E0501-E0506 | Fixpoint walker on the binding lattice |
 | `borrow_escape.rs` | E0513 | A `borrowed`/`mut` reference binding — or an owning field read out of one — escaping its owner |
 | `launch_borrow.rs` | E0509 | A borrowed object (parameter, receiver, a field of either, a local bound to one) handed to `spawn`, `Thread::run` or `Thread::create` |
@@ -153,9 +153,9 @@ where the contract does, whether or not its own body writes
 (`HirProgram::contracts_honoured_by`); such a parameter is not reported as
 never mutated.
 
-## E0793 — a `mut` struct parameter with no caller storage
+## E0793 — a `mut` value with no caller storage
 
-`mut_struct.rs` refuses a `mut` struct parameter where `param_passing` keeps the
+`mut_value.rs` refuses a `mut` parameter held by value where `param_passing` keeps the
 by-value convention: a constructor or destructor, a machine, an `extern "C"`
 function or export, a lambda, and at the launch site a `spawn` whose target
 declares one. The body would write a copy and the caller's value would stay as

@@ -118,6 +118,7 @@ fn has_an_owner(e: &HirExpr) -> bool {
                 | HirExprKind::SelfExpr
                 | HirExprKind::Field(_)
                 | HirExprKind::SafeField(_)
+                | HirExprKind::TupleAccess { .. }
                 | HirExprKind::Index(_)
                 | HirExprKind::Global(_)
                 | HirExprKind::EnvCapture(_)

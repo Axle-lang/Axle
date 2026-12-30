@@ -24,4 +24,4 @@ pub(crate) use gep::{compute_index_gep, IndexAccess};
 pub(crate) use length::{array_len, stamped_array_len};
 pub(crate) use plan::{GepLabels, GepPlan};
 pub(crate) use read::index;
-pub(crate) use receiver::{place_base_ptr, receiver_base_ptr};
+pub(crate) use receiver::{place_base_ptr, receiver_base_ptr, tuple_element_place};

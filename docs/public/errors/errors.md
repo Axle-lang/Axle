@@ -173,8 +173,8 @@ The catalogue is organised by concern, not by phase:
 | `E0789`         | `share` of a `struct` or an `enum` value — a value has a single owner and cannot be shared |
 | `E0790`         | A float as the key of a `HashMap` / `HashSet` — `NaN != NaN`, so a stored key could never be found again. Key by an integer or a `string` |
 | `E0791`         | A `HashMap` / `ArrayList` / `HashSet` holding a `T \| null` over a `struct` or `enum` — a stored null and an absent entry would be one answer |
-| `E0792`         | A function with a `mut` struct parameter used as a function value — the parameter is the caller's own struct, and a call through a value passes every argument by value |
-| `E0793`         | A `mut` struct parameter of a constructor, an `extern "C"` function or a lambda, or a `spawn` of a function that declares one — such a function works on a copy of its arguments, so the write would never reach the caller |
+| `E0792`         | A function with a `mut` parameter held by value (struct, tuple, `T[N]`) used as a function value — the parameter is the caller's own value, and a call through a value passes every argument by value |
+| `E0793`         | A `mut` struct or tuple parameter of a constructor, an `extern "C"` function or a lambda, or a `spawn` of a function that declares one — such a function works on a copy of its arguments, so the write would never reach the caller |
 | `E0794`         | A struct that holds an array, an object or a `Shared<T>` assigned, stored, returned out of a field or passed to an `own` parameter without `copy` or `own` — the line must say whether the value is duplicated or handed over |
 | `E0795`         | `copy`, `own` or `mut` where it means nothing: on a value with nothing to copy, hand over or write, `own` on a struct's field or an element, in front of a temporary or outside a call, or written for a parameter that does not claim it |
 | `E0796`         | `copy` of a struct holding a field that has no duplicate (an object whose class declares no `clone()`, a function value, a `Weak<T>`). Declare `clone()` on the class, hand the value over with `own`, or hold the field as a `Shared<T>` |

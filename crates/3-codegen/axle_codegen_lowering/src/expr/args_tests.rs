@@ -235,24 +235,24 @@ fn test_array_arg_pointer_local_slot_passes_alloca_address_directly() {
     );
 }
 
-/// A spilled array `Param` (`ParamSlot::Alloca`) holds a POINTER at
-/// its alloca, not the array itself — `array_arg_pointer` must load
-/// through it once rather than handing the callee a
-/// pointer-to-pointer.
+/// The slot of an array `Param` is the storage its caller named, so handing the
+/// array on gives the next callee that very address, with nothing loaded.
 #[test]
-fn test_array_arg_pointer_param_slot_loads_indirect_pointer() {
+fn test_array_arg_pointer_param_slot_is_handed_on_as_it_is() {
     let context = Context::new();
     let hir = HirProgram::default();
     let mut cg = cg_with_entry(&context, &hir);
-    let ptr_ty = cg.pointer_type();
-    let slot_alloca = cg
+    let repr = cg
+        .mcg
+        .type_mapper
+        .map(&array_ty())
+        .expect("array type maps");
+    let storage = cg
         .ir()
-        .alloca_in_entry(ptr_ty, "arr_param_slot")
+        .alloca_in_entry(repr, "arr_param_storage")
         .expect("alloca");
-    cg.state.bindings.params.insert(
-        ParamId::new(0),
-        slot::ParamSlot::Alloca(Addr::assume(slot_alloca, ptr_ty)),
-    );
+    let slot = slot::ParamSlot::Alloca(Addr::assume(storage, repr));
+    cg.state.bindings.params.insert(ParamId::new(0), slot);
 
     let arg = HirExpr::new(
         HirNodeId::new(0),
@@ -261,15 +261,12 @@ fn test_array_arg_pointer_param_slot_loads_indirect_pointer() {
         HirExprKind::Param(ParamId::new(0)),
     );
     let result = array_arg_pointer(&mut cg, &arg).expect("array_arg_pointer must succeed");
-    assert!(result.as_pointer().is_some());
+    let handed = result
+        .as_pointer()
+        .expect("an array argument is an address");
+    assert_eq!(handed, storage);
     let ir = cg.mcg.module.ir_text();
-    assert!(
-        ir.contains(&format!(
-            "{} = load ptr, ptr",
-            labels::LL_ARRAY_ARG_PTR_LOAD
-        )),
-        "a spilled array PARAM must be indirected through one load:\n{ir}"
-    );
+    assert!(!ir.contains(" = load "), "nothing is read:\n{ir}");
 }
 
 /// Two different computed arguments that carry one node id — the id every

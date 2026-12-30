@@ -8,7 +8,7 @@ pub mod closeable_check;
 pub mod flow;
 pub mod launch_borrow;
 mod loop_size;
-pub mod mut_struct;
+pub mod mut_value;
 pub mod mutate;
 mod place_aliases;
 mod projection;
@@ -44,7 +44,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         launch_borrow::check_function(program, f, errors);
         receiver_move::check_function(program, &facts, f, errors);
         receiver_mut::check_function(program, &sources, f, errors);
-        mut_struct::check_function(program, f, errors);
+        mut_value::check_function(program, f, errors);
     });
 }
 

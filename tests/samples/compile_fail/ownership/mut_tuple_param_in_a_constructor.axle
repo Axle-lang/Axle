@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0793
+// A constructor receives its tuple as a copy, so writing it would leave the caller's
+// value as it was.
+class Holder {
+    pub n : i32;
+
+    Holder(mut p : (i32, i32)) {
+        p = (9, 9);
+        self.n = p.0;
+    }
+}
+
+fn main() : i32 {
+    var p = (1, 1);
+    let h = new Holder(mut p);
+    return h.n;
+}

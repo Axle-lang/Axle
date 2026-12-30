@@ -107,7 +107,7 @@ pub enum Transform {
     ///
     /// Mandatory: it stamps `HirParameter::passing`, the fact codegen declares
     /// each signature and binds each parameter from, and rewrites every argument
-    /// bound to a by-address parameter into `&place`. Without it a `mut` struct
+    /// bound to a by-address parameter into `&place`. Without it a `mut` value
     /// parameter is read as a value by the body and passed as one by the caller:
     /// the write lands in a copy, and the checks after it (conformance, `E0281`)
     /// read a signature it never stamped. It also sits before every verifier,

@@ -60,8 +60,10 @@ impl HirFunction {
     /// Stricter than [`Self::may_be_copied_into_call_site`]: the body must also
     /// be one a pass may rewrite ([`Self::is_rewritable_body`]). A carried body
     /// already holds the drop, refcount and escape decisions the stdlib build
-    /// made, and splicing the allocation re-decides them at the caller.
+    /// made, and splicing the allocation re-decides them at the caller. Nor does it
+    /// take a parameter by address: the site hands it `&place`, a pointer the body's
+    /// reads of the parameter would become.
     pub fn may_be_spliced_into_call_site(&self) -> bool {
-        self.is_rewritable_body() && !self.is_kept_out_of_line()
+        self.is_rewritable_body() && !self.is_kept_out_of_line() && !self.has_by_address_param()
     }
 }

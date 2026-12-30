@@ -11,11 +11,13 @@
 //! variant unpacker of the reading surface; this file only emits the address
 //! each form calls for.
 
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::HirExpr;
 
-use axle_codegen_llvm_kernel::ir::{Pointer, Value};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Addr, Pointer, Value};
 
 use super::{cached_struct_field_gep, compute_index_gep, GepLabels, GepPlan};
 use crate::ctx::resolve::ctx_hint;
@@ -55,17 +57,11 @@ pub(crate) fn receiver_base_ptr<'ctx, 'hir>(
                 slot::ParamSlot::Alloca(a) => a.ptr(),
             };
             let key = HeapPtrSlot::Param(id);
-            // A static `T[N]` param crosses the ABI as an opaque pointer, so its
-            // alloca holds the caller's buffer, which
-            // `cached_heap_pointer_payload` would not load.
-            if receiver.ty.is_static_array() {
-                load_cached_heap_pointer(cg, alloca, key)
-            } else {
-                cached_heap_pointer_payload(cg, &receiver.ty, alloca, key)
-            }
+            cached_heap_pointer_payload(cg, &receiver.ty, alloca, key)
         }
         ReceiverForm::Field(_)
         | ReceiverForm::Index(_)
+        | ReceiverForm::TupleElement { .. }
         | ReceiverForm::Deref(_)
         | ReceiverForm::Computed => computed_base_ptr(cg, receiver, tmp_label),
     }
@@ -103,7 +99,8 @@ fn computed_base_ptr<'ctx, 'hir>(
 ///    [`receiver_base_ptr`], which caches the load per block.
 /// 2. Otherwise the storage is inline: `Field` recurses to the outer storage
 ///    then GEPs the field, `Index` takes the shared index GEP (honouring the
-///    bounds policy) as a place, `Deref` is the dereferenced pointer itself.
+///    bounds policy) as a place, `TupleElement` GEPs into the tuple's storage,
+///    `Deref` is the dereferenced pointer itself.
 ///
 /// Any other receiver is pointer-or-spilled, correct for the genuine pointer
 /// receivers (`self`, a heap-returning call, a global); sema rejects by-value
@@ -159,12 +156,30 @@ pub(crate) fn place_base_ptr<'ctx, 'hir>(
             let plan = GepPlan::place(labels.spill, labels.index_gep);
             Ok(compute_index_gep(cg, access, plan)?.ptr())
         }
+        ReceiverForm::TupleElement { tuple, index } => {
+            Ok(tuple_element_place(cg, tuple, index, labels)?.ptr())
+        }
         ReceiverForm::Deref(inner) => Ok(cg.lower_ptr(inner)?),
         ReceiverForm::Computed => {
             let recv_val = cg.lower_expr(receiver)?;
             cg.as_ptr_or_spill(recv_val, labels.spill)
         }
     }
+}
+
+/// The address of element `index` inside the storage of `tuple`, so a write through it
+/// reaches the tuple rather than a copy of its element.
+pub(crate) fn tuple_element_place<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    tuple: &HirExpr,
+    index: FieldIndex,
+    labels: GepLabels<'_>,
+) -> Result<Addr<'ctx>, CodegenError> {
+    let repr = cg.mcg.type_mapper.map(&tuple.ty)?;
+    let layout = downcast::expect_struct_type(repr, msg::TUPLE_LOWERS_TO_A_STRUCT)?;
+    let storage = place_base_ptr(cg, tuple, labels)?;
+    let label = labels::ll_tuple_field(index.index());
+    cg.declared_field_addr(layout, storage, index, &label)
 }
 
 /// The heap-buffer pointer the index path GEPs into, cached per block for

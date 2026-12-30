@@ -61,10 +61,10 @@ impl SemanticError {
     def_error!(
         by_address_function_as_value(function: &str, parameter: &str) = E0792,
         "`{function}` cannot be used as a value, because its `mut` parameter \
-         `{parameter}` changes the caller's struct",
+         `{parameter}` changes the caller's value",
         hint = "Called through a value, a function receives copies, so the change would \
                 be lost. Call `{function}` directly, or use a function that takes the \
-                struct and returns the new one."
+                value and returns the new one."
     );
 
     def_error!(

@@ -136,16 +136,6 @@ pub const LL_ARR_HDR_USER_GEP: &str = "arr.hdr.user.gep";
 pub const LL_SHARED_ARRAY_PAYLOAD: &str = "shared.arr.payload";
 pub const LL_ARR_HDR_BASE_GEP: &str = "arr.hdr.base.gep";
 
-// Load of the backing-storage pointer for a static-array argument that
-// arrived by pointer and was spilled to a param alloca. Distinct from
-// `LL_HEAP_PTR_LOAD` (a real heap payload load) so the IR dump names the
-// pointer for what it is — an argument backing store, possibly stack/inline.
-pub const LL_ARRAY_ARG_PTR_LOAD: &str = "array.arg.ptr.load";
-
-/// The aggregate a static-array parameter's pointer is read through when the
-/// array is consumed as a value.
-pub const LL_ARRAY_PARAM_VALUE_LOAD: &str = "array.param.value.load";
-
 // ── Heap-pointer dereference (loaded payload of a `HeapOwned<T>` local) ──────
 pub const LL_HEAP_PTR_LOAD: &str = "heap.ptr.load";
 /// The `ptrtoint` a slot that holds an address as an integer takes.

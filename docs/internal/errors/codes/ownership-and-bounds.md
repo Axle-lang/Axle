@@ -91,13 +91,13 @@ paths). The branch-blind counter gave false positives, and the flow walker
 [E0501](#ownership-flow-lattice-e0501-e0514) replaced it. The slot is not reused.
 
 
-## A `mut` struct parameter with no caller storage (E0793)
+## A `mut` value parameter with no caller storage (E0793)
 
 | Code | Meaning | Emitted by | Held by sample |
 |---|---|---|---|
-| E0793 | A `mut` struct parameter of a constructor, an `extern "C"` function or a lambda, or a `spawn` whose target declares one | `hir_checks/ownership/mut_struct.rs`, `error/msg/ownership.rs` (`mut_struct_param_in_constructor`, `mut_struct_param_in_extern_fn`, `mut_struct_param_in_lambda`, `mut_struct_param_spawned`) | `compile_fail/ownership/mut_struct_param_in_a_constructor.axle`, `mut_struct_param_of_a_spawned_function.axle` |
+| E0793 | A `mut` struct or tuple parameter of a constructor, an `extern "C"` function or a lambda, or a `spawn` whose target declares one | `hir_checks/ownership/mut_value.rs`, `error/msg/ownership.rs` (`mut_value_param_in_constructor`, `mut_value_param_in_extern_fn`, `mut_value_param_in_lambda`, `mut_value_param_spawned`) | `compile_fail/ownership/mut_struct_param_in_a_constructor.axle`, `mut_struct_param_of_a_spawned_function.axle` |
 
-`mut p : S` on a struct is the caller's own storage. These functions are handed
+`mut p : S` on a struct, a tuple or a `T[N]` is the caller's own storage. These functions are handed
 a copy of every argument (the allocation site, the coroutine frame, the C
 convention, a function value's signature, the task), so the body would write a
 copy and the caller's value would stay as it was, with nothing said.

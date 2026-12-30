@@ -244,7 +244,7 @@ for a function every caller reaches directly (*A struct only read: the read-only
 | Declaration | Meaning | Passage | State |
 |---|---|---|---|
 | `p : S` | read only by contract, does not outlive the call | by value, as an aggregate; a wide struct its body only reads, behind a read-only address | a write, a `mut self` call or a lend to a `mut` parameter is refused (E0283) |
-| `mut p : S` (struct) | writes through to the caller, `p = S { … }` included | a pointer to the caller's storage | implemented |
+| `mut p : S` (struct, tuple, `T[N]`) | writes through to the caller, `p = S { … }` included | a pointer to the caller's storage | implemented |
 | `mut p : S` (enum, scalar) | nothing: the value is a word, copied | by value | `mut` is accepted and changes nothing |
 | `own p : S` | the caller loses it, and writes `copy` or `own` when the struct holds a resource | by value | implemented; the function releases the struct unless it hands it on |
 
@@ -350,6 +350,7 @@ argument passed to a `ByAddress` parameter is an address taken and a write:
 | tail-call and caller-local caches | the pointer-typed argument is not a by-value scalar, so the call is neither `tail` nor assumed to preserve caller locals |
 | self-recursive tail rewrite | a by-address parameter is not shadowable: the shadow would hold a copy |
 | a call a pass writes after `param_passing` | nothing lends it, so the pass refuses a function with a by-address parameter |
+| a body spliced into its call site | refused at the one door the inliners ask (`may_be_spliced_into_call_site`): the body's reads would become the pointer |
 | `E0281` | a `mut` parameter lent on to another by-address parameter counts as mutated |
 
 ## Decided, not built
@@ -423,7 +424,7 @@ The sharing the compiler builds is the class case, described in [`transitions.md
 | A nullable struct slot (`Buf?[]`) | Never torn down: the walk does not read the presence tag | a tagged slot shape in `ArrayElementCleanup` |
 | `mut` on an enum or a scalar parameter | By design a copy: the value crosses in a register. `mut` is accepted and changes nothing, which the signature does not say | a refusal of the prefix on such a parameter |
 | Lent argument with no place | A hidden copy: `shift(make())` writes a temporary and no error says so | the argument classification of the lending |
-| Struct `mut` parameter of a constructor, a spawn target, a machine, an `extern "C"` function | Refused where it is declared (E0793), so no write to a copy compiles | their callers, which would have to lend an address |
+| Struct or tuple `mut` parameter of a constructor, a spawn target, a machine, an `extern "C"` function | Refused where it is declared (E0793), so no write to a copy compiles | their callers, which would have to lend an address |
 | `share` of a value type | Refused until the shared block holds the bytes inline | the shared allocation and the field access through a handle |
 | `unshare` of a struct that owns a resource | Return shape undecided | the transition lowering |
 

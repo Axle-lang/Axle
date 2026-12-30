@@ -2,30 +2,43 @@
 //!
 //! Only the by-address convention is decided here. Every other parameter is left
 //! by value, and [`super::read_only`] refines the struct ones its bodies allow.
+//!
+//! ```text
+//!  mut p : …        ordinary function     constructor, extern "C"     launched, machine, lambda
+//!  struct, tuple    &caller's value       a copy (E0793)              a copy (E0793)
+//!  T[N]             &caller's value       &caller's value             a copy (E0793)
+//! ```
 
 use std::collections::HashSet;
 
-use axle_common::OwnershipKind;
-use axle_hir_core::ids::{FunctionId, TypeId};
-use axle_hir_core::ty::HirType;
+use axle_hir_core::ids::FunctionId;
 use axle_hir_core::verdict::ParamPassing;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTypeDef};
+use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTraitMethod};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
-/// Whether the declaration a parameter belongs to may take it by address.
+/// Which `mut` values the declaration a parameter belongs to may take by address.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Admission {
-    Admitted,
-    Refused,
+    EveryValue,
+    /// The convention spreads a struct or a tuple, and an array crosses as a pointer
+    /// whatever it is.
+    Arrays,
+    Nothing,
 }
 
-/// What the stamp reads off the program: which types are structs, and which
-/// functions a `spawn` launches.
-struct Stamper {
-    structs: HashSet<TypeId>,
-    spawned: HashSet<FunctionId>,
+/// Reads a passing off a signature.
+struct Stamper<'a> {
+    program: &'a HirProgram,
+    launched: &'a HashSet<FunctionId>,
+}
+
+/// The passing of every parameter of the program, in declaration order.
+struct Passings {
+    functions: Vec<Vec<ParamPassing>>,
+    /// One list per method of every trait contract.
+    contracts: Vec<Vec<ParamPassing>>,
 }
 
 /// Stamp every function's parameters and every trait contract's parameters,
@@ -36,91 +49,122 @@ struct Stamper {
 /// emitted from the contract and the body it reaches is bound from its own
 /// signature, so the two agree only because they ask one question.
 pub(super) fn run(program: &mut HirProgram) -> HashSet<FunctionId> {
-    let stamper = Stamper::of(program);
+    let launched = spawn_targets(program);
+    let stamper = Stamper {
+        program,
+        launched: &launched,
+    };
+    let passings = stamper.passings();
 
-    for f in &mut program.functions {
-        stamper.stamp_function(f);
+    for (f, passing) in program.functions.iter_mut().zip(passings.functions) {
+        stamp(&mut f.params, passing);
     }
-
-    for (_, def) in &mut program.types {
-        if let HirTypeDef::Trait { methods, .. } = def {
-            for p in methods.iter_mut().flat_map(|m| &mut m.params) {
-                p.set_passing(stamper.passing_of(p, Admission::Admitted));
-            }
-        }
+    for (method, passing) in contract_methods_mut(program).zip(passings.contracts) {
+        stamp(&mut method.params, passing);
     }
-    stamper.spawned
+    launched
 }
 
-impl Stamper {
-    fn of(program: &HirProgram) -> Self {
-        Self {
-            structs: program.type_ids_where(|def| matches!(def, HirTypeDef::Struct { .. })),
-            spawned: Self::spawn_targets(program),
+fn stamp(params: &mut [HirParameter], passing: Vec<ParamPassing>) {
+    for (param, passing) in params.iter_mut().zip(passing) {
+        param.set_passing(passing);
+    }
+}
+
+fn contract_methods(program: &HirProgram) -> impl Iterator<Item = &HirTraitMethod> {
+    program
+        .types
+        .iter()
+        .flat_map(|(_, def)| def.contract_methods())
+}
+
+fn contract_methods_mut(program: &mut HirProgram) -> impl Iterator<Item = &mut HirTraitMethod> {
+    program
+        .types
+        .iter_mut()
+        .flat_map(|(_, def)| def.contract_methods_mut())
+}
+
+impl Stamper<'_> {
+    fn passings(&self) -> Passings {
+        let functions = self.program.functions.iter();
+        Passings {
+            functions: functions
+                .map(|f| self.passing_of_each(&f.params, self.admission_of(f)))
+                .collect(),
+            contracts: contract_methods(self.program)
+                .map(|m| self.passing_of_each(&m.params, Admission::EveryValue))
+                .collect(),
         }
     }
 
-    fn stamp_function(&self, f: &mut HirFunction) {
-        let admission = if f.admits_by_address_params() && !self.spawned.contains(&f.id) {
-            Admission::Admitted
-        } else {
-            Admission::Refused
-        };
-
-        for p in &mut f.params {
-            p.set_passing(self.passing_of(p, admission));
+    fn admission_of(&self, f: &HirFunction) -> Admission {
+        if self.launched.contains(&f.id) || !f.admits_by_address_arrays() {
+            return Admission::Nothing;
+        }
+        match f.admits_by_address_params() {
+            true => Admission::EveryValue,
+            false => Admission::Arrays,
         }
     }
 
-    /// How `p` crosses the call boundary: by address exactly when its function
-    /// admits it and it is a `mut` struct.
+    fn passing_of_each(&self, params: &[HirParameter], admission: Admission) -> Vec<ParamPassing> {
+        params
+            .iter()
+            .map(|p| self.passing_of(p, admission))
+            .collect()
+    }
+
+    /// How `p` crosses the call boundary: by address exactly when its name is the
+    /// caller's value and its function admits it.
     ///
     /// `mut` is the permission to write, so it is the only prefix that asks for
-    /// the caller's storage; a plain struct parameter keeps its by-value
-    /// convention, and an `own` one hands the value over.
+    /// the caller's storage; a plain parameter keeps its by-value convention, and
+    /// an `own` one hands the value over.
     fn passing_of(&self, p: &HirParameter, admission: Admission) -> ParamPassing {
-        let writes_through = admission == Admission::Admitted
-            && p.ownership == OwnershipKind::Mutable
-            && matches!(&p.ty, HirType::User(id) if self.structs.contains(id));
-        if writes_through {
-            ParamPassing::ByAddress
-        } else {
-            ParamPassing::ByValue
-        }
-    }
-
-    /// The functions a `spawn` runs on a task of its own.
-    ///
-    /// The task owns its arguments, copied into the frame it runs from, and the
-    /// launching frame may be gone before it reads them, so a task has no caller
-    /// storage to write to. The function keeps its by-value convention at every
-    /// call, and a `mut` struct parameter it declares writes to a copy.
-    fn spawn_targets(program: &HirProgram) -> HashSet<FunctionId> {
-        struct Launches<'a> {
-            program: &'a HirProgram,
-            targets: HashSet<FunctionId>,
-        }
-        impl HirVisit for Launches<'_> {
-            fn visit_expr(&mut self, expr: &HirExpr) {
-                if let HirExprKind::Spawn(spawn) = &expr.kind {
-                    if let HirExprKind::Call(call) = &spawn.call.kind {
-                        self.targets
-                            .extend(self.program.resolve_call_fid(&call.target));
-                    }
-                }
-                walk_hir_expr(self, expr);
-            }
-        }
-
-        let mut launches = Launches {
-            program,
-            targets: HashSet::new(),
+        let admitted = match admission {
+            Admission::EveryValue => true,
+            Admission::Arrays => p.ty.is_static_array(),
+            Admission::Nothing => false,
         };
-
-        for f in &program.functions {
-            launches.visit_block(&f.body);
+        match admitted && self.program.writes_callers_value(p.ownership, &p.ty) {
+            true => ParamPassing::ByAddress,
+            false => ParamPassing::ByValue,
         }
-
-        launches.targets
     }
+}
+
+/// The functions a `spawn` runs on a task of its own.
+///
+/// The task owns its arguments, copied into the frame it runs from, and the
+/// launching frame may be gone before it reads them, so a task has no caller
+/// storage to write to. The function keeps its by-value convention at every
+/// call, and a `mut` value it declares would be a copy, which E0793 refuses.
+fn spawn_targets(program: &HirProgram) -> HashSet<FunctionId> {
+    struct Launches<'a> {
+        program: &'a HirProgram,
+        targets: HashSet<FunctionId>,
+    }
+    impl HirVisit for Launches<'_> {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if let HirExprKind::Spawn(spawn) = &expr.kind {
+                if let HirExprKind::Call(call) = &spawn.call.kind {
+                    self.targets
+                        .extend(self.program.resolve_call_fid(&call.target));
+                }
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+
+    let mut launches = Launches {
+        program,
+        targets: HashSet::new(),
+    };
+
+    for f in &program.functions {
+        launches.visit_block(&f.body);
+    }
+
+    launches.targets
 }

@@ -1,25 +1,25 @@
-//! **E0793** — a `mut` struct parameter of a function that has no caller
+//! **E0793** — a `mut` parameter held by value, of a function that has no caller
 //! storage to write.
 //!
-//! `mut p : S` on a struct is the caller's own storage: the callee writes it in
-//! place. A constructor is handed its arguments by the allocation site,
-//! an `extern "C"` function receives a
-//! record by value, a lambda is called through a signature that carries no
-//! passing, and a spawned task runs on a copy the launching frame may not
-//! outlive.
+//! `mut p : S` on a struct, a tuple or a `T[N]` is the caller's own storage: the callee
+//! writes it in place. A constructor is handed its arguments by the allocation site,
+//! an `extern "C"` function receives a record by value, a lambda is called through a
+//! signature that carries no passing, and a spawned task runs on a copy the launching
+//! frame may not outlive.
 //!
-//! `param_passing` keeps the by-value convention for all of them, so
-//! the body would write a copy and the caller's value would stay as it was,
-//! with nothing said.
+//! `param_passing` keeps the by-value convention for all of them, so the body would
+//! write a copy and the caller's value would stay as it was, with nothing said. A
+//! `T[N]` crosses as a pointer to a constructor and to C, so theirs is written in
+//! place and accepted: the stamp is what this check reads.
 //!
 //! An argument that names no storage (`bump(make())`) is not refused: the
 //! value is a temporary nobody else holds, so a write to it is lost by
 //! construction and by intent.
 //!
 //! Entry: `param_passing` has stamped every parameter. Exit: every `mut`
-//! struct parameter left in the program is the storage of a caller.
+//! parameter held by value left in the program is the storage of a caller.
 
-use axle_hir_core::verdict::HirFunctionKind;
+use axle_hir_core::verdict::{HirFunctionKind, ParamPassing};
 
 use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirParameter, HirProgram};
@@ -34,7 +34,7 @@ pub(crate) fn check_function(
     f: &HirFunction,
     errors: &mut Vec<SemanticError>,
 ) {
-    let contract = MutStructContract { program };
+    let contract = MutValueContract { program };
     contract.check_declaration(f, errors);
     let mut sites = CallSites {
         contract: &contract,
@@ -43,7 +43,7 @@ pub(crate) fn check_function(
     sites.visit_block(&f.body);
 }
 
-/// Why a function cannot hand a `mut` struct parameter its caller's storage.
+/// Why a function cannot hand a `mut` value its caller's storage.
 #[derive(Clone, Copy)]
 enum NoCallerStorage {
     Constructor,
@@ -51,41 +51,46 @@ enum NoCallerStorage {
     Lambda,
 }
 
-struct MutStructContract<'a> {
+struct MutValueContract<'a> {
     program: &'a HirProgram,
 }
 
-impl MutStructContract<'_> {
-    /// Whether `param` is declared `mut` over a struct held by value.
-    fn is_mut_struct(&self, param: &HirParameter) -> bool {
+impl MutValueContract<'_> {
+    /// Whether `param` promises to write the caller's value.
+    fn is_mut_value(&self, param: &HirParameter) -> bool {
         self.program
-            .writes_callers_struct(param.ownership, &param.ty)
+            .writes_callers_value(param.ownership, &param.ty)
     }
 
-    /// E0793 for each `mut` struct parameter of a function that keeps the
-    /// by-value convention.
+    /// Whether the body of `param` would write a copy instead.
+    fn writes_a_copy(&self, param: &HirParameter) -> bool {
+        self.is_mut_value(param) && param.passing == ParamPassing::ByValue
+    }
+
+    /// E0793 for each `mut` value of a function that keeps the by-value
+    /// convention.
     fn check_declaration(&self, f: &HirFunction, errors: &mut Vec<SemanticError>) {
         let Some(why) = Self::no_caller_storage(f) else {
             return;
         };
-        for param in f.params.iter().filter(|p| self.is_mut_struct(p)) {
+        for param in f.params.iter().filter(|p| self.writes_a_copy(p)) {
             let error = match why {
                 NoCallerStorage::Constructor => {
-                    SemanticError::mut_struct_param_in_constructor(&param.name, &f.name, f.span)
+                    SemanticError::mut_value_param_in_constructor(&param.name, &f.name, f.span)
                 }
                 NoCallerStorage::ExternC => {
-                    SemanticError::mut_struct_param_in_extern_fn(&param.name, &f.name, f.span)
+                    SemanticError::mut_value_param_in_extern_fn(&param.name, &f.name, f.span)
                 }
                 NoCallerStorage::Lambda => {
-                    SemanticError::mut_struct_param_in_lambda(&param.name, f.span)
+                    SemanticError::mut_value_param_in_lambda(&param.name, f.span)
                 }
             };
             errors.push(error);
         }
     }
 
-    /// The reason `f` takes every struct by value, or `None` when a `mut`
-    /// struct parameter of `f` is its caller's storage.
+    /// The reason `f` takes its aggregates by value, or `None` when a `mut`
+    /// value of `f` is its caller's storage.
     fn no_caller_storage(f: &HirFunction) -> Option<NoCallerStorage> {
         if matches!(
             f.kind,
@@ -102,17 +107,17 @@ impl MutStructContract<'_> {
         None
     }
 
-    /// The `mut` struct parameters of the callee `call` names, each with the
+    /// The `mut` values of the callee `call` names, each with the
     /// argument bound to it. The receiver is left out: a `mut self` method on a
     /// temporary is a value computed and discarded, which is its caller's to
     /// write, and the read-only rule already covers a borrowed receiver.
-    fn mut_struct_arguments<'a>(
+    fn mut_value_arguments<'a>(
         &'a self,
         call: &'a HirCallExpr,
     ) -> impl Iterator<Item = (&'a HirParameter, &'a HirExpr)> {
         self.program
             .bound_value_arguments(call)
-            .filter(|(param, _)| self.is_mut_struct(param))
+            .filter(|(param, _)| self.is_mut_value(param))
     }
 
     /// The name of the function `call` reaches, for a diagnostic.
@@ -124,19 +129,19 @@ impl MutStructContract<'_> {
 }
 
 struct CallSites<'a, 'p> {
-    contract: &'a MutStructContract<'p>,
+    contract: &'a MutValueContract<'p>,
     errors: &'a mut Vec<SemanticError>,
 }
 
 impl CallSites<'_, '_> {
-    /// E0793 for a launch whose target declares a `mut` struct parameter.
+    /// E0793 for a launch whose target declares a `mut` value.
     fn check_launch(&mut self, launched: &HirExpr, at: &HirExpr) {
         let HirExprKind::Call(call) = &launched.kind else {
             return;
         };
         let function = self.contract.callee_name(call);
-        if let Some((param, _)) = self.contract.mut_struct_arguments(call).next() {
-            self.errors.push(SemanticError::mut_struct_param_spawned(
+        if let Some((param, _)) = self.contract.mut_value_arguments(call).next() {
+            self.errors.push(SemanticError::mut_value_param_spawned(
                 function,
                 &param.name,
                 at.span,
@@ -154,7 +159,7 @@ impl HirVisit for CallSites<'_, '_> {
     }
 }
 
-/// Source-level checks of the `mut` struct rule: the refusal first, then the
+/// Source-level checks of the rule: the refusal first, then the
 /// accepted shapes beside it, so the acceptances cannot pass on a program that
 /// never reached this check.
 #[cfg(test)]
@@ -209,7 +214,7 @@ fn main() : i32 {
     /// The constructor writes its copy and the caller's `a` stays as it was, so
     /// every diagnostic the source draws is the no-caller-storage one.
     #[test]
-    fn test_mut_struct_param_of_a_constructor_is_refused_as_e0793() {
+    fn test_mut_value_param_of_a_constructor_is_refused_as_e0793() {
         let codes = refusals(MUT_STRUCT_IN_A_CONSTRUCTOR);
         assert!(!codes.is_empty(), "the constructor must be refused");
         assert!(
@@ -221,7 +226,7 @@ fn main() : i32 {
     /// A free function is handed its caller's storage, so the same `mut` struct
     /// parameter that a constructor refuses is accepted here.
     #[test]
-    fn test_mut_struct_param_of_a_free_function_is_accepted() {
+    fn test_mut_value_param_of_a_free_function_is_accepted() {
         assert!(
             accepts(MUT_STRUCT_IN_A_FREE_FUNCTION),
             "{:?}",

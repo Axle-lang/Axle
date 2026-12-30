@@ -261,16 +261,16 @@ fn test_receiver_base_ptr_direct_param_that_is_not_a_pointer_is_refused() {
     );
 }
 
-/// A static `T[N]` parameter crosses the ABI as a pointer: its slot holds the
-/// caller's buffer address, which is loaded even though the type is inline.
+/// A static `T[N]` parameter crosses the ABI as a pointer to its storage, and that
+/// storage is its slot: an index addresses it with no pointer to load first.
 #[test]
-fn test_receiver_base_ptr_static_array_param_loads_the_callers_buffer_pointer() {
+fn test_receiver_base_ptr_static_array_param_indexes_the_callers_storage() {
     let hir = fill_program(
         vec![param(0, "buf", static_i32_array())],
         param_ref(0, static_i32_array()),
     );
     let ir = compile_ir(&hir);
-    assert_eq!(heap_pointer_loads(&ir), 1, "IR was:\n{ir}");
+    assert_eq!(heap_pointer_loads(&ir), 0, "IR was:\n{ir}");
 }
 
 /// Two reads of one parameter in one block share a single pointer load.

@@ -391,13 +391,14 @@ pub enum ErrorCode {
     E0790,
     /// A carried-body collection of a nullable `struct` or `enum`: null and absent coincide.
     E0791,
-    /// A function with a `mut` struct parameter, which takes the caller's value by address, named
-    /// as a function value: a call through a value passes every argument by value.
+    /// A function with a `mut` parameter held by value (struct, tuple, `T[N]`), named as a
+    /// function value: the parameter is the caller's own value, and a call through a value
+    /// passes every argument by value.
     /// Raised by `hir_checks::unsupported_features`.
     E0792,
-    /// A `mut` struct parameter of a function that has no caller storage to write: a
+    /// A `mut` struct or tuple parameter of a function that has no caller storage to write: a
     /// constructor, an `extern "C"` function, a lambda, or the target of a `spawn`.
-    /// The body would write a copy. Raised by `hir_checks::ownership::mut_struct`.
+    /// The body would write a copy. Raised by `hir_checks::ownership::mut_value`.
     E0793,
     /// A struct that holds an array, an object or a `Shared<T>`, read whole into a second
     /// place with neither `copy` nor `own` written: the line would share the resource.

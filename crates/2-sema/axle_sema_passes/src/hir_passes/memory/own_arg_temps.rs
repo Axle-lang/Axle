@@ -391,6 +391,18 @@ mod tests {
             held.is_inert_operand(),
             "the address of a name moves past nothing"
         );
+        let element_of = |base: HirExpr| {
+            let element = HirExprKind::TupleAccess {
+                base: Box::new(base),
+                index: FieldIndex::new(0),
+            };
+            lent(node(element, HirType::I64))
+        };
+        let tuple = node(HirExprKind::Local(LocalId::new(0)), HirType::I64);
+        assert!(
+            !ArgsOwner::Call.owes_release_for(&element_of(tuple)),
+            "an element is owned by whoever owns its tuple"
+        );
         let temporary = lent(a_call(Vec::new(), HirType::I64));
         assert!(ArgsOwner::Call.owes_release_for(&temporary));
         assert!(!temporary.is_inert_operand());

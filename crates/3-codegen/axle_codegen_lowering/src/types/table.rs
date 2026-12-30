@@ -12,7 +12,6 @@ use std::collections::{HashMap, HashSet};
 use axle_common::IntBits;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{nullable, ArraySize, HirType};
-use axle_hir_core::verdict::ParamPassing;
 
 use axle_hir::program::HirTypeDef;
 
@@ -318,25 +317,14 @@ impl<'ctx> HirTypeMapper<'ctx> {
 
     /// The LLVM type of a function parameter at the ABI boundary.
     ///
-    /// A static `T[N]` is passed as an opaque pointer, not an aggregate: by value
-    /// it forces a full `[N x T]` SSA load per call site and a matching store in
-    /// the callee, which instruction selection expands element by element, so a
-    /// large array would never finish compiling. This also matches the `T[]`
-    /// shape.
+    /// A value that crosses as an address ([`AbiParam::crosses_as_address`]) is an
+    /// opaque pointer, whatever its type: the caller's storage when the body writes
+    /// it, a copy made for the call otherwise.
     pub(crate) fn param_abi_type(&self, param: AbiParam<'_>) -> Result<Repr<'ctx>, CodegenError> {
-        let AbiParam { ty, passing } = param;
-        // An address, whatever the type: a struct written through is the caller's
-        // storage, and a struct only read is a copy made for the call — neither is
-        // an aggregate to spread over arguments.
-        match passing {
-            ParamPassing::ByAddress | ParamPassing::ByReadOnlyAddress => {
-                return Ok(self.pointer_type().into());
-            }
-            ParamPassing::ByValue => {}
-        }
-        if ty.is_static_array() {
+        if param.crosses_as_address() {
             return Ok(self.pointer_type().into());
         }
+        let ty = param.ty;
         // A class instance travels by its storage's address, matching the call
         // site and the stdlib's pointer receiver; by value would be invalid IR.
         if self.is_pointer_abi_param(ty) {
@@ -359,6 +347,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ty::TupleShape;
+    use axle_hir_core::verdict::ParamPassing;
 
     use axle_codegen_llvm_kernel::calls::CallShape;
     use axle_codegen_llvm_kernel::ir::Context;

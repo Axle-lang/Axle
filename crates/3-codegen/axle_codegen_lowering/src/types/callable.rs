@@ -48,6 +48,17 @@ impl<'a> AbiParam<'a> {
         }
     }
 
+    /// Whether the slot of the signature holds the address of the value's storage
+    /// rather than the value.
+    ///
+    /// A static `T[N]` does under every convention: by value it forces a full
+    /// `[N x T]` load per call site and a matching store in the callee, which
+    /// instruction selection expands element by element, so a large array would never
+    /// finish compiling.
+    pub(crate) fn crosses_as_address(self) -> bool {
+        self.passing.is_through_pointer() || self.ty.is_static_array()
+    }
+
     /// A parameter of a function value's signature, which carries no passing:
     /// a function with a by-address parameter is not a function value.
     pub(crate) fn of_function_value(ty: &'a HirType) -> Self {

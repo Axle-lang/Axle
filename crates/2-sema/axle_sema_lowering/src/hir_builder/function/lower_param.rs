@@ -63,9 +63,7 @@ pub(in crate::hir_builder) fn bind_param(
         ctx.err(SemanticError::duplicate_parameter(name, span));
         return;
     }
-    let writes_the_caller =
-        ownership == OwnershipKind::Mutable && ctx.program.is_aggregate_value(ty);
-    let mutability = match writes_the_caller {
+    let mutability = match ctx.program.writes_callers_value(ownership, ty) {
         true => Mutability::Mutable,
         false => Mutability::Immutable,
     };

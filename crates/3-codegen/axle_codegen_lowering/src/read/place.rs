@@ -23,6 +23,7 @@
 //! the lowerer that emits it.
 
 use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::ParamRcConvention;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr};
@@ -113,6 +114,11 @@ pub(crate) enum ReceiverForm<'e> {
     Field(&'e HirFieldExpr),
     /// `parent[i]`: addressed through the shared index GEP, as a place.
     Index(&'e HirIndexExpr),
+    /// `tuple.N`: addressed inside the tuple's own storage.
+    TupleElement {
+        tuple: &'e HirExpr,
+        index: FieldIndex,
+    },
     /// `*p`: the pointer itself is the address.
     Deref(&'e HirExpr),
     /// Any other expression: it names no storage of its own, so its value is
@@ -128,6 +134,10 @@ pub(crate) fn receiver_form(receiver: &HirExpr) -> ReceiverForm<'_> {
         HirExprKind::Param(id) => ReceiverForm::Param(*id),
         HirExprKind::Field(field) => ReceiverForm::Field(field),
         HirExprKind::Index(index) => ReceiverForm::Index(index),
+        HirExprKind::TupleAccess { base, index } => ReceiverForm::TupleElement {
+            tuple: base,
+            index: *index,
+        },
         HirExprKind::Deref(inner) => ReceiverForm::Deref(inner),
         HirExprKind::IntLiteral(_)
         | HirExprKind::FloatLiteral(_)
@@ -160,7 +170,6 @@ pub(crate) fn receiver_form(receiver: &HirExpr) -> ReceiverForm<'_> {
         | HirExprKind::ArrayRepeat { .. }
         | HirExprKind::ArrayConcat { .. }
         | HirExprKind::TupleInit(_)
-        | HirExprKind::TupleAccess { .. }
         | HirExprKind::Block(_)
         | HirExprKind::Ternary(_)
         | HirExprKind::Match(_)
