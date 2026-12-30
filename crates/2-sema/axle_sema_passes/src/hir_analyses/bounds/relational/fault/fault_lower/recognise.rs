@@ -214,21 +214,8 @@ pub(super) use crate::hir_analyses::relational::interproc::size_effect::LengthAc
 /// full count would refuse. The consumer's width gate (`index_bits >= len_bits`)
 /// is stated on the accessor's declared return type.
 pub(crate) fn length_return(body: &HirBlock, recv: Option<ParamId>) -> Option<FieldIndex> {
-    let ret = sole_return(body)?;
+    let ret = body.sole_returned_value()?;
     self_field(ret.peel_casts(), recv)
-}
-
-/// The value of a body that consists of that one return and nothing more: either
-/// the block result alone, or a lone `return <e>` statement.
-fn sole_return(body: &HirBlock) -> Option<&HirExpr> {
-    match (body.stmts.as_slice(), body.result.as_deref()) {
-        ([], Some(result)) => Some(result),
-        ([only], None) => match &only.kind {
-            HirStmtKind::Return(Some(e)) => Some(e),
-            _ => None,
-        },
-        _ => None,
-    }
 }
 
 /// The non-fault return value of a bounded read — the single, **unconditional**

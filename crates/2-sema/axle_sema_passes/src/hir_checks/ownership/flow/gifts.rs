@@ -9,8 +9,8 @@
 //! | keeps it (`shelf.put(own a)`, `new Holder(own a)`) | readable, but not to be given again: E0501 |
 //! | is not known | as if it kept it |
 //!
-//! A field read out of the object (`let c = h.n; eat(own h);`) goes with it. An
-//! element, or what a getter handed out, is left readable: the callee may have
+//! A field read out of the object (`let c = h.n; eat(own h);`) goes with it, and so
+//! does a field of that field. An element, or what a getter handed out, is left readable: the callee may have
 //! moved it somewhere before the object died.
 //!
 //! Entry: the binding or field place given, and the relation
@@ -59,7 +59,7 @@ pub(super) struct Gift {
 }
 
 /// When the new owner releases what `given` denoted, end every live name of that
-/// object, and every name of a field read out of it.
+/// object, and every name of what its fields hold.
 ///
 /// A borrowed name is left as it is: giving away what it lends was refused at
 /// the gift.
@@ -130,6 +130,8 @@ mod tests {
     const DECLARATIONS: &str = "
 class Node { pub v : i32[]; Node(n : i32) { self.v = new i32[n]; } }
 class Holder { pub n : Node; Holder(own n : Node) { self.n = n; } }
+class Shelter { pub h : Holder; Shelter(own h : Holder) { self.h = h; } }
+struct Pack { n : Node; k : i32; }
 class Reader { pub k : i32; Reader(own n : Node) { self.k = n.v[1]; } }
 class Shelf {
     pub one : Node | null;
@@ -142,6 +144,8 @@ fn eat(own n : Node) : i32 { return n.v[1]; }
 fn relay(own n : Node) : i32 { return eat(own n); }
 fn eat_array(own n : i32[]) : i32 { return n[1]; }
 fn eat_holder(own h : Holder) : i32 { return h.n.v[1]; }
+fn eat_shelter(own s : Shelter) : i32 { return s.h.n.v[1]; }
+fn eat_pack(own p : Pack) : i32 { return p.n.v[1]; }
 fn eat_two(own a : Node, own b : Node) : i32 { return a.v[1] + b.v[1]; }
 fn back(own n : Node) : Node { return n; }
 fn wrap(own n : Node) : Holder { return new Holder(own n); }
@@ -162,7 +166,7 @@ fn wrap(own n : Node) : Holder { return new Holder(own n); }
 
     #[test]
     fn test_gift_to_a_callee_that_releases_ends_every_name() {
-        for body in [
+        let bodies = [
             "let a = new Node(4); let b = a; eat(own a); return b.v[1];",
             "let a = new Node(4); let b = a; eat(own b); return a.v[1];",
             "let a = new Node(4); let b = a; let c = b; eat(own a); return c.v[1];",
@@ -170,7 +174,8 @@ fn wrap(own n : Node) : Holder { return new Holder(own n); }
             "let a = new i32[4]; let b = a; eat_array(own a); return b[1];",
             "let a = new Node(4); let b = a; let r = new Reader(own a); return b.v[1] + r.k;",
             "let a = new Node(4); let b = a; let s = share a; return b.v[1] + s.v[1];",
-        ] {
+        ];
+        for body in bodies {
             assert_given_already(body);
         }
     }
@@ -182,15 +187,50 @@ fn wrap(own n : Node) : Holder { return new Holder(own n); }
         );
     }
 
+    /// Each name on the way to the field is a step, whatever holds the field.
+    #[test]
+    fn test_gift_ends_a_field_reached_through_a_name_or_a_struct() {
+        let shelter = "let s = new Shelter(new Holder(new Node(4)));";
+        let pack = "let p = Pack { n: new Node(4), k: 2 };";
+        let bodies = [
+            format!("{shelter} let c = s.h.n; eat_shelter(own s); return c.v[1];"),
+            format!("{shelter} let h = s.h; let c = h.n; eat_shelter(own s); return c.v[1];"),
+            format!(
+                "{shelter} let h = s.h; let c = h.n; let d = c; eat_shelter(own s); return d.v[1];"
+            ),
+            format!("{pack} let c = p.n; eat_pack(own p); return c.v[1];"),
+            format!("{pack} let c = p.n; let d = c; eat_pack(own p); return d.v[1];"),
+        ];
+        for body in bodies {
+            assert_given_already(&body);
+        }
+    }
+
+    #[test]
+    fn test_gift_leaves_a_name_its_fields_no_longer_hold() {
+        let shelter = "let s = new Shelter(new Holder(new Node(4)));";
+        let pack = "let p = Pack { n: new Node(4), k: 2 };";
+        let bodies = [
+            format!("{shelter} let h = s.h; let k = h.n.v[1]; eat_shelter(own s); return k;"),
+            format!("{shelter} var c = s.h.n; c = new Node(4); eat_shelter(own s); return c.v[1];"),
+            format!("{pack} let k = p.k; eat_pack(own p); return k;"),
+            format!("{pack} let other = new Node(4); eat_pack(own p); return other.v[1];"),
+        ];
+        for body in bodies {
+            assert_accepted(&body);
+        }
+    }
+
     #[test]
     fn test_gift_to_an_owner_that_keeps_the_object_leaves_its_names_readable() {
-        for body in [
+        let bodies = [
             "let s = new Shelf(); let a = new Node(4); let b = a; s.put(own a); return b.v[1];",
             "let s = new Shelf(); let a = new Node(4); let b = a; s.relay(own a); return b.v[1];",
             "let a = new Node(4); let b = a; let h = new Holder(own a); return b.v[1];",
             "let a = new Node(4); let b = a; let c = back(own a); return b.v[1];",
             "let a = new Node(4); let b = a; let h = wrap(own a); return b.v[1];",
-        ] {
+        ];
+        for body in bodies {
             assert_accepted(body);
         }
     }
@@ -199,29 +239,32 @@ fn wrap(own n : Node) : Holder { return new Holder(own n); }
     /// like any other name, and still shares its object with the names left.
     #[test]
     fn test_gift_that_comes_back_can_be_given_again() {
-        for body in [
+        let bodies = [
             "let a = new Node(4); let b = back(own a); return eat(own b);",
             "let a = new Node(4); let b = back(own a); let c = back(own b); return eat(own c);",
             "var a = new Node(4); a = back(own a); return eat(own a);",
-        ] {
+        ];
+        for body in bodies {
             assert_accepted(body);
         }
-        for body in [
+        let bodies = [
             "let a = new Node(4); let b = a; let c = back(own a); eat(own c); return b.v[1];",
             "let a = new Node(4); let b = a; let c = back(own a); eat(own b); return eat(own c);",
             "let a = new Node(4); let b = a; let h = wrap(own a); return eat(own b);",
-        ] {
+        ];
+        for body in bodies {
             assert_given_already(body);
         }
     }
 
     #[test]
     fn test_gift_leaves_a_name_that_holds_something_else_by_then() {
-        for body in [
+        let bodies = [
             "let a = new Node(3); var b = a; b = new Node(4); eat(own a); return b.v[1];",
             "var a = new Node(4); let b = a; a = new Node(3); eat(own a); return b.v[1];",
             "let a = new Node(4); let b = a; let r = b.v[1]; eat(own a); return r;",
-        ] {
+        ];
+        for body in bodies {
             assert_accepted(body);
         }
     }
@@ -236,14 +279,15 @@ fn wrap(own n : Node) : Holder { return new Holder(own n); }
 
     #[test]
     fn test_second_gift_under_another_name_is_refused_whoever_took_the_first() {
-        for body in [
+        let bodies = [
             "let a = new Node(4); let b = a; return eat_two(own a, own b);",
             "let a = new Node(4); let b = a; eat(own a); return eat(own b);",
             "let s = new Shelf(); let a = new Node(4); let b = a;
              s.put(own a); return eat(own b);",
             "let s = new Shelf(); let a = new Node(4); let b = a;
              s.put(own a); let c = share b; return c.v[1];",
-        ] {
+        ];
+        for body in bodies {
             assert_given_already(body);
         }
     }

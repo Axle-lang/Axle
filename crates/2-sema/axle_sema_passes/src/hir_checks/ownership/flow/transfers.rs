@@ -32,13 +32,19 @@ use super::state::{BindingKey, BindingState, State};
 use super::tracker::Tracker;
 use crate::error::SemanticError;
 
-/// `f(arg)`, whose value is typed `result` — for every argument the callee
-/// takes, transition the matching binding to `Consumed` (or emit a diagnostic if
-/// the argument is currently borrowed). Arguments the callee only reads keep
-/// their state.
+/// One argument of a call, a `new` or a `super(..)`, and what becomes of it there.
+struct HandedArgument<'e> {
+    value: &'e HirExpr,
+    /// The parameter is written `own`.
+    declared_own: bool,
+    /// Who takes the argument, `None` when it is only read.
+    new_owner: Option<NewOwner>,
+}
+
+/// `f(arg)`, whose value is typed `result`.
 ///
-/// The verdict is [`OwnershipFacts::consumes_arg`], which merges what the callee
-/// declares with what its body does; a second reading would drift.
+/// Whether the callee takes an argument is [`OwnershipFacts::consumes_arg`], which merges
+/// what the callee declares with what its body does; a second reading would drift.
 ///
 /// [`OwnershipFacts::consumes_arg`]: axle_sema_facts::ownership::retention::OwnershipFacts::consumes_arg
 pub(super) fn apply_call_consume(
@@ -48,31 +54,18 @@ pub(super) fn apply_call_consume(
     span: Span,
     state: &mut State,
 ) {
-    let mut site = OneSite::at(span);
-    for (i, arg) in c.args.iter().enumerate() {
-        if !t.facts.consumes_arg(&c.target, i) {
-            site.lend(arg);
-        }
-        let Some(source) = transfer_source(arg) else {
-            continue;
-        };
-        if t.facts.declares_own(&c.target, i) {
-            reject_borrow_transfer(t, source.root(), span, state);
-        }
-        if t.facts.consumes_arg(&c.target, i) {
-            site.give(
-                t,
-                source,
-                Gift {
-                    at: span,
-                    value: arg.span,
-                    new_owner: NewOwner::from_release(t.facts.releases_arg(&c.target, i, result)),
-                },
-                state,
-            );
-        }
-    }
-    site.refuse_lending_what_it_gave(t, state);
+    let facts = t.facts;
+    let new_owner_of = |index: usize| {
+        let is_taken = facts.consumes_arg(&c.target, index);
+        is_taken.then(|| NewOwner::from_release(facts.releases_arg(&c.target, index, result)))
+    };
+    let arguments = c.args.iter().enumerate();
+    let handed = arguments.map(|(index, value)| HandedArgument {
+        value,
+        declared_own: facts.declares_own(&c.target, index),
+        new_owner: new_owner_of(index),
+    });
+    hand_over_arguments(t, handed, span, state);
 }
 
 /// `new Class(args)` or `super(args)`: the edge into a constructor, which is not a
@@ -84,31 +77,62 @@ pub(super) fn apply_constructor_consume(
     span: Span,
     state: &mut State,
 ) {
+    let new_owner_of = |arg: ConstructorArgument<'_>| {
+        let released = arg.released_by_constructor();
+        arg.consumes().then(|| NewOwner::from_release(released))
+    };
+    let handed = args.into_iter().map(|arg| HandedArgument {
+        value: arg.value,
+        declared_own: arg.declared_own,
+        new_owner: new_owner_of(arg),
+    });
+    hand_over_arguments(t, handed, span, state);
+}
+
+/// Charge every argument the site at `span` takes to the place it came from, and refuse
+/// the ones it may not take. An argument that is only read keeps its state.
+fn hand_over_arguments<'e>(
+    t: &mut Tracker<'_>,
+    arguments: impl Iterator<Item = HandedArgument<'e>>,
+    span: Span,
+    state: &mut State,
+) {
     let mut site = OneSite::at(span);
-    for arg in args {
-        if !arg.consumes() {
-            site.lend(arg.value);
-        }
-        let Some(source) = transfer_source(arg.value) else {
-            continue;
-        };
-        if arg.declared_own {
+    for argument in arguments {
+        let source = transfer_source(argument.value);
+        if let (true, Some(source)) = (argument.declared_own, &source) {
             reject_borrow_transfer(t, source.root(), span, state);
         }
-        if arg.consumes() {
-            site.give(
-                t,
-                source,
-                Gift {
-                    at: span,
-                    value: arg.value.span,
-                    new_owner: NewOwner::from_release(arg.released_by_constructor()),
-                },
-                state,
-            );
+        let Some(new_owner) = argument.new_owner else {
+            site.lend(argument.value);
+            continue;
+        };
+        let gift = Gift {
+            at: span,
+            value: argument.value.span,
+            new_owner,
+        };
+        match source {
+            Some(source) => site.give(t, source, gift, state),
+            None => end_names_of_what_is_handed_through(t, argument.value, gift, state),
         }
     }
     site.refuse_lending_what_it_gave(t, state);
+}
+
+/// `eat(own p)` over a struct reaches `eat` through a call that took `p` and gives it back,
+/// so `p` is charged by the time `eat` is asked. What `eat` does with the value still ends
+/// the names of what `p` held.
+fn end_names_of_what_is_handed_through(
+    t: &mut Tracker<'_>,
+    argument: &HirExpr,
+    gift: Gift,
+    state: &mut State,
+) {
+    let handed_through = t.program.argument_given_back_by(argument);
+    if let Some(TransferSource::Binding(key)) = handed_through.and_then(transfer_source) {
+        end_other_names(t, key, gift, state);
+    }
 }
 
 /// `place = value` — a store into a location that outlives the binding the

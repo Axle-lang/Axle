@@ -88,6 +88,24 @@ impl HirStmt {
         Some(decl)
     }
 
+    /// The expression this statement evaluates, when it is nothing else.
+    pub fn as_expression(&self) -> Option<&HirExpr> {
+        let HirStmtKind::Expression(value) = &self.kind else {
+            return None;
+        };
+
+        Some(value)
+    }
+
+    /// The value this statement returns, when it is a `return` that has one.
+    pub fn as_returned_value(&self) -> Option<&HirExpr> {
+        let HirStmtKind::Return(value) = &self.kind else {
+            return None;
+        };
+
+        value.as_ref()
+    }
+
     /// This release with a guard against a null operand, whatever the operand's
     /// type says: the scope-exit release of a local may trust a strict owned
     /// type, but a local a `drop` names can hold what a slot read left null.

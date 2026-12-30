@@ -42,6 +42,7 @@ use std::collections::HashSet;
 use axle_hir_core::ids::LocalId;
 
 use axle_sema_facts::place::result_sources::Containment;
+use axle_sema_kernel::dataflow;
 use axle_sema_ownership::reach::Reach;
 
 use super::state::BindingKey;
@@ -116,22 +117,39 @@ impl Dependents {
     }
 
     /// The bindings a release of the object `given` denotes ends for certain: its
-    /// other names, and the names of a field read out of it.
+    /// other names, and the names of what its fields hold, at any depth.
+    ///
+    /// ```text
+    ///  let h = t.hold;  let n = h.node;      given `t`:  t.hold ─► h ─► h.node ─► n
+    /// ```
     ///
     /// Narrower than [`Self::released_with`], which also holds an element and what
     /// a getter handed out: the object's new owner may have moved those
     /// elsewhere first.
     pub(super) fn names_ended_with(&self, given: BindingKey) -> Vec<BindingKey> {
         let same_object = self.names_of(given);
-        let is_a_field_of_it = |name: BindingKey| {
-            self.names_of(name).iter().any(|place| {
-                place.hangs_from(given) || same_object.iter().any(|&o| place.hangs_from(o))
-            })
-        };
-        self.released_with(given)
+        let ended = dataflow::propagate([given], |name| {
+            let mut gone_with_it = self.names_of(name);
+            gone_with_it.extend(self.places_under(name));
+            gone_with_it
+        });
+        // A field place is only the way to the names of what it holds: a read of it is a
+        // read of its object, which the gift reports.
+        let mut names: Vec<BindingKey> = ended
             .into_iter()
-            .filter(|&name| same_object.contains(&name) || is_a_field_of_it(name))
-            .collect()
+            .filter(|name| *name != given)
+            .filter(|name| !name.is_field() || same_object.contains(name))
+            .collect();
+        names.sort_unstable();
+        names
+    }
+
+    /// The field places of `holder` some name was read out of.
+    fn places_under(&self, holder: BindingKey) -> impl Iterator<Item = BindingKey> + '_ {
+        self.edges
+            .iter()
+            .map(|(_, owner)| *owner)
+            .filter(move |place| place.hangs_from(holder))
     }
 
     /// A binding whose storage `binding` lives inside, when there is one: an
