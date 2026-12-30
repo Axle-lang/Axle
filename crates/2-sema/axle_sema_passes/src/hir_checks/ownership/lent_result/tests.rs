@@ -95,6 +95,49 @@ fn test_lent_result_given_through_a_name_is_refused() {
     }
 }
 
+/// A slot of a local array hands on what it was given, read directly or not.
+#[test]
+fn test_lent_result_given_away_from_a_slot_is_refused() {
+    let refused = [
+        "let a = [held(s)]; h.one = a[0];",
+        "let a = [s.card]; h.one = a[0];",
+        "let a = [new Card(1), s.card]; let k = a[1]; h.one = k;",
+        "let a = [held(s)]; h.one.v = eat(own a[0]);",
+        "for (k of [held(s)]) { h.one = k; }",
+        "for (k of [s.card, new Card(2)]) { h.put(own k); }",
+        "let a = new Card[1]; a[0] = held(s); h.one = c ? a[0] : new Card(3);",
+        "let g = [[new Card(1)], [held(s)]]; h.one = g[1][0];",
+        "let g = [[s.card]]; let row = g[0]; h.one = row[0];",
+        "let a = c ? [held(s)] : [new Card(1)]; h.one = a[0];",
+        "let g = new Card[][1]; g[0] = [held(s)]; h.cards = g[0];",
+        "var g = [[new Card(1)], [new Card(2)]]; g[1][0] = held(s); let row = g[1]; h.one = row[0];",
+        "let g = new Card[][1]; g[0] = [held(s)]; h.one = g[0][0];",
+        "let g = new Card[][1]; g[0] = new Card[1]; let row = g[0]; row[0] = held(s); h.cards = g[0];",
+        "var k = new Card(1); let a = [s.card]; k = a[0]; h.put(own k);",
+        "let a = new Card[1]; let b = a; b[0] = held(s); h.cards = a;",
+        "let a = new Card[1]; let b = a; a[0] = held(s); h.cards = b;",
+        "let a = s.all(); a[0] = held(s); h.one.v = 1;",
+    ];
+    let is_missed = |body: &&str| !raised_codes(&job(body)).contains(&E0513);
+    let missed: Vec<_> = refused.into_iter().filter(is_missed).collect();
+    assert_eq!(missed, [""; 0]);
+}
+
+#[test]
+fn test_lent_result_accepts_a_look_into_a_slot() {
+    let accepted = [
+        "let a = [held(s)]; h.one.v = a[0].v;",
+        "let a = [s.card]; h.one = copied(a[0]);",
+        "for (k of [held(s), s.card]) { h.one.v = k.v; }",
+        "let a = [new Card(1)]; h.one.v = a[0].v;",
+        "let g = [[held(s)], [s.card]]; h.one.v = g[0][0].v + g[1][0].v;",
+        "let d = h.cards; d[0] = new Card(4);",
+    ];
+    for body in accepted {
+        assert_eq!(raised_codes(&job(body)), [""; 0], "{body}");
+    }
+}
+
 #[test]
 fn test_lent_result_of_the_receiver_is_refused() {
     let refused = [

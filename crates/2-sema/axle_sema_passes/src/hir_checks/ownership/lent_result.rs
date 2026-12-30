@@ -26,8 +26,9 @@
 //!
 //! Entry: the author's bodies, before any inliner. Exit: every such gift is reported.
 
+use std::collections::HashSet;
+
 use axle_hir_core::ids::{LocalId, ParamId};
-use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::expr::{Binding, FieldWrite, HirCallExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirFunction;
@@ -37,8 +38,11 @@ use axle_hir::visitor::HirVisit;
 use axle_sema_facts::ownership::retention::lent_results::LentResults;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
+use self::borrowed::{Borrowed, Place};
 use super::place_aliases::{AliasWalk, PlaceAliases};
 use crate::error::SemanticError;
+
+mod borrowed;
 
 /// Refuse every gift, in `f`, of an object a call handed back out of a borrowed one.
 pub(crate) fn check_function(
@@ -52,69 +56,10 @@ pub(crate) fn check_function(
         lent_results,
         function: f,
         aliases: PlaceAliases::new(),
+        arrays_named_twice: HashSet::new(),
         errors,
     };
     visitor.visit_block(&f.body);
-}
-
-/// A place inside an object this function borrows: the borrowed name, then the fields
-/// read on the way.
-#[derive(Debug, Clone, PartialEq)]
-struct Place {
-    owner: String,
-    fields: Vec<FieldSlot>,
-}
-
-impl Place {
-    fn field(mut self, field: FieldSlot) -> Self {
-        self.fields.push(field);
-        self
-    }
-
-    fn is_inside(&self, holder: &Place) -> bool {
-        self.owner == holder.owner && self.fields.starts_with(&holder.fields)
-    }
-}
-
-/// What a value names of the objects this function borrows.
-#[derive(Debug, Clone, PartialEq)]
-enum Borrowed {
-    /// The object at this place, read here.
-    InPlace(Place),
-    /// Something inside the object at this place, read here: `n` once a loop has run
-    /// `n = n.next;`.
-    Inside(Place),
-    /// Something inside the object at this place, handed back by a call.
-    ThroughACall(Place),
-}
-
-impl Borrowed {
-    /// The value read one `field` further. A field met twice is not spelled again, so a
-    /// walk down a list names finitely many places.
-    fn field(self, field: FieldSlot) -> Self {
-        match self {
-            Borrowed::InPlace(place) if place.fields.contains(&field) => Borrowed::Inside(place),
-            Borrowed::InPlace(place) => Borrowed::InPlace(place.field(field)),
-            Borrowed::Inside(place) => Borrowed::Inside(place),
-            Borrowed::ThroughACall(place) => Borrowed::ThroughACall(place),
-        }
-    }
-
-    /// The place a call handed this back from.
-    fn lender(self) -> Option<Place> {
-        match self {
-            Borrowed::ThroughACall(place) => Some(place),
-            Borrowed::InPlace(_) | Borrowed::Inside(_) => None,
-        }
-    }
-
-    fn handed_back(self) -> Self {
-        match self {
-            Borrowed::InPlace(place) | Borrowed::Inside(place) | Borrowed::ThroughACall(place) => {
-                Borrowed::ThroughACall(place)
-            }
-        }
-    }
 }
 
 struct LentResult<'a> {
@@ -123,13 +68,32 @@ struct LentResult<'a> {
     function: &'a HirFunction,
     /// What each local is bound to.
     aliases: PlaceAliases<Borrowed>,
+    /// The arrays two locals name: a store through one name fills the other's slots.
+    arrays_named_twice: HashSet<LocalId>,
     errors: &'a mut Vec<SemanticError>,
 }
 
+/// A local array, or one of its rows.
+struct LocalRow {
+    array: LocalId,
+    /// How many slots are read to reach the row: none for the array itself.
+    depth: usize,
+}
+
 impl LentResult<'_> {
-    /// Everything `value` may name of a borrowed object. A literal carries what it is
-    /// made of, and a choice what each of its values names.
+    /// Everything `value` may name of a borrowed object. A choice carries what each of its
+    /// values names, and a literal what it is made of: in its slots when it is an array.
     fn borrowed_by(&self, value: &HirExpr) -> Vec<Borrowed> {
+        let value = value.peel_object_casts();
+        if let Some(elements) = value.as_array_literal() {
+            return self.lent_to_a_literal(elements);
+        }
+        if let Some(choices) = value.value_children() {
+            let choices = choices.into_iter();
+            return choices
+                .flat_map(|choice| self.borrowed_by(choice))
+                .collect();
+        }
         let values = value.values_put_in_place().into_iter();
         values.flat_map(|held| self.named_by(held)).collect()
     }
@@ -142,6 +106,10 @@ impl LentResult<'_> {
         }
         if let HirExprKind::Call(call) = &value.kind {
             return self.lent_by_call(call);
+        }
+        if let HirExprKind::Index(read) = &value.kind {
+            let held = self.borrowed_by(&read.receiver).into_iter();
+            return held.filter_map(Borrowed::read_from_a_slot).collect();
         }
         let binding = match matches!(value.kind, HirExprKind::SelfExpr) {
             true => self.function.receiver_param().map(Binding::Param),
@@ -160,7 +128,7 @@ impl LentResult<'_> {
         let declared = params.find(|declared| declared.id == param)?;
         let is_given = declared.ownership.retains_argument();
         (!is_given).then(|| {
-            Borrowed::InPlace(Place {
+            Borrowed::in_place(Place {
                 owner: declared.name.clone(),
                 fields: Vec::new(),
             })
@@ -175,30 +143,47 @@ impl LentResult<'_> {
             .collect()
     }
 
+    /// What an array literal of `elements` holds in its slots.
+    fn lent_to_a_literal(&self, elements: &[HirExpr]) -> Vec<Borrowed> {
+        let held = elements
+            .iter()
+            .flat_map(|element| self.borrowed_by(element));
+        held.map(|held| held.put_in_slots(1)).collect()
+    }
+
+    /// The local `array` is, or is a row of.
+    fn local_row(mut array: &HirExpr) -> Option<LocalRow> {
+        let mut depth = 0;
+        while let HirExprKind::Index(row) = &array.peel_object_casts().kind {
+            array = &row.receiver;
+            depth += 1;
+        }
+        let array = array.peel_to_local()?;
+        Some(LocalRow { array, depth })
+    }
+
     /// The place whose value `store` replaces, when it is one place of a borrowed object.
     fn place_replaced_by(&self, store: FieldWrite<'_>) -> Option<Place> {
         let holders = self.named_by(store.receiver);
-        let [Borrowed::InPlace(holder)] = holders.as_slice() else {
+        let [holder] = holders.as_slice() else {
             return None;
         };
+        let holder = holder.read_in_place()?;
         Some(holder.clone().field(store.slot()))
     }
 
     /// The local whose slot `target` is, in one of its rows or not, when its array is this
     /// function's: it carries what its slots are given, and is judged where it goes in turn.
     /// An array literal fills its buffer that way.
-    fn array_of_this_frame(&self, target: &HirLValue) -> Option<LocalId> {
+    fn array_of_this_frame(&self, target: &HirLValue) -> Option<LocalRow> {
         let HirLValue::Index { receiver, .. } = target else {
             return None;
         };
-        let mut array = receiver;
-        while let HirExprKind::Index(row) = &array.peel_object_casts().kind {
-            array = &row.receiver;
-        }
-        let array = array.peel_to_local()?;
-        let mut held = self.aliases.places(array).iter();
-        let is_borrowed = held.any(|held| !matches!(held, Borrowed::ThroughACall(_)));
-        (!is_borrowed).then_some(array)
+        let row = Self::local_row(receiver)?;
+        let is_alone = !self.arrays_named_twice.contains(&row.array);
+        let mut held = self.aliases.places(row.array).iter();
+        let is_made_here = held.all(Borrowed::is_held_in_a_slot);
+        (is_alone && is_made_here).then_some(row)
     }
 
     /// One refusal per value given, naming the first object it belongs to. A part of the
@@ -214,7 +199,15 @@ impl LentResult<'_> {
         }
     }
 
+    fn note_second_name(&mut self, local: LocalId, value: Option<&HirExpr>) {
+        let array = value.filter(|value| value.ty.peel_array().is_some());
+        if let Some(first) = array.and_then(Self::local_row) {
+            self.arrays_named_twice.extend([first.array, local]);
+        }
+    }
+
     fn rebind(&mut self, local: LocalId, value: Option<&HirExpr>) {
+        self.note_second_name(local, value);
         let borrowed = value.map(|value| self.borrowed_by(value));
         self.aliases.rebind(local, borrowed.unwrap_or_default());
     }
@@ -253,9 +246,10 @@ impl HirVisit for LentResult<'_> {
                 self.rebind(*local, Some(&store.value));
                 return;
             }
-            if let Some(array) = self.array_of_this_frame(&store.target) {
-                let held = self.borrowed_by(&store.value);
-                self.aliases.also_holds(array, held);
+            if let Some(row) = self.array_of_this_frame(&store.target) {
+                let held = self.borrowed_by(&store.value).into_iter();
+                let held = held.map(|held| held.put_in_slots(row.depth + 1)).collect();
+                self.aliases.also_holds(row.array, held);
                 return;
             }
         }

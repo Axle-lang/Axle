@@ -179,6 +179,14 @@ An object that belongs to a local is left to `drop_insertion`, which withholds t
 
 **An array of the function.** A slot of it may hold a lent object: the array carries what its slots are given, and
 is judged where it goes. `return [held(s)];` leaves each object to its holder, and `h.cards = [held(s)];` is E0513.
+What a slot gives back is judged like a call's result, whoever filled the slot:
+
+```text
+ let a = [s.card];
+ h.one = a[0];                   E0513: `s` still owns the card
+ h.one.v = a[0].v;               a look
+ let b = a;  b[0] = held(s);     E0513: `a` and `b` name one array, so the store is judged at once
+```
 
 **What is put back.** A part of the value a store replaces gains no second owner, and is accepted:
 
