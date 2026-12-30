@@ -117,16 +117,16 @@ fn dynamic_slot_element(ty: &HirType) -> Option<&HirType> {
 }
 
 /// The type a slot's release is chosen by, unless the slots are `Shared<U>` /
-/// `Weak<U>`: those are refcount arithmetic, not releases, and `classify` routes
-/// them before it ever asks about ownership.
+/// `Weak<U>`, `| null` or not: those are refcount arithmetic, not releases, and
+/// `classify` routes them before it ever asks about ownership.
 fn released_slot_class(ty: &HirType) -> Option<TypeId> {
     dynamic_slot_element(ty)
-        .filter(|elem| !matches!(elem, HirType::HeapShared(_) | HirType::HeapWeak(_)))
+        .filter(|elem| !elem.is_counted_handle())
         .and_then(HirType::peel_class_id)
 }
 
 /// Whether a dynamic `T[]` of this declared type holds slots that owe a
-/// refcount release — the `Shared<U>` / `Weak<U>` arrays.
+/// refcount release — the `Shared<U>` / `Weak<U>` arrays, `| null` or not.
 ///
 /// They are not object owners ([`SlotTables::owes_teardown`] excludes them: a
 /// decrement balances a count, it does not free storage), but they are still
@@ -134,8 +134,7 @@ fn released_slot_class(ty: &HirType) -> Option<TypeId> {
 /// proof is asked about them for that reason, and the same store-never-read
 /// walk answers it.
 fn has_refcount_slot(ty: &HirType) -> bool {
-    dynamic_slot_element(ty)
-        .is_some_and(|elem| matches!(elem, HirType::HeapShared(_) | HirType::HeapWeak(_)))
+    dynamic_slot_element(ty).is_some_and(HirType::is_counted_handle)
 }
 
 /// Whether a dynamic `T[]` of this declared type holds buffers of its own — a
@@ -168,6 +167,7 @@ fn shapes(
     plain : Square[],
     behind_trait : Shape[],
     counted : Shared<Square>[],
+    maybe_counted : (Shared<Tracked> | null)[],
     buffers : i32[][],
     scalars : i32[]
 ) : i32 { return 0; }
@@ -201,7 +201,14 @@ fn main() : i32 { return 0; }
     fn test_slot_tables_teardown_arrays_add_the_counted_slots() {
         assert_eq!(
             covered(AskedOf::TeardownArrays),
-            ["tracked", "plain", "behind_trait", "counted", "buffers"]
+            [
+                "tracked",
+                "plain",
+                "behind_trait",
+                "counted",
+                "maybe_counted",
+                "buffers"
+            ]
         );
     }
 }

@@ -21,8 +21,8 @@ behind both read the same tables:
 
 | Element type | Evidence | `ArrayElementCleanup` | Emitted walk |
 |---|---|---|---|
-| `HeapShared<U>` | none needed | `RefcountDec(class)` | Per non-null slot: `axle_refcount_decrement`; on strong == 1: `U::__dtor()` (if registered), then `axle_shared_free` |
-| `HeapWeak<U>` | none needed | `WeakDec` | Per non-null slot: `axle_weak_decrement` — never a strong release |
+| `HeapShared<U>`, `\| null` or not | none needed | `RefcountDec(class)` | Per non-null slot: `axle_refcount_decrement`; on strong == 1: `U::__dtor()` (if registered), then `axle_shared_free` |
+| `HeapWeak<U>`, `\| null` or not | none needed | `WeakDec` | Per non-null slot: `axle_weak_decrement` — never a strong release |
 | User class with `drop()` | `objects: Owned` | `DtorThenFree(class)` | Per non-null slot: `U::__dtor()` (if registered), then `libc::free` |
 | Heap class with no `drop()` | `objects: Owned` | `DtorThenFree(class)` | Per non-null slot: `libc::free` — the slot owns an allocation whether or not the type registered a destructor |
 | `Trait` (`User<trait>`) | `objects: Owned` | `TraitObject(trait)` | Per non-null slot: a `switch` on `__type_id`, the declarer's `__dtor()` (if registered), then `libc::free` |

@@ -1,0 +1,110 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: torn down: 4
+// EXPECTED_STDOUT: emptied: 4
+// EXPECTED_STDOUT: replaced: 5
+// EXPECTED_STDOUT: one object in two slots: 1
+// EXPECTED_STDOUT: array copied: 4
+// EXPECTED_STDOUT: stored by a method: 2
+// A `Shared<T> | null` slot holds a count like a `Shared<T>` slot: emptying it,
+// writing over it or dropping the array gives the count back, and the object is
+// destroyed once, when its last handle goes.
+class Log {
+    pub dropped : i32 = 0;
+}
+
+class Cell {
+    log : Shared<Log>;
+
+    Cell(log : Shared<Log>) {
+        self.log = log;
+    }
+
+    drop() {
+        self.log.dropped = self.log.dropped + 1;
+    }
+}
+
+class Slots {
+    one : Shared<Cell> | null;
+    many : (Shared<Cell> | null)[];
+
+    Slots(first : Shared<Cell> | null) {
+        self.one = first;
+        self.many = new (Shared<Cell> | null)[2];
+    }
+
+    pub fn put(mut self, next : Shared<Cell> | null) : void {
+        self.one = next;
+        self.many[1] = next;
+    }
+}
+
+fn filled(log : Shared<Log>) : (Shared<Cell> | null)[] {
+    var cells : (Shared<Cell> | null)[] = new (Shared<Cell> | null)[4];
+    for (i of 0..4) {
+        cells[i] = share new Cell(log);
+    }
+    return cells;
+}
+
+fn torn_down(log : Shared<Log>) : void {
+    var cells : (Shared<Cell> | null)[] = new (Shared<Cell> | null)[8];
+    for (i of 0..4) {
+        cells[i] = share new Cell(log);
+    }
+}
+
+fn emptied(log : Shared<Log>) : void {
+    var cells : (Shared<Cell> | null)[] = new (Shared<Cell> | null)[4];
+    for (i of 0..4) {
+        cells[i] = share new Cell(log);
+    }
+    for (i of 0..4) {
+        cells[i] = null;
+    }
+}
+
+fn replaced(log : Shared<Log>) : void {
+    var cells : (Shared<Cell> | null)[] = new (Shared<Cell> | null)[4];
+    for (i of 0..4) {
+        cells[i] = share new Cell(log);
+    }
+    cells[1] = share new Cell(log);
+}
+
+fn one_object_in_two_slots(log : Shared<Log>) : void {
+    var cells : (Shared<Cell> | null)[] = new (Shared<Cell> | null)[4];
+    let cell : Shared<Cell> = share new Cell(log);
+    cells[0] = cell;
+    cells[1] = cell;
+}
+
+fn copied(log : Shared<Log>) : void {
+    let cells : (Shared<Cell> | null)[] = filled(log);
+    var bigger : (Shared<Cell> | null)[] = new (Shared<Cell> | null)[8];
+    for (i of 0..4) {
+        bigger[i] = cells[i];
+    }
+}
+
+fn stored_by_a_method(log : Shared<Log>) : void {
+    var slots : Slots = new Slots(share new Cell(log));
+    slots.put(null);
+    slots.put(share new Cell(log));
+}
+
+fn report(name : string, round : (Shared<Log>) => void) : void {
+    let log : Shared<Log> = share new Log();
+    round(log);
+    println("${name}: ${log.dropped}");
+}
+
+fn main() : i32 {
+    report("torn down", torn_down);
+    report("emptied", emptied);
+    report("replaced", replaced);
+    report("one object in two slots", one_object_in_two_slots);
+    report("array copied", copied);
+    report("stored by a method", stored_by_a_method);
+    return 0;
+}

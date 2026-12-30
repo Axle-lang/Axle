@@ -260,6 +260,13 @@ impl HirType {
             || matches!(self, HirType::Nullable(inner) if matches!(inner.as_ref(), HirType::HeapWeak(_)))
     }
 
+    /// Whether a slot of this type holds a count, strong or weak, rather than
+    /// the object itself: releasing it gives the count back and frees nothing
+    /// another handle still names.
+    pub fn is_counted_handle(&self) -> bool {
+        self.is_strong_refcounted() || self.is_weak_handle()
+    }
+
     /// `true` for types a user `drop ...` may release: the owning /
     /// borrowing pointer variants, a **dynamic** `T[]` (lowered as
     /// `new T[n]`), and the raw `ptr` type (libc bindings).
@@ -535,6 +542,20 @@ mod tests {
             HirType::Nullable(boxed(HirType::I32)),
         ] {
             assert!(!ty.is_weak_handle(), "{ty:?} is not a weak handle");
+        }
+    }
+
+    #[test]
+    fn test_is_counted_handle_every_shared_and_weak_spelling() {
+        let object = || boxed(HirType::I32);
+        for handle in [HirType::HeapShared(object()), HirType::HeapWeak(object())] {
+            assert!(handle.is_counted_handle(), "{handle:?}");
+            let maybe = HirType::Nullable(boxed(handle));
+            assert!(maybe.is_counted_handle(), "{maybe:?}");
+        }
+        for owner in [HirType::HeapOwned(object()), HirType::I32] {
+            let maybe = HirType::Nullable(boxed(owner));
+            assert!(!maybe.is_counted_handle(), "{maybe:?}");
         }
     }
 

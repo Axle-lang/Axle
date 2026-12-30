@@ -305,10 +305,10 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
         // is the sibling escape (E0509, upstream).
         if let HirExprKind::Assign(a) = &expr.kind {
             if let Some(via) = EscapeKind::of_store(&a.target).diagnostic_via() {
-                // A `Shared<T>` stored into a field or element is co-owned
-                // (`refcount_balance` increments it); a `Deref` store carries no
+                // A `Shared<T>`, `| null` or not, stored into a field or element is
+                // co-owned (`refcount_balance` increments it); a `Deref` store carries no
                 // increment, so it stays flagged.
-                let co_owned_store = matches!(a.value.ty, HirType::HeapShared(_))
+                let co_owned_store = a.value.ty.is_strong_refcounted()
                     && matches!(a.target, HirLValue::Field { .. } | HirLValue::Index { .. });
                 if !co_owned_store {
                     self.flag_if_borrow(&a.value, via, Position::Store);
@@ -459,6 +459,26 @@ mod tests {
             !has_e0513(&errors),
             "a returned Shared param is co-owned; got {errors:?}"
         );
+    }
+
+    /// A handle that may be null is counted at the store like one that may not.
+    #[test]
+    fn test_store_of_a_borrowed_shared_param_is_clean_with_or_without_null() {
+        for handle in ["Shared<Cell>", "(Shared<Cell> | null)"] {
+            let source = format!(
+                "class Cell {{ pub n : i32; Cell(n : i32) {{ self.n = n; }} }}
+class Slot {{
+    one : {handle};
+    many : {handle}[];
+    Slot(first : {handle}) {{ self.one = first; self.many = new {handle}[2]; }}
+    pub fn put(mut self, next : {handle}) : void {{ self.one = next; self.many[1] = next; }}
+}}
+fn main() : i32 {{ return 0; }}
+"
+            );
+            let (_, errors) = analyze_code_recovering(&source);
+            assert!(!has_e0513(&errors), "{handle}: {errors:?}");
+        }
     }
 
     /// `Shared<Box>` read of the borrow parameter `b` (id 0).

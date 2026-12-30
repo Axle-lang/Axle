@@ -98,7 +98,7 @@ through a field chain (`m.inner.store`) and through a local bound to one. A
 admits, and `drop_insertion` answers it at the caller. A `Shared<T>` / `Weak<T>`
 field, `| null` or not, is refcounted and stays out.
 
-A `Shared<T>` borrow is co-owned rather than refused where the compiler
+A `Shared<T>` borrow, `| null` or not, is co-owned rather than refused where the compiler
 increments it: returned whole (`refcount_balance`), or stored into a field or
 array element. A store through a pointer carries no increment and stays flagged.
 A conditional over `Shared` bindings in a return position
