@@ -213,15 +213,15 @@ fn emit_payload_release<'ctx>(
 /// Strong drop of a co-owned `Shared<T>` payload, pairing with the
 /// `refcount_balance` increment raised at the `EnumCtor`.
 ///
-/// The slot is null-guarded whatever the type says: an enum in a class field
-/// the pre-constructor `memset` zeroed reads back tag 0 with a null payload.
+/// The caller tested `sv` against null, as it does for every payload: an enum in a class
+/// field the pre-constructor `memset` zeroed reads back tag 0 with a null payload.
 fn emit_shared_dec<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     class: Option<TypeId>,
     sv: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
     let atomicity = cg.refcount_atomicity(class);
-    emit_refcount_dec_with_drop(cg, sv, class, atomicity, PointerNullability::MaybeNull)
+    emit_refcount_dec_with_drop(cg, sv, class, atomicity, PointerNullability::NonNull)
 }
 
 /// The variants of `enum_ty` that release something, as sema stamped them.
