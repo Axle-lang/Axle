@@ -102,10 +102,11 @@ pub struct ProgramRun<'a> {
 impl ProgramRun<'_> {
     /// Run the whole sequence.
     ///
-    /// The gates are here: the error list is re-tested after the blocking
-    /// checks and after each later step that can refuse (the coroutine
-    /// rewrite, the reach pruning, the post-check transforms), so a step never
-    /// runs on a program an earlier one has already refused.
+    /// The gates are here. The blocking checks run whatever the pre-check
+    /// refused, so one build reports the faults of both. From there on the error
+    /// list is re-tested before each step that can refuse (the coroutine rewrite,
+    /// the reach pruning, the post-check transforms), and none runs on a program
+    /// already refused.
     pub fn run(mut self) {
         self.program.is_stdlib_build = self.request.is_stdlib_module;
         self.program
