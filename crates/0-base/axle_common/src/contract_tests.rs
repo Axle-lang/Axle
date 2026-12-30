@@ -755,20 +755,7 @@ mod protocol_sentinels {
 
     #[test]
     fn test_frame_drop_kinds_are_a_contiguous_distinct_set() {
-        let kinds = [
-            abi::SLOT_DROP_NONE,
-            abi::SLOT_DROP_STRING,
-            abi::SLOT_DROP_SHARED,
-            abi::SLOT_DROP_OWNED,
-            abi::SLOT_DROP_JOIN_STATE,
-            abi::SLOT_DROP_ARRAY,
-        ];
-        assert_eq!(kinds, [0, 1, 2, 3, 4, 5]);
-        for (i, a) in kinds.iter().enumerate() {
-            for b in &kinds[i + 1..] {
-                assert_ne!(a, b, "slot drop kinds must be distinct");
-            }
-        }
+        assert_eq!(abi::SLOT_DROP_KINDS, [0, 1, 2, 3, 4, 5]);
     }
 
     /// The frame-teardown descriptor's three fields must tile its stride

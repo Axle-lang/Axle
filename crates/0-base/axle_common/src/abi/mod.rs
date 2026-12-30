@@ -228,6 +228,16 @@ pub const SLOT_DROP_JOIN_STATE: i64 = 4;
 /// the entry's destructor word. The runtime calls it on a non-null slot and
 /// does nothing else with the pointer; an entry that names none leaks.
 pub const SLOT_DROP_ARRAY: i64 = 5;
+/// Every kind, in the order of its number: what a test on either side of the ABI walks,
+/// so a kind one side adds is asked of the other.
+pub const SLOT_DROP_KINDS: [i64; 6] = [
+    SLOT_DROP_NONE,
+    SLOT_DROP_STRING,
+    SLOT_DROP_SHARED,
+    SLOT_DROP_OWNED,
+    SLOT_DROP_JOIN_STATE,
+    SLOT_DROP_ARRAY,
+];
 
 /// The frame-teardown descriptor: one entry per owned frame field, as
 /// `{ i64 byte_offset; i64 kind; ptr dtor; }`.

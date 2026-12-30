@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use axle_common::abi::{
     JOIN_STEP_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW, MACHINE_STATE_DONE, MACHINE_STATE_START,
-    SLOT_DROP_JOIN_STATE, SLOT_DROP_OWNED,
+    SLOT_DROP_JOIN_STATE, SLOT_DROP_KINDS, SLOT_DROP_NONE, SLOT_DROP_OWNED,
 };
 use axle_common::lang::exception_name;
 use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
@@ -594,6 +594,24 @@ fn test_join_state_drop_kind_maps_to_its_release() {
     // SAFETY: a null slot — a frame cancelled with no collector — is the case
     // the release guards.
     unsafe { SlotDrop::JoinCollector.release(0) };
+}
+
+/// Every kind of the ABI has its release. The decoders answer an unknown kind with no
+/// release at all, so one added to the ABI alone would leak and say nothing.
+#[test]
+fn test_drop_kind_each_of_the_abi_decodes_to_a_release() {
+    use crate::coro::types::{ResultDrop, SlotDrop};
+
+    for kind in SLOT_DROP_KINDS {
+        let in_a_slot = SlotDrop::from_abi(kind, None);
+        let of_a_value = ResultDrop::from_abi(kind, None);
+        let slot_is_released = !matches!(in_a_slot, SlotDrop::Value(ResultDrop::None));
+        let value_is_released = !matches!(of_a_value, ResultDrop::None);
+
+        assert_eq!(slot_is_released, kind != SLOT_DROP_NONE, "kind {kind}");
+        let describes_a_value = kind != SLOT_DROP_NONE && kind != SLOT_DROP_JOIN_STATE;
+        assert_eq!(value_is_released, describes_a_value, "kind {kind}");
+    }
 }
 
 /// A discriminant outside the ABI releases nothing, in either decoder: the
