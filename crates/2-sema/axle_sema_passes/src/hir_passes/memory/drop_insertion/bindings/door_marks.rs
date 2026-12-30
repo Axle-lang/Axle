@@ -138,6 +138,7 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::departure_doors::Passage;
     use super::*;
 
     const OWNER: LocalId = LocalId::new(1);
@@ -145,7 +146,11 @@ mod tests {
     const STRANGER: LocalId = LocalId::new(9);
 
     fn door(local: LocalId, slot: DoorSlot) -> Door {
-        Door { slot, local }
+        Door {
+            slot,
+            local,
+            passage: Passage::Always,
+        }
     }
 
     /// `OWNER` leaves as call argument 0 and through a store; `ALIAS` through

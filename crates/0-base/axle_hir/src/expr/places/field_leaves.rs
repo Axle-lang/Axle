@@ -12,6 +12,8 @@
 //!  c ? t : (d ? o.f : make())      locals: t      fields: o.f
 //! ```
 
+use std::collections::HashSet;
+
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::FieldSlot;
 
@@ -66,11 +68,12 @@ impl HirExpr {
             .collect()
     }
 
-    /// The locals `self`'s value may be: the one it names, or one for each path of a
-    /// choice that ends in a name.
+    /// The locals `self`'s value may be: the one it names, or those the paths of a
+    /// choice end in. One evaluation yields one of them, so a name two paths end in
+    /// counts once.
     ///
     /// An array literal is a value of its own, whatever its elements name.
-    pub fn local_leaves(&self) -> Vec<LocalId> {
+    pub fn local_leaves(&self) -> HashSet<LocalId> {
         let carrier = self.peel_transparent();
         if !carrier.is_branching_value() {
             return carrier.peel_to_local().into_iter().collect();
@@ -265,7 +268,7 @@ mod tests {
         let named = local().local_leaves();
         let choice = cast(ternary(cast(local()), ternary(field(FIRST), local())));
         assert_eq!(named.len(), 1);
-        assert_eq!(choice.local_leaves(), [named[0], named[0]]);
+        assert_eq!(choice.local_leaves(), named, "two paths, one name");
         assert!(field(FIRST).local_leaves().is_empty());
         let literal = node(HirType::I32, HirExprKind::ArrayInit(vec![local()]));
         assert!(literal.local_leaves().is_empty());

@@ -83,6 +83,8 @@ mod walk;
 #[cfg(test)]
 mod awaited_tests;
 #[cfg(test)]
+mod chosen_names_tests;
+#[cfg(test)]
 mod exit_paths_tests;
 #[cfg(test)]
 mod exit_scene;

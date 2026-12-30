@@ -1,0 +1,127 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: d4 d3 field 3
+// EXPECTED_STDOUT: d3 d4 field 4
+// EXPECTED_STDOUT: d4 d3 d5 field 5
+// EXPECTED_STDOUT: d1 array 1
+// EXPECTED_STDOUT: d6 enum 6
+// EXPECTED_STDOUT: d8 given 8
+// EXPECTED_STDOUT: d10 d10 turn 10
+// EXPECTED_STDOUT: d12 twice 12
+// EXPECTED_STDOUT: d14 d15 literal 14
+// EXPECTED_STDOUT: d1 d2 array 2
+// EXPECTED_STDOUT: d7 d6 enum 7
+// EXPECTED_STDOUT: d9 d8 given 9
+// EXPECTED_STDOUT: d10 d10 d11 d11 turn 11
+// EXPECTED_STDOUT: d12 d13 twice 13
+// EXPECTED_STDOUT: d14 literal 0
+// ALLOC_BALANCED
+// A name only one branch of a stored value yields: when another branch is
+// taken, its body still owns the object and releases it once.
+
+class Node {
+    pub v : i32;
+    Node(v : i32) {
+        self.v = v;
+    }
+    drop() {
+        print("d${self.v} ");
+    }
+}
+
+class Slot {
+    pub n : Node | null;
+    Slot() {
+        self.n = null;
+    }
+}
+
+enum Held {
+    One(Node),
+    Nothing
+}
+
+@inline(never)
+fn made(v : i32) : Node {
+    return new Node(v);
+}
+
+@inline(never)
+fn in_an_array(c : bool) : i32 {
+    let a = new Node[1];
+    let t = new Node(1);
+    a[0] = c ? t : made(2);
+    return a[0].v;
+}
+
+@inline(never)
+fn in_a_field(k : i32) : i32 {
+    let h = new Slot();
+    let t = new Node(3);
+    let u = new Node(4);
+    h.n = match k {
+        0 => t,
+        1 => u,
+        _ => made(5)
+    };
+    return h.n?.v ?? 0;
+}
+
+@inline(never)
+fn in_an_enum(c : bool) : i32 {
+    let t = new Node(6);
+    let held = Held::One(c ? t : made(7));
+    return match held {
+        Held::One(n) => n.v,
+        Held::Nothing => 0
+    };
+}
+
+@inline(never)
+fn given_away(own t : Node, c : bool) : i32 {
+    let a = new Node[1];
+    a[0] = c ? t : made(9);
+    return a[0].v;
+}
+
+@inline(never)
+fn on_each_turn(c : bool) : i32 {
+    let a = new Node[2];
+    for i of 0..2 {
+        let t = new Node(10);
+        a[i] = c ? t : made(11);
+    }
+    return a[1].v;
+}
+
+@inline(never)
+fn on_two_branches(c : bool, k : i32) : i32 {
+    let a = new Node[1];
+    let t = new Node(12);
+    a[0] = c ? t : (k == 1 ? made(13) : t);
+    return a[0].v;
+}
+
+@inline(never)
+fn in_a_literal(own t : Node, c : bool) : i32 {
+    if (c) {
+        let a : Node[] = [t, made(15)];
+        return a[0].v;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    for k of 0..3 {
+        println("field ${in_a_field(k)}");
+    }
+    for k of 0..2 {
+        let c = k == 0;
+        println("array ${in_an_array(c)}");
+        println("enum ${in_an_enum(c)}");
+        println("given ${given_away(new Node(8), c)}");
+        println("turn ${on_each_turn(c)}");
+        println("twice ${on_two_branches(c, k)}");
+        println("literal ${in_a_literal(new Node(14), c)}");
+    }
+    return 0;
+}

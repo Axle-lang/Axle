@@ -12,6 +12,7 @@ use axle_hir::expr::HirExprKind;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 
+use super::test_support::flagged_names;
 use crate::tests;
 
 const DECLARATIONS: &str = "class Tag {
@@ -48,6 +49,16 @@ impl HirVisit for ReleasesOf {
         }
         walk_hir_stmt(self, stmt);
     }
+}
+
+/// `true` when `t` has one release, run only on the paths that keep it: the drop flag
+/// its door sets skips it on the others.
+fn t_is_released_where_kept(body: &str) -> bool {
+    let program = tests::analyze_code_uninlined(&format!(
+        "{DECLARATIONS}fn scenario(yes : bool) : i32 {{ {body} }}\n"
+    ));
+    let flagged = flagged_names(tests::user_fn(&program, "scenario"));
+    flagged.iter().any(|name| name == "t") && releases_of_t(body) == 1
 }
 
 /// How many releases a function whose body is `body` gives the local `is_it`
@@ -125,12 +136,11 @@ fn test_outlived_name_a_value_handed_back_into_a_field_leaves() {
 }
 
 #[test]
-fn test_outlived_name_a_choice_put_in_an_array_slot_leaves() {
-    let stored = releases_of_t(
+fn test_outlived_name_a_choice_put_in_an_array_slot_leaves_on_its_branch() {
+    assert!(t_is_released_where_kept(
         "var row : Tag[] = [make(0)]; { let t = make(1); row[0] = yes ? t : make(2); }
          return row[0].v;",
-    );
-    assert_eq!(stored, 0);
+    ));
 }
 
 #[test]
@@ -245,10 +255,10 @@ fn test_outlived_name_a_holder_of_the_same_block_takes_nothing() {
 /// A field releases what it holds, so a value stored there leaves even when the
 /// object lives in the block of `t`.
 #[test]
-fn test_outlived_name_a_choice_stored_in_a_field_of_the_same_block_leaves() {
-    let stored =
-        releases_of_t("let s = new Slot(); let t = make(1); s.tag = yes ? t : make(2); return 0;");
-    assert_eq!(stored, 0);
+fn test_outlived_name_a_choice_stored_in_a_field_of_the_same_block_leaves_on_its_branch() {
+    assert!(t_is_released_where_kept(
+        "let s = new Slot(); let t = make(1); s.tag = yes ? t : make(2); return 0;",
+    ));
 }
 
 /// An object nobody tears down, in the block of `t`: `t` stays the owner.

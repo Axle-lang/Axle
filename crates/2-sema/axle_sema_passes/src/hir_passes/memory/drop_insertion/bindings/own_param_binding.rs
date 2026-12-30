@@ -252,7 +252,7 @@ impl HirVisitMut for DoorsTakenOut<'_> {
             if door.local != self.local {
                 continue;
             }
-            if let Some(operand) = door.slot.operand_mut(expr) {
+            if let Some(operand) = door.operand_to_replace(expr) {
                 let (span, ty) = (operand.span, operand.ty.clone());
                 *operand = HirExpr::new(HirNodeId::SYNTHETIC, span, ty, HirExprKind::NullLiteral);
             }

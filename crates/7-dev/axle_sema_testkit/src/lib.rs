@@ -56,13 +56,13 @@ pub fn user_fn<'a>(program: &'a HirProgram, name: &str) -> &'a HirFunction {
 pub fn count_stmts(
     program: &HirProgram,
     function: &str,
-    counted: fn(&HirStmtKind) -> bool,
+    counted: impl Fn(&HirStmtKind) -> bool,
 ) -> usize {
-    struct Count {
-        counted: fn(&HirStmtKind) -> bool,
+    struct Count<F> {
+        counted: F,
         n: usize,
     }
-    impl HirVisit for Count {
+    impl<F: Fn(&HirStmtKind) -> bool> HirVisit for Count<F> {
         fn visit_stmt(&mut self, stmt: &HirStmt) {
             if (self.counted)(&stmt.kind) {
                 self.n += 1;

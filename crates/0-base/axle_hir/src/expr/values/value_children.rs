@@ -201,7 +201,7 @@ impl HirExpr {
     }
 
     /// Withdraw the `branchless` stamp from every `??` `self`'s value is made
-    /// of.
+    /// of, read through casts.
     ///
     /// The stamp promises the fallback evaluates harmlessly on the present path.
     /// A pass that gives a leaf a side effect of its own (a count raised ahead of
@@ -210,6 +210,9 @@ impl HirExpr {
     pub fn withdraw_branchless_coalesce(&mut self) {
         if let HirExprKind::NullCoalesce(nc) = &mut self.kind {
             nc.branchless = false;
+        }
+        if let HirExprKind::Cast(cast) = &mut self.kind {
+            cast.expr.withdraw_branchless_coalesce();
         }
         if let Some(children) = self.value_children_mut() {
             for child in children {

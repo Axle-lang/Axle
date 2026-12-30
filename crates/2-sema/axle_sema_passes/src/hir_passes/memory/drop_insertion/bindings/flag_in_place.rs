@@ -13,7 +13,9 @@
 //! there as unconditional at its depth — but nothing marks ahead of those
 //! statements, so their doors are marked here, with every door off a spine. A
 //! mark ahead of a statement for a door off its spine would claim the value
-//! left on the paths where the door was never reached.
+//! left on the paths where the door was never reached. So would one for a name
+//! only a branch of the operand yields: `h.f = c ? a : make()` is marked in that
+//! branch, `h.f = c ? { flag = true; a } : make()`.
 //!
 //! Such a departure is marked where it happens: the operand `a` becomes
 //! `{ flag = true; a }`, so the flag is set exactly when the operand is
@@ -38,7 +40,7 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::walk_hir_expr_mut;
 use axle_hir::visitor::HirVisitMut;
 
-use super::departure_doors::Door;
+use super::departure_doors::{Door, Passage};
 use super::split_store::DepartureMark;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
@@ -131,7 +133,7 @@ impl<'a> Walker<'a> {
         let Some(mark) = self.departure_mark_of(door.local) else {
             return;
         };
-        let Some(operand) = door.slot.operand_mut(node) else {
+        let Some(operand) = door.operand_to_replace(node) else {
             return;
         };
         // The operand is cloned so the marked form can be built around it in place.
@@ -172,11 +174,14 @@ impl HirVisitMut for InPlaceMarker<'_, '_> {
 
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         walk_hir_expr_mut(self, expr);
-        if self.spine.covers(expr) {
-            return;
-        }
+        let marked_ahead = self.spine.covers(expr);
         for door in self.walker.tables.departure_doors().at(expr) {
-            self.walker.mark_door_in_place(expr, door);
+            match (marked_ahead, door.passage) {
+                (true, Passage::Always) => {}
+                (true, Passage::OnItsBranch) | (false, _) => {
+                    self.walker.mark_door_in_place(expr, door);
+                }
+            }
         }
     }
 }

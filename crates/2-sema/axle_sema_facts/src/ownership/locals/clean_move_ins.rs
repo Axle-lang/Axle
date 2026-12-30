@@ -50,6 +50,7 @@ use std::collections::{HashMap, HashSet};
 use std::ptr;
 
 use axle_hir_core::ids::{FunctionId, LocalId};
+use axle_hir_core::verdict::LocalRole;
 
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirFunction, HirProgram};
@@ -75,6 +76,7 @@ pub fn clean_move_in_locals(
     let mut c = CleanCollect {
         ownership,
         known,
+        transferred: f.locals_stamped(|local| local.role == LocalRole::TransferredParam),
         given_new: HashMap::new(),
         def_depth: HashMap::new(),
         repeats_open: 0,
@@ -141,6 +143,9 @@ struct CleanCollect<'a, Known> {
     ownership: &'a OwnershipFacts,
     /// What the reader knows of the values the temps are given.
     known: &'a Known,
+    /// The names an `own` parameter was bound to, for the paths that keep it: the
+    /// caller gave the value up, so it is as new to the body as one made here.
+    transferred: HashSet<LocalId>,
     /// `local -> its (single) definition gives it a value nothing else names`.
     given_new: HashMap<LocalId, bool>,
     /// How many repeating scopes (loops, closures) enclosed each
@@ -174,7 +179,8 @@ impl<Known: Premises> CleanCollect<'_, Known> {
         } else {
             self.def_depth.insert(local, self.repeats_open);
         }
-        let is_new = init.is_some_and(|init| self.known.provenance_of(init).owes_a_release());
+        let is_new = self.transferred.contains(&local)
+            || init.is_some_and(|init| self.known.provenance_of(init).owes_a_release());
         self.given_new.insert(local, is_new);
     }
 

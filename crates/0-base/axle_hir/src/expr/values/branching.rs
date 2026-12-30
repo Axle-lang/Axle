@@ -4,6 +4,8 @@
 //! raised for the value has to be raised on every path that can yield it.
 //! [`HirExpr::value_leaves`] then names the values the paths end in.
 
+use axle_hir_core::ids::LocalId;
+
 use crate::expr::{HirExpr, HirExprKind};
 use crate::stmt::HirStmtKind;
 
@@ -22,6 +24,42 @@ impl HirExpr {
                 | HirExprKind::MatchType(_)
                 | HirExprKind::NullCoalesce(_)
         )
+    }
+
+    /// The operands the paths of a choice end in, each with the casts around it;
+    /// `self` alone when it chooses nothing.
+    ///
+    /// ```text
+    ///  c ? t : (d ? { f(); u } : new C())      t, { f(); u }, new C()
+    /// ```
+    ///
+    /// A block is one operand, whatever its tail names: what it runs first stands
+    /// between the choice and that tail.
+    pub fn choice_operands(&self) -> Vec<&HirExpr> {
+        let chooser = self.peel_casts();
+        if !chooser.is_branching_value() {
+            return vec![self];
+        }
+        chooser
+            .value_children()
+            .into_iter()
+            .flatten()
+            .flat_map(HirExpr::choice_operands)
+            .collect()
+    }
+
+    /// The first of [`Self::choice_operands`] that is a read of `local`.
+    pub fn choice_operand_reading_mut(&mut self, local: LocalId) -> Option<&mut HirExpr> {
+        if !self.peel_casts().is_branching_value() {
+            let reads = self.reads_local_under_casts() == Some(local);
+            return reads.then_some(self);
+        }
+        if let HirExprKind::Cast(ref mut cast) = self.kind {
+            return cast.expr.choice_operand_reading_mut(local);
+        }
+        self.value_children_mut()?
+            .into_iter()
+            .find_map(|operand| operand.choice_operand_reading_mut(local))
     }
 
     /// Whether `self` is a block whose last statement raises a reference
@@ -45,7 +83,7 @@ mod tests {
     use axle_hir_core::ty::HirType;
 
     use super::*;
-    use crate::expr::HirNullCoalesce;
+    use crate::expr::{HirConditional, HirNullCoalesce};
     use crate::stmt::HirBlock;
 
     fn expr(kind: HirExprKind) -> HirExpr {
@@ -60,6 +98,50 @@ mod tests {
             branchless: false,
         }));
         assert!(coalesce.is_branching_value());
+    }
+
+    const CHOSEN: LocalId = LocalId::new(3);
+
+    fn choice(then_expr: HirExpr, else_expr: HirExpr) -> HirExpr {
+        expr(HirExprKind::Ternary(HirConditional {
+            cond: Box::new(expr(HirExprKind::BoolLiteral(true))),
+            then_expr: Box::new(then_expr),
+            else_expr: Box::new(else_expr),
+        }))
+    }
+
+    fn block_yielding(tail: HirExpr) -> HirExpr {
+        let block = HirBlock::with_result(Vec::new(), tail, Span::new(0, 1));
+        expr(HirExprKind::Block(Box::new(block)))
+    }
+
+    fn name() -> HirExpr {
+        expr(HirExprKind::Local(CHOSEN))
+    }
+
+    #[test]
+    fn test_choice_operands_follow_every_path_and_stop_at_a_block() {
+        let nested = choice(name(), choice(block_yielding(name()), name()));
+        let names: Vec<_> = nested
+            .choice_operands()
+            .into_iter()
+            .map(HirExpr::reads_local)
+            .collect();
+        assert_eq!(names, [Some(CHOSEN), None, Some(CHOSEN)]);
+        assert_eq!(name().choice_operands().len(), 1);
+    }
+
+    /// An operand already replaced is passed over, so each call finds the next read.
+    #[test]
+    fn test_choice_operand_reading_mut_finds_each_read_once_replaced() {
+        let mut nested = choice(name(), choice(expr(HirExprKind::NullLiteral), name()));
+        for _ in 0..2 {
+            let found = nested
+                .choice_operand_reading_mut(CHOSEN)
+                .expect("a path still ends in the name");
+            *found = block_yielding(name());
+        }
+        assert!(nested.choice_operand_reading_mut(CHOSEN).is_none());
     }
 
     #[test]

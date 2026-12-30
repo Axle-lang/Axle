@@ -300,6 +300,16 @@ fn test_clean_move_ins_keeps_the_names_one_choice_moves_once() {
     assert!(clean.contains(&INNER));
 }
 
+/// Whichever of its two paths runs, the store takes the name once.
+#[test]
+fn test_clean_move_ins_keeps_a_name_two_paths_of_one_choice_yield() {
+    let clean = clean_temps_of(vec![
+        declare(FRESH, fresh_buffer()),
+        park_value(choice(named(FRESH), choice(fresh_buffer(), named(FRESH)))),
+    ]);
+    assert!(clean.contains(&FRESH));
+}
+
 #[test]
 fn test_clean_move_ins_refuses_a_name_a_choice_moves_on_each_turn() {
     let clean = clean_temps_of(vec![
