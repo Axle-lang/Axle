@@ -12,14 +12,12 @@
 use axle_common::abi::fn_name;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
-use axle_hir_core::ops::CmpOp;
 use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::tables::builtins;
-use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{
-    HirArraySegment, HirCallTarget, HirCmpBinary, HirConditional, HirExpr, HirExprKind,
-    HirFieldInit, HirStructInit,
+    HirArraySegment, HirCallTarget, HirExpr, HirExprKind, HirFieldInit, HirStructInit,
 };
 
 use super::array_copy;
@@ -28,7 +26,7 @@ use super::copy_source::CopySource;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::coerce::into_slot;
 use crate::hir_builder::expr::dispatch::calls::declared_call;
-use crate::hir_builder::expr::leaves::literals;
+use crate::hir_builder::expr::leaves::null_guard;
 use crate::hir_builder::expr::mem::array_concat;
 
 impl CopySource {
@@ -130,34 +128,7 @@ impl CopySource {
         };
         let mut duplicate = payload.duplicate(ctx, at);
         into_slot::wrap_for_nullable_slot(ctx, &mut duplicate, self.ty());
-        let is_null = self.is_null(ctx, at);
-        let absent = literals::null_literal(ctx, at);
-        ctx.make_expr(
-            at,
-            self.ty().clone(),
-            HirExprKind::Ternary(HirConditional {
-                cond: Box::new(is_null),
-                then_expr: Box::new(absent),
-                else_expr: Box::new(duplicate),
-            }),
-        )
-    }
-
-    /// `<place> == null`.
-    fn is_null(&self, ctx: &mut LowerCtx, at: Span) -> HirExpr {
         let tested = self.read(ctx, at);
-        let null = literals::null_literal(ctx, at);
-        ctx.make_expr(
-            at,
-            HirType::Bool,
-            HirExprKind::CmpBinary(HirCmpBinary {
-                op: CmpOp::Eq,
-                lhs: Box::new(tested),
-                rhs: Box::new(null),
-                // Inert for the pointer/null compare codegen takes here.
-                unified_ty: HirType::Bool,
-                signedness: ScalarSignedness::default(),
-            }),
-        )
+        null_guard::null_or(ctx, tested, duplicate, self.ty().clone(), at)
     }
 }
