@@ -43,7 +43,7 @@ use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::HirStmt;
 
-use axle_sema_facts::ownership::reclaim::is_fresh_owned_alloc;
+use axle_sema_facts::ownership::provenance::Premises;
 
 use super::alias_handoff::AliasHandoff;
 use super::joined_displaced::AfterTasks;
@@ -262,8 +262,7 @@ impl Walker<'_> {
         local: LocalId,
     ) -> bool {
         !value.contains_read_of(local)
-            || is_fresh_owned_alloc(value)
-            || self.call_returns_fresh_owned(Some(value))
+            || self.callee_returns().provenance_of(value).owes_a_release()
     }
 
     /// Copy the value `local` holds into a temp, pushed to `out` ahead of the

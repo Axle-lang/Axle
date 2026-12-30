@@ -35,7 +35,7 @@ pub(super) fn bound_is_invariant(bound: &HirExpr, mutated: &Mutated) -> bool {
 /// Sets `invariant = false` on the first node [`disqualifies`] rejects, or on
 /// the first reference to a body-mutated place.
 struct BoundInvariance<'a> {
-    mutated: &'a Mutated<'a>,
+    mutated: &'a Mutated,
     invariant: bool,
 }
 
@@ -95,7 +95,6 @@ mod tests {
     use axle_hir::expr::{Binding, HirAllocation, HirArithBinary, HirExprKind, HirLValue};
 
     use super::*;
-    use crate::hir_analyses::loop_bounds_hoist::writes::ClassFamilies;
 
     fn add(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         HirExpr::new(
@@ -134,26 +133,19 @@ mod tests {
 
     #[test]
     fn test_bound_is_invariant_mutated_local_is_variant() {
-        let families = ClassFamilies::default();
-        let mut mutated = Mutated::new(&families);
+        let mut mutated = Mutated::default();
         mutated.record_name(Binding::Local(LocalId::new(2)));
         assert!(!bound_is_invariant(&local(2), &mutated));
     }
 
     #[test]
     fn test_bound_is_invariant_untouched_local_is_invariant() {
-        assert!(bound_is_invariant(
-            &local(2),
-            &Mutated::new(&ClassFamilies::default())
-        ));
+        assert!(bound_is_invariant(&local(2), &Mutated::default()));
     }
 
     #[test]
     fn test_bound_is_invariant_literal_is_invariant() {
-        assert!(bound_is_invariant(
-            &int(16),
-            &Mutated::new(&ClassFamilies::default())
-        ));
+        assert!(bound_is_invariant(&int(16), &Mutated::default()));
     }
 
     /// A bound that reads an array element (`while i < sizes[0]`) is NOT
@@ -178,10 +170,7 @@ mod tests {
         );
         // Empty `mutated`: the element store is invisible to it, which is
         // exactly why the read itself must disqualify the bound.
-        assert!(!bound_is_invariant(
-            &indexed,
-            &Mutated::new(&ClassFamilies::default())
-        ));
+        assert!(!bound_is_invariant(&indexed, &Mutated::default()));
     }
 
     /// A bound that dereferences a pointer (`while i < *p`) is NOT invariant:
@@ -195,10 +184,7 @@ mod tests {
             HirType::I32,
             HirExprKind::Deref(Box::new(local(2))),
         );
-        assert!(!bound_is_invariant(
-            &deref,
-            &Mutated::new(&ClassFamilies::default())
-        ));
+        assert!(!bound_is_invariant(&deref, &Mutated::default()));
     }
 
     /// `while (i < n++)` moves its own bound every iteration. The write sits in
@@ -216,10 +202,7 @@ mod tests {
                 op: IncDecOp::PostInc,
             }),
         );
-        assert!(!bound_is_invariant(
-            &inc,
-            &Mutated::new(&ClassFamilies::default())
-        ));
+        assert!(!bound_is_invariant(&inc, &Mutated::default()));
     }
 
     /// The assignment form of the same hazard: `while (i < (n = n + 1))`.
@@ -234,10 +217,7 @@ mod tests {
                 value: Box::new(int(1)),
             }),
         );
-        assert!(!bound_is_invariant(
-            &assign,
-            &Mutated::new(&ClassFamilies::default())
-        ));
+        assert!(!bound_is_invariant(&assign, &Mutated::default()));
     }
 
     fn construct(ctor: CtorDisposition) -> HirExpr {
@@ -264,7 +244,7 @@ mod tests {
     fn test_bound_is_invariant_constructor_call_is_variant() {
         assert!(!bound_is_invariant(
             &construct(CtorDisposition::Invoked),
-            &Mutated::new(&ClassFamilies::default())
+            &Mutated::default()
         ));
     }
 
@@ -273,7 +253,7 @@ mod tests {
     fn test_bound_is_invariant_allocation_without_constructor_is_invariant() {
         assert!(bound_is_invariant(
             &construct(CtorDisposition::NoConstructor),
-            &Mutated::new(&ClassFamilies::default())
+            &Mutated::default()
         ));
     }
 
@@ -291,16 +271,12 @@ mod tests {
             }),
         );
         let bound = add(local(3), write);
-        assert!(!bound_is_invariant(
-            &bound,
-            &Mutated::new(&ClassFamilies::default())
-        ));
+        assert!(!bound_is_invariant(&bound, &Mutated::default()));
     }
 
     #[test]
     fn test_bound_is_invariant_arithmetic_over_untouched_locals_is_invariant() {
-        let families = ClassFamilies::default();
-        let mut mutated = Mutated::new(&families);
+        let mut mutated = Mutated::default();
         mutated.record_name(Binding::Local(LocalId::new(2)));
         assert!(bound_is_invariant(&add(local(3), int(1)), &mutated));
     }
@@ -314,8 +290,7 @@ mod tests {
             HirType::I32,
             HirExprKind::Param(ParamId::new(1)),
         );
-        let families = ClassFamilies::default();
-        let mut mutated = Mutated::new(&families);
+        let mut mutated = Mutated::default();
         mutated.record_name(Binding::Param(ParamId::new(1)));
         assert!(!bound_is_invariant(&param, &mutated));
     }
@@ -330,9 +305,6 @@ mod tests {
             HirType::I64,
             HirExprKind::AddrOf(Box::new(local(2))),
         );
-        assert!(!bound_is_invariant(
-            &address,
-            &Mutated::new(&ClassFamilies::default())
-        ));
+        assert!(!bound_is_invariant(&address, &Mutated::default()));
     }
 }

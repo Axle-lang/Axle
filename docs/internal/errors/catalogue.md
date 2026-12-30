@@ -48,7 +48,7 @@ and keeps no variant.
 |---|---|---|---|
 | `E0001` | Type mismatch | live | `error/msg/*.rs` (types, arith, flow, internal and other topic files) |
 | `E0002` | Undefined variable | live | `error/msg/name.rs`, `hir_builder/expr/leaves/identifier.rs` +1 |
-| `E0003` | Duplicate declaration; also a `fn` (top-level or nested) taking a prelude name, an intrinsic's (`getUnchecked` / `setUnchecked` / `narrowChecked`, or a word-access name such as `getU32BE`) or a SIMD constructor's (`f32x8`, …) | live | `error/msg/name.rs` |
+| `E0003` | Duplicate declaration; a field of a base declared again with another type; also a `fn` (top-level or nested) taking a prelude name, an intrinsic's (`getUnchecked` / `setUnchecked` / `narrowChecked`, or a word-access name such as `getU32BE`) or a SIMD constructor's (`f32x8`, …) | live | `error/msg/name.rs` |
 | `E0004` | Cannot assign to immutable / access violation | live | `error/msg/access.rs`, `error/msg/name.rs` |
 | `E0005` | Unhandled exception | live | `error/msg/exception.rs`, `hir_checks/exceptions/exception_check.rs` |
 | `E0006` | Wrong number of arguments | live | `error/msg/access.rs`, `error/msg/concurrency.rs` |

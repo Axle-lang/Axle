@@ -329,12 +329,12 @@ fn convert_struct_pattern(
     }
     let mut hir_fields = Vec::with_capacity(fields.len());
     for (field_name, sub) in fields {
-        let Some((idx, field_ty)) = access::lookup_field(ctx, class_id, field_name, span) else {
+        let Some(found) = access::lookup_field(ctx, class_id, field_name, span) else {
             ctx.err_unknown_field(&HirType::User(class_id), field_name, span);
             return HirPattern::Unsupported(pat_msg::STRUCT_UNKNOWN_FIELD.to_string());
         };
-        let sub_hir = convert_pattern(ctx, sub, &field_ty, span);
-        hir_fields.push((idx, sub_hir));
+        let sub_hir = convert_pattern(ctx, sub, &found.ty, span);
+        hir_fields.push((found.slot.index, sub_hir));
     }
     HirPattern::Struct {
         class_id,

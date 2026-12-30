@@ -36,6 +36,7 @@ ALLOWLIST=(
     'checks::trait_field_gate::check'           # E0709, same dependency
     'checks::trait_handle_dispatch::check'      # E0610, same dependency
     'transforms::reach::drop_unemittable'       # behind the driver's error gate, after the checks refused every user call into such a body
+    'checks::ownership::final_exit::observe'    # reads the bodies the post-check rewrites leave, and a Verify row may not follow an Optimise one
 )
 
 if [[ ! -d "$TARGET" ]]; then

@@ -15,7 +15,6 @@ mod disqualifier;
 mod enum_view_tests;
 pub(super) mod field_plan;
 pub(super) mod field_store;
-mod own_param_moves;
 mod snapshot;
 #[cfg(test)]
 mod store_order_tests;

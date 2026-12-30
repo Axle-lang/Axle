@@ -1,0 +1,66 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+//
+// A store over a local that holds a literal releases what the local held, by
+// what the literal is built from: an array literal owns its buffer, a struct
+// literal owns the fields it takes over.
+
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+}
+
+struct Pair {
+    first : Node;
+    second : Node | null;
+}
+
+fn make(v : i32) : Node {
+    return new Node(v);
+}
+
+fn valueOf(node : Node) : i32 {
+    return node.v;
+}
+
+fn labels(seed : i32) : bool {
+    var names : i32[] = [seed, seed + 1];
+    names = [seed + 2, seed + 3, seed + 4];
+    names = [seed];
+    return names[0] == seed;
+}
+
+fn arrayInALoop(rounds : i32) : bool {
+    var nodes : Node[] = [make(0)];
+    for i of 0..rounds {
+        nodes = [make(i), make(i + 1)];
+    }
+    return nodes.length == 2;
+}
+
+fn structInALoop(rounds : i32) : i32 {
+    var pair = Pair { first: make(rounds), second: null };
+    for i of 0..rounds {
+        pair = Pair { first: make(i), second: make(i) };
+    }
+    return valueOf(pair.first);
+}
+
+// The named object stays with its own name: the literal only carries it.
+fn structCarriesAName(seed : i32) : i32 {
+    let named = make(seed);
+    var pair = Pair { first: make(seed), second: null };
+    pair = Pair { first: make(1), second: null };
+    return valueOf(pair.first) + valueOf(named);
+}
+
+fn main() : i32 {
+    if (!labels(3)) { return 1; }
+    if (!arrayInALoop(3)) { return 2; }
+    if (structInALoop(3) != 2) { return 3; }
+    if (structCarriesAName(3) != 4) { return 4; }
+    return 0;
+}

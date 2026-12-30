@@ -133,6 +133,7 @@ impl ProgramRun<'_> {
                 return;
             }
         }
+        self.observe_final_releases();
         self.run_analyses();
         self.assert_invariants();
         self.run_value_trait_check();
@@ -279,6 +280,19 @@ impl ProgramRun<'_> {
                 self.errors,
             );
         });
+    }
+
+    /// Read back what each finished body releases (`ownership::final_exit`).
+    ///
+    /// After the last transform that writes or moves a release, and only where
+    /// one was inserted: the editor's HIR carries none.
+    fn observe_final_releases(&mut self) {
+        if self.request.destination.emits_code() {
+            let prof = self.profiler;
+            timed(prof, "final-releases", 1, || {
+                checks::ownership::final_exit::observe(self.program);
+            });
+        }
     }
 
     /// Every read-only analysis; their order and bookkeeping live in

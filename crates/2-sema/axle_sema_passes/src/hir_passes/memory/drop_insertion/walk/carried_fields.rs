@@ -17,7 +17,7 @@
 //! each store, read by the exit before it empties the field.
 //!
 //! Entry: a `let` of a struct value with a destructor, its initialiser a
-//! literal split by [`LiteralTakeover`] with the temps the value positions read.
+//! literal split by [`Premises::takeover_of`] with the temps the value positions read.
 //! Exit: a [`ReleasePlan::StackDtorClearing`] filed through the one ledger door,
 //! the flags declared after the `let`, and at each exit one statement emptying
 //! the fields still carried before the `StackDtor`.
@@ -42,7 +42,7 @@ use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 
-use axle_sema_facts::ownership::reclaim::{self, LiteralTakeover};
+use axle_sema_facts::ownership::provenance::Premises;
 
 use super::walker::Walker;
 use crate::error::SemanticError;
@@ -167,15 +167,15 @@ impl Walker<'_> {
         if self.rebound_locals.contains(&decl.local) {
             return None;
         }
-        let takeover = LiteralTakeover::of(literal, &self.literal_sources());
-        if takeover.taken.is_empty() || takeover.carried.is_empty() {
+        let takeover = self.literal_sources().takeover_of(literal);
+        let carried: Vec<FieldIndex> = takeover.carried().collect();
+        if carried.is_empty() || takeover.taken().next().is_none() {
             return None;
         }
-        let all_emptiable = takeover
-            .carried
+        let all_emptiable = carried
             .iter()
             .all(|index| self.emptiable_field_ty(class, *index).is_some());
-        all_emptiable.then_some(takeover.carried)
+        all_emptiable.then_some(carried)
     }
 
     /// A flag for field `index` of the struct at `place`, declared set into
@@ -235,7 +235,7 @@ impl Walker<'_> {
 
     /// The flag write a store into a carried field owes once it has run: clear
     /// when the value is storage the struct is now the only holder of, by the
-    /// reading a literal's field gets ([`reclaim::field_value_is_fresh`]), set for any
+    /// reading a literal's field gets ([`Premises::of_field`]), set for any
     /// other value.
     ///
     /// After the store, so a value that raises leaves the flag saying what the
@@ -249,7 +249,8 @@ impl Walker<'_> {
         let HirExprKind::Assign(assign) = &store.kind else {
             return None;
         };
-        let state = match reclaim::field_value_is_fresh(&assign.value, &self.literal_sources()) {
+        let stored = self.literal_sources().of_field(&assign.value);
+        let state = match stored.becomes_a_part() {
             true => FlagState::Clear,
             false => FlagState::Set,
         };

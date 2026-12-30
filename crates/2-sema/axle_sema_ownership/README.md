@@ -13,12 +13,14 @@ one storage carries at most one release, and who owes it.
 
 | Module | Owns |
 |---|---|
+| `provenance` | **whose** — `StorageProvenance`, who owns the storage a value delivers |
 | `backing` | **identity** — `Backings`, a union–find over the names reaching one storage |
 | `ledger` | **arity** — `ReleaseLedger`, at most one release per backing, with its `Origin` and `Claim` answers |
 | `sharing` | **multiplicity** — `SharingLedger`, which families of objects must be counted |
 | `reach` | **pointing into** — `Reach`, the names a projection may reach |
 | `exits` | **where** — `ExitFrames`, the entries each way out of a frame runs |
 | `handover` | **from whom** — `CallerHandovers`, solved over the call graph |
+| `final_release` | **the last reading** — `FinalReleases`, what each storage has become in the finished body |
 | `close` | the walk's closing answer, `Closed` |
 | `decide` | **who owes** — the rule table, `RetentionTable` and `ResultAliasTable` |
 

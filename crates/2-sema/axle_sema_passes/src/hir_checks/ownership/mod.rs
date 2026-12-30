@@ -5,6 +5,7 @@
 
 pub mod borrow_escape;
 pub mod closeable_check;
+pub(crate) mod final_exit;
 pub mod flow;
 pub mod launch_borrow;
 mod loop_size;

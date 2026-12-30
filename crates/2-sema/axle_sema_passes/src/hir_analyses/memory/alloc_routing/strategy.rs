@@ -579,7 +579,7 @@ mod tests {
     /// negative literal.
     #[test]
     fn test_decide_new_array_huge_tier_agrees_with_reclaim_gate() {
-        use axle_sema_facts::ownership::reclaim::is_huge_tier_alloc;
+        use axle_sema_facts::ownership::huge_tier::is_huge_tier_alloc;
 
         const ELEMENT_BYTES: u64 = 8;
         let threshold_elements = (HUGE_PAGE_MIN_BYTES / ELEMENT_BYTES) as i128;

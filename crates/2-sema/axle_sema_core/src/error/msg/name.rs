@@ -120,6 +120,14 @@ impl SemanticError {
         hint = "Rename one of the two declarations of `{name}`, or remove the duplicate."
     );
     def_error!(
+        inherited_field_changes_type(name: &str, base: &str, expected: &str, found: &str) = E0003,
+        "`{base}` already declares `{name}`, as a `{expected}`, and this declares it as a \
+         `{found}`",
+        label = "declared again here with another type",
+        hint = "Rename this field, or give it the type `{expected}`: the methods of `{base}` \
+                read `{name}` as a `{expected}`."
+    );
+    def_error!(
         duplicate_variable_in_scope(name: &str) = E0003,
         "Duplicate variable `{name}` in the same scope",
         label = "declared a second time here",

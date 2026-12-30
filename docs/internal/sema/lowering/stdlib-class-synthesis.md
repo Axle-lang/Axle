@@ -133,7 +133,8 @@ generic application ──► instantiate/   clone the template per concrete arg
 3. If no class matches, the same path falls back to `stdlib_meta.find_trait_any_module(name)` and calls `synthesize_trait::synthesize_trait` — stdlib functions taking a trait receiver (a `Channel` receiver, a method reached through a `Closeable` bound, …) reach this fallback. Only after both lookups miss does sema raise `stdlib_metadata_unknown_type`.
 4. **Inheritance.** `synthesize` prepends the immediate base class's field layout to the child's own:
 
-   - Re-declared names dedupe; `own` fields shadow inherited ones.
+   - A re-declared name takes over the inherited slot, at its position (`BaseLayout::flattened`,
+     the door a user class goes through too).
    - `synthesize` reserves the class's `TypeId` and registers its name
      **before** lowering the parent and the field types — the same discipline
      as the trait and enum synthesisers — so the `lookup_type` short-circuit

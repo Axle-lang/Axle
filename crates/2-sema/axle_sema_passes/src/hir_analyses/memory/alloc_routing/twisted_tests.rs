@@ -17,7 +17,7 @@ use axle_hir_core::verdict::{
     ArrayCountCheck, CopyBounds, FillElision, FrameConfinement, HirAllocStrategy,
 };
 use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
-use axle_sema_facts::ownership::reclaim::is_huge_tier_alloc;
+use axle_sema_facts::ownership::huge_tier::is_huge_tier_alloc;
 
 use super::journal::{record_array_repeat, NewArrayAccount};
 use super::release_plan::{
@@ -1423,7 +1423,7 @@ fn test_array_repeat_grid_router_release_and_fill_agree() {
 /// router sends a headered repeat to libc. The reclaim gate then refuses to free
 /// a libc buffer, which leaks it rather than corrupts. A headered repeat of a
 /// huge constant must not count as huge.
-/// Roots: `axle_sema_facts/src/ownership/reclaim.rs` (`ArrayRepeat` arm) and
+/// Roots: `axle_sema_facts/src/ownership/huge_tier.rs` (`ArrayRepeat` arm) and
 /// `strategy.rs` `decide_array_repeat` (`if headered { return LibcUnzeroed }`).
 #[test]
 fn test_is_huge_tier_alloc_agrees_with_router_for_headered_repeat() {

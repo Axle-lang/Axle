@@ -14,12 +14,14 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
 
 use axle_ast::declaration::ClassBody;
 use axle_ast::types::AxleType;
 use axle_hir::program::{HirField, TraitEdgeArgs};
 
-use super::{as_named, layout};
+use super::as_named;
+use super::layout::BaseLayout;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
 use crate::hir_builder::stdlib_class;
@@ -35,10 +37,9 @@ use crate::hir_builder::types::resolve_type;
 /// the base layout is present here regardless of source declaration
 /// order.
 ///
-/// Delegates the own-shadows-inherited dedup to
-/// [`super::layout::flatten_inherited_layout`]; inherited fields are
-/// attributed to the subclass declaration `span`. Returns the inputs
-/// unmodified only if the base genuinely carries no fields.
+/// The order is [`BaseLayout`]'s; inherited fields are attributed to the subclass
+/// declaration `span`. A field re-declared with another type is refused: it holds
+/// the slot the base's methods read as the type the base gave it.
 ///
 /// A base with **no recorded layout at all** is a different situation and
 /// is not absorbed: the chain could not be flattened (depth bound, cycle,
@@ -55,17 +56,44 @@ pub(super) fn prepend_base_fields(
     span: Span,
 ) -> (Vec<HirField>, Vec<FieldLayoutEntry>) {
     let (own_fields, own_layout) = own;
-    let Some(base_layout) = ctx.naming.sigs.field_layouts.get(&base_id).cloned() else {
+    let Some(slots) = ctx.naming.sigs.field_layouts.get(&base_id).cloned() else {
         let base = decl.base.and_then(as_named).unwrap_or_default();
         ctx.err(SemanticError::base_layout_unavailable(
             decl.name, base, span,
         ));
         return (own_fields, own_layout);
     };
-    if base_layout.is_empty() {
-        return (own_fields, own_layout);
+    let base = BaseLayout {
+        class: base_id,
+        slots: &slots,
+    };
+    for field in &own_fields {
+        refuse_changed_type(ctx, base, field);
     }
-    layout::flatten_inherited_layout(&base_layout, own_fields, own_layout, span)
+    base.flattened(own_fields, &own_layout, span)
+}
+
+/// Report `field` when it re-declares a field of `base` with another type.
+fn refuse_changed_type(ctx: &mut LowerCtx, base: BaseLayout<'_>, field: &HirField) {
+    let Some(inherited) = base.slots.iter().find(|slot| slot.name == field.name) else {
+        return;
+    };
+    if inherited.ty == field.ty
+        || matches!(inherited.ty, HirType::Error)
+        || matches!(field.ty, HirType::Error)
+    {
+        return;
+    }
+    let owner = ctx.pretty_type_id(inherited.owner_in(base.class));
+    let expected = ctx.pretty_type(&inherited.ty);
+    let found = ctx.pretty_type(&field.ty);
+    ctx.err(SemanticError::inherited_field_changes_type(
+        &field.name,
+        &owner,
+        &expected,
+        &found,
+        field.span,
+    ));
 }
 
 /// Resolve `decl.base_class` and `decl.traits` to concrete

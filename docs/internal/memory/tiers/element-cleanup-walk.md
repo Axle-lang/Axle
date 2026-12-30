@@ -199,7 +199,7 @@ the teardown walk's.
   (`elements/binding_life.rs`); an element passed or returned, or a
   storage-naming field read, refuses the place. Two sets
   carry it: `LocalElementOwners` (refining the body's teardown proof) and
-  `FieldElementOwners` (a standalone class's field, proved program-wide).
+  `FieldElementOwners` (a class's field, proved program-wide under the class that placed it).
 - **Order.** The store's value is materialised into a pass temporary first, so a
   throwing constructor unwinds while the slot still owns what it holds.
 - **Refused shapes leak.** A refused buffer keeps its teardown walk and abandons

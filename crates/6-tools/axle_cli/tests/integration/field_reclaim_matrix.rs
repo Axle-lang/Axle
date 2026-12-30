@@ -268,3 +268,42 @@ fn main() : i32 {
         "{tag}: {allocs} allocations against {frees} releases"
     );
 }
+
+/// A subclass stores another object's element in an array it inherits.
+///
+/// Both arrays then name one element. The store is made through the subclass and
+/// the array is torn down by the base: were the field known under two names, the
+/// teardown would miss the store and free that element from both arrays.
+#[test]
+fn test_field_reclaim_inherited_array_filled_by_a_subclass_frees_no_element_twice() {
+    const PROGRAM: &str = r#"
+class Item { pub n : i32; Item(n : i32) { self.n = n; } }
+
+class Shelf {
+    pub items : Item[];
+    Shelf() {
+        self.items = new Item[2];
+        self.items[0] = new Item(1);
+        self.items[1] = new Item(2);
+    }
+}
+
+class SharedShelf extends Shelf {
+    SharedShelf() { super(); }
+    pub fn borrowFrom(mut self, other : Shelf) : void { self.items[0] = other.items[1]; }
+}
+
+fn main() : i32 {
+    let first = new Shelf();
+    var second = new SharedShelf();
+    second.borrowFrom(first);
+    return second.items[0].n + first.items[1].n - 4;
+}
+"#;
+    let tag = "field_inherited_array_shares_an_element";
+    let (allocs, frees) = tally_at(PROGRAM, tag, OptLevel::O0);
+    assert!(
+        frees <= allocs,
+        "{tag}: {allocs} allocations against {frees} releases"
+    );
+}

@@ -26,29 +26,14 @@ use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue, HirMatch, HirSt
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
-use axle_sema_facts::ownership::reclaim::{
-    ctor_alloc_args, is_fresh_owned_alloc_with, is_safe_move_in, FreshTemps, LiteralTakeover,
-};
+use axle_sema_facts::ownership::provenance::{MoveInPremises, Premises};
 
 use crate::hir_passes::memory::caller_reach::FieldWriters;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::LiteralSources;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 use super::accessor_views::AccessorViews;
-use super::own_param_moves::OwnParamMoves;
 use super::whole_values::WholeValues;
-
-/// The clean move-in temps of a body, read as the temps whose value an enum
-/// constructor may take over.
-struct CleanTemps<'a> {
-    locals: &'a HashSet<LocalId>,
-}
-
-impl FreshTemps for CleanTemps<'_> {
-    fn is_sole_use_fresh(&self, local: LocalId) -> bool {
-        self.locals.contains(&local)
-    }
-}
 
 /// The whole-program disqualifier: records every field that is stored into,
 /// and disqualifies a field whose value is aliased-out or whose store moves
@@ -59,11 +44,9 @@ pub(super) struct FieldDisqualifier<'a> {
     pub(super) values: WholeValues<'a>,
     /// What a call hands the caller, and the callee conventions behind it.
     pub(super) callees: CalleeReturns<'a>,
-    pub(super) clean: &'a HashSet<LocalId>,
-    /// What decides which fields a struct literal of this body takes over.
-    pub(super) literals: LiteralSources<'a>,
-    /// The `own` parameters this body moves in without a second holder.
-    pub(super) own_params: &'a OwnParamMoves,
+    /// What the body knows of a value stored into a field, and of the fields of a
+    /// struct literal.
+    pub(super) stored_values: MoveInPremises<'a, LiteralSources<'a>>,
     /// The function being walked: the accessor a bare field return makes it.
     pub(super) function: FunctionId,
     /// Its body, whose tail is the function's result.
@@ -87,29 +70,6 @@ pub(super) struct FieldDisqualifier<'a> {
 }
 
 impl FieldDisqualifier<'_> {
-    /// `true` when storing `value` into the field moves in a value nothing
-    /// else owns: what `is_safe_move_in` accepts, an `own` parameter, plus a
-    /// call whose callee hands its result over — the shape a helper that
-    /// *builds* a field's value takes.
-    ///
-    /// The producer is read through the casts that only retype it: a nullable
-    /// slot's store widens the value (`make(1) as T | null`), and the widening
-    /// does not change who owns it.
-    fn moves_in_unique_owner(&self, value: &HirExpr) -> bool {
-        let producer = value.peel_casts();
-        if is_safe_move_in(producer, self.clean) {
-            return true;
-        }
-        if matches!(producer.kind, HirExprKind::EnumCtor { .. }) {
-            let temps = CleanTemps { locals: self.clean };
-            return is_fresh_owned_alloc_with(producer, &temps);
-        }
-        if let HirExprKind::Param(id) = &producer.kind {
-            return self.own_params.contains(*id);
-        }
-        self.callees.hands_over_value(producer)
-    }
-
     /// The field whose value escapes to `expr` — an alias the release must
     /// not free out from under. A struct that carries the field escapes it too;
     /// that is asked of every expression, wherever it sits ([`WholeValues`]).
@@ -136,8 +96,8 @@ impl FieldDisqualifier<'_> {
     /// recorded as a store: that would make a field only literals write a
     /// candidate, which is eligibility this walk has no proof for.
     fn disqualify_carried_fields(&mut self, literal: &HirStructInit) {
-        let takeover = LiteralTakeover::of(literal, &self.literals);
-        let carried = takeover.carried.into_iter().map(|index| FieldSlot {
+        let takeover = self.stored_values.takeover_of(literal);
+        let carried = takeover.carried().map(|index| FieldSlot {
             origin: literal.ty,
             index,
         });
@@ -333,7 +293,7 @@ impl HirVisit for FieldDisqualifier<'_> {
                 // it, so the read sees a live buffer. The tier is not a
                 // concern: the field's `FreeArray` cleanup reads the buffer
                 // header at runtime and dispatches libc / `munmap` per value.
-                if !self.moves_in_unique_owner(&a.value) {
+                if !self.stored_values.provenance_of(&a.value).moves_in() {
                     self.disqualified.insert(key);
                 }
             }
@@ -379,7 +339,7 @@ impl HirVisit for FieldDisqualifier<'_> {
         // A field value moved into a constructor (`h.f = new C(h.f)`) is
         // retained by the new object — an aliasing position that disqualifies
         // the field, exactly like an aggregate operand.
-        if let Some(args) = ctor_alloc_args(expr) {
+        if let Some(args) = expr.allocation_args() {
             for a in args {
                 self.disqualify_escaping(a);
             }

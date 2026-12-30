@@ -203,7 +203,8 @@ The densest group, and the one where a second opinion is most expensive.
 | `locals/` | `clean_move_ins`, `index_only`, `released_elsewhere`: the locals of a body that share a property |
 | `values/` | `escape`, `rc`, `strings`, `literal_block`: what an expression's value is to an ownership pass |
 | `param/` | what a callee does with a parameter |
-| `retention.rs`, `reclaim.rs` | how a callee treats an argument; the unique-owner move predicates |
+| `retention.rs` | how a callee treats an argument |
+| `provenance.rs` | who owns what an expression delivers |
 
 Every module is re-exported by `ownership`, so a path reads `ownership::rc`.
 

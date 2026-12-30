@@ -34,7 +34,7 @@ use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
-use axle_sema_facts::ownership::reclaim::field_value_is_fresh;
+use axle_sema_facts::ownership::provenance::Premises;
 
 use super::call_moves::CallMoves;
 use super::sole_use_temps::{LiteralSources, SoleUseTemps};
@@ -194,7 +194,7 @@ impl PositionScan<'_> {
     /// carried value into the field would leave it with no releaser at all.
     fn place_literal_fields(&mut self, init: &HirStructInit, here: Option<&ValuePosition>) {
         for field in &init.fields {
-            match field_value_is_fresh(&field.value, &self.literals) {
+            match self.literals.of_field(&field.value).becomes_a_part() {
                 true => self.place(&field.value, ValuePosition::Departs(DepartureKind::Field)),
                 false => self.forward(&field.value, here),
             }

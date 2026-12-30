@@ -13,7 +13,7 @@ use axle_hir::expr::{HirExpr, SlotFill, StorageOrigin};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
 use axle_sema::{analyze_recovering, AnalyzeOptions};
-use axle_sema_facts::ownership::reclaim::is_fresh_owned_alloc;
+use axle_sema_facts::ownership::provenance::{NoPremises, Premises};
 
 /// Fewer expressions of each kind than these means the corpus does not
 /// exercise the storage projections the agreement holds them to.
@@ -41,7 +41,7 @@ impl StorageAgreement {
 
 impl HirVisit for StorageAgreement {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        let fresh = is_fresh_owned_alloc(expr);
+        let fresh = NoPremises.provenance_of(expr).made_here();
         if expr.allocation_shape().is_some() {
             self.shaped_allocations += 1;
             if !fresh {
@@ -61,7 +61,8 @@ impl HirVisit for StorageAgreement {
                 | StorageOrigin::ArrayRepeat
                 | StorageOrigin::ArrayConcat
                 | StorageOrigin::StringConcat
-                | StorageOrigin::EnumLiteral(_) => {}
+                | StorageOrigin::EnumLiteral(_)
+                | StorageOrigin::Block(_) => {}
                 StorageOrigin::FrameObject
                 | StorageOrigin::SharedObject
                 | StorageOrigin::ShareOfOwned
@@ -70,7 +71,6 @@ impl HirVisit for StorageAgreement {
                 | StorageOrigin::Awaited
                 | StorageOrigin::Launch
                 | StorageOrigin::TupleLiteral
-                | StorageOrigin::Block(_)
                 | StorageOrigin::Cast
                 | StorageOrigin::Null
                 | StorageOrigin::StringLiteral

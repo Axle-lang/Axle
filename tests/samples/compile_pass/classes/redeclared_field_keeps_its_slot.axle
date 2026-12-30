@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// A subclass that declares a field its base has takes over that field's slot. The
+// methods of the base read the layout of the base on every object, so a slot that
+// moved would give them the wrong field.
+class Base {
+    pub a : i64 = 1;
+    pub b : i64 = 2;
+    Base() {}
+    pub fn digits(self) : i64 { return self.a * 10 + self.b; }
+}
+
+class Middle extends Base {
+    pub c : i64 = 3;
+    pub a : i64 = 5;
+    Middle() { super(); }
+}
+
+class Leaf extends Middle {
+    pub b : i64 = 7;
+    Leaf() { super(); }
+    pub fn allDigits(self) : i64 { return self.digits() * 10 + self.c; }
+}
+
+fn main() : i32 {
+    let middle = new Middle();
+    let leaf = new Leaf();
+    if (middle.digits() != 52) { return 1; }
+    if (leaf.digits() != 57) { return 2; }
+    if (leaf.allDigits() != 573) { return 3; }
+    return 0;
+}

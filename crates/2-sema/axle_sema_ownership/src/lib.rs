@@ -13,6 +13,11 @@
 //! * [`backing`] — **identity**. Which names reach the same storage
 //!   ([`Backings`], a union–find). `let b = a`, `a = c`, a field read parked in
 //!   a local: each gives one piece of storage a second name.
+//!
+//! * [`provenance`] — **title**. Whether a value leaves its receiver the only
+//!   holder of the storage it names ([`StorageProvenance`]): made here, handed
+//!   over, or unproven with the reason. A claim starts from it.
+//!
 //! * [`ledger`] — **arity**. That one storage carries at most one release
 //!   ([`ReleaseLedger`]) — and, through [`ResourceState`], whether it carries
 //!   one at all: `Unaccounted` is storage no producer decided about, which is
@@ -34,6 +39,10 @@
 //!   of a block, a `return`, a jump out of a loop, a raise. The ledger answers
 //!   whether and what; this answers on which exits, in which order.
 //!
+//! * [`final_release`] — **after everything**. What each storage a finished body
+//!   makes has become at each point of it ([`FinalReleases`]). The ledger bounds
+//!   what a walk files; this reads what the body does once nothing rewrites it.
+//!
 //! * [`handover`] — **from whom**. Whether every caller hands a parameter a
 //!   value it owned alone ([`CallerHandovers`]), solved over the call graph: a
 //!   callee's body cannot know what its callers still hold.
@@ -47,8 +56,10 @@ pub mod backing;
 pub mod close;
 pub mod decide;
 pub mod exits;
+pub mod final_release;
 pub mod handover;
 pub mod ledger;
+pub mod provenance;
 pub mod reach;
 pub mod resource;
 pub mod sharing;
@@ -56,8 +67,10 @@ pub mod sharing;
 pub use backing::{BackingId, Backings, Merge, Moved};
 pub use close::Closed;
 pub use exits::{ExitFault, ExitFrames, FrameSerial, Raise, Region};
+pub use final_release::{EndCheck, FinalReleases, ReleaseCheck, Standing};
 pub use handover::{CallerHandovers, Handed, HandoverRefusal, HandoverVerdict, UniqueHandovers};
 pub use ledger::{Claim, Displaced, Origin, ReleaseLedger, Repointed};
+pub use provenance::{MadeShape, StorageProvenance, UnprovenStorage};
 pub use reach::Reach;
 pub use resource::{Resource, ResourceState};
 pub use sharing::{Arity, Sharing, SharingLedger, Source};

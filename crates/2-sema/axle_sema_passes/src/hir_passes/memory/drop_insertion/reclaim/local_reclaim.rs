@@ -266,8 +266,7 @@ mod tests {
     fn expr(kind: HirExprKind, ty: HirType) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), sp(), ty, kind)
     }
-    /// A fresh single-owner allocation (`ArrayInit` — the simplest
-    /// `is_fresh_owned_alloc` shape).
+    /// A fresh single-owner allocation (`ArrayInit`, the simplest one).
     fn fresh() -> HirExpr {
         expr(HirExprKind::ArrayInit(vec![]), arr_ty())
     }

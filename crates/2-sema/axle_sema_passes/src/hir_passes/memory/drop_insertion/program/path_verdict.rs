@@ -8,11 +8,12 @@ use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ResultAlias;
 
-use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirMatch, HirSpawn};
-
-use axle_sema_facts::ownership::reclaim::{
-    enum_payload_operand_is_fresh, is_fresh_owned_alloc_with, FreshTemps,
+use axle_hir::expr::{
+    HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirMatch, HirSpawn, StorageOrigin,
 };
+
+use axle_sema_facts::ownership::provenance::Premises;
+use axle_sema_ownership::provenance::{MadeShape, StorageProvenance};
 
 use crate::hir_passes::memory::drop_insertion::bindings::parked_locals::ParkedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::{
@@ -74,7 +75,7 @@ impl PathCtx<'_> {
     }
 }
 
-/// The [`FreshTemps`] of a return path: [`LiteralSources`], and the buffers a
+/// The [`Premises`] of a return path: [`LiteralSources`], and the buffers a
 /// returned literal carries out, whose own release the exit withholds because
 /// the literal names them, so the caller's release of the value is the one.
 struct ReturnSources<'a> {
@@ -82,9 +83,12 @@ struct ReturnSources<'a> {
     carried_out: &'a HashSet<LocalId>,
 }
 
-impl FreshTemps for ReturnSources<'_> {
-    fn is_sole_use_fresh(&self, local: LocalId) -> bool {
-        self.shared.is_sole_use_fresh(local) || self.carried_out.contains(&local)
+impl Premises for ReturnSources<'_> {
+    fn of_local(&self, local: LocalId) -> StorageProvenance {
+        match self.carried_out.contains(&local) {
+            true => StorageProvenance::Made(MadeShape::Buffer),
+            false => self.shared.of_local(local),
+        }
     }
 
     fn owns_nothing(&self, ty: &HirType) -> bool {
@@ -104,7 +108,7 @@ impl PathCtx<'_> {
     /// Every shape not listed is unproven, which leaks and never frees twice.
     pub(super) fn storage_of(&self, value: &HirExpr) -> ReturnedStorage {
         let leaf = value.peel_transparent();
-        if is_fresh_owned_alloc_with(leaf, &self.return_sources()) {
+        if self.is_a_value_owned_whole(leaf) {
             return ReturnedStorage::FreshAlloc;
         }
         match &leaf.kind {
@@ -131,14 +135,32 @@ impl PathCtx<'_> {
         }
     }
 
+    /// `true` when `leaf` is an allocation made here, or a literal over parts this
+    /// body made or was handed. A literal lies in the return slot, so it is new
+    /// however its parts were obtained.
+    fn is_a_value_owned_whole(&self, leaf: &HirExpr) -> bool {
+        let provenance = self.return_sources().provenance_of(leaf);
+        match leaf.storage_origin() {
+            StorageOrigin::StructLiteral(_) | StorageOrigin::EnumLiteral(_) => {
+                provenance.becomes_a_part()
+            }
+            _ => provenance.made_here(),
+        }
+    }
+
     /// The weakest of what an enum value takes over. Releasing the enum releases
     /// every payload, so one operand somebody else releases leaves the whole value
     /// unproven (`return E::V(h.part)`).
     fn payload_storage(&self, payload: &[HirExpr]) -> ReturnedStorage {
         payload
             .iter()
-            .filter(|operand| operand.ty.enum_payload_owns_resource())
-            .filter(|operand| !enum_payload_operand_is_fresh(operand, &self.return_sources()))
+            .filter(|operand| operand.ty.enum_payload_is_taken_over())
+            .filter(|operand| {
+                !self
+                    .return_sources()
+                    .provenance_of(operand)
+                    .becomes_a_part()
+            })
             .map(|operand| self.storage_of(operand))
             .fold(ReturnedStorage::FreshAlloc, ReturnedStorage::meet)
     }

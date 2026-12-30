@@ -161,7 +161,7 @@ fn compute_eligible(program: &HirProgram) -> HashMap<FunctionId, EligibleCtor> {
         if !ctor.may_be_spliced_into_call_site() {
             continue;
         }
-        if !ctor_is_inlinable(ctor, class, fields, self_param, &has_dtor) {
+        if !ctor_is_inlinable(ctor, fields, self_param, &has_dtor) {
             continue;
         }
         out.insert(
@@ -213,7 +213,6 @@ fn base_less_class_fields(def: &HirTypeDef) -> Option<&[axle_hir::program::HirFi
 /// unit value the void ctor discards) rather than a statement — both count.
 fn ctor_is_inlinable(
     ctor: &HirFunction,
-    class: TypeId,
     fields: &[axle_hir::program::HirField],
     self_param: ParamId,
     has_dtor: &HashSet<TypeId>,
@@ -226,13 +225,13 @@ fn ctor_is_inlinable(
     // value) must be one too when present.
     let mut inits: Vec<(FieldIndex, &HirExpr)> = Vec::with_capacity(fields.len());
     for stmt in &ctor.body.stmts {
-        match stmt_field_init(stmt, class, self_param) {
+        match stmt_field_init(stmt, self_param) {
             Some(fi) => inits.push(fi),
             None => return false,
         }
     }
     if let Some(res) = &ctor.body.result {
-        match assign_field_init(res, class, self_param) {
+        match assign_field_init(res, self_param) {
             Some(fi) => inits.push(fi),
             None => return false,
         }
@@ -273,38 +272,28 @@ fn ctor_body_as_statements(ctor: &HirFunction) -> Vec<HirStmt> {
 }
 
 /// `Some((field_index, rhs))` when `stmt` is a top-level `self.field#i =
-/// rhs` write of `class`, else `None`.
-fn stmt_field_init(
-    stmt: &HirStmt,
-    class: TypeId,
-    self_param: ParamId,
-) -> Option<(FieldIndex, &HirExpr)> {
+/// rhs` write, else `None`.
+fn stmt_field_init(stmt: &HirStmt, self_param: ParamId) -> Option<(FieldIndex, &HirExpr)> {
     let HirStmtKind::Expression(expr) = &stmt.kind else {
         return None;
     };
-    assign_field_init(expr, class, self_param)
+    assign_field_init(expr, self_param)
 }
 
-/// `Some((field_index, rhs))` when `expr` is a `self.field#i = rhs` write
-/// of `class`, else `None`.
-fn assign_field_init(
-    expr: &HirExpr,
-    class: TypeId,
-    self_param: ParamId,
-) -> Option<(FieldIndex, &HirExpr)> {
+/// `Some((field_index, rhs))` when `expr` is a `self.field#i = rhs` write, else
+/// `None`. The index is a position of the constructed class's own layout,
+/// whichever base placed the slot.
+fn assign_field_init(expr: &HirExpr, self_param: ParamId) -> Option<(FieldIndex, &HirExpr)> {
     let HirExprKind::Assign(a) = &expr.kind else {
         return None;
     };
     let HirLValue::Field {
-        receiver,
-        index,
-        origin,
-        ..
+        receiver, index, ..
     } = &a.target
     else {
         return None;
     };
-    if *origin != class || !is_self_receiver(receiver, self_param) {
+    if !is_self_receiver(receiver, self_param) {
         return None;
     }
     Some((*index, &a.value))

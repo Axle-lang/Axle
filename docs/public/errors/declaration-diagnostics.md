@@ -57,6 +57,17 @@ the intrinsics `getUnchecked` / `setUnchecked` and the word accesses
 fn getUnchecked(x : i32) : i32 { return x; }   // ✗ E0003 — reserved name
 ```
 
+A subclass may declare a field of its base again, to give it another default.
+It is the same field, so it keeps the type the base gave it:
+
+```axle
+class Base { pub size : i64 = 1; Base() {} }
+class Named extends Base {
+    pub size : string = "one";   // ✗ E0003 — `Base` declares `size` as an `i64`
+    Named() { super(); }
+}
+```
+
 **Fix:** rename one of them. Each top-level name (global, function,
 type) must be unique across the file's namespaces.
 

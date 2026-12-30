@@ -9,8 +9,7 @@
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(in super::super) enum Decline {
     /// Whole-program eligibility refused the field: aliased out somewhere, a
-    /// store that does not move a unique owner in, a base/derived view, or a
-    /// refcounted slot.
+    /// store that does not move a unique owner in, or a refcounted slot.
     NotEligible,
     /// Re-reading the receiver is not free of effect, so the release cannot
     /// address the object the store does without evaluating it twice.

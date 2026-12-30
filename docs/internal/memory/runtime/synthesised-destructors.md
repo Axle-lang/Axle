@@ -203,8 +203,7 @@ before the first body is rewritten.
 A field the plan refuses keeps
 its payload unreleased, which leaks and never frees under a live copy: a whole-enum copy that
 leaves the function (`return self.s` whose call is bound, a copy handed on or stored), a store
-that does not move a fresh enum in, a holder with a base or a subclass, and a `T | null` enum
-field. A read through a `match` binder is not an alias and keeps the field eligible.
+that does not move a fresh enum in, and a `T | null` enum field. A read through a `match` binder is not an alias and keeps the field eligible.
 
 A whole-enum copy bound to a local (`let t = h.s`) is a view of the payload, judged like the
 view an accessor returns (`AccessorViews`, `fields/accessor_views.rs`). It keeps the field

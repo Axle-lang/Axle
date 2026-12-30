@@ -57,7 +57,7 @@ The decline reasons are `Decline` in `fields/decline.rs`, the constructor and sp
 
 | `Decline` | Why the old value is left alone |
 |---|---|
-| `NotEligible` | whole-program eligibility refused the field: aliased out somewhere, a store that does not move a unique owner in, a base or derived view, or a refcounted slot |
+| `NotEligible` | whole-program eligibility refused the field: aliased out somewhere, a store that does not move a unique owner in, or a refcounted slot |
 | `ImpureReceiver` | re-reading the receiver is not free of effect, so the release cannot address the object without evaluating it twice. A receiver is pure when it is `self`, a parameter, a local, a field chain over one, or one of its slots at an index that is arithmetic over names (`xs[i].buf = …`) |
 | `BlockValue` | the store is the value of a block, so no statement can follow it to run the release |
 | `FirstStore` | nothing is displaced: the slot holds what `zero_init` left |
@@ -66,16 +66,19 @@ The decline reasons are `Decline` in `fields/decline.rs`, the constructor and sp
 | `EarlierWriteUnplaced` | a constructor's first top-level store into a field something else may have written: a store of `self` to it in a branch, or the base constructor for a field a base class declares |
 
 `field_plan`'s eligibility is whole-program, and it is solved before any body is
-rewritten. A field qualifies when it is a single-owner owned slot of a standalone
-class, when no value is ever aliased out of it, and when every store moves a unique
+rewritten. A field qualifies when it is a single-owner owned slot, when no value is ever aliased out of it, and when every store moves a unique
 owner in. A unique owner is a fresh allocation, a clean single-owner temp, a call that
 hands its result over, or an `own` parameter the body names exactly once (the caller
-gave it up, and a second mention would be a second holder; `fields/own_param_moves.rs`).
+gave it up, and a second mention would be a second holder; `ownership::sole_use_params`).
 Any doubt leaks, and nothing is double-freed.
+
+A field is known by the class that placed it, whichever class of the hierarchy reads or
+writes it, so the proof of an inherited field sees every access under one key
+([one key per field](../../lowering/ast-to-hir-contract.md#an-inherited-field-has-one-key)).
 
 A struct literal writes its fields too. A field it only **carries** (`Two { a: new Node(), b: named }`'s `b`)
 holds a value its own name keeps releasing, so the literal disqualifies it: a later `two.b = V` releases nothing it
-displaces. Which fields a literal carries is `reclaim::LiteralTakeover`, asked with the temps the release side asks
+displaces. Which fields a literal carries is `Premises::takeover_of`, asked with the temps the release side asks
 the same literal with (`fields/disqualifier.rs`). The literal is not counted as a store, so a field only literals
 write never becomes a candidate.
 
@@ -89,8 +92,8 @@ inline value, so a whole-enum read out of the field (`let t = h.s`) copies the p
 pointers: it is held as a view, judged like the one an accessor returns (below), and
 disqualifies the field when it escapes or may outlive a store or a release of its holder.
 
-A store qualifies when it moves a fresh enum in (`is_fresh_owned_alloc` accepts an enum
-constructor whose owning operands are fresh).
+A store qualifies when it moves a fresh enum in (an enum constructor whose
+every owning operand is given up to it).
 
 A `match` binder that only reads the payload aliases nothing. A `T | null` enum field is not
 a candidate.
@@ -420,14 +423,14 @@ when all of these hold:
   collector gives), an aggregate operand (struct, array, tuple, enum payload,
   concat slot), a retaining constructor argument or the operand a `share`
   consumes, stated once in `reclaim/aliasing.rs` and read by both stages;
-- every assigned value owns what it holds: a direct fresh allocation, a `null` (which
-  supersedes a value without taking one), or a call whose callee hands its result over
-  (`owns_result`, `caller_solely_owns`);
+- every assigned value owns what it holds (`owns_result`): an allocation, an array or a
+  struct literal over storage of its own, a choice between such values, a `null` (which
+  supersedes a value without taking one), or a call whose callee hands its result over;
 - no assigned value is a huge-tier (mmap) allocation, since the free would use the wrong
   allocator for it (`wrong_tier_def`).
 
-The move predicates are shared with `field_plan` through
-`axle_sema_facts::ownership::reclaim`.
+`field_plan` asks the same question of a stored value, through the same
+[provenance walk](../../ownership-engine.md#whose-a-value-is).
 
 ### The flow-sensitive refinement
 
@@ -555,7 +558,7 @@ accumulator withholds it like any other — and the returned copy.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| A field store that `field_plan` declines (an aliased field, a subclass origin, a non-unique store) | Designed to leak. The old value is not released. | `field_plan` eligibility, once the aliasing fact is provable |
+| A field store that `field_plan` declines (an aliased field, a non-unique store) | Designed to leak. The old value is not released. | `field_plan` eligibility, once the aliasing fact is provable |
 | A reassignment whose value is not a direct fresh allocation, an owning call or a transfer, or whose function has unmodelled control flow or a non-convergent solve | The superseded value leaks. The floor and the flow pass both decline. | `local_flow`'s shape coverage and the `local_cfg` bridge |
 | `s = c` where `s` outlives `c` but the two are filed differently (another plan, another class) | Nobody releases `c`'s value when `c`'s block ends before `s`'s: it leaks, since `s` may still read it. | a transfer that re-files `s` under `c`'s plan |
 | `s = c` under a branch or in a loop, where another name reaches `s`'s old value | Nobody releases `c`'s value when `c`'s block ends before `s`'s: it leaks, since `s` may still read it. | a release conditional on the store having run |

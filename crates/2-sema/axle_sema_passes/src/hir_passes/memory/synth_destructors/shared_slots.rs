@@ -30,33 +30,19 @@
 //! A store that reaches the buffer through a local alias (`let a = self.items;
 //! a[0] = x;`) names no field and is not seen here.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
-use axle_common::OwnershipKind;
-use axle_hir_core::ids::{LocalId, ParamId};
-use axle_hir_core::verdict::{ContainerMove, FieldSlot};
+use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
 
-use axle_sema_facts::ownership::reclaim::{is_safe_move_in, CleanMoveIns};
+use axle_sema_facts::ownership::clean_move_ins::CleanMoveIns;
+use axle_sema_facts::ownership::provenance::{MoveInPremises, Premises};
+use axle_sema_facts::ownership::sole_use_params::SoleUseParams;
 
 use crate::hir_passes::drop_insertion::CalleeReturns;
-
-/// What one element store put into a slot.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Wrote {
-    /// An allocation, a `null`, a clean single-owner temp, or a call whose
-    /// callee hands its result over.
-    Unique,
-    /// A read of one of this function's `own` or container-consumed parameters:
-    /// the caller gave the reference up, provided this store is its only reader.
-    OwnParam(ParamId),
-    /// Anything else — an element read, a borrowed parameter, a field, a call
-    /// nothing proves.
-    Shared,
-}
 
 /// The `T[]` fields of `program` some store fills with a value that is not a
 /// unique owner.
@@ -73,73 +59,37 @@ pub(crate) fn fields_with_shared_slots(
         if f.carried_body {
             continue;
         }
+        let own_params = SoleUseParams::owned_or_consumed(f);
         let mut scan = Scan {
-            clean: clean_move_ins.in_body(f),
-            callees,
-            own_params: f
-                .params
-                .iter()
-                .filter(|p| {
-                    p.ownership == OwnershipKind::Owned
-                        || p.container_move == ContainerMove::Consumes
-                })
-                .map(|p| p.id)
-                .collect(),
-            param_reads: HashMap::new(),
-            stores: Vec::new(),
+            stored_values: MoveInPremises {
+                clean_temps: clean_move_ins.in_body(f),
+                own_params: own_params.ids(),
+                literals: callees,
+            },
+            shared: &mut shared,
         };
         walk_hir_function(&mut scan, f);
-        for (key, wrote) in &scan.stores {
-            let unique = match wrote {
-                Wrote::Unique => true,
-                Wrote::OwnParam(id) => scan.param_reads.get(id).copied() == Some(1),
-                Wrote::Shared => false,
-            };
-            if !unique {
-                shared.insert(*key);
-            }
-        }
     }
     shared
 }
 
-/// One function's walk: every store into a field's element, and how many times
-/// each parameter is read.
+/// One function's walk: every store into a field's element whose value has, or
+/// may have, another owner.
 struct Scan<'a> {
-    clean: &'a HashSet<LocalId>,
-    callees: CalleeReturns<'a>,
-    own_params: HashSet<ParamId>,
-    param_reads: HashMap<ParamId, usize>,
-    stores: Vec<(FieldSlot, Wrote)>,
-}
-
-impl Scan<'_> {
-    fn classify(&self, value: &HirExpr) -> Wrote {
-        let v = value.peel_transparent();
-        if is_safe_move_in(v, self.clean) {
-            return Wrote::Unique;
-        }
-        match &v.kind {
-            HirExprKind::Param(id) if self.own_params.contains(id) => Wrote::OwnParam(*id),
-            _ if self.callees.hands_over_value(v) => Wrote::Unique,
-            _ => Wrote::Shared,
-        }
-    }
+    stored_values: MoveInPremises<'a, CalleeReturns<'a>>,
+    shared: &'a mut HashSet<FieldSlot>,
 }
 
 impl HirVisit for Scan<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        match &expr.kind {
-            HirExprKind::Param(id) => *self.param_reads.entry(*id).or_default() += 1,
-            HirExprKind::Assign(assign) => {
-                if let HirLValue::Index { receiver, .. } = &assign.target {
-                    if let HirExprKind::Field(field) = &receiver.peel_transparent().kind {
-                        let wrote = self.classify(&assign.value);
-                        self.stores.push((field.slot(), wrote));
+        if let HirExprKind::Assign(assign) = &expr.kind {
+            if let HirLValue::Index { receiver, .. } = &assign.target {
+                if let HirExprKind::Field(field) = &receiver.peel_transparent().kind {
+                    if !self.stored_values.provenance_of(&assign.value).moves_in() {
+                        self.shared.insert(field.slot());
                     }
                 }
             }
-            _ => {}
         }
         walk_hir_expr(self, expr);
     }

@@ -271,7 +271,7 @@ Notes on the rows, in order:
 - **Struct value.** The frame reclaims the value; a copy of another struct comes back
   `Held` rather than freed twice.
 - **Literal that carries fields** (`walk/carried_fields.rs`).
-  - The split (`reclaim::LiteralTakeover`) is the acquisition, because the whole
+  - The split (`Premises::takeover_of`) is the acquisition, because the whole
     value states no origin.
   - It is refused, and leaked, when a carried field is not a pointer a null can stand
     for, or the local is bound again.
@@ -317,9 +317,9 @@ A borrowed arm (a name, a field, a `??` over a place), an escaping or arena arm,
 mix of stack and heap refuses the whole value and the binding leaks, never a second
 release.
 
-The facts-side rule is `is_fresh_owned_alloc_with`. It also covers a returned branch
-and a branch stored into a slot; arrays, concatenations and strings stay out of it,
-because their tier is routed per site.
+The facts-side rule is [`Premises::provenance_of`](../../ownership-engine.md#whose-a-value-is).
+It also covers a returned branch and a branch stored into a slot. A buffer among the
+branches is `Made(ChosenBuffer)`, which no slot takes over: its tier is routed per site.
 
 ### An owned-object binding
 

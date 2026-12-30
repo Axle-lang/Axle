@@ -1,4 +1,4 @@
-//! The operand of a statement that releases one heap object.
+//! The operand of a statement that releases one heap object or array.
 //!
 //! # Pipeline role
 //!
@@ -11,8 +11,8 @@
 //! # Entry / exit invariants
 //!
 //! Entry: any [`HirStmtKind`]. Exit: the operand of the three single-object
-//! releases, or of the one a program writes by hand, `None` for every other
-//! kind.
+//! releases, of those that give any single allocation back, or of the one a
+//! program writes by hand, `None` for every other kind.
 
 use axle_hir_core::verdict::ArrayElementCleanup;
 
@@ -63,6 +63,19 @@ impl HirStmtKind {
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::Error => None,
         }
+    }
+
+    /// The value this statement gives back whole: an object, an array or a
+    /// stdlib handle. Its storage is gone after it, where a statement that
+    /// empties a slot, a payload or a frame object leaves the storage standing.
+    pub fn released_storage(&self) -> Option<&HirExpr> {
+        if let HirStmtKind::FreeArray { ptr, .. }
+        | HirStmtKind::DropArray { ptr, .. }
+        | HirStmtKind::CloseStdlibHandle { handle: ptr, .. } = self
+        {
+            return Some(ptr);
+        }
+        self.released_object()
     }
 
     /// The buffer a block-only `free_array` releases.

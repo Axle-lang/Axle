@@ -66,6 +66,7 @@ pub(in crate::hir_builder) fn synthesize_struct(
             // off it would name the user's module as the declarer.
             declared_in: ModuleKey::Stdlib,
             declared_by: None,
+            inherited_from: None,
             // A stdlib struct crosses as a plain record. `readonly` is a
             // constructor-scoped rule and a struct has no constructor.
             is_readonly: false,

@@ -128,8 +128,8 @@ pub(super) fn record_field_layout_with_vis(
 /// enum-variant and parameter checks use. Mirrors `enum_def`'s
 /// `seen_names` guard, the only field-shape declaration that had it.
 ///
-/// Scope is the *own* fields passed in: a subclass field that shadows
-/// an inherited one is legal and handled by `layout::flatten_inherited_layout`,
+/// Scope is the *own* fields passed in: a subclass field that re-declares
+/// an inherited one is legal and handled by [`layout::BaseLayout`],
 /// so this never sees inherited names.
 pub(super) fn diagnose_duplicate_fields<'a>(
     ctx: &mut LowerCtx,

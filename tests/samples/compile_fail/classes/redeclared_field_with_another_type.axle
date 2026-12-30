@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0003
+// A subclass may declare a field of its base again, with the same type only: the
+// methods of the base read that field as the type the base gave it.
+class Base {
+    pub size : i64 = 1;
+    Base() {}
+    pub fn doubled(self) : i64 { return self.size * 2; }
+}
+
+class Named extends Base {
+    pub size : string = "one";
+    Named() { super(); }
+}
+
+fn main() : i32 {
+    let named = new Named();
+    return named.doubled() as i32;
+}

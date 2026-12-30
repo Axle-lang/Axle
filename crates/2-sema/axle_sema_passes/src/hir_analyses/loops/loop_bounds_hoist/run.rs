@@ -42,7 +42,6 @@ pub(crate) fn run(program: &mut HirProgram) {
     let facts = ProgramFacts {
         stable: StableCallees::of(program),
         methods: program.method_functions().collect(),
-        families: super::writes::ClassFamilies::of(program),
         trait_rows: TraitRows::of(program),
     };
     // `super::groups::hoist` splices cloned bounds, bases and receivers into the
@@ -80,8 +79,6 @@ pub(in crate::hir_analyses) struct ProgramFacts {
     /// The function each `(class, method)` pair names. Dispatch on a class is
     /// static (there is no vtable), so a `Method` target is one function.
     pub(super) methods: HashMap<(TypeId, MethodId), FunctionId>,
-    /// The class each field store is recorded against ([`writes`]).
-    pub(super) families: super::writes::ClassFamilies,
     /// The bodies a call through a trait-typed receiver can run, class rows and
     /// coercion boxes alike.
     pub(super) trait_rows: TraitRows,

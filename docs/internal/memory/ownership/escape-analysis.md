@@ -113,7 +113,7 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
   place set, so its holder is `Escapes`: a leak rather than a second release
 - Stored in a struct field by an assignment, or taken over by a `StructInit`.
   A literal takes a field over when the value was obtained at the literal
-  (`field_value_is_fresh`, asked with `NoTemps`): it releases that field with
+  (`Premises::of_field`, asked with `NoPremises`): it releases that field with
   itself. A field it only carries (a name, a read, a call result naming an
   argument) goes where the literal goes: the origin map records it as an
   origin of the literal's binding, and a literal that escapes in place

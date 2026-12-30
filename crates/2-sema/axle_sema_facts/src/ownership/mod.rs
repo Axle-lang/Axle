@@ -33,9 +33,11 @@
 //! - [`rc`] — a strong-refcount binding's co-ownership state, so the
 //!   `RefcountInc` and the scope-exit `RefcountDec` are decided by one verdict.
 //!   A dec without its inc is a premature free, not a leak.
-//! - [`reclaim`] — the move predicates shared by the field reclaim and the
-//!   flow-sensitive local one, so a value read as moved by one and live by the
-//!   other cannot be released twice.
+//! - [`clean_move_ins`] and [`sole_use_params`] — the temps and the parameters a
+//!   body may move into a place that takes them over, so a value one reclaim reads
+//!   as moved and another as live cannot be released twice.
+//! - [`provenance`] — where the storage a value names came from, given what the
+//!   reader's body knows: the one walk every claim of ownership starts from.
 //! - [`strings`] — the owned-`String` producer predicate.
 //!
 //! # Which way it errs
@@ -51,10 +53,10 @@
 pub mod huge_tier;
 mod locals;
 pub mod param;
-pub mod reclaim;
+pub mod provenance;
 pub mod retention;
 mod values;
 
-pub use locals::{clean_move_ins, index_only, released_elsewhere};
+pub use locals::{clean_move_ins, index_only, released_elsewhere, sole_use_params};
 
 pub use values::{escape, literal_block, rc, strings};

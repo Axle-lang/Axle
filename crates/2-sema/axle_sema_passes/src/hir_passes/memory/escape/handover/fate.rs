@@ -16,10 +16,10 @@ use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{CountSource, HandedRelease};
 
-use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind};
+use axle_hir::expr::{ArgHandover, HirCallTarget, HirExpr, HirExprKind};
 
+use axle_sema_facts::ownership::provenance::Premises;
 use axle_sema_facts::ownership::rc::{classify_init, RcInitSource};
-use axle_sema_facts::ownership::reclaim::is_fresh_owned_alloc;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use crate::hir_analyses::memory::launch_result::{
@@ -49,6 +49,13 @@ pub(super) struct FateTables<'a> {
     /// Whether a launch's value is its consumer's — see
     /// [`ResultProofs::result_may_borrow_arguments`].
     pub(super) results: ResultProofs<'a>,
+}
+
+impl Premises for FateTables<'_> {
+    fn call_hands_over(&self, target: &HirCallTarget) -> bool {
+        self.target_verdict(target)
+            .is_some_and(ReturnedStorage::caller_solely_owns)
+    }
 }
 
 impl FateTables<'_> {
@@ -124,8 +131,12 @@ impl FateTables<'_> {
         let HirExprKind::Call(call) = &call_expr.kind else {
             return None;
         };
-        let fid = self.ownership.resolve(&call.target)?;
-        self.returns_fresh.get(fid.index()).copied()
+        self.target_verdict(&call.target)
+    }
+
+    fn target_verdict(&self, target: &HirCallTarget) -> Option<ReturnedStorage> {
+        let function = self.ownership.resolve(target)?;
+        self.returns_fresh.get(function.index()).copied()
     }
 
     /// `true` when the launched target keeps argument `index` past its return:
@@ -192,12 +203,7 @@ impl FateTables<'_> {
     /// `true` when `value` is storage obtained at this expression: an
     /// allocation, or a call proven to hand its caller sole ownership.
     pub(super) fn is_fresh_value(&self, value: &HirExpr) -> bool {
-        let leaf = value.peel_transparent();
-        if is_fresh_owned_alloc(leaf) {
-            return true;
-        }
-        self.call_verdict(leaf)
-            .is_some_and(ReturnedStorage::caller_solely_owns)
+        self.provenance_of(value).owes_a_release()
     }
 
     /// `true` when a binding initialised with `init` holds storage this frame

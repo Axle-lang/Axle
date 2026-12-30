@@ -37,7 +37,7 @@ use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
 
-use crate::ownership::reclaim::{ctor_alloc_args, is_fresh_owned_alloc};
+use crate::ownership::provenance::{NoPremises, Premises};
 use crate::ownership::retention::OwnershipFacts;
 
 /// Locals that are clean single-owner move-in temps: a single fresh
@@ -146,8 +146,10 @@ impl CleanCollect<'_> {
         } else {
             self.def_depth.insert(local, self.repeats_open);
         }
-        self.def_alloc
-            .insert(local, init.is_some_and(is_fresh_owned_alloc));
+        self.def_alloc.insert(
+            local,
+            init.is_some_and(|init| NoPremises.provenance_of(init).made_here()),
+        );
     }
 
     /// A bare read of a local in a position that aliases the value or hands it
@@ -306,7 +308,7 @@ impl HirVisit for CleanCollect<'_> {
 
         // A candidate moved into a constructor (`new C(s)`) is retained by
         // the new object — an aliasing position the aggregate arms mirror.
-        if let Some(args) = ctor_alloc_args(expr) {
+        if let Some(args) = expr.allocation_args() {
             for a in args {
                 self.disqualify_read(a);
             }
@@ -319,6 +321,9 @@ impl HirVisit for CleanCollect<'_> {
     }
 }
 
+#[cfg(test)]
+#[path = "clean_move_ins_program_tests.rs"]
+mod program_tests;
 #[cfg(test)]
 #[path = "clean_move_ins_tests.rs"]
 mod tests;

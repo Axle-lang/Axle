@@ -184,12 +184,9 @@ fn try_resolve_as_fn_value(ctx: &mut LowerCtx, name: &str, span: Span) -> Option
 }
 
 fn try_resolve_as_self_field(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<HirExpr> {
-    let r = self_field_ref(ctx, name, span)?;
-    Some(ctx.make_expr(
-        span,
-        r.field_ty,
-        HirExprKind::Field(HirFieldExpr::new(Box::new(r.receiver), r.index, r.class_id)),
-    ))
+    let own = self_field_ref(ctx, name, span)?;
+    let read = HirFieldExpr::of_slot(own.field.slot, own.receiver);
+    Some(ctx.make_expr(span, own.field.ty, HirExprKind::Field(read)))
 }
 
 #[cfg(test)]

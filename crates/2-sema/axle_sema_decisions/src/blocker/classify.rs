@@ -29,6 +29,7 @@ impl Blocker {
             Blocker::ObligationNeverPosed
             | Blocker::CastOutsideBoundedIndexSlot
             | Blocker::CallGraphNotBuilt
+            | Blocker::ReleasedTwice
             | Blocker::BodyNotAnalysable
             | Blocker::SplitOutOfItsCaller
             | Blocker::HandleClassHasNoStorage
@@ -206,7 +207,9 @@ impl Blocker {
             | Blocker::PassedReleaseRefused
             | Blocker::NoReaderTookTheValue
             | Blocker::DropFlagRefused
-            | Blocker::ResultMayNameAnInput => RepairClass::Premise,
+            | Blocker::ResultMayNameAnInput
+            | Blocker::NeverReleased
+            | Blocker::BodyNotFollowed => RepairClass::Premise,
         }
     }
 

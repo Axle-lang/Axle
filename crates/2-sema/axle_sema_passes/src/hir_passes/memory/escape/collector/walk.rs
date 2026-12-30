@@ -11,7 +11,7 @@ use axle_hir::expr::{HirArraySegment, HirExpr, HirExprKind};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
-use axle_sema_facts::ownership::reclaim::{field_value_is_fresh, NoTemps};
+use axle_sema_facts::ownership::provenance::{NoPremises, Premises};
 
 use super::EscapeCollector;
 
@@ -142,7 +142,7 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             // goes: the origin map and `mark_reaching_allocs` follow it there.
             HirExprKind::StructInit(s) => {
                 for f in &s.fields {
-                    if field_value_is_fresh(&f.value, &NoTemps) {
+                    if NoPremises.of_field(&f.value).becomes_a_part() {
                         self.mark_if_heap(&f.value);
                     }
                 }

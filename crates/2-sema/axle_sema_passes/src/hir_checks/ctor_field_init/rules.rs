@@ -43,7 +43,6 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             inherited: &inherited,
         };
         let mut flow = AssignmentFlow::new(CtorFieldInit::new(
-            class,
             program.type_def(class).name().to_owned(),
             rules,
             errors,

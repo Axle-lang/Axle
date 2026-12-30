@@ -14,7 +14,7 @@
 
 use axle_hir::program::{FieldPayloadOwnership, HirProgram};
 
-use axle_sema_facts::ownership::reclaim::CleanMoveIns;
+use axle_sema_facts::ownership::clean_move_ins::CleanMoveIns;
 
 use super::{owned_string_fields, shared_slots};
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;

@@ -8,7 +8,7 @@
 //! has one answer for a dynamic `T[]`, an owned object, a `Weak<T>` slot, an
 //! owning enum value and a handle alike.
 //!
-//! Acquired: an allocation made here ([`is_fresh_owned_alloc`] — a stack or
+//! Acquired: an allocation made here ([`Premises::provenance_of`] — a stack or
 //! arena `new`, a `Shared` recovery, a `downgrade`, an enum constructor, a
 //! closure literal, an awaited result whose launch is proven to hand it over);
 //! a call proven to hand back solely-owned storage (the `returns_fresh`
@@ -31,7 +31,7 @@ use axle_hir_core::ids::LocalId;
 use axle_hir::expr::{HirExpr, StorageOrigin};
 
 use axle_sema_facts::ownership::literal_block::block_tail_binding_init;
-use axle_sema_facts::ownership::reclaim::{is_fresh_owned_alloc, is_fresh_owned_alloc_with};
+use axle_sema_facts::ownership::provenance::Premises;
 use axle_sema_ownership::ledger::Origin;
 
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::LiteralSources;
@@ -109,7 +109,7 @@ impl Walker<'_> {
             StorageOrigin::Projection => Some(Origin::Held),
 
             StorageOrigin::StructLiteral(_) => {
-                acquired(is_fresh_owned_alloc_with(made, &self.literal_sources()))
+                acquired(self.literal_sources().provenance_of(made).owes_a_release())
             }
             StorageOrigin::Branch => acquired(self.branch_is_made_here(made)),
             StorageOrigin::Call(_) | StorageOrigin::Awaited => {
@@ -133,7 +133,9 @@ impl Walker<'_> {
     /// `true` when every arm of `branch` yields storage of this body, all of it
     /// in one tier: what a single release can serve.
     fn branch_is_made_here(&self, branch: &HirExpr) -> bool {
-        is_fresh_owned_alloc(branch)
+        self.literal_sources()
+            .provenance_of(branch)
+            .owes_a_release()
             || self.branch_ownership(branch) != BranchOwnership::Unowned
             || self.every_branch_makes_its_value(branch)
     }
@@ -158,7 +160,9 @@ impl Walker<'_> {
     fn result_is_handed_over(&self, result: &HirExpr) -> bool {
         let proven = match result.awaited_future() {
             Some(_) => self.awaited.awaited_owned(result),
-            None => self.call_returns_fresh_owned(Some(result)) || self.native_mints_handle(result),
+            None => {
+                self.callee_returns().hands_over_value(result) || self.native_mints_handle(result)
+            }
         };
         proven || self.call_returns_owned_closure(Some(result))
     }

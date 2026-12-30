@@ -40,7 +40,7 @@ use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, FieldSlot, H
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir::visitor::walk_hir_function;
 
-use axle_sema_facts::ownership::reclaim::CleanMoveIns;
+use axle_sema_facts::ownership::clean_move_ins::CleanMoveIns;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::place::escape::{trivial_struct_types, FrameEscapes, FrameFacts};
 
@@ -253,23 +253,10 @@ impl LocalElementOwners {
     }
 }
 
-/// The declared `T[]` fields whose per-slot teardown releases storage, on a
-/// class whose field key names exactly one physical slot.
-///
-/// A field is keyed `(declaring class, flattened index)`. The HIR records the
-/// **static receiver type** as the origin, so a subclass reading an inherited
-/// field would carry a different key — which is why a class that is somebody's
-/// base is skipped outright.
-///
-/// A class that merely **has** a base is a different case: its own fields (past
-/// the inherited prefix) are reached only through it or its subclasses, and
-/// there are none, so the key is unique. Its inherited prefix stays out.
+/// The declared `T[]` fields whose per-slot teardown releases storage, each under
+/// the class that placed it: a class's inherited prefix is its base's to answer
+/// for.
 fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> HashSet<FieldSlot> {
-    let bases: HashSet<TypeId> = program
-        .types
-        .iter()
-        .filter_map(|(tid, _)| program.class_base(*tid))
-        .collect();
     let traits = program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. }));
     let slots = SlotTables {
         destructors,
@@ -282,9 +269,6 @@ fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> Hash
     for (tid, def) in &program.types {
         let (fields, own_from) = match def {
             HirTypeDef::Class { fields, base, .. } => {
-                if bases.contains(tid) {
-                    continue;
-                }
                 (fields, base.map(flattened_len).unwrap_or(0))
             }
             HirTypeDef::Struct { fields, .. } => (fields, 0),
@@ -335,7 +319,7 @@ mod tests {
     use axle_hir::program::{HirField, HirFunction, HirLocal, HirProgram, HirTypeDef};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
-    use axle_sema_facts::ownership::reclaim::clean_move_in_locals;
+    use axle_sema_facts::ownership::clean_move_ins::clean_move_in_locals;
 
     use super::*;
 
@@ -705,10 +689,10 @@ mod tests {
         assert!(!field_owners(&program).owns_field(class, FieldIndex::new(0)));
     }
 
-    /// A class with a base is refused: an upcast could reach the same physical
-    /// field through a key this walk never proved.
+    /// A field a subclass inherits is proved once, under the base that placed it:
+    /// the subclass's own list starts past the inherited prefix.
     #[test]
-    fn test_field_element_owners_derived_class_disqualifies() {
+    fn test_field_element_owners_inherited_field_is_proved_under_its_base() {
         let mut program = HirProgram::new();
         let base = holder(&mut program);
         let derived = program.push_type(HirTypeDef::Class {
@@ -729,14 +713,12 @@ mod tests {
             facts: Default::default(),
         });
         program.push_function(method_body(vec![
-            field_buffer_store(derived),
-            field_store(derived),
+            field_buffer_store(base),
+            field_store(base),
         ]));
-        assert!(!field_owners(&program).owns_field(derived, FieldIndex::new(0)));
-        assert!(
-            !field_owners(&program).owns_field(base, FieldIndex::new(0)),
-            "a class that is somebody's base is not standalone either"
-        );
+        let owners = field_owners(&program);
+        assert!(owners.owns_field(base, FieldIndex::new(0)));
+        assert!(!owners.owns_field(derived, FieldIndex::new(0)));
     }
 
     /// A local outside the teardown proof's seed set is refused whatever its own

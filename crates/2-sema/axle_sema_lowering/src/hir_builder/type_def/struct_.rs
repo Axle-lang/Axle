@@ -46,6 +46,7 @@ pub(in crate::hir_builder) fn struct_def(
             visibility: resolve_rung(MemberForm::Value, ast_field.visibility),
             declared_in: ctx.current_module,
             declared_by: Some(id),
+            inherited_from: None,
             is_readonly: ast_field.is_readonly,
             default: ast_field.default.as_deref().cloned(),
         })

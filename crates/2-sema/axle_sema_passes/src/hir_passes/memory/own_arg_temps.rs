@@ -23,7 +23,6 @@ use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
 
-use axle_sema_facts::ownership::reclaim::ctor_alloc_args;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
@@ -137,7 +136,9 @@ impl Binder<'_> {
     fn args_of(expr: &HirExpr) -> Option<(&[HirExpr], ArgsOwner)> {
         match &expr.kind {
             HirExprKind::Call(c) => Some((&c.args, ArgsOwner::of_target(&c.target))),
-            _ => ctor_alloc_args(expr).map(|args| (args, ArgsOwner::Constructor)),
+            _ => expr
+                .allocation_args()
+                .map(|args| (args, ArgsOwner::Constructor)),
         }
     }
 
