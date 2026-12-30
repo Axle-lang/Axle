@@ -11,7 +11,7 @@
 //!
 //! The site is not always a `TraitMethod` node: the shared dispatcher pass
 //! replaces every non-applied site with a call to the pair's
-//! `__axle_trait_call$…` function, which is why the pair is also read back from
+//! `__trait_call$…` function, which is why the pair is also read back from
 //! that table. A site inside a template keeps a receiver the bound only names,
 //! and finds no row; its instantiated copies carry the concrete type and are
 //! the ones refused.

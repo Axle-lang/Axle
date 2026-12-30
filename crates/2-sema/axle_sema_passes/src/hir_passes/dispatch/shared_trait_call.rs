@@ -15,7 +15,7 @@
 //! Entry: a lowered program whose trait contracts and concrete method bodies are
 //! final (the blocking phase runs before the analyses that publish
 //! `trait_dispatch_rows`, so this pass reads types, not rows). Exit: one
-//! `__axle_trait_call$<ReceiverTrait>$<method>(self, …)` per dispatched slot, its body
+//! `__trait_call$<ReceiverTrait>$<method>(self, …)` per dispatched slot, its body
 //! the single `TraitMethod` call codegen lowers into the switch; every
 //! non-applied site is an ordinary call to it.
 //!
@@ -213,7 +213,7 @@ fn dispatchable_slot(
         })
 }
 
-/// `fn __axle_trait_call$<Trait>$<method>(self, …) { <self>.<method>(…) }`
+/// `fn __trait_call$<Trait>$<method>(self, …) { <self>.<method>(…) }`
 fn dispatcher_function(
     ids: &mut NodeIdAllocator,
     slot: TraitCallSlot,

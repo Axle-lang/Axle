@@ -91,7 +91,7 @@ pub fn dtor_of(class: &str) -> String {
 /// Name of the function that releases a value typed by a trait. `$` cannot appear
 /// in a user identifier, so the name cannot collide with a source function.
 ///
-/// Example: `trait_destroy("Widget")` → `"__axle_trait_destroy$Widget"`.
+/// Example: `trait_destroy("Widget")` → `"__trait_destroy$Widget"`.
 pub fn trait_destroy(trait_name: &str) -> String {
     format!("{}trait_destroy${}", INTERNAL_PREFIX, trait_name)
 }
@@ -99,7 +99,7 @@ pub fn trait_destroy(trait_name: &str) -> String {
 /// Name of the one function that dispatches a trait method for every call site.
 ///
 /// Example: `trait_call("Widget", "measure")` →
-/// `"__axle_trait_call$Widget$measure"`.
+/// `"__trait_call$Widget$measure"`.
 pub fn trait_call(trait_name: &str, method: &str) -> String {
     format!("{}trait_call${}${}", INTERNAL_PREFIX, trait_name, method)
 }

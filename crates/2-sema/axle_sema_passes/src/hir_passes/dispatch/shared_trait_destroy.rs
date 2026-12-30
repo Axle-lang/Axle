@@ -12,7 +12,7 @@
 //! placed. The blocking phase runs before the analyses, so this pass selects the
 //! traits from those statements and names them from the type table, rather than
 //! reading `trait_impl_closure`, which the analyses publish later and codegen
-//! reads at emission time. Exit: a `__axle_trait_destroy$<Trait>(object)`
+//! reads at emission time. Exit: a `__trait_destroy$<Trait>(object)`
 //! function for each trait a release site names, stamped
 //! `TraitReleaseBody::Dispatcher`, its body the single
 //! `DropTraitObject` codegen lowers into the switch; every other
@@ -133,7 +133,7 @@ impl HirVisit for ReleasedTraits {
     }
 }
 
-/// `fn __axle_trait_destroy$<Trait>(object: <trait>) { drop_trait[trait](object) }`
+/// `fn __trait_destroy$<Trait>(object: <trait>) { drop_trait[trait](object) }`
 fn destroy_function(
     ids: &mut NodeIdAllocator,
     trait_id: TypeId,

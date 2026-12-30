@@ -22,7 +22,7 @@
 //! `is` test already reads.
 //!
 //! The switch is emitted once per trait: sema's `shared_trait_destroy` turns
-//! every release site into a call to `__axle_trait_destroy$<Trait>`, whose body
+//! every release site into a call to `__trait_destroy$<Trait>`, whose body
 //! is the one `DropTraitObject` lowered here. [`release`] is the one door —
 //! call the shared function when the program has one, inline otherwise.
 

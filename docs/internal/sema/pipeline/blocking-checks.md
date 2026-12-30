@@ -106,7 +106,7 @@ whose vocabulary it widens.
 
 **`shared_trait_call`** — `requires: ["refcount_balance"]`.
 
-- Synthesizes one `__axle_trait_call$<Trait>$<method>` per dispatched
+- Synthesizes one `__trait_call$<Trait>$<method>` per dispatched
   non-applied pair and rewrites the call sites to it, so codegen emits the tag
   `switch` once instead of once per site.
 - Before `drop_insertion`, whose call graph it changes, and before the analyses,
@@ -122,7 +122,7 @@ whose vocabulary it widens.
 
 **`shared_trait_destroy`** — `requires: ["drop_insertion"]`.
 
-- Synthesizes one `__axle_trait_destroy$<Trait>(object)` per released
+- Synthesizes one `__trait_destroy$<Trait>(object)` per released
   non-generic trait and rewrites its `DropTraitObject` sites to a call of it, so
   the teardown `switch` is emitted once per trait.
 - A generic trait keeps the inline switch, its release being written over the
