@@ -121,6 +121,13 @@ is the only reading that reaches past the present flag. A name merely relabelled
 the callee then reads the present flag as its first field. Nothing is refused
 and nothing faults — the program answers wrongly.
 
+What the guard is depends on the member:
+
+| Member | Guard | Type of `x?.m()` |
+|---|---|---|
+| gives a value of type `R` | `x == null ? null : m(x)` | `R \| null` |
+| `void` method | `if (x != null) { m(x); }` | `void` |
+
 ## Calls that never return
 
 A call to a runtime entry point on `axle_common::abi::runtime_fn::NEVER_RETURNS`

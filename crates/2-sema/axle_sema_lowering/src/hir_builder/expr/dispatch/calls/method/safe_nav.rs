@@ -10,8 +10,12 @@
 //!   (recv == null) ? null : <member(recv)> }
 //! ```
 //!
-//! The result type is the member's type made nullable (`R | null`), pointer-
-//! shaped and value-primitive `R` alike — the latter materialised as the
+//! A member that gives nothing, a `void` method, has no value to put beside `null`.
+//! Its guard is a statement, `if (recv != null) { member(recv); }`, and the whole
+//! expression is `void` as the call is.
+//!
+//! The result type is otherwise the member's type made nullable (`R | null`),
+//! pointer-shaped and value-primitive `R` alike — the latter materialised as the
 //! tagged `{ i1, R }` struct by the ternary-branch nullable coercion in
 //! `expr::ctrl::ternary`. No new HIR variant / codegen path: it reuses the nullable
 //! ternary and whatever the member-builder resolves against the temp, which
@@ -24,7 +28,7 @@ use axle_hir_core::ops::CmpOp;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 
 use axle_hir::expr::{Binding, HirCmpBinary, HirConditional, HirExpr, HirExprKind};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::leaves::literals;
@@ -73,11 +77,29 @@ fn bind_receiver(ctx: &mut LowerCtx, recv: HirExpr, span: Span) -> (LocalId, Hir
     (tmp, decl, SafeNavRecv { name })
 }
 
-/// `(tmp == null) ? null : member`, typed `R | null`.
+/// The test `tmp <op> null` of the guard.
 ///
-/// The null test reads the temp at its declared type, never through the
-/// name — the name denotes the proven-non-null payload inside the guard, and
-/// the test is the one place that has to see the slot as it is.
+/// It reads the temp at its declared type, never through the name — the name
+/// denotes the proven-non-null payload inside the guard, and the test is the one
+/// place that has to see the slot as it is.
+fn null_test(ctx: &mut LowerCtx, op: CmpOp, tmp: LocalId, recv_ty: HirType, span: Span) -> HirExpr {
+    let recv_read = ctx.make_expr(span, recv_ty, HirExprKind::Local(tmp));
+    let null_lit = literals::null_literal(ctx, span);
+    ctx.make_expr(
+        span,
+        HirType::Bool,
+        HirExprKind::CmpBinary(HirCmpBinary {
+            signedness: ScalarSignedness::default(),
+            op,
+            lhs: Box::new(recv_read),
+            rhs: Box::new(null_lit),
+            // Inert for the pointer/null compare path codegen takes here.
+            unified_ty: HirType::Bool,
+        }),
+    )
+}
+
+/// `(tmp == null) ? null : member`, typed `R | null`.
 fn null_guard_ternary(
     ctx: &mut LowerCtx,
     tmp: LocalId,
@@ -89,20 +111,7 @@ fn null_guard_ternary(
         HirType::Nullable(_) => member.ty.clone(),
         other => HirType::Nullable(Box::new(other.clone())),
     };
-    let recv_read = ctx.make_expr(span, recv_ty, HirExprKind::Local(tmp));
-    let null_lit = literals::null_literal(ctx, span);
-    let cond = ctx.make_expr(
-        span,
-        HirType::Bool,
-        HirExprKind::CmpBinary(HirCmpBinary {
-            signedness: ScalarSignedness::default(),
-            op: CmpOp::Eq,
-            lhs: Box::new(recv_read),
-            rhs: Box::new(null_lit),
-            // Inert for the pointer/null compare path codegen takes here.
-            unified_ty: HirType::Bool,
-        }),
-    );
+    let cond = null_test(ctx, CmpOp::Eq, tmp, recv_ty, span);
     let then_e = literals::null_literal(ctx, span);
     ctx.make_expr(
         span,
@@ -115,9 +124,30 @@ fn null_guard_ternary(
     )
 }
 
-/// Bind `recv` to a single-evaluation temp and wrap `build_member` in the
-/// null-guard ternary. `build_member` produces the non-null branch (the
-/// resolved method call or property); its type, made nullable, is the result.
+/// `if (tmp != null) { member; }`: the guard of a member that gives nothing.
+fn null_guard_statement(
+    ctx: &mut LowerCtx,
+    tmp: LocalId,
+    recv_ty: HirType,
+    member: HirExpr,
+    span: Span,
+) -> HirStmt {
+    let condition = null_test(ctx, CmpOp::NotEq, tmp, recv_ty, span);
+    let run_member = HirStmt::new(HirStmtKind::Expression(member), span);
+    HirStmt::new(
+        HirStmtKind::If(HirIfStmt {
+            condition,
+            then_block: HirBlock::new(vec![run_member], span),
+            else_arm: None,
+        }),
+        span,
+    )
+}
+
+/// Bind `recv` to a single-evaluation temp and guard `build_member` with a null
+/// test: a ternary for a member that has a value, a statement for one that has
+/// none. `build_member` produces the guarded member, the resolved method call or
+/// property; its type made nullable is the result, or `void` when it is `void`.
 /// Returns an error node when `build_member` fails (its type is `Error`).
 pub(crate) fn guard_null<F>(
     ctx: &mut LowerCtx,
@@ -136,15 +166,16 @@ where
     if matches!(member.ty, HirType::Error) {
         return ctx.make_error(span, HirType::Error);
     }
-    let ternary = null_guard_ternary(ctx, tmp, recv_ty, member, span);
-    let result_ty = ternary.ty.clone();
-    ctx.make_expr(
-        span,
-        result_ty,
-        HirExprKind::Block(Box::new(HirBlock::with_result(
-            vec![tmp_decl],
-            ternary,
-            span,
-        ))),
-    )
+    let (ty, guarded) = match member.ty {
+        HirType::Unit => {
+            let guard = null_guard_statement(ctx, tmp, recv_ty, member, span);
+            (HirType::Unit, HirBlock::new(vec![tmp_decl, guard], span))
+        }
+        _ => {
+            let ternary = null_guard_ternary(ctx, tmp, recv_ty, member, span);
+            let ty = ternary.ty.clone();
+            (ty, HirBlock::with_result(vec![tmp_decl], ternary, span))
+        }
+    };
+    ctx.make_expr(span, ty, HirExprKind::Block(Box::new(guarded)))
 }

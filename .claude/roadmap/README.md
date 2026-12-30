@@ -713,7 +713,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1203` | An owned local is never freed when the function returns through a ternary, or returns what a call made from it | [`bugs.md`](bugs.md) |
 | `§1204` | A class field read into a local anywhere is never freed again when it is replaced | [`bugs.md`](bugs.md) |
 | `§1212` | One checked nullable stored in an array, and no element is freed any more | [`bugs.md`](bugs.md) |
-| `§1213` | `field?.method()` on a method that returns nothing stops the build with a codegen error | [`bugs.md`](bugs.md) |
 | `§1214` | A method that takes a generic instance cannot be called from a method declared above it | [`bugs.md`](bugs.md) |
 | `§1215` | `axle check --deep` fails with codegen errors on an `ArrayList` of a `std::concurrent` class, though the program builds | [`bugs.md`](bugs.md) |
 | `§1216` | A class local lent to a call is never freed when the function returns the `enum` that call made | [`bugs.md`](bugs.md) |

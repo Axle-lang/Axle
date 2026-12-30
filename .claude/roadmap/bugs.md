@@ -126,7 +126,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1203` | An owned local is never freed when the function returns through a ternary, or returns what a call made from it | 🔴 | Requested by a server program |
 | `§1204` | A class field read into a local anywhere is never freed again when it is replaced | 🔴 | Requested by a server program |
 | `§1212` | One checked nullable stored in an array, and no element is freed any more | 🔴 | Requested by a server program |
-| `§1213` | `field?.method()` on a method that returns nothing stops the build with a codegen error | 🟠 | Requested by a server program |
 | `§1214` | A method that takes a generic instance cannot be called from a method declared above it | 🟠 | Requested by a server program |
 | `§1215` | `axle check --deep` fails with codegen errors on an `ArrayList` of a `std::concurrent` class, though the program builds | 🟠 | Requested by a server program |
 | `§1216` | A class local lent to a call is never freed when the function returns the `enum` that call made | 🔴 | Requested by a server program |
@@ -3285,36 +3284,6 @@ fn main() : i32 { return call((x : i32) => x); }
 **Where**: the lookup of a callee by name, in the lowering of calls (`hir_builder/expr/dispatch/calls/`).
 **Guard**: the program above as a sample.
 **Size**: S.
-
-### §1213 — `field?.method()` on a method that returns nothing stops the build with a codegen error 🟠
-
-`self.counter?.add(mut data)`, where `add` returns `void`, passes the checks and then fails with
-`Internal codegen error: diamond branches produced mismatched LLVM types`, a pointer against an integer, without a
-line number. Same result at `-O 0` and `-O 2`.
-
-```axle
-class Counter {
-    n : i32 = 0;
-    Counter() {}
-    pub fn add(mut self, mut data : u8[]) : void { self.n += 1; data[0] = 1; }
-}
-class Owner {
-    counter : Counter | null;
-    Owner() { self.counter = null; }
-    pub fn run(mut self, mut data : u8[]) : void { self.counter?.add(mut data); }
-}
-fn main() : i32 {
-    var o : Owner = new Owner();
-    var data : u8[] = new u8[4];
-    o.run(mut data);
-    return 0;
-}
-```
-
-**Workaround**: read the field into a local and test it against `null`; mind `§1204`.
-**Guard**: the program above builds and exits with 0.
-**Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-23.
 
 ### §1214 — A method that takes a generic instance cannot be called from a method declared above it 🟠
 

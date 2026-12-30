@@ -502,7 +502,9 @@ fn main() : i32 {
 `?.` works on every receiver kind — a class, a trait, a `struct`
 held by value, a primitive — and on a field of any type as well as
 a method. `b?.value` on an `i32` field yields `i32 | null`, so a
-present `0` and an absent value stay distinguishable.
+present `0` and an absent value stay distinguishable. A `void` method
+gives no value either way: `b?.reset();` calls it when `b` is there and
+does nothing otherwise.
 
 For the null-handling operators (`??`, `??=`), see
 [Operators](#operators).

@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: made
+// EXPECTED_STDOUT: 5 1
+// `receiver?.method()` on a `void` method calls it when the receiver is there and
+// does nothing otherwise. The receiver is evaluated once, its arguments only when
+// the call is made.
+class Counter {
+    pub total : i32 = 0;
+
+    Counter() {}
+
+    pub fn add(mut self, by : i32) : void { self.total += by; }
+}
+
+class Owner {
+    pub counter : Counter | null;
+
+    Owner(own counter : Counter | null) { self.counter = counter; }
+
+    pub fn run(mut self) : void { self.counter?.add(2); }
+}
+
+fn made() : i32 {
+    println("made");
+    return 3;
+}
+
+fn main() : i32 {
+    var none : Owner = new Owner(null);
+    none.run();
+    none.counter?.add(made());
+
+    var some : Owner = new Owner(new Counter());
+    some.run();
+    some.counter?.add(made());
+    println("${some.counter?.total ?? -1} ${none.counter == null ? 1 : 0}");
+    return 0;
+}
