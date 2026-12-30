@@ -12,8 +12,9 @@
 //! (seen through the casts that keep the object, a nullable widening among them)
 //! or a part of the struct or enum literal it hands back,
 //! the base of an index, a field access or a `.length`, a base of a bulk array
-//! statement (the loop it replaced indexed it), a `let` or a store that only
-//! renames them, the operand of a `drop` (which ends the block rather than handing it
+//! statement (the loop it replaced indexed it), a side of a comparison (`n == null`
+//! looks at the name and answers a `bool`), a `let` or a store that only renames them,
+//! the operand of a `drop` (which ends the block rather than handing it
 //! on, unless a rename gives the block a second name), the handle an `await` waits
 //! for (it reads the result, and keeps no handle), an argument the
 //! callee provably does not keep, or an argument a constructor takes when its
@@ -319,6 +320,10 @@ impl HirVisit for Scan<'_> {
             }
             HirExprKind::ArrayLen(len) if Binding::named_by(&len.receiver).is_some() => {}
             HirExprKind::Field(field) if Binding::named_by(&field.receiver).is_some() => {}
+            HirExprKind::CmpBinary(compared) => {
+                self.visit_unless_a_name(&compared.lhs);
+                self.visit_unless_a_name(&compared.rhs);
+            }
             HirExprKind::Await(wait) if Binding::named_by(&wait.future).is_some() => {}
             HirExprKind::AwaitTimeout(wait) if Binding::named_by(&wait.future).is_some() => {
                 self.visit_expr(&wait.deadline);
@@ -379,6 +384,7 @@ mod tests {
     use axle_hir::expr::{CallEffect, HirAssignExpr, HirCallExpr, HirRangeBinary};
     use axle_hir::program::HirProgram;
     use axle_hir::stmt::{HirArrayCopyStmt, HirVariableDecl};
+    use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 
     use super::*;
 
@@ -846,6 +852,58 @@ fn main() : i32 { return 0; }
         assert!(!parks_in(TWINS, "alone", "a", Keeps::Nothing));
     }
 
+    const COMPARED: &str = "class Node { pub v : i32; Node(v : i32) { self.v = v; } }
+class Hold { pub n : Node | null; Hold() { self.n = null; } }
+fn made(v : i32) : Node | null { return new Node(v); }
+fn tested(k : i32) : Node | null { let n = made(k); if (n == null) { return null; } return n; }
+fn unlike(k : i32) : Node | null { let n = made(k); let c = k > 0 && n != null; if (c) { return n; } return null; }
+fn reversed(k : i32) : Node | null { let n = made(k); if (null == n) { return null; } return n; }
+fn looped(k : i32) : Node | null { let n = made(k); var i = 0; while (n != null && i < k) { i = i + 1; } return n; }
+fn chosen(k : i32) : Node | null { let n = made(k); let c = n == null ? 1 : 2; if (c > 1) { return n; } return null; }
+fn matched(k : i32) : Node | null { let n = made(k); let c = match (n == null) { true => 0, _ => k, }; if (c > 1) { return n; } return null; }
+fn negated(k : i32) : Node | null { let n = made(k); if (!(n == null || k < 0)) { return n; } return null; }
+fn renamed(k : i32) : Node | null { let n = new Node(k); let w : Node | null = n; if (w == null) { return null; } return n; }
+fn answered(k : i32) : bool { let n = made(k); return n == null; }
+fn stored(k : i32, mut h : Hold) : i32 { let n = made(k); if (n == null) { return 0; } h.n = n; return 1; }
+fn storedFirst(k : i32, mut h : Hold) : bool { let n = made(k); h.n = n; return h.n == null; }
+fn called(k : i32) : Node | null { let n = made(k); if (same(n) == null) { return null; } return n; }
+fn same(n : Node | null) : bool | null { return n == null; }
+fn main() : i32 { return 0; }";
+
+    /// A comparison looks at the name and answers a `bool`: nothing holds the object
+    /// afterwards.
+    #[test]
+    fn test_parked_locals_a_compared_name_is_not_parked() {
+        let looking = [
+            "tested", "unlike", "reversed", "looped", "chosen", "matched", "negated", "renamed",
+            "answered",
+        ];
+        for function in looking {
+            assert!(
+                !parks_in(COMPARED, function, "n", Keeps::Everything),
+                "{function}"
+            );
+        }
+    }
+
+    /// Comparing the name, or what it was stored into, does not undo the store.
+    #[test]
+    fn test_parked_locals_a_compared_name_stored_elsewhere_stays_parked() {
+        for function in ["stored", "storedFirst"] {
+            assert!(
+                parks_in(COMPARED, function, "n", Keeps::Nothing),
+                "{function}"
+            );
+        }
+    }
+
+    /// A call inside the comparison still answers for the name it is given.
+    #[test]
+    fn test_parked_locals_a_name_a_compared_call_keeps_is_parked() {
+        assert!(parks_in(COMPARED, "called", "n", Keeps::Everything));
+        assert!(!parks_in(COMPARED, "called", "n", Keeps::Nothing));
+    }
+
     /// What every callee of a fixture does with its arguments.
     #[derive(Clone, Copy, PartialEq)]
     enum Keeps {
@@ -860,8 +918,23 @@ fn main() : i32 { return 0; }
     }
 
     /// Whether `function` of `source` parks its local `name`.
+    /// Takes out the releases the pass wrote: the scan runs before any of them.
+    struct WithoutReleases;
+
+    impl HirVisitMut for WithoutReleases {
+        fn visit_block(&mut self, block: &mut HirBlock) {
+            block
+                .stmts
+                .retain(|stmt| !matches!(stmt.kind, HirStmtKind::DropOwnedObject { .. }));
+            walk_hir_block_mut(self, block);
+        }
+    }
+
     fn parks_in(source: &str, function: &str, name: &str, keeps: Keeps) -> bool {
-        let program = crate::tests::analyze_code_uninlined(source);
+        let mut program = crate::tests::analyze_code_uninlined(source);
+        for f in &mut program.functions {
+            WithoutReleases.visit_block(&mut f.body);
+        }
         let f = program
             .functions
             .iter()

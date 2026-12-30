@@ -1,0 +1,100 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: [1] tested 1
+// EXPECTED_STDOUT: absent
+// EXPECTED_STDOUT: [2] unlike 2
+// EXPECTED_STDOUT: kept 5 [5]
+// ALLOC_BALANCED
+
+// Comparing an object with `null` only looks at it. A function that
+// tests what it made before returning it still hands it to its caller, which releases it.
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+
+    drop() {
+        print("[${self.v}]");
+    }
+}
+
+class Shelf {
+    pub kept : Node | null;
+
+    Shelf() {
+        self.kept = null;
+    }
+}
+
+@inline(never)
+fn made(v : i32) : Node | null {
+    if (v < 0) {
+        return null;
+    }
+    return new Node(v);
+}
+
+@inline(never)
+fn tested(v : i32) : Node | null {
+    let node : Node | null = made(v);
+    if (node == null) {
+        return null;
+    }
+    return node;
+}
+
+@inline(never)
+fn unlike(v : i32) : Node | null {
+    let node : Node | null = made(v);
+    let present = v > 0 && node != null;
+    if (present) {
+        return node;
+    }
+    return null;
+}
+
+// The shelf holds the object: the test does not make it the caller's.
+@inline(never)
+fn shelved(mut shelf : Shelf, v : i32) : i32 {
+    shelf.kept = made(v);
+    let node : Node | null = shelf.kept;
+    if (node == null) {
+        return 0;
+    }
+    return node.v;
+}
+
+@inline(never)
+fn showTested(v : i32) : void {
+    let node : Node | null = tested(v);
+    if (node == null) {
+        print("absent");
+        return;
+    }
+    let seen = node.v;
+    drop node;
+    print(" tested ${seen}");
+}
+
+@inline(never)
+fn seenUnlike(v : i32) : i32 {
+    return unlike(v)?.v ?? 0;
+}
+
+fn main() : i32 {
+    showTested(1);
+    println("");
+    showTested(-1);
+    println("");
+
+    let seen = seenUnlike(2);
+    println(" unlike ${seen}");
+
+    {
+        var shelf : Shelf = new Shelf();
+        print("kept ${shelved(mut shelf, 5)} ");
+    }
+    println("");
+    return 0;
+}

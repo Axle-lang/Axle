@@ -80,7 +80,7 @@ an answer released storage the caller had just been handed:
 `let b = new i8[n]; self.buf = b; return b;` returns an allocation made on
 the path, and a second owner holds it: the receiver's field. The verdict stays
 `Unproven` for any name the body uses anywhere but as one of these
-(`parked_locals`):
+(`parked_locals`; a comparison such as `node == null` only looks, and parks nothing):
 
 - the plain operand of a `return`;
 - the base of an index, a field access or `.length`;
