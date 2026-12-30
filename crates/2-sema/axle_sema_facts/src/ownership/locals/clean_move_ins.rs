@@ -278,7 +278,7 @@ impl<Known: Premises> HirVisit for CleanCollect<'_, Known> {
             HirStmtKind::Return(Some(e)) => self.disqualify_read(e),
             _ => {}
         }
-        let repeats = u32::from(stmt.kind.as_loop().is_some());
+        let repeats = u32::from(stmt.kind.is_loop());
         self.repeats_open += repeats;
         walk_hir_stmt(self, stmt);
         self.repeats_open -= repeats;

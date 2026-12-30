@@ -68,7 +68,7 @@ impl HirVisit for UnpredictableIfs {
         if let HirStmtKind::If(branch) = &stmt.kind {
             self.consider(branch);
         }
-        let is_loop = stmt.kind.as_loop().is_some();
+        let is_loop = stmt.kind.is_loop();
         self.loop_depth += u32::from(is_loop);
         walk_hir_stmt(self, stmt);
         self.loop_depth -= u32::from(is_loop);

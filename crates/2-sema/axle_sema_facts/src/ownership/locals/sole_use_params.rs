@@ -140,7 +140,7 @@ impl HirVisit for Mentions {
         if let HirStmtKind::If(choice) = &stmt.kind {
             return self.branch(choice);
         }
-        match stmt.kind.as_loop().is_some() {
+        match stmt.kind.is_loop() {
             true => self.repeated(|turn| walk_hir_stmt(turn, stmt)),
             false => walk_hir_stmt(self, stmt),
         }

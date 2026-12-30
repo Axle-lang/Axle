@@ -172,7 +172,7 @@ impl HirVisit for RunUnderAName<'_, '_> {
         if !self.happens {
             walk_hir_stmt(self, stmt);
         }
-        if stmt.kind.as_loop().is_some() {
+        if stmt.kind.is_loop() {
             self.steps.leave_loop();
         }
     }

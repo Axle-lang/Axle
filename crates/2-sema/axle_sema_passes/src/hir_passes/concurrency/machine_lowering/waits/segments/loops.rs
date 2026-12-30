@@ -82,7 +82,7 @@ impl HirVisitMut for LoopJumps<'_, '_> {
         match &stmt.kind {
             HirStmtKind::Break => stmt.kind = self.jump_to(self.after, stmt.span),
             HirStmtKind::Continue => stmt.kind = self.jump_to(self.header, stmt.span),
-            _ if stmt.kind.as_loop().is_some() => {}
+            _ if stmt.kind.is_loop() => {}
             _ => walk_hir_stmt_mut(self, stmt),
         }
     }

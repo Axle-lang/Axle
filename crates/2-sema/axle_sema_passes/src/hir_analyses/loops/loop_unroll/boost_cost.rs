@@ -52,7 +52,7 @@ impl BodyShape {
 impl HirVisit for BodyShape {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         self.cost = self.cost.saturating_add(1);
-        self.has_inner_loop |= stmt.kind.as_loop().is_some();
+        self.has_inner_loop |= stmt.kind.is_loop();
         walk_hir_stmt(self, stmt);
     }
 

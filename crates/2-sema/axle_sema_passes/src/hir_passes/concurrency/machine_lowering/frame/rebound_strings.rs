@@ -53,7 +53,7 @@ impl NodeBuilder for ReboundStrings<'_> {
 
 impl HirVisitMut for ReboundStrings<'_> {
     fn visit_stmt(&mut self, stmt: &mut HirStmt) {
-        let turns = u32::from(stmt.kind.as_loop().is_some());
+        let turns = u32::from(stmt.kind.is_loop());
         self.loops_open += turns;
         walk_hir_stmt_mut(self, stmt);
         self.loops_open -= turns;

@@ -171,7 +171,7 @@ impl HirVisitMut for FrameConfiner<'_> {
         if let HirStmtKind::VariableDecl(decl) = &mut stmt.kind {
             self.confine(decl);
         }
-        let opens_loop = stmt.kind.as_loop().is_some();
+        let opens_loop = stmt.kind.is_loop();
         if opens_loop {
             self.loops_open += 1;
         }

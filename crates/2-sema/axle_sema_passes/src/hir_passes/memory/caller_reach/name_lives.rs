@@ -298,7 +298,7 @@ impl HirVisit for Reading {
             }
         }
         let is_deferred = matches!(stmt.kind, HirStmtKind::Defer(_));
-        let is_loop = stmt.kind.as_loop().is_some();
+        let is_loop = stmt.kind.is_loop();
 
         if is_deferred {
             self.deferred += 1;

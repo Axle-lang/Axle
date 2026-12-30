@@ -258,7 +258,7 @@ impl HirVisit for StoresAndParts<'_> {
         if matches!(stmt.kind, HirStmtKind::ForOf(_)) {
             self.iterated.pop();
         }
-        if stmt.kind.as_loop().is_some() {
+        if stmt.kind.is_loop() {
             self.steps.leave_loop();
         }
     }
