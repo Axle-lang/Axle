@@ -15,7 +15,6 @@ An entry stays open as long as the blocker described below is not lifted
 | id | Title | Severity | Area |
 |---|---|---|---|
 | `§280` | An abandoned task handle leaks on copy by assignment and in a partially drained `Future<T>[]` | 🟡 | sema · handle_flow |
-| `§862` | An array field whose value enters a struct literal once no longer ever releases what a store moves | 🟡 | sema · drop_insertion (field plan) |
 | `§841` | A value stored after the fact in a field that a struct literal carries sometimes stays unreleased | 🟢 | sema · drop_insertion |
 | `§843` | The environment of a closure passed directly as an argument is never released at `-O 0` | 🟢 | sema · escape × drop_insertion (closures) |
 | `§580` | A native function that fills a buffer is held to `mut` only by its declaration | 🟢 | stdlib · native declarations |
@@ -1255,76 +1254,6 @@ first holds.
 
 **Severity** : 🟢 (leak, never a double release).
 
-### §862 — An array field whose value enters a struct literal once no longer ever releases what a store displaces 🟡
-
-```axle
-pub struct Planes {
-    data : f32[];
-}
-pub class Frame {
-    kept : f32[];
-    lent : f32[];
-    Frame() {
-        self.kept = new f32[1];
-        self.lent = new f32[1];
-    }
-    pub fn growKept(mut self, n : i64) : void { self.kept = new f32[n]; }
-    pub fn growLent(mut self, n : i64) : void { self.lent = new f32[n]; }
-    pub fn planes(self) : Planes { return Planes { data: self.lent }; }
-}
-fn main() : i32 {
-    let frame : Frame = new Frame();
-    for (k of 0..30) {
-        frame.growLent(10000000 + (k as i64));    // growKept: each old array is released
-    }
-    let p : Planes = frame.planes();
-    return (p.data.length as i32) - 10000029;
-}
-```
-
-**Repro** : a program of its own (the same program, each element written so
-that the pages are committed). `axle build -O 3`, then the binary without argument: peak at
-1,109 MB (the 30 arrays of 40 MB of `lent` all remain); with an argument (`kept`, same declaration,
-same stores): 77 MB. `AXLE_OWNERSHIP_AUDIT=1 axle build` lists each store of `lent` as
-`Leaked { reason: DisplacedValueShared }`. Observed with `axle 0.23.0`.
-
-**What shows up in a real program** : a rendering demo. Its resolution regulator
-enlarges the computed image in steps (`LumenFrame.fit`, `LumenPost.fit`, `LuxUpscale.fit` replace
-their buffers while growing); the buffers are also stored in literals (`FilterPlane { pos: self.pos, … }`)
-or returned by a guarded accessor (`return self.hdr`). Each step leaks everything it replaces:
-+150 MB at each corner of the world where the load drops, 900 MB reached while playing. In the IR
-of `LumenFrame.fit`, only `drawn` (never sent out of the object) has its `__axle_runtime_huge_free`;
-`hdr`, `cur`, `alb`, `pos`, `sid` and the two `FrameSet` are stored without releasing anything.
-
-**Cause** : the field plan (`drop_insertion/fields/field_plan.rs`, condition 3) sets aside, for the **whole
-program**, a field whose value is « aliased outward » somewhere: in a literal
-(`fields/disqualifier.rs`, `disqualify_carried_fields`, `disqualify_escaping`), through an accessor
-`return` whose result is guarded (`accessor_views.rs`), in a binding or a moved argument. A field
-that is set aside sees each store classified `DisplacedValueShared`, a declared leak: this is
-intended (releasing a value that another name still reads would be a use-after-free), but nothing
-tells the author, and the cost is not bounded. The literal is the underlying reason: a struct is
-copied, each copy holds the array, and the plan does not follow where the copies go; a read that
-lives only for the time of a loop (the literal that the caller consumes before the next store) is
-therefore enough to set everything aside.
-
-**Lead** : (a) a diagnostic, at least a warning on the store, when a field of an array, object or
-`string` type is classified `DisplacedValueShared`, naming the exit that set it aside (the literal,
-the accessor's line): the author would know what to rewrite; (b) restrict condition 3 to the exits
-that can survive a store, as `AccessorViews` already does for an accessor whose result lives only
-in an expression or a local that no writer of the field can outlive: a literal returned by a
-read-only `self` method, which the caller does not keep beyond a store, should not set the field aside.
-
-**Workaround on the program side** : keep the buffers in a dedicated owning class and replace the
-whole object (`self.bufs = new Bufs(n)`, the literals reading `self.bufs.data`): the field `bufs`
-never leaves, the old object is returned and its destructor releases its arrays (measured: 154 MB at
-peak for two live 40 MB arrays, one thread holding the object through a trait). Or allocate only
-once, at the maximum size.
-
-**Guard** : the form above as a sample in `compile_pass/memory/`, held by `alloc_balanced` once lead
-(b) is coded; for (a), a diagnostic test on the same shape.
-
-**Severity** : 🟡 (unbounded leak in a real program, never a double release).
-
 ### §864 — A struct or a `pub(file)` method declared further down the file cannot be found 🟢
 
 ```axle
@@ -1592,7 +1521,7 @@ Reported by a sparse-matrix implementation (`self.rowPtr = other.rowPtr` in an `
 MINIMAL REPRO (to build, not yet written): a sparse solver whose `analyze` keeps the arrays of a graph built by a factory (`SparseGraph::fromEdges`) reproduces it if the explicit copies are replaced by the direct field assignment.
 
 **Guard**: a `compile_fail` (preferred: refuse the store) or a `compile_pass` with `EXPECTED_EXIT` for the minimal program, once built.
-**Where**: the ownership check of a field store (`hir_checks/ownership`), field plan of `drop_insertion`; related to §862 and §982.
+**Where**: the ownership check of a field store (`hir_checks/ownership`), field plan of `drop_insertion`; related to §982.
 **Size**: M
 **Source**: the sparse solvers of a maths library, 2026-12-05.
 

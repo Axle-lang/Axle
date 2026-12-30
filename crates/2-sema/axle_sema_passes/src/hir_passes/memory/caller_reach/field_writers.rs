@@ -157,15 +157,19 @@ impl FieldWriters {
             && matches!(receiver.peel_casts().kind, HirExprKind::SelfExpr)
     }
 
-    /// `function` runs `stmt`; record what the statement alone lets it write.
-    ///
-    /// A monitor body runs beside other tasks, and a base constructor call runs a
-    /// body the statement does not name.
-    fn note_stmt(&mut self, function: FunctionId, stmt: &HirStmt) {
-        if matches!(
+    /// Whether `stmt` itself runs code the walk cannot follow: a monitor body runs
+    /// beside other tasks, and a base constructor call runs a body the statement does
+    /// not name.
+    pub(super) fn runs_unseen_code_itself(stmt: &HirStmt) -> bool {
+        matches!(
             stmt.kind,
             HirStmtKind::Synchronized(_) | HirStmtKind::SuperCall(_)
-        ) {
+        )
+    }
+
+    /// `function` runs `stmt`; record what the statement alone lets it write.
+    fn note_stmt(&mut self, function: FunctionId, stmt: &HirStmt) {
+        if Self::runs_unseen_code_itself(stmt) {
             self.unbounded.insert(function);
         }
         if stmt.kind.releases_what_a_place_holds() {

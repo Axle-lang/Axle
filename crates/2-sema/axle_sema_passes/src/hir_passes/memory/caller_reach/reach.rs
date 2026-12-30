@@ -117,6 +117,32 @@ impl<'a> CallerReach<'a> {
         }
     }
 
+    /// Whether evaluating `expr` itself, its operands aside, may release an object some
+    /// place holds.
+    pub(super) fn node_releases_a_holder(&self, expr: &HirExpr, facts: &OwnershipFacts) -> bool {
+        FieldWriters::releases_a_holder_itself(expr, facts)
+            || self.call_releases_a_holder(expr, facts)
+    }
+
+    /// Whether evaluating `expr` itself, its operands aside, may store into the field
+    /// `key`. Building an object counts as calling its constructor, which a store into
+    /// the new object alone makes a needless leak.
+    pub(super) fn node_rebinds(
+        &mut self,
+        expr: &HirExpr,
+        key: FieldSlot,
+        facts: &OwnershipFacts,
+    ) -> bool {
+        if expr.field_write().is_some_and(|write| write.slot() == key) {
+            return true;
+        }
+        match self.writers.body_run_by(expr, facts) {
+            BodyRun::Nothing => false,
+            BodyRun::Called(body) | BodyRun::Building(body) => self.may_rebind(body, key),
+            BodyRun::Unnamed => true,
+        }
+    }
+
     /// Whether evaluating the whole of `expr` may release an object some place holds.
     pub(in crate::hir_passes::memory) fn evaluation_releases_a_holder(
         &self,
@@ -193,8 +219,7 @@ impl HirVisit for Evaluation<'_> {
             return;
         }
         self.releases = expr.kind.hands_off_to_another_task()
-            || FieldWriters::releases_a_holder_itself(expr, self.facts)
-            || self.reach.call_releases_a_holder(expr, self.facts);
+            || self.reach.node_releases_a_holder(expr, self.facts);
         walk_hir_expr(self, expr);
     }
 }

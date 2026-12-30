@@ -214,10 +214,10 @@ field is disqualified where a call to an accessor has its result **kept**
 A call whose result is a primitive or `void` cannot carry a view and keeps nothing.
 
 **A view held by a local.** `let raw = b.raw();` cannot outlive the function that
-binds it, so the buffer is at risk only while something stores a new one into the
-field. A whole field read straight into a local is the same view without the call, as
-long as the holder is a name and not a temporary. Such a view is also lost when the
-function may release its holder (`CallerReach::may_release_a_holder`).
+binds it, so the buffer is at risk only from what stores a new one into the field
+while the local may still be read. A whole field read straight into a local is the same view without the call, as
+long as the holder is a name and not a temporary. Such a view is also lost when its holder
+may be released under it (`ViewLife::may_release_a_holder_under`).
 
 | The field holds | `let p = h.f;` |
 |---|---|
@@ -263,9 +263,26 @@ both gathered by the field walk:
   `@wait(parks)` counts as a store of every field, since the task it parks lets
   another one store while the view is held.
 
-A held view whose function reaches no store of the field leaves it eligible, so
-the displaced buffer is released. Any doubt keeps the field disqualified and the
-buffer leaks.
+- *When the local is alive.* A store that runs before the local is declared, or after
+  its last read, takes nothing away from it (`caller_reach/view_life.rs`):
+
+  ```text
+   for size of 2..8 { frame.resize(size); }     before `p`                  harmless
+   let p = frame.planes();                ─┐
+   show(p.cells.length);                   │    `p` is alive                a store here
+   total = total + p.cells[0];            ─┘                                disqualifies
+   frame.resize(9);                             after the last read         harmless
+  ```
+
+  A life is counted in whole statements, so `f(p, replace(h))` keeps `p` alive until
+  the call. It is longer than the text suggests in two places: a name read in a loop
+  that does not declare it lives until that loop ends, and one a `defer` reads lives
+  until the body ends (`caller_reach/name_lives.rs`). A view a loop iterates, and one a
+  caller lends, have no name to follow: any store the function may reach counts.
+
+A held view no store reaches while it is alive leaves the field eligible, so the
+displaced buffer is released. Any doubt keeps the field disqualified and the buffer
+leaks.
 
 The calls the function makes are the ones the call graph names, so a callee that is
 only a reader keeps the field eligible too.

@@ -1,0 +1,79 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: -0 -2 -3 -4 -5 before 5
+// EXPECTED_STDOUT: -0 -7 after 7
+// EXPECTED_STDOUT: -0 -1 -2 -3 turns 3
+// ALLOC_BALANCED
+//
+// A name that looks into an object holds back the release of what it looks at only while it
+// may still be read. Each function below replaces the part before the name exists, or after
+// its last read, so every replaced part is released.
+
+struct Planes {
+    pub cells : i32[];
+}
+
+class Part {
+    pub value : i32;
+
+    Part(value : i32) {
+        self.value = value;
+    }
+
+    drop() {
+        print("-${self.value} ");
+    }
+}
+
+class Frame {
+    pub cells : i32[];
+    pub part  : Part;
+
+    Frame() {
+        self.cells = new i32[1];
+        self.part = new Part(0);
+    }
+
+    pub fn grow(mut self, size : i32) : void {
+        self.cells = new i32[size as i64];
+        self.part = new Part(size);
+    }
+
+    pub fn planes(self) : Planes {
+        return Planes { cells: self.cells };
+    }
+}
+
+fn grownBeforeTheName() : i32 {
+    var frame = new Frame();
+    for (size of 2..6) {
+        frame.grow(size);
+    }
+    let planes = frame.planes();
+    return planes.cells.length as i32;
+}
+
+fn grownAfterItsLastRead() : i32 {
+    var frame = new Frame();
+    let part = frame.part;
+    let first = part.value;
+    frame.grow(7);
+    return first + frame.part.value;
+}
+
+fn grownAtTheEndOfEachTurn() : i32 {
+    var frame = new Frame();
+    var total = 0;
+    for (size of 1..4) {
+        let part = frame.part;
+        total = total + part.value;
+        frame.grow(size);
+    }
+    return total;
+}
+
+fn main() : i32 {
+    println("before ${grownBeforeTheName()}");
+    println("after ${grownAfterItsLastRead()}");
+    println("turns ${grownAtTheEndOfEachTurn()}");
+    return 0;
+}

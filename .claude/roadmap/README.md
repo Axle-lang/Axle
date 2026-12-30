@@ -41,7 +41,6 @@ The table below says where each id lives today. It is the only place to update w
 
 | id | Subject | File |
 |---|---|---|
-| `§862` | An array field whose value enters once into a struct literal never again releases what a store moves | [`bugs.md`](bugs.md) |
 | `§841` | A value stored afterwards in a field that a struct literal carries sometimes remains unreleased | [`bugs.md`](bugs.md) |
 | `§843` | The environment of a closure passed directly as an argument is never released at `-O 0` | [`bugs.md`](bugs.md) |
 | `§772` | An accessor that returns a field of its receiver leaks the receiver at `-O 0` | [`bugs.md`](bugs.md) |

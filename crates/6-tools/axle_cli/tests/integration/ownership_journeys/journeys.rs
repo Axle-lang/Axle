@@ -554,16 +554,7 @@ fn pick(yes : bool) : {ty} {
             Journey::Swapped => &[(Item::Objects, 24), (Item::Rows, 12), (Item::Struct, 8)],
             Journey::Reassigned => &[(Item::Objects, 48), (Item::Rows, 24)],
             Journey::Chosen => &[(Item::Objects, 24), (Item::Rows, 12), (Item::Struct, 4)],
-            Journey::NullableField => &[
-                (Item::Object, 6),
-                (Item::Array, 4),
-                (Item::Objects, 16),
-                (Item::Rows, 16),
-                (Item::Shared, 4),
-                (Item::EnumPayload, 6),
-                (Item::Struct, 6),
-                (Item::Holder, 8),
-            ],
+            Journey::NullableField => &[(Item::Rows, 12)],
             Journey::BreakAfterMake => &[(Item::Objects, 60), (Item::Rows, 30)],
             Journey::ReturnedEarly => &[(Item::Objects, 36), (Item::Rows, 18), (Item::Struct, 8)],
         }

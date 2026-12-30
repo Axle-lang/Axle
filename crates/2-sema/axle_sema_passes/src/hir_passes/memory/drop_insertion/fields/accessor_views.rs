@@ -17,12 +17,12 @@
 //!   outlives anything this analysis follows, so the field is disqualified.
 //! - **Held by a local of the function that made the call** — the view cannot
 //!   outlive that function, so the field is disqualified only when the function
-//!   can store into it while the view lives ([`CallerReach::may_rebind`]).
+//!   can store into it while the local is alive ([`ViewLife::may_rebind_under`]).
 //!
 //! A whole field read straight into a local (`let s = h.slot`) is the same
 //! view without the call, and is judged the same way, with one more way to lose
-//! it: the holder may be released while the view lives
-//! ([`CallerReach::may_release_a_holder`]).
+//! it: the holder may be released while the local is alive
+//! ([`ViewLife::may_release_a_holder_under`]).
 //!
 //! A value read from **inside** what a field holds (`let n = s.head.next`) is lost
 //! with it: replacing `s.head` releases the object `n` lies in. Every field on the
@@ -44,7 +44,7 @@ use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 
-use crate::hir_passes::memory::caller_reach::CallerReach;
+use crate::hir_passes::memory::caller_reach::ViewLife;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 /// Where a kept view comes from.
@@ -90,9 +90,8 @@ impl ViewSource {
 }
 
 /// The views one local of a function holds.
+#[derive(Default)]
 struct HeldViews {
-    /// The function whose frame holds the local.
-    function: FunctionId,
     sources: Vec<ViewSource>,
     /// The local is read as something other than an array in place.
     escapes: bool,
@@ -103,8 +102,26 @@ struct HeldViews {
 struct View {
     function: FunctionId,
     source: ViewSource,
+    /// The local that holds it. One a loop iterates or a caller lends has no name
+    /// here, and is alive as long as the function runs.
+    name: Option<LocalId>,
     /// It can leave the function.
     escapes: bool,
+}
+
+impl View {
+    /// Whether what field `key` held may be released while this view is read.
+    fn may_be_lost(&self, key: FieldSlot, life: &mut ViewLife) -> bool {
+        if self.escapes {
+            return true;
+        }
+        let Some(name) = self.name else {
+            return life.may_rebind(self.function, key);
+        };
+        let read_off_a_holder = matches!(self.source, ViewSource::Field(_));
+        life.may_rebind_under(self.function, name, key)
+            || (read_off_a_holder && life.may_release_a_holder_under(self.function, name))
+    }
 }
 
 /// What the walked bodies say about fields returned as views.
@@ -189,13 +206,7 @@ impl AccessorViews {
 
     /// The views `local` of `function` holds, opened on first use.
     fn held_by(&mut self, function: FunctionId, local: LocalId) -> &mut HeldViews {
-        self.held
-            .entry((function, local))
-            .or_insert_with(|| HeldViews {
-                function,
-                sources: Vec::new(),
-                escapes: false,
-            })
+        self.held.entry((function, local)).or_default()
     }
 
     /// A loop of `function` reads the storage `source` names across its iterations. The
@@ -204,6 +215,7 @@ impl AccessorViews {
         self.iterated.push(View {
             function,
             source,
+            name: None,
             escapes: false,
         });
     }
@@ -275,21 +287,16 @@ impl AccessorViews {
 
     /// The viewed fields a view may outlive a rebinding of: what a kept view may
     /// name, and what a view held by a function may name when that function can
-    /// store into it (or lets the view leave).
-    pub(super) fn disqualified_keys(&self, mut reach: CallerReach) -> HashSet<FieldSlot> {
+    /// store into it while the view is alive (or lets the view leave).
+    pub(super) fn disqualified_keys(&self, mut life: ViewLife) -> HashSet<FieldSlot> {
         let mut keys: HashSet<FieldSlot> = self
             .kept
             .iter()
             .flat_map(|source| self.keys_of(*source))
             .collect();
         for view in self.views_within_a_function() {
-            let outlives_holder = matches!(view.source, ViewSource::Field(_))
-                && reach.may_release_a_holder(view.function);
             for key in self.keys_of(view.source) {
-                if keys.contains(&key) {
-                    continue;
-                }
-                if view.escapes || outlives_holder || reach.may_rebind(view.function, key) {
+                if !keys.contains(&key) && view.may_be_lost(key, &mut life) {
                     keys.insert(key);
                 }
             }
@@ -299,16 +306,18 @@ impl AccessorViews {
 
     /// Every view a function holds in a local, iterates or is lent.
     fn views_within_a_function(&self) -> impl Iterator<Item = View> + '_ {
-        let held = self.held.values().flat_map(|views| {
-            views.sources.iter().map(|&source| View {
-                function: views.function,
+        let held = self.held.iter().flat_map(|(&(function, local), views)| {
+            views.sources.iter().map(move |&source| View {
+                function,
                 source,
+                name: Some(local),
                 escapes: views.escapes,
             })
         });
         let lent = self.lent.iter().map(|&(callee, source)| View {
             function: callee,
             source,
+            name: None,
             escapes: false,
         });
         held.chain(self.iterated.iter().copied()).chain(lent)
