@@ -8,9 +8,10 @@ use axle_hir_core::ids::LocalId;
 
 use axle_hir::expr::{HirExpr, StorageOrigin};
 
+use axle_sema_facts::ownership::provenance::Premises;
+
 use super::Scan;
 use crate::hir_passes::memory::drop_insertion::bindings::flag_candidates::parted::StoredOwner;
-use crate::hir_passes::memory::drop_insertion::bindings::fresh_storage::FreshStorage;
 
 impl Scan<'_> {
     /// Whose storage a store of `value` gives its target.
@@ -40,7 +41,7 @@ impl Scan<'_> {
             && leaves
                 .into_iter()
                 .filter(|leaf| !leaf.leaves_join())
-                .any(|leaf| FreshStorage::of(leaf, self.results).already_had_an_owner())
+                .any(|leaf| self.results.provenance_of(leaf).may_have_another_holder())
     }
 
     /// The locals a store gives a loan where the walk cannot follow it: under a

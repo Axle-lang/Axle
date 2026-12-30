@@ -18,13 +18,13 @@ use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 
+use axle_sema_facts::ownership::provenance::Premises;
+use axle_sema_ownership::provenance::{MadeShape, StorageProvenance, UnprovenStorage};
+
 use super::exit_chain::ExitChain;
 use super::walker::Walker;
 use super::walker_ops::CallIdCollector;
 use crate::hir_passes::memory::drop_insertion::bindings::flag_minting::FlagIntent;
-use crate::hir_passes::memory::drop_insertion::bindings::fresh_storage::{
-    FreshStorage, NotFreshReason,
-};
 use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
 
 /// Where an exit's value is evaluated relative to the chain the exit runs.
@@ -202,38 +202,44 @@ impl Walker<'_> {
         {
             return OwedIfAbandoned::Nothing;
         }
-        let released_by_type =
+        if self.is_freed_whole(value) {
+            return OwedIfAbandoned::ByType;
+        }
+        match self.callee_returns().provenance_of(value) {
+            StorageProvenance::HandedOver
+            | StorageProvenance::Made(MadeShape::Value)
+            | StorageProvenance::Counted
+            | StorageProvenance::Unproven(
+                UnprovenStorage::CalleeMayAlias | UnprovenStorage::BorrowedPart,
+            ) => OwedIfAbandoned::AsDeclared,
+            StorageProvenance::Made(
+                MadeShape::Object | MadeShape::Buffer | MadeShape::ChosenBuffer,
+            )
+            | StorageProvenance::FrameResident
+            | StorageProvenance::Static
+            | StorageProvenance::Nothing
+            | StorageProvenance::Unproven(
+                UnprovenStorage::ExistingStorage
+                | UnprovenStorage::ResultOfLaunch
+                | UnprovenStorage::SomeBranchesBorrow
+                | UnprovenStorage::MixedReleases,
+            ) => OwedIfAbandoned::Nothing,
+        }
+    }
+
+    /// Whether `value` is an object or a buffer the release its type names frees,
+    /// and no constructor that built it may have kept it.
+    fn is_freed_whole(&self, value: &HirExpr) -> bool {
+        let has_a_release_by_type =
             self.owned_object_drop(&value.ty).is_some() || value.ty.is_dynamic_array();
         let facts = self.tables.exit_retention.facts;
-        match FreshStorage::of(value, self.callee_returns()) {
-            fresh @ (FreshStorage::Allocation { .. } | FreshStorage::HandedOverCall)
-                if released_by_type =>
-            {
-                let by_the_temp = fresh.is_released_by_the_binding()
-                    && !facts.allocation_may_park_receiver(value);
-                match by_the_temp {
-                    true => OwedIfAbandoned::ByType,
-                    false => OwedIfAbandoned::Nothing,
-                }
-            }
-            FreshStorage::HandedOverCall | FreshStorage::OwnedPayload => {
-                OwedIfAbandoned::AsDeclared
-            }
-            FreshStorage::Allocation { .. }
-            | FreshStorage::OwnedChoice
-            | FreshStorage::PartlyOwnedChoice => OwedIfAbandoned::Nothing,
-            FreshStorage::NotFresh { reason } => match reason {
-                NotFreshReason::ValueAggregate
-                | NotFreshReason::OtherReleasePlan
-                | NotFreshReason::CalleeMayAlias => OwedIfAbandoned::AsDeclared,
-                NotFreshReason::NoStorage
-                | NotFreshReason::ExistingStorage
-                | NotFreshReason::Wrapper
-                | NotFreshReason::TierDecidedLater
-                | NotFreshReason::FrameResident
-                | NotFreshReason::ResultOfLaunch => OwedIfAbandoned::Nothing,
-            },
-        }
+        let kept_by_its_constructor = |leaf: &&HirExpr| facts.allocation_may_park_receiver(leaf);
+        has_a_release_by_type
+            && self.callee_returns().is_freed_by_its_name(value)
+            && !value
+                .value_leaves_through_casts()
+                .iter()
+                .any(kept_by_its_constructor)
     }
 }
 

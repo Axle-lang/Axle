@@ -33,7 +33,7 @@ before changing either.
 | [`drop-insertion/withholdings.md`](drop-insertion/withholdings.md) | the seven reasons a binding does not own what it names, and who releases it instead |
 | [`drop-insertion/exits.md`](drop-insertion/exits.md) | when control leaves a block, loop or function, which releases run and in what order: the exit frames (`ExitFrames`), the keep and read sets of an exit, the batch order, the never-returning call, and the return path |
 | [`drop-insertion/reclaim.md`](drop-insertion/reclaim.md) | the value a store displaces for an owned **field** (`field_store`, `Decline`), an owned **local** (the floor and the flow refinement), and a **string accumulator** |
-| [`drop-insertion/drop-flags.md`](drop-insertion/drop-flags.md) | what counts as storage a binding solely owns (`FreshStorage`), and the drop flag a local carries when it leaves only on some paths: candidates, stores, splits, parting members |
+| [`drop-insertion/drop-flags.md`](drop-insertion/drop-flags.md) | whether the exit release of a name frees its value (`release_by_name`), and the drop flag a local carries when it leaves only on some paths: candidates, stores, splits, parting members |
 | [`drop-insertion/elements.md`](drop-insertion/elements.md) | the object an element store displaces in a `T[]` slot: the write-only proof, the one admitted read, and the aliasing answer of `callee_returns` |
 | [`drop-insertion/unwind.md`](drop-insertion/unwind.md) | which owned locals a raising site releases on its unwind edge, the interned cleanup sets, and the withheld levels a `try` replays at its rethrow tail |
 | [`drop-insertion/off-ledger.md`](drop-insertion/off-ledger.md) | the releases decided outside the one-release ledger: the `Future<T>` launch handle (`CancelFutureHandle`, selection, stores, the unwind edge) and the `HeapShared<T>` balance |
@@ -76,7 +76,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
   `value_positions`, `call_positions`, `departure_kinds`, `departing`, `beyond_use`, `transferred`,
   `own_params`, `caller_owned_params`, `surrendered_scrutinees`,
   `parked_locals`, `explicit_free`, `hand_release`, `null_start`, `sole_use_temps`,
-  `fresh_storage`, `classify`, `reclaimable_ty`, `result_names`, `drop_flags`,
+  `release_by_name`, `classify`, `reclaimable_ty`, `result_names`, `drop_flags`,
   `flag_candidates/`, `flag_in_place`, `flag_minting`, `flag_statements`, `flagged_stores`,
   `split_store`, `owner_set`
 

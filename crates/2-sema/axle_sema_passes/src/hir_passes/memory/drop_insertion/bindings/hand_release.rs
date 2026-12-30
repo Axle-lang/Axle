@@ -35,7 +35,6 @@ use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 
-use super::fresh_storage::FreshStorage;
 use crate::hir_passes::memory::drop_insertion::ledger::rearm::{RearmedName, StoreReach};
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan, Withheld};
 use crate::hir_passes::memory::drop_insertion::ledger::scope::ScopeSerial;
@@ -321,12 +320,13 @@ impl Walker<'_> {
     }
 
     /// `true` when `value` is storage this body owns the moment it is stored,
-    /// and a scope-exit release of the name can free ([`FreshStorage`]).
+    /// and a scope-exit release of the name can free
+    /// ([`release_by_name`](super::release_by_name)).
     ///
     /// A frame-resident array is excluded: the frame reclaims it, and a release
     /// would hand a stack address to the allocator.
     pub(in super::super) fn stored_value_is_owned(&self, value: &HirExpr) -> bool {
-        FreshStorage::of(value, self.callee_returns()).is_released_by_the_binding()
+        self.callee_returns().is_freed_by_its_name(value)
     }
 }
 

@@ -23,10 +23,10 @@ use super::early_exits::EarlyExits;
 use super::joins::{CopyStore, StatementCopy};
 use super::parted::{PartingFacts, ReleaseSlot};
 use crate::hir_passes::memory::drop_insertion::bindings::departure_doors::DepartureDoors;
-use crate::hir_passes::memory::drop_insertion::bindings::fresh_storage::FreshStorage;
 use crate::hir_passes::memory::drop_insertion::bindings::null_start::NullStarts;
 use crate::hir_passes::memory::drop_insertion::bindings::owner_set::OwnerSet;
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
+use crate::hir_passes::memory::drop_insertion::bindings::release_by_name::ReleaseByName;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 pub(in crate::hir_passes::memory::drop_insertion) use serves::{FlagRefusal, RefusedSet};
 
@@ -250,8 +250,8 @@ impl Scan<'_> {
         let Some(init) = &decl.init else {
             return;
         };
-        let partly_owned =
-            self.types.admits(&decl.ty) && FreshStorage::of(init, self.results).is_partly_owned();
+        let partly_owned = self.types.admits(&decl.ty)
+            && self.results.release_by_name(init) == ReleaseByName::ServesSomeBranches;
         if partly_owned {
             self.borrowed_stores.insert(decl.local);
         }
@@ -272,7 +272,7 @@ impl Scan<'_> {
     /// (`Walker::flag_intent`) with the tables it holds, so this answer only
     /// has to keep out the bindings that can never pass it.
     pub(super) fn delivers_owned_storage(&self, init: &HirExpr) -> bool {
-        FreshStorage::of(init, self.results).is_released_by_the_binding()
+        self.results.is_freed_by_its_name(init)
     }
 
     fn note_loop_header(&mut self, header: &HirForLoopStmt) {

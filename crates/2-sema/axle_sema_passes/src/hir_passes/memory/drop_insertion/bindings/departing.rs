@@ -37,7 +37,7 @@ use std::collections::HashSet;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::AllocEscape;
 
-use axle_hir::expr::HirExpr;
+use axle_hir::expr::{HirExpr, StorageOrigin};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, HirVisit};
@@ -46,7 +46,6 @@ use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::beyond_use::{BareReturn, BeyondUse};
 use super::drop_flags::DropFlags;
-use super::fresh_storage::{AllocationKind, FreshStorage};
 use super::hand_release::DroppedLocals;
 use crate::hir_passes::memory::drop_insertion::ledger::release::Withheld;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
@@ -129,10 +128,8 @@ impl CandidateScan<'_> {
         };
         let local = decl.local;
         let inputs = self.inputs;
-        let leaves = match FreshStorage::of(init, inputs.results) {
-            FreshStorage::Allocation {
-                kind: AllocationKind::Object { alloc },
-            } => match inputs.facts.allocation_may_park_receiver(init) {
+        let leaves = match init.peel_casts().storage_origin() {
+            StorageOrigin::Object(alloc) => match inputs.facts.allocation_may_park_receiver(init) {
                 true => false,
                 false => match alloc.escape {
                     AllocEscape::Escapes => true,
@@ -142,16 +139,37 @@ impl CandidateScan<'_> {
                     AllocEscape::Unproven | AllocEscape::EscapesToJoinedTasks => false,
                 },
             },
-            FreshStorage::HandedOverCall
-            | FreshStorage::OwnedPayload
-            | FreshStorage::OwnedChoice => inputs.moved_out.contains(&local),
             // An array carries no escape verdict to tell a departure from a
             // frame-resident buffer, so it keeps the body-wide answer.
-            FreshStorage::Allocation {
-                kind: AllocationKind::HeapArray | AllocationKind::FrameReclaimedArray,
+            StorageOrigin::ZeroedBuffer => false,
+            StorageOrigin::FrameObject
+            | StorageOrigin::SharedObject
+            | StorageOrigin::ShareOfOwned
+            | StorageOrigin::Environment
+            | StorageOrigin::ArrayLiteral(_)
+            | StorageOrigin::ArrayRepeat
+            | StorageOrigin::ArrayConcat
+            | StorageOrigin::StringConcat
+            | StorageOrigin::Call(_)
+            | StorageOrigin::Awaited
+            | StorageOrigin::Launch
+            | StorageOrigin::StructLiteral(_)
+            | StorageOrigin::EnumLiteral(_)
+            | StorageOrigin::TupleLiteral
+            | StorageOrigin::Block(_)
+            | StorageOrigin::Branch
+            | StorageOrigin::Cast
+            | StorageOrigin::Null
+            | StorageOrigin::StringLiteral
+            | StorageOrigin::ParamRead(_)
+            | StorageOrigin::LocalRead(_)
+            | StorageOrigin::Projection
+            | StorageOrigin::Unshared
+            | StorageOrigin::WeakShare
+            | StorageOrigin::OtherRead
+            | StorageOrigin::NoStorage => {
+                inputs.moved_out.contains(&local) && inputs.results.is_freed_by_its_name(init)
             }
-            | FreshStorage::PartlyOwnedChoice
-            | FreshStorage::NotFresh { .. } => false,
         };
         let kept_by_name = inputs.flags.is_candidate(local)
             || inputs.dropped.contains(local)

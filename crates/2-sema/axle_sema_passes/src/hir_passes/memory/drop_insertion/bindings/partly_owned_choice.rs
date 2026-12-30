@@ -30,7 +30,7 @@ use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 
 use super::drop_flags::FlagState;
-use super::fresh_storage::FreshStorage;
+use super::release_by_name::ReleaseByName;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 impl Walker<'_> {
@@ -68,7 +68,7 @@ impl Walker<'_> {
 
     fn mark_branches_of(&mut self, local: LocalId, value: &mut HirExpr, out: &mut Vec<HirStmt>) {
         let picks_an_owner = self.drop_flags.is_candidate(local)
-            && FreshStorage::of(value, self.callee_returns()).is_partly_owned();
+            && self.callee_returns().release_by_name(value) == ReleaseByName::ServesSomeBranches;
         if !picks_an_owner {
             return;
         }
@@ -84,8 +84,7 @@ impl Walker<'_> {
         if leaf.leaves_join() {
             return;
         }
-        let owned = FreshStorage::of(leaf.peel_casts(), self.callee_returns());
-        let state = match owned.is_released_by_the_binding() {
+        let state = match self.callee_returns().is_freed_by_its_name(leaf) {
             true => FlagState::Clear,
             false => FlagState::Set,
         };

@@ -1,25 +1,22 @@
-# Drop flags and fresh storage
+# Drop flags and the release of a name
 
-**What.** The two decisions behind a release that depends on the path taken: what counts
-as storage a binding solely owns (`FreshStorage`), and the **drop flag** a local carries
-when it leaves only on some paths.
+**What.** The two decisions behind a release that depends on the path taken: whether
+the exit release of a name frees the value it was given (`release_by_name`), and the **drop
+flag** a local carries when it leaves only on some paths.
 
 **Why.** A move under a branch leaves the scope exit unable to tell which path ran, and a
-store after a move or a `drop` gives a name a value nobody releases. One definition of
-fresh storage and one flag per value keep the three readers that ask the question in step.
+store after a move or a `drop` gives a name a value nobody releases. One answer
+per value and one flag per value keep the readers that ask the question in step.
 
-**How to read it.** `drop_insertion::bindings::{fresh_storage, drop_flags, flag_candidates,
+**How to read it.** `drop_insertion::bindings::{release_by_name, drop_flags, flag_candidates,
 flagged_stores, split_store, owner_set, own_param_binding}` own the mechanism; the statements they produce are
 ordinary HIR that codegen transcribes. The user-facing `drop` and the stores that re-arm a
 release after one are in [`explicit-drop.md`](../../../memory/runtime/explicit-drop.md).
 
-## What counts as fresh storage
+## Does the release of a name free its value
 
-Three readers ask whether an initialiser or a stored value delivers storage the binding
-solely owns: the drop-flag candidates, the bindings the frame owns until they leave, and
-the store that re-arms a release. They share one definition,
-`drop_insertion::bindings::fresh_storage::FreshStorage::of`, a single match over every
-expression kind:
+Two questions stand between a value and the release its name owes at the scope's exit.
+The first belongs to the ownership engine; `bindings/release_by_name.rs` answers the second.
 
 | Expression | Answer |
 |---|---|
@@ -33,13 +30,18 @@ expression kind:
 | cast, block, branch | `NotFresh(Wrapper)`: the node is read bare, as the declaration files it |
 | a read, a launch, a scalar, any other call | `NotFresh`, with the reason named |
 
-A `NotFresh` answer leaks and never frees twice. Widening a row is one edit here and
-reaches all three readers.
+| Question | Answer |
+|---|---|
+| Does the binding become the one owner, whatever releases it? | `CalleeReturns::makes_a_sole_owner` |
+| May the storage already have another holder? | `StorageProvenance::may_have_another_holder` |
+| What does a value lost to a raising `finally` owe? | `Walker::owed_if_abandoned` |
 
-The kind half of that table is not written here: `FreshStorage::of` maps
-`HirExpr::storage_origin()` (`axle_hir`), the one exhaustive match over every expression
-kind. The other readers of "is this storage fresh" read the same origin through their own
-projection, and keep only what they trust:
+`ServesNothing` leaks and never frees twice. Widening a row is one edit here and reaches
+every reader.
+
+The kind of an expression is read from `HirExpr::storage_origin()` (`axle_hir`), the one
+exhaustive match over every expression kind. The other readers of "is this storage new" read
+the same origin through their own projection, and keep only what they trust:
 
 | Reader | Reads | Keeps its own |
 |---|---|---|
@@ -359,7 +361,7 @@ still withholds the name.
 
 A statement that moves the name into a callee and stores a result back into it
 (`b = grow(b)`) does not disqualify it when the stored value is storage this body solely owns
-(`FreshStorage`: a fresh allocation, or a call whose callee hands its result over): the statement
+(`release_by_name`: a new allocation, or a call whose callee hands its result over): the statement
 orders the argument, the call and the store, so the flag is set ahead of the call (the callee owns
 the old value, and the store's snapshot release, guarded by the flag, runs nothing), and the store
 clears it over the new value. A result that may alias another name's storage keeps the name out.

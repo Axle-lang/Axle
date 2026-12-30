@@ -104,7 +104,6 @@ pub use driver::run;
 pub(crate) const PASS_NAME: &str = "drop_insertion";
 
 /// The callee verdicts the destructor synthesis reads before this pass runs.
-pub(in crate::hir_passes::memory) use bindings::fresh_storage::FreshStorage;
 /// The fields a body takes the object of, read before the destructors are written.
 pub(in crate::hir_passes::memory) use fields::taken_field::TakenFields;
 /// The callee verdicts the destructor synthesis reads before this pass runs.

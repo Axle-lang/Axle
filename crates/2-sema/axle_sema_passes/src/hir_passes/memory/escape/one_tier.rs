@@ -27,9 +27,10 @@ use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
+use axle_sema_facts::ownership::provenance::Premises;
 use axle_sema_kernel::dataflow;
 
-use crate::hir_passes::memory::drop_insertion::{CalleeReturns, FreshStorage};
+use crate::hir_passes::memory::drop_insertion::CalleeReturns;
 
 /// The objects of `block` that share a name or a choice with one made elsewhere,
 /// as the module documentation lays out. `torn_down` names the classes that run
@@ -112,7 +113,7 @@ impl PlacesWalk<'_> {
                 HirExprKind::Local(name) if !makes_an_object => place.copied_names.push(*name),
                 _ => {
                     place.receives_owned_elsewhere |=
-                        FreshStorage::of(leaf, self.callees).already_had_an_owner();
+                        self.callees.provenance_of(leaf).may_have_another_holder();
                 }
             }
         }

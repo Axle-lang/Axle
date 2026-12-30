@@ -2703,7 +2703,7 @@ flags exist (`bindings/drop_flags.rs`), the `return` door does not reach into th
 ### §1210 — A named object is leaked when a cleanup raises over its `return` 🟢
 
 A `return` computes its value, then a `finally` or a `defer` raises: the value has no
-receiver, and `Walker::leave_with` releases it there when the `return` made it. Four
+receiver, and `Walker::leave_with` releases it there when the `return` made it. Three
 shapes are left out, always towards a leak:
 
 ```axle
@@ -2717,12 +2717,11 @@ fn f(n : i32) : Node ! Boom {
   because one path hands it out, so nothing is owed on the edge that did not;
 - a local moved into the returned value before the `try` (`return new Box(own a)`),
   for the same reason once the raise comes before the value is made;
-- a choice (`return c ? new A() : new A()`), which `FreshStorage` answers `Wrapper`;
 - an array literal, whose tier is decided after this pass.
 
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/walk/exit_value.rs`
 **Docs**: `docs/internal/sema/transforms/drop-insertion/exits.md`
-**Guard.** `exceptions/value_abandoned_by_a_raising_cleanup_is_released.axle`, with these four functions added.
+**Guard.** `exceptions/value_abandoned_by_a_raising_cleanup_is_released.axle`, with these three functions added.
 **Size**: M
 
 ### §1201 — A field of type `B : Port` cannot be passed where a `Port` is expected 🟠
