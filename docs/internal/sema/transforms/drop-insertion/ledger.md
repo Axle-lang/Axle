@@ -370,7 +370,10 @@ statement, reading the type recorded at registration. An unknown `LocalId` means
 scope tracker drifted from the local table: it records a typed diagnostic and emits
 an `Error` statement so the rest of the block still walks.
 
-The rows are tried in this order:
+The plan the ledger kept is asked first (`release_by_plan`: an environment, a buffer,
+storage in the frame), because the allocation settled how it is freed. A name with no
+plan is released by its type (`release_by_type`). Only the array
+rows overlap: a payload binder is asked before any other array without a plan.
 
 | Local | Statement | Notes |
 |---|---|---|

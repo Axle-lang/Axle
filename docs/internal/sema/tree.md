@@ -1302,7 +1302,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              79210  (477 files)
+  hir_passes/                              79207  (477 files)
     config.rs                                295
     mod.rs                                    64
     temp_local.rs                            151
@@ -1482,7 +1482,7 @@ src/
         mod.rs                                73
         rewrite.rs                           284
         transform.rs                         226
-    memory/                                45988  (283 files)
+    memory/                                45985  (283 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                           127
       exception_message.rs                   325
@@ -1501,7 +1501,7 @@ src/
         field_writers.rs                     240
         mod.rs                                18
         reach.rs                             155
-      drop_insertion/                      30057  (184 files)
+      drop_insertion/                      30054  (184 files)
         awaited_tests.rs                     375  [test]
         driver.rs                            149
         exit_paths_tests.rs                  934  [test]
@@ -1676,7 +1676,7 @@ src/
           unwind_reach.rs                    181
           unwind_stamp.rs                     51
           unwind_withheld.rs                  98
-        walk/                               5262  (27 files)
+        walk/                               5259  (27 files)
           block_tail.rs                      167
           bound_storage.rs                   121
           branch_owner.rs                    183
@@ -1687,7 +1687,7 @@ src/
           decl.rs                            305
           discarded_value.rs                  63
           element_store.rs                   233
-          emit_dec.rs                        311
+          emit_dec.rs                        308
           exit_chain.rs                      327
           exit_chain_tests.rs                488  [test]
           exit_retention.rs                  305
