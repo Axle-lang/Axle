@@ -15,7 +15,7 @@ use axle_sema_facts::place::result_sources::Containment;
 use axle_sema_facts::place::storage_names::{may_name_storage, StorageName};
 
 use super::super::diagnostics::field_path_of;
-use super::super::state::{BindingKey, State};
+use super::super::state::{BindingKey, BindingState, State};
 use super::super::tracker::Tracker;
 use super::Source;
 
@@ -59,11 +59,35 @@ pub(in super::super) fn rebind(
         .filter(|value| !value.ty.is_value_primitive())
         .map(|value| sources_of(t, value))
         .unwrap_or_default();
+    let read_from = hand_over_names(binding, read_from, state);
     let sources = match t.owning_bindings.contains(&binding) {
         true => shared_storage(t, read_from),
         false => copied_fields(read_from, state),
     };
     state.dependents.rebind(binding, &sources);
+}
+
+/// `let d = back(own c);` gives the object back: `d` takes the place `c` had among
+/// its names, since the gift that ended `c` is over.
+///
+/// Only for a value that may be the **whole** object. One that holds it
+/// (`let h = wrap(own c);`) is its new owner, and `c` stays a name given away.
+fn hand_over_names(binding: BindingKey, read_from: Vec<Source>, state: &mut State) -> Vec<Source> {
+    let mut sources = Vec::with_capacity(read_from.len());
+    for source in read_from {
+        let came_back = source.place != binding
+            && source.held == Containment::Whole
+            && matches!(state.get(source.place), Some(BindingState::Consumed { .. }));
+        match came_back {
+            true => {
+                let others = state.dependents.names_of(source.place);
+                sources.extend(others.into_iter().map(Source::whole));
+                state.dependents.forget_name(source.place);
+            }
+            false => sources.push(source),
+        }
+    }
+    sources
 }
 
 /// The sources a binding that shares storage depends on: every field place, and

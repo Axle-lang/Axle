@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0501
+// `eat` was given the object and releases it, so its second name reads freed
+// memory as much as the first one would.
+
+class Node {
+    pub v : i32[];
+
+    Node(n : i32) {
+        self.v = new i32[n];
+    }
+}
+
+fn eat(own n : Node) : i32 {
+    return n.v[1];
+}
+
+fn main() : i32 {
+    let a = new Node(4);
+    let b = a;
+    eat(own a);
+    return b.v[1];
+}

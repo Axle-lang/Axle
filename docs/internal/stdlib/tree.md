@@ -159,8 +159,8 @@ axle/
   collections/                              2101  (4 files)
     arraylist.axle                           727
     collections.axle                         150
-    hashmap.axle                             759
-    hashset.axle                             465
+    hashmap.axle                             758
+    hashset.axle                             466
   concurrent/                                669  (1 files)
     concurrent.axle                          669
   core/                                     1116  (5 files)
@@ -202,10 +202,10 @@ axle/
     ieee.axle                                134
     math.axle                                649
     random.axle                              107
-  sys/                                      1292  (6 files)
+  sys/                                      1291  (6 files)
     cli.axle                                 154
     env.axle                                 206
-    process.axle                             451
+    process.axle                             450
     sys.axle                                 219
     sysinfo.axle                             219
     target.axle                               43

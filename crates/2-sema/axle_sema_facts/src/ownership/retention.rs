@@ -41,6 +41,7 @@ use crate::ownership::param::store_away;
 
 mod aliases;
 mod kept;
+mod released;
 mod stored_types;
 #[cfg(any(test, feature = "testing"))]
 mod testing;
@@ -109,6 +110,8 @@ pub struct ConstructorArgument<'a> {
     pub value: &'a HirExpr,
     /// The rung the resolved constructor keeps the argument at.
     keep: Keep,
+    /// What its body alone does with it, or `None` when no body was read.
+    body_keep: Option<Keep>,
     /// Whether the resolved constructor **declared** this parameter `own` —
     /// the refusal side, which the body-derived rung cannot express.
     pub declared_own: bool,
@@ -314,11 +317,16 @@ impl OwnershipFacts {
     /// and a body that takes over a `borrowed` parameter its callers surrender
     /// must read the very rung that made them surrender it.
     pub fn body_keep_of_param(&self, function: FunctionId, index: usize) -> Keep {
+        self.body_keep(function, index).unwrap_or_default()
+    }
+
+    /// [`Self::body_keep_of_param`], with `None` for a parameter the table does
+    /// not reach: a body nobody read is not one that keeps nothing.
+    fn body_keep(&self, function: FunctionId, index: usize) -> Option<Keep> {
         self.store_away
             .get(function.index())
             .and_then(|params| params.get(index))
             .copied()
-            .unwrap_or_default()
     }
 
     /// Whether argument `i` of the resolved callee **transfers**: the caller's
@@ -358,12 +366,7 @@ impl OwnershipFacts {
     /// that parks its argument would be told it is the caller's to free.
     pub fn ctor_keep_of_fid(&self, fid: FunctionId, i: usize) -> Keep {
         let param = i.saturating_add(ALLOC_SELF_OFFSET);
-        let stored = self
-            .store_away
-            .get(fid.index())
-            .and_then(|p| p.get(param))
-            .copied()
-            .unwrap_or_default();
+        let stored = self.body_keep(fid, param).unwrap_or_default();
         let declared = self
             .param_declared
             .get(fid.index())
@@ -391,6 +394,9 @@ impl OwnershipFacts {
             .map(|(position, value)| ConstructorArgument {
                 value,
                 keep: fid.map_or(Keep::Retained, |fid| self.ctor_keep_of_fid(fid, position)),
+                body_keep: fid.and_then(|fid| {
+                    self.body_keep(fid, position.saturating_add(ALLOC_SELF_OFFSET))
+                }),
                 declared_own: fid.is_some_and(|fid| {
                     self.param_declared
                         .get(fid.index())

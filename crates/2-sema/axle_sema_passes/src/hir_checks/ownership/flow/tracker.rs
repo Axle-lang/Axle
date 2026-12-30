@@ -103,6 +103,9 @@ pub(super) struct Tracker<'a> {
     /// records where a binding was consumed, not by what, so a later read asks
     /// this set to word the refusal for a store and not for an `own` argument.
     pub(super) store_sites: HashSet<Span>,
+    /// `(name, gift)` → the name the object was given away under, when it was not
+    /// `name`: what a later read of `name` blames.
+    pub(super) ended_by_gift_of: HashMap<(BindingKey, Span), BindingKey>,
 }
 
 impl<'a> Tracker<'a> {

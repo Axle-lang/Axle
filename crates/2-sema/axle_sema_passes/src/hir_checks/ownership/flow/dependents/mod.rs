@@ -115,6 +115,25 @@ impl Dependents {
             .collect()
     }
 
+    /// The bindings a release of the object `given` denotes ends for certain: its
+    /// other names, and the names of a field read out of it.
+    ///
+    /// Narrower than [`Self::released_with`], which also holds an element and what
+    /// a getter handed out: the object's new owner may have moved those
+    /// elsewhere first.
+    pub(super) fn names_ended_with(&self, given: BindingKey) -> Vec<BindingKey> {
+        let same_object = self.names_of(given);
+        let is_a_field_of_it = |name: BindingKey| {
+            self.names_of(name).iter().any(|place| {
+                place.hangs_from(given) || same_object.iter().any(|&o| place.hangs_from(o))
+            })
+        };
+        self.released_with(given)
+            .into_iter()
+            .filter(|&name| same_object.contains(&name) || is_a_field_of_it(name))
+            .collect()
+    }
+
     /// A binding whose storage `binding` lives inside, when there is one: an
     /// owner `binding` reaches that does not reach `binding` back.
     ///
@@ -197,6 +216,12 @@ impl Dependents {
     /// is over.
     pub(super) fn forget_locals(&mut self, locals: &[LocalId]) {
         self.retire(|key| key.is_local_or_field_of(locals));
+    }
+
+    /// `name` no longer denotes its object, and the object's other names stay names
+    /// of one another.
+    fn forget_name(&mut self, name: BindingKey) {
+        self.retire(|key| key == name);
     }
 
     /// Take the places `gone` accepts out of the relation, and keep what the

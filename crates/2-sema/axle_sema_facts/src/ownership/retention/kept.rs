@@ -243,7 +243,11 @@ impl OwnershipFacts {
     /// array result stays refused because it can embed the argument in a way only
     /// the callee's retention states, and that is what [`Self::nobody_keeps`] asks
     /// of the parameter, not of the result.
-    fn result_cannot_name_an_argument(&self, target: &HirCallTarget, result: &HirType) -> bool {
+    pub(super) fn result_cannot_name_an_argument(
+        &self,
+        target: &HirCallTarget,
+        result: &HirType,
+    ) -> bool {
         if self.names_no_storage(result) || matches!(target, HirCallTarget::VectorBuiltin { .. }) {
             return true;
         }
@@ -284,7 +288,7 @@ impl OwnershipFacts {
     }
 
     /// A trait slot whose declarers this program does not hold whole.
-    fn is_open_trait_slot(&self, target: &HirCallTarget) -> bool {
+    pub(super) fn is_open_trait_slot(&self, target: &HirCallTarget) -> bool {
         self.declarers == ImplementerSet::Open
             && matches!(target, HirCallTarget::TraitMethod { .. })
     }

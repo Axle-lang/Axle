@@ -103,6 +103,13 @@ impl SemanticError {
     );
 
     def_error!(
+        use_after_gift_of(name: &str, given: &str) = E0501,
+        "`{name}` is used after the object it names was given away through `{given}`",
+        label = "used here, after the object was given away through `{given}`",
+        hint = "Use `{name}` before the object is given away, or give away a copy."
+    );
+
+    def_error!(
         use_after_store(name: &str) = E0501,
         "`{name}` is used after it was stored in another object, which owns it now",
         label = "used here, after the store that took it",

@@ -23,6 +23,9 @@ pub enum BodyKeep {
     /// The body keeps nothing past the call.
     #[default]
     Nothing,
+    /// The body puts the value where its build did not follow it: not proven kept,
+    /// and not proven dead once the call returns.
+    Unfollowed,
     /// The body keeps a hold without taking sole possession (a co-owning
     /// store); the caller's binding stays live.
     Retained,

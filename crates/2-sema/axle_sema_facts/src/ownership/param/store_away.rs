@@ -38,6 +38,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_common::OwnershipKind;
 use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 use axle_hir_core::ty::HirType;
 
@@ -58,12 +59,14 @@ use crate::place::escape::trivial_struct_types;
 use super::keep::Keep;
 
 use body_flows::{BodyFlows, Forward, Slot};
+use unfollowed::UnfollowedUses;
 
 mod body_flows;
 mod forward;
 mod launch;
 mod payload_transfer;
 mod target;
+mod unfollowed;
 
 /// `FunctionId` → parameter index → the rung of what the callee does with
 /// that parameter once it outlives the call.
@@ -101,7 +104,9 @@ pub(crate) fn build(program: &HirProgram, trait_rows: &TraitRows) -> StoreAwayTa
         }
         let (stored, forwards) = Scan::new(program, &tables).keeps_of(f);
         for (param, &keep) in stored.iter().enumerate() {
-            if keep.retains() {
+            // Not `retains()`: a caller that forwards its parameter here inherits
+            // "not proven dead" as well.
+            if keep != Keep::Nothing {
                 if let Some(n) = index.of(fid, param) {
                     seeds.push((n as u32, keep));
                 }
@@ -238,6 +243,12 @@ impl<'a> Scan<'a> {
     fn keeps_of(mut self, f: &'a HirFunction) -> (Vec<Keep>, Vec<Forward>) {
         self.enter_frame_of(f);
         walk_hir_block(&mut self, &f.body);
+        if f.params
+            .iter()
+            .any(|param| param.ownership == OwnershipKind::Owned)
+        {
+            walk_hir_block(&mut UnfollowedUses { scan: &mut self }, &f.body);
+        }
         let mut stored: Vec<Keep> = f
             .params
             .iter()
@@ -259,6 +270,15 @@ impl<'a> Scan<'a> {
         let mut slots = Vec::new();
         self.collect_slots(value, &mut slots);
         slots
+    }
+
+    /// Whether `value` is a parameter, a local or `self` under wrappers that leave
+    /// it unchanged.
+    fn is_a_slot(&self, value: &HirExpr) -> bool {
+        matches!(
+            value.peel_transparent().kind,
+            HirExprKind::Param(_) | HirExprKind::Local(_) | HirExprKind::SelfExpr
+        )
     }
 
     fn collect_slots(&self, value: &HirExpr, slots: &mut Vec<Slot>) {

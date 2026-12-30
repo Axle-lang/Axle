@@ -127,7 +127,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1221` | A `Shared` made by a getter and passed straight to a method that stores it is never released | 🔴 | Requested by a server program |
 | `§1222` | An object made by a method call and passed straight as an argument, in a constructor, is never freed | 🔴 | Requested by a server program |
 | `§1226` | The leaks the ownership journeys pin, reduced | 🟠 | `sema · drop_insertion` |
-| `§1227` | A second name of an object given away still reads it | 🔴 | `sema · ownership flow` |
 | `§1228` | A store between owners in a loop header stops the build | 🟠 | `sema · drop_insertion × loops` |
 | `§1229` | What a loop that mixes two owners still leaks | 🟠 | `sema · drop_insertion × loops` |
 | `§1230` | Four ownership leaks met while fixing others | 🟠 | `sema · drop_insertion` |
@@ -2991,39 +2990,6 @@ destructors of a struct for the third, `elements/elem_disqualifier` for the fift
 for the last.
 **Guard**: the counts of `Journey::leaked` go to zero; a pair that is balanced turns its test red until then.
 **Size**: one lot per row.
-
-### §1227 — A second name of an object given away still reads it 🔴
-
-`eat(own a)` ends `a`: reading it again is E0501. Another name of the same object stays live, and reads memory `eat` has
-released.
-
-**Repro**: accepted, and prints whatever the block holds by then; expected E0501 at `b.v`.
-
-```axle
-class Node { pub v : i32[]; Node(n : i32) { self.v = new i32[n]; } }
-fn eat(own n : Node) : i32 { return n.v[1]; }
-fn main() : i32 {
-    let a = new Node(4);
-    let b = a;
-    eat(own a);
-    return b.v[1];
-}
-```
-
-| Shape | Read after the gift |
-|---|---|
-| `let b = a; eat(own a);` | `b` |
-| `let b = a; eat(own b);` | `a` |
-| `let b = xs; eat(own xs);`, on an array | `b` |
-| `let c = h.n; eat(own h);` | `c` |
-
-**Where**: `hir_checks/ownership/flow/transfers.rs`, `consume_binding`: it ends one name, where a `drop` ends every name of
-the object (`walk/stmt.rs`, `end_dependents`).
-**What blocks**: a callee that keeps the object leaves the second name readable (`list.add(own a); b.v`). Refusing every
-read would reject those programs, so the callee has to say whether it releases its parameter or keeps it.
-**Docs**: `docs/internal/memory/ownership/flow-lattice.md`.
-**Guard**: a `compile_fail` per row, and a `compile_pass` where the callee keeps the object.
-**Size**: M.
 
 ### §1228 — A store between owners in a loop header stops the build 🟠
 

@@ -1,0 +1,29 @@
+// EXPECT_ERROR: E0501
+// `c` is the field `h.n`, and the field goes with the object that holds it.
+
+class Node {
+    pub v : i32[];
+
+    Node(n : i32) {
+        self.v = new i32[n];
+    }
+}
+
+class Holder {
+    pub n : Node;
+
+    Holder(own n : Node) {
+        self.n = n;
+    }
+}
+
+fn eat(own h : Holder) : i32 {
+    return h.n.v[1];
+}
+
+fn main() : i32 {
+    let h = new Holder(new Node(4));
+    let c = h.n;
+    eat(own h);
+    return c.v[1];
+}

@@ -1,0 +1,38 @@
+// EXPECT_ERROR: E0501
+// Both fields would own the one object, and release it twice. The first owner
+// keeps it, so `b` may still be read, but not given.
+
+class Node {
+    pub v : i32[];
+
+    Node(n : i32) {
+        self.v = new i32[n];
+    }
+}
+
+class Shelf {
+    pub left : Node | null;
+    pub right : Node | null;
+
+    Shelf() {
+        self.left = null;
+        self.right = null;
+    }
+
+    pub fn put_left(mut self, own n : Node) : void {
+        self.left = n;
+    }
+
+    pub fn put_right(mut self, own n : Node) : void {
+        self.right = n;
+    }
+}
+
+fn main() : i32 {
+    let shelf = new Shelf();
+    let a = new Node(4);
+    let b = a;
+    shelf.put_left(own a);
+    shelf.put_right(own b);
+    return 0;
+}

@@ -23,10 +23,10 @@
 //!
 //! # Which way the ladder runs
 //!
-//! `Nothing ⊑ Retained ⊑ Sole`. The top rung kills the caller's binding, so a
-//! parameter reaching a co-owning and a sole-owning store reads `Sole`. An
-//! unreadable store reads `Retained`, never `Sole`: it keeps the value alive while
-//! `Sole` would reject a program on an unsupported claim.
+//! `Nothing ⊑ Unfollowed ⊑ Retained ⊑ Sole`. The top rung kills the caller's
+//! binding, so a parameter reaching a co-owning and a sole-owning store reads
+//! `Sole`. An unreadable store reads `Retained`, never `Sole`: it keeps the value
+//! alive while `Sole` would reject a program on an unsupported claim.
 
 use axle_common::OwnershipKind;
 use axle_hir_core::ids::{BuiltinId, TypeId};
@@ -75,6 +75,10 @@ pub enum Keep {
     /// the caller's binding is untouched.
     #[default]
     Nothing,
+    /// Puts the argument in a value the scan does not follow
+    /// ([`super::store_away`]): not proven kept, so every reader of
+    /// [`Self::retains`] sees [`Self::Nothing`], and not proven dead either.
+    Unfollowed,
     /// Keeps a hold on what the argument names **without taking sole
     /// possession** — a co-owning store (`Shared<T>`), or a store of something
     /// with no ownership to move. The caller's binding stays live.
@@ -102,6 +106,7 @@ impl Keep {
         match (self, other) {
             (Keep::Sole, _) | (_, Keep::Sole) => Keep::Sole,
             (Keep::Retained, _) | (_, Keep::Retained) => Keep::Retained,
+            (Keep::Unfollowed, _) | (_, Keep::Unfollowed) => Keep::Unfollowed,
             (Keep::Nothing, Keep::Nothing) => Keep::Nothing,
         }
     }
@@ -111,6 +116,7 @@ impl Keep {
     pub(crate) fn imported(stamp: BodyKeep) -> Keep {
         match stamp {
             BodyKeep::Nothing => Keep::Nothing,
+            BodyKeep::Unfollowed => Keep::Unfollowed,
             BodyKeep::Retained => Keep::Retained,
             BodyKeep::Sole => Keep::Sole,
         }
@@ -121,6 +127,7 @@ impl Keep {
     pub fn exported(self) -> BodyKeep {
         match self {
             Keep::Nothing => BodyKeep::Nothing,
+            Keep::Unfollowed => BodyKeep::Unfollowed,
             Keep::Retained => BodyKeep::Retained,
             Keep::Sole => BodyKeep::Sole,
         }
@@ -128,7 +135,10 @@ impl Keep {
 
     /// The ladder read as a boolean, for consumers asking only whether anything is kept.
     pub fn retains(self) -> bool {
-        !matches!(self, Keep::Nothing)
+        match self {
+            Keep::Nothing | Keep::Unfollowed => false,
+            Keep::Retained | Keep::Sole => true,
+        }
     }
 
     /// The rung a parameter's declaration keeps its argument at.
@@ -233,6 +243,15 @@ fn guard() : void {}
             .find(|(_, def)| def.name() == name)
             .map(|(id, _)| *id)
             .unwrap_or_else(|| panic!("no type named {name}"))
+    }
+
+    /// What a build proves of a body reaches its importers unchanged. A rung lost on
+    /// the way would answer "dead after the call" for an object still alive.
+    #[test]
+    fn test_exported_every_rung_is_imported_as_itself() {
+        for rung in [Keep::Nothing, Keep::Unfollowed, Keep::Retained, Keep::Sole] {
+            assert_eq!(Keep::imported(rung.exported()), rung);
+        }
     }
 
     #[test]

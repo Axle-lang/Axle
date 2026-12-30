@@ -23,10 +23,10 @@
 //!
 //! ## Diagnostics emitted
 //!
-//! - **E0501** — `own<T>` consumed multiple times along a path, or any read of
-//!   an enum local a `match` binder moved a payload out of (its union slot is
-//!   cleared, so a later binding or pass by value would carry null). Branch
-//!   awareness is what separates this from a flat count of consumes.
+//! - **E0501** — `own<T>` consumed multiple times along a path, under one name
+//!   of the object or two ([`gifts`]), or any read of an enum local a `match`
+//!   binder moved a payload out of (its union slot is cleared, so a later
+//!   binding or pass by value would carry null). Branch awareness is what separates this from a flat count of consumes.
 //! - **E0502** — a field's value handed to a new owner while the object it was
 //!   read out of still releases that field at teardown. A `match` payload
 //!   binder is such a field: it projects the scrutinee's union storage, so
@@ -78,6 +78,7 @@ mod diagnostics;
 mod element_views;
 mod explicit_drops;
 mod field_chain;
+mod gifts;
 mod state;
 mod tracker;
 mod transfers;
@@ -138,6 +139,7 @@ pub(super) fn check_function(
         owning_bindings: dependents::owning_bindings(program, f),
         receiver: f.receiver_param(),
         store_sites: HashSet::new(),
+        ended_by_gift_of: HashMap::new(),
     };
 
     walk::walk_block(&mut tracker, &f.body, &mut state);
