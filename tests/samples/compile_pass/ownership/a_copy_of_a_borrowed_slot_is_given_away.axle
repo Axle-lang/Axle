@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 2 2 3
+// ALLOC_BALANCED
+// `deck` is only borrowed: `take` receives a card of its own, and the deck keeps both of
+// its cards.
+
+class Card {
+    pub value : i32;
+
+    Card(value : i32) {
+        self.value = value;
+    }
+}
+
+class Deck {
+    pub cards : Card[];
+
+    Deck() {
+        self.cards = [new Card(2), new Card(3)];
+    }
+}
+
+fn take(own card : Card) : i32 {
+    return card.value;
+}
+
+fn play(deck : Deck) : i32 {
+    return take(new Card(deck.cards[0].value));
+}
+
+fn main() : i32 {
+    let deck = new Deck();
+    let played = play(deck);
+    println("${played} ${deck.cards[0].value} ${deck.cards[1].value}");
+    return 0;
+}

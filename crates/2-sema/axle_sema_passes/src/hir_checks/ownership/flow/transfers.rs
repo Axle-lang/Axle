@@ -20,11 +20,13 @@
 use axle_diagnostics::Span;
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{Binding, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, PlaceRef};
+use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, PlaceRef};
 use axle_hir::pattern::HirPattern;
+use axle_hir::program::HirProgram;
 
 use axle_sema_facts::ownership::retention::ConstructorArgument;
 
+use super::dependents;
 use super::diagnostics::{field_path_of, key_of, FieldPath};
 use super::gifts::{end_other_names, reject_second_gift, Gift, NewOwner};
 use super::one_site::OneSite;
@@ -39,6 +41,29 @@ struct HandedArgument<'e> {
     declared_own: bool,
     /// Who takes the argument, `None` when it is only read.
     new_owner: Option<NewOwner>,
+}
+
+impl HandedArgument<'_> {
+    /// The binding an `own` argument is read out of, through any field or element: the
+    /// gift is refused when this function only borrows it. A number, a text or a counted
+    /// handle read from a slot is copied, and the slot keeps its own.
+    fn binding_it_may_not_take(&self, program: &HirProgram) -> Option<BindingKey> {
+        let value = self.value.peel_object_casts();
+        let is_copied = match value.as_place()? {
+            PlaceRef::Index(_) => !dependents::owns_alone(program, &value.ty),
+            PlaceRef::Local(_)
+            | PlaceRef::Param(_)
+            | PlaceRef::Global(_)
+            | PlaceRef::Field(_)
+            | PlaceRef::SafeField(_)
+            | PlaceRef::ScopedPath { .. }
+            | PlaceRef::SelfExpr
+            | PlaceRef::TupleAccess { .. } => false,
+        };
+        let is_taken = self.declared_own && !is_copied;
+        let root = is_taken.then(|| value.root_binding()).flatten();
+        root.map(BindingKey::of_root)
+    }
 }
 
 /// `f(arg)`, whose value is typed `result`.
@@ -100,8 +125,8 @@ fn hand_over_arguments<'e>(
     let mut site = OneSite::at(span);
     for argument in arguments {
         let source = transfer_source(argument.value);
-        if let (true, Some(source)) = (argument.declared_own, &source) {
-            reject_borrow_transfer(t, source.root(), span, state);
+        if let Some(root) = argument.binding_it_may_not_take(t.program) {
+            reject_borrow_transfer(t, root, span, state);
         }
         let Some(new_owner) = argument.new_owner else {
             site.lend(argument.value);
@@ -187,22 +212,6 @@ pub(super) enum TransferSource {
     Binding(BindingKey),
     /// A field of a binding: only the field leaves.
     Field(FieldPath),
-    /// A field read through a step the lattice does not key (an element, a tuple
-    /// slot, a chain past the bound). Nothing is charged, but the binding still
-    /// answers the `own`-from-borrow test.
-    UnkeyedField(Binding),
-}
-
-impl TransferSource {
-    /// The binding the value is taken out of; a borrow is a claim about it, not
-    /// about one of its fields.
-    fn root(&self) -> BindingKey {
-        match self {
-            TransferSource::Binding(key) => *key,
-            TransferSource::Field(path) => BindingKey::of_root(path.root),
-            TransferSource::UnkeyedField(root) => BindingKey::of_root(*root),
-        }
-    }
 }
 
 /// The place a stored value is taken **from** — the binding itself for a bare
@@ -211,7 +220,8 @@ impl TransferSource {
 /// An **element** projection is deliberately not followed: an array's per-slot
 /// teardown is emitted only when nothing outside the binding reaches its
 /// objects, so `dst[0] = src[0]` abandons rather than double-releases and reading
-/// `src` is legal (`owned_class_element_aliased_between_buffers`).
+/// `src` is legal (`owned_class_element_aliased_between_buffers`). A field read through an
+/// element, or past the depth the lattice keys, is not charged either.
 ///
 /// A global, a scoped path, `self` or a tuple slot leaves the transfer uncharged
 /// here; a transfer out of a field of `self` is refused at its write
@@ -225,9 +235,7 @@ fn transfer_source(value: &HirExpr) -> Option<TransferSource> {
     match place {
         PlaceRef::Local(_) | PlaceRef::Param(_) => key_of(place).map(TransferSource::Binding),
         PlaceRef::Field(f) | PlaceRef::SafeField(f) => {
-            field_path_of(&f.receiver, f.origin, f.index)
-                .map(TransferSource::Field)
-                .or_else(|| f.receiver.root_binding().map(TransferSource::UnkeyedField))
+            field_path_of(&f.receiver, f.origin, f.index).map(TransferSource::Field)
         }
         PlaceRef::Global(_)
         | PlaceRef::ScopedPath { .. }
@@ -258,7 +266,6 @@ pub(super) fn apply_transfer(
             charge_field(path.place, site.value, state);
             end_other_names(t, path.place, site, state);
         }
-        TransferSource::UnkeyedField(_) => {}
     }
 }
 
@@ -295,18 +302,22 @@ fn charge_field(place: BindingKey, span: Span, state: &mut State) {
 }
 
 /// E0504 — a borrow handed to a parameter that asked for ownership, under its own
-/// name or under another name of the object it lends.
+/// name, under another name of the object it lends, or under the name of a part of it.
+///
+/// A part read out of a `mut` parameter is left alone: the function may have put another
+/// value in its place first (`let k = h.cards[0]; h.cards[0] = new Card(); eat(own k);`).
 ///
 /// The state is left alone: consuming a binding the caller never owned would
 /// cascade a second diagnostic.
 fn reject_borrow_transfer(t: &mut Tracker<'_>, key: BindingKey, span: Span, state: &State) {
     let borrowed = match state.get(key) {
         Some(BindingState::LiveBorrow) => true,
-        Some(BindingState::LiveOwned) => state
-            .dependents
-            .names_of(key)
-            .into_iter()
-            .any(|name| t.lent_param(name).is_some()),
+        Some(BindingState::LiveOwned) => {
+            let mut names = state.dependents.names_of(key).into_iter();
+            let mut holders = state.dependents.owners_of(key).into_iter();
+            names.any(|name| t.lent_param(name).is_some())
+                || holders.any(|holder| t.is_read_only_param(holder))
+        }
         // Already dead, which its read has reported.
         Some(
             BindingState::Consumed { .. }
@@ -419,3 +430,6 @@ fn consume_binding(t: &mut Tracker<'_>, key: BindingKey, span: Span, state: &mut
         | None => {}
     }
 }
+
+#[cfg(test)]
+mod tests;

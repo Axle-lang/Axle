@@ -1,0 +1,31 @@
+// EXPECT_ERROR: E0504
+// `deck` is only borrowed: `take` would release a card its owner still reads.
+
+class Card {
+    pub value : i32;
+
+    Card(value : i32) {
+        self.value = value;
+    }
+}
+
+class Deck {
+    pub cards : Card[];
+
+    Deck() {
+        self.cards = [new Card(2), new Card(3)];
+    }
+}
+
+fn take(own card : Card) : i32 {
+    return card.value;
+}
+
+fn play(deck : Deck) : i32 {
+    return take(own deck.cards[0]);
+}
+
+fn main() : i32 {
+    let deck = new Deck();
+    return play(deck) + deck.cards[0].value;
+}

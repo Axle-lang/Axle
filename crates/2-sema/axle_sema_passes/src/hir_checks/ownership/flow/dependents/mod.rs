@@ -47,7 +47,7 @@ use axle_sema_ownership::reach::Reach;
 
 use super::state::BindingKey;
 
-pub(super) use self::sources::{owning_bindings, rebind};
+pub(super) use self::sources::{owning_bindings, owns_alone, rebind};
 
 /// A place a value may be read out of, and how the value sits in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

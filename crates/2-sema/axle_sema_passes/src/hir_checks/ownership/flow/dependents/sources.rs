@@ -19,28 +19,30 @@ use super::super::state::{BindingKey, BindingState, State};
 use super::super::tracker::Tracker;
 use super::Source;
 
-/// The locals and parameters of `f` that own what their type names: a class or
-/// an array, not a counted handle (whose release only lowers a count) and not a
-/// value that is copied.
+/// Whether a value typed `ty` is the only owner of what it names: a class or an array,
+/// not a counted handle (whose release only lowers a count) and not a value that is
+/// copied.
+pub(in super::super) fn owns_alone(program: &HirProgram, ty: &HirType) -> bool {
+    let handle = ty.peel_nullable();
+    may_name_storage(program, ty)
+        && !handle.is_strong_refcounted()
+        && !matches!(handle, HirType::HeapWeak(_))
+}
+
+/// The locals and parameters of `f` whose type [`owns_alone`] what it names.
 pub(in super::super) fn owning_bindings(
     program: &HirProgram,
     f: &HirFunction,
 ) -> HashSet<BindingKey> {
-    let owns = |ty: &HirType| {
-        let handle = ty.peel_nullable();
-        may_name_storage(program, ty)
-            && !handle.is_strong_refcounted()
-            && !matches!(handle, HirType::HeapWeak(_))
-    };
     let locals = f
         .locals
         .iter()
-        .filter(|local| owns(&local.ty))
+        .filter(|local| owns_alone(program, &local.ty))
         .map(|local| BindingKey::Local(local.id));
     let params = f
         .params
         .iter()
-        .filter(|param| owns(&param.ty))
+        .filter(|param| owns_alone(program, &param.ty))
         .map(|param| BindingKey::Param(param.id));
     locals.chain(params).collect()
 }
