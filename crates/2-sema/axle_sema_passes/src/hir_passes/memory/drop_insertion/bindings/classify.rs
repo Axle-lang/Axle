@@ -140,4 +140,28 @@ impl Walker<'_> {
             .slots()
             .cleanup_of(elem, ElementOwnership::of_every_slot(slots))
     }
+
+    /// Record `local` when `given`, what is done with its slots, leaves what they hold.
+    ///
+    /// The texts of an array are released by the analysis of strings, which runs
+    /// later and tells its own refusals.
+    fn note_slots_left(&mut self, elem: &HirType, local: LocalId, given: &ArrayElementCleanup) {
+        let every_slot = ElementOwnership::of_every_slot(SlotOwnership::Owned);
+        let owed = self.tables.slots().cleanup_of(elem, every_slot);
+        if owed != *given && owed != ArrayElementCleanup::FreeString {
+            self.slots_left.insert(local);
+        }
+    }
+
+    /// [`Self::classify_array_element`] for the release of `local` being emitted, noted
+    /// when it leaves its slots.
+    pub(in super::super) fn emit_elements_release(
+        &mut self,
+        elem: &HirType,
+        local: LocalId,
+    ) -> ArrayElementCleanup {
+        let given = self.classify_array_element(elem, local);
+        self.note_slots_left(elem, local, &given);
+        given
+    }
 }

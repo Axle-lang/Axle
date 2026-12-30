@@ -150,5 +150,7 @@ impl FunctionRewriter<'_> {
         // Return-value temps minted during the walk need a slot, and later
         // analyses must see them.
         walker.minter.commit_to(f);
+        // Once the temps have their names: one of them may be the array.
+        release_audit::report_slots_left(f, &walker.slots_left);
     }
 }

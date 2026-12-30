@@ -87,6 +87,9 @@ as many as its type counts (`walk/inline_elements.rs`).
 `ArrayElementCleanup` a dynamic array of the same element uses. The texts of an array are the
 analysis of strings' own.
 
+A dynamic array whose buffer is freed and whose slots are not files the same line, once per
+array (`Walker::note_slots_left`, told by `release_audit::report_slots_left`).
+
 What makes a buffer whose slots owe that walk is a fact about the **binding**,
 and it is asked wherever the binding receives its value:
 

@@ -102,6 +102,32 @@ fn test_release_journal_a_loan_copied_after_its_store_is_filed_as_refused() {
     assert!(outcomes.contains(&Outcome::Declined(Blocker::LoanNoFlagFollows)));
 }
 
+/// The buffer goes, the objects stay: one line per array, however many exits free it.
+#[test]
+fn test_release_journal_an_array_released_without_its_objects_is_filed_once() {
+    let left = [
+        "let a = new Node[2]; a[0] = item_of(b); if (c > 0) { return 1; } return a[0].v;",
+        "let a = new Node[c]; a[0] = item_of(b); if (c > 0) { return 1; } return a[0].v;",
+        "let a : Node[] = [item_of(b), made(1)]; if (c > 0) { return 1; } return a[0].v;",
+    ];
+    for body in left {
+        let filed = Filed::of(&format!(
+            "{BOX}fn item_of(b : Box) : Node {{ return b.item; }}
+fn f(c : i32, b : Box) : i32 {{ {body} }}"
+        ));
+        let slots_left = Outcome::Declined(Blocker::SlotMayHaveAnotherOwner);
+        let lines = filed.refused_in("f");
+        let told = lines.iter().filter(|line| line.outcome == slots_left);
+        assert_eq!(told.count(), 1, "{body}");
+    }
+}
+
+#[test]
+fn test_release_journal_an_array_released_with_its_objects_files_no_refusal() {
+    let filed = Filed::of("fn f() : i32 { let a = new Node[2]; a[0] = made(1); return a[0].v; }");
+    assert!(filed.refused_in("f").is_empty());
+}
+
 #[test]
 fn test_release_journal_a_closure_of_ones_own_is_filed_as_released() {
     let outcomes = release_outcomes(

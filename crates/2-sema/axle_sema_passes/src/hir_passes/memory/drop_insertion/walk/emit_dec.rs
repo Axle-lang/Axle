@@ -121,9 +121,9 @@ impl Walker<'_> {
     /// `null` there.
     fn release_buffer(&mut self, name: &ReleasedName, plan: ArrayBufferDrop) -> HirStmt {
         let ptr = self.read_released(name);
-        let element = name.ty.peel_pointer();
+        let element = name.ty.array_element().or_else(|| name.ty.peel_pointer());
         let element_cleanup = element.map_or(ArrayElementCleanup::None, |element| {
-            self.classify_array_element(element, name.shaped_by)
+            self.emit_elements_release(element, name.shaped_by)
         });
 
         let walks_its_slots = plan.has_header
@@ -240,7 +240,7 @@ impl Walker<'_> {
                 .tables
                 .slots()
                 .cleanup_of(element, ElementOwnership::owns_objects()),
-            false => self.classify_array_element(element, name.shaped_by),
+            false => self.emit_elements_release(element, name.shaped_by),
         };
 
         let buffer = name.ty.peel_nullable().clone();

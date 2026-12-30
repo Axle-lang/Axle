@@ -33,13 +33,14 @@
 //! verdict that releases nothing while a recorder is live, the same on stderr
 //! when the audit is on, and nothing otherwise.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fmt::{self, Display};
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use axle_diagnostics::Span;
-use axle_hir_core::ids::{HirNodeId, TypeId};
+use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+use axle_hir_core::naming;
 
 use axle_hir::program::{HirFunction, HirTypeDef};
 
@@ -143,6 +144,26 @@ fn note_unvouched(f: &HirFunction, backed: &Backed) {
         declined,
         "holds storage nothing says this body obtained",
     );
+}
+
+/// Journal each array of `arrays` whose release leaves what its slots hold, in the
+/// order the body declares them.
+///
+/// The buffer an array literal fills hands its slots to the array it initialises,
+/// which answers for them.
+pub(in super::super) fn report_slots_left(f: &HirFunction, arrays: &HashSet<LocalId>) {
+    if arrays.is_empty() || !recording() {
+        return;
+    }
+    let left = f.locals.iter().filter(|local| arrays.contains(&local.id));
+    for declared in left.filter(|local| !naming::is_internal(&local.name)) {
+        note_local_release(
+            f,
+            declared.id,
+            Outcome::Declined(Blocker::SlotMayHaveAnotherOwner),
+            "leaves what its slots hold",
+        );
+    }
 }
 
 /// Report each site of one body whose decision is a refusal or a declared

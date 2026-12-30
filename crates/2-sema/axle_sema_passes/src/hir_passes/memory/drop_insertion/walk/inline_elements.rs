@@ -31,12 +31,7 @@ use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirExpr, HirExprKind, HirIndexExpr};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
-use axle_sema_decisions::{Blocker, Outcome};
-
 use super::walker::Walker;
-use crate::hir_passes::memory::drop_insertion::decision::journal::{
-    note_name_release, ReleaseSite,
-};
 use crate::hir_passes::memory::drop_insertion::elements::slot_shapes::InlineElements;
 use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
 
@@ -55,11 +50,9 @@ impl Walker<'_> {
         match (self.sole_object_owners.contains(&decl.local), copied) {
             (true, None) => self.file_release_acquired(decl.local, ReleasePlan::ByType),
             (true, Some(_)) => {}
-            (false, _) => note_name_release(
-                ReleaseSite::Function(self.function),
-                Outcome::Declined(Blocker::SlotMayHaveAnotherOwner),
-                format_args!("`{}` leaves what its slots hold", decl.name),
-            ),
+            (false, _) => {
+                self.slots_left.insert(decl.local);
+            }
         }
     }
 

@@ -163,6 +163,7 @@ impl<'a> Walker<'a> {
             ),
             reclaim_flow_sites: stores.at_these_stores,
             sole_object_owners: elements.locals,
+            slots_left: HashSet::new(),
             sole_closure_names: ClosureNames::of(f, tables.closure_returns()).kept_to_themselves(),
             sole_object_params: elements.params,
             element_reclaim_locals: elements.reclaimed_at_overwrite,
