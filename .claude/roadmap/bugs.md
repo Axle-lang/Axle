@@ -121,7 +121,7 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1226` | The leaks the ownership journeys pin, reduced | 🟠 | `sema · drop_insertion` |
 | `§1228` | A store written as a value leaks what it displaces, or stops the build | 🟠 | `sema · drop_insertion` |
 | `§1229` | What a loop that mixes two owners still leaks | 🟠 | `sema · drop_insertion × loops` |
-| `§1230` | Four ownership leaks met while fixing others | 🟠 | `sema · drop_insertion` |
+| `§1230` | A parameter is taken for given away when its name is given another object first | 🟠 | `sema · drop_insertion` |
 | `§1231` | A nullable function cannot be called after its null check | 🟢 | `sema · calls × narrowing` |
 | `§1248` | A generic class and a generic function that name each other are refused as an endless type | 🟡 | `sema · generics` |
 
@@ -2724,21 +2724,28 @@ value itself (`bindings/flag_candidates/parted.rs`, `owner_of_stored`).
 **Guard**: the `leaked` count of a shape goes to zero.
 **Size**: M.
 
-### §1230 — Four ownership leaks met while fixing others 🟠
+### §1230 — A parameter is taken for given away when its name is given another object first 🟠
 
-Allocations and releases at `-O 0`, on `class Node { pub v : i32[]; }`:
+`var b = p; b = new Node(3);` ends the reading of the parameter `p`, yet giving `b` away afterwards still counts as
+giving `p` away.
 
-| Shape | Allocations / releases |
-|---|---|
-| `drop a[i + 1];` on an array of four objects: no object of the array is released, where `drop a[i]` releases them all | 9 / 3 |
-| `var b = p; b = new Node(3); if (c) { return eat(own b); } return b.v[1];`, `p` a parameter: the new object, on the path that keeps it | 3 / 1 |
-| the same `b` handed to an object that keeps it: the caller's `p` as well, taken for a value the callee kept | 4 / 2 |
-| `class Tup { pub pair : (Node, i32); }`: the object inside a tuple field | 2 / 0 |
+**Repro**: `E0501`, "`q` is used after it was given away to an `own` parameter", on the second call; expected exit 0.
 
-**Where**: `elements/elem_disqualifier.rs` (`names_a_clearable_slot`) for the first, `bindings/caller_owned_params.rs`
-(`leaves_by_an_unwalked_door`) for the second, `fields/field_plan.rs` for the last.
-**Guard**: one sample per row, held to its allocation balance.
-**Size**: S per row.
+```axle
+class Node { pub k : i32; Node(k : i32) { self.k = k; } }
+class Holder { pub n : Node; Holder(own n : Node) { self.n = n; } }
+fn job(p : Node, c : bool) : i32 {
+    var b = p;
+    b = new Node(3);
+    if (c) { let h = new Holder(own b); return h.n.k; }
+    return b.k;
+}
+fn main() : i32 { let q = new Node(90); job(q, false); job(q, true); return 0; }
+```
+
+**Where**: what a callee keeps of its parameters, `axle_sema_facts/src/ownership/param/`.
+**Guard**: the program above as a sample, held to its allocation balance.
+**Size**: S.
 
 ### §1231 — A nullable function cannot be called after its null check 🟢
 

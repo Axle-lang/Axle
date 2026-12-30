@@ -382,6 +382,28 @@ fn test_release_journal_a_temporary_with_an_owner_files_nothing() {
     }
 }
 
+/// The slots of an array the index replaces, or of an array a call hands out, cannot
+/// be spelled a second time.
+#[test]
+fn test_release_journal_a_dropped_slot_left_set_is_filed() {
+    let helpers = "fn row() : Node[] { return new Node[2]; }
+fn last(a : Node[]) : i32 { return a.length as i32 - 1; }
+";
+    let left_set = |body: &str| {
+        let filed = Filed::of(&format!("{helpers}fn f(n : i32) : i32 {{ {body} }}"));
+        filed
+            .refused_in("f")
+            .iter()
+            .filter(|line| line.detail.contains("not emptied"))
+            .count()
+    };
+
+    let replaced = "var a = row(); drop a[last(a = row())]; return 0;";
+    assert_eq!(left_set(replaced), 1);
+    let named = "var a = row(); drop a[last(a)]; return 0;";
+    assert_eq!(left_set(named), 0);
+}
+
 /// The refusals filed on what the function `name` does with its inputs.
 fn input_flow_of(name: &str, source: &str) -> Vec<Blocker> {
     let recording = recorder().expect("a fresh thread is not recording");

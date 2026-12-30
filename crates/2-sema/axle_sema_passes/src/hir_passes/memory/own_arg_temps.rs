@@ -9,6 +9,7 @@
 //! Entry: a row of the blocking-checks schedule, before `drop_insertion` (whose
 //! vocabulary it widens) and after `ownership`.
 
+mod emptied_slot;
 mod filled_in_place;
 mod held_handles;
 mod held_views;
@@ -330,6 +331,9 @@ impl HirStmtRewrite for Binder<'_> {
             out.extend(decls);
         }
         out.extend(self.hold_viewed(&mut stmt));
+        if let Some(index) = self.name_index_of_an_emptied_slot(&mut stmt) {
+            self.rewrite_stmt(index, out);
+        }
         // A name declared ahead of the loop would be made once.
         if let Some(condition) = stmt.condition_of_each_turn_mut() {
             self.name_inside(condition);

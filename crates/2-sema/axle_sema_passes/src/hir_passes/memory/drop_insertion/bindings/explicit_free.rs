@@ -26,7 +26,12 @@ use axle_hir::build::{refresh_subtree_ids, NodeBuilder};
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirTryCatchStmt};
 
+use axle_sema_decisions::{Blocker, Outcome};
+
 use super::drop_flags::FlagState;
+use crate::hir_passes::memory::drop_insertion::decision::journal::{
+    note_name_release, ReleaseSite,
+};
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ContainerSlot, Withheld};
 use crate::hir_passes::memory::drop_insertion::program::collectors::{FieldHolder, RootedField};
 use crate::hir_passes::memory::drop_insertion::program::owned_object::OwnedObjectKind;
@@ -192,6 +197,7 @@ impl Walker<'_> {
             return None;
         };
         if !slot.names_a_stable_slot() {
+            self.note_slot_left_set(ptr);
             return None;
         }
         let receiver = self.named_again(&slot.receiver);
@@ -213,6 +219,16 @@ impl Walker<'_> {
             }),
         );
         Some(HirStmt::new(HirStmtKind::Expression(store), span))
+    }
+
+    /// File that the slot `dropped` reads keeps the address it released.
+    fn note_slot_left_set(&self, dropped: &HirExpr) {
+        let site = ReleaseSite::Node {
+            function: self.function,
+            node: dropped.id,
+        };
+        let outcome = Outcome::Declined(Blocker::TemporaryHasNoName);
+        note_name_release(site, outcome, "the slot of a `drop` is not emptied");
     }
 
     /// A second reading of `place`, with node ids of its own.

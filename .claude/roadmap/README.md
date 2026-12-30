@@ -702,7 +702,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§1226` | The leaks the ownership journeys pin, reduced | [`bugs.md`](bugs.md) |
 | `§1228` | A store written as a value leaks what it displaces, or stops the build | [`bugs.md`](bugs.md) |
 | `§1229` | What a loop that mixes two owners still leaks | [`bugs.md`](bugs.md) |
-| `§1230` | Four ownership leaks met while fixing others | [`bugs.md`](bugs.md) |
+| `§1230` | A parameter is taken for given away when its name is given another object first | [`bugs.md`](bugs.md) |
 | `§1231` | A nullable function cannot be called after its null check | [`bugs.md`](bugs.md) |
 | `§1232` | The live blocks of `--alloc-stats` do not say which line allocated them | [`tooling.md`](tooling.md) |
 | `§1195` | A `string` has no word read: eight `byteAt` are eight loads and sixteen tests | [`perf.md`](perf.md) |

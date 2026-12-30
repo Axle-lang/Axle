@@ -6,6 +6,7 @@
 | Operand | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/operand.rs`: how one is handed over and what it leaves behind |
 | Walk | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/operands.rs` (ahead of the statement) and `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/in_place.rs` (where the value stands) |
 | Name and value parted | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/filled_in_place.rs` (an owed argument behind a pin) |
+| Index of an emptied slot | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/emptied_slot.rs` ([below](#the-index-of-an-emptied-slot)) |
 | Handles held | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/held_handles.rs` for an operand, `held_views.rs` beside it for a name; both ask `crates/2-sema/axle_sema_passes/src/hir_passes/memory/caller_reach/` |
 | Row | a blocking-checks schedule row, after `ownership` and before `drop_insertion`, whose vocabulary it widens |
 
@@ -184,6 +185,32 @@ A deferred statement runs at each way out, so its names are declared inside it:
 ```
 
 Guard: `tests/samples/compile_pass/memory/an_object_made_in_a_deferred_statement_is_released.axle`.
+
+## The index of an emptied slot
+
+`drop a[i]` releases an object and writes `null` in its slot, so the array's own release, or a
+second `drop`, finds nothing there. That spells the slot twice. An index that acts, may trap or
+reads memory is given a name first:
+
+```text
+ drop a[next()];          let own$operand$7 = next();
+                   ──►    drop a[own$operand$7];
+                          a[own$operand$7] = null;      written by drop_insertion
+```
+
+| The statement | Named when the array is |
+|---|---|
+| `drop a[f()]` | a local, a parameter, or a field of one or of `self` |
+| `return a[f()]`, the element an object | a local or a parameter: the array of a field keeps what it lends |
+
+An index that stores into the array's own name (`drop a[size(a = other)]`) is left as written:
+run first, it would make the `drop` read the other array. The slot is then not emptied, and the
+decision journal says so.
+
+`HirIndexExpr::can_be_emptied` answers for this pass and for the escape analysis, which runs
+earlier and keeps the holder of an emptied slot in its frame.
+
+Guard: `tests/samples/compile_pass/memory/a_dropped_slot_whose_index_is_computed_releases_the_rest.axle`.
 
 ## What it declines
 

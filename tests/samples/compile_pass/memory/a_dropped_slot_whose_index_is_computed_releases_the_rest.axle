@@ -1,0 +1,110 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: drop 0
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: index 2
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: drop 0
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: drop 0
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: 2
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: drop 0
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: index 1
+// EXPECTED_STDOUT: drop 0
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: kept 1
+// EXPECTED_STDOUT: body
+// EXPECTED_STDOUT: index 0
+// EXPECTED_STDOUT: drop 0
+// EXPECTED_STDOUT: index 0
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: drop 1
+// ALLOC_BALANCED
+// `drop a[i]` empties the slot it released, so the release of the array skips it.
+// An index that calls, counts or reads memory is worked out once, and the other
+// objects of the array are still released.
+
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+
+    drop() {
+        println("drop ${self.v}");
+    }
+}
+
+fn four() : Node[] {
+    var a = new Node[4];
+    for (i of 0..4) {
+        a[i] = new Node(i);
+    }
+    return a;
+}
+
+fn seen(i : i32) : i32 {
+    println("index ${i}");
+    return i;
+}
+
+fn at_a_sum(i : i32) : void {
+    let a = four();
+    drop a[i + 1];
+}
+
+fn at_a_call() : void {
+    let a = four();
+    drop a[seen(2)];
+}
+
+fn at_a_counter() : i32 {
+    let a = four();
+    var j = 0;
+    drop a[j++];
+    drop a[j++];
+    return j;
+}
+
+fn at_a_slot_of_another_array() : void {
+    let a = four();
+    let order = [3, 1];
+    drop a[order[0]];
+}
+
+// The caller receives the object, the array releases its three others.
+fn handed_back() : Node {
+    let a = four();
+    return a[seen(1)];
+}
+
+// The second `drop` finds the slot the first one emptied.
+fn drops_one_slot_twice() : void {
+    let a = four();
+    defer drop a[seen(0)];
+    defer drop a[seen(0)];
+    println("body");
+}
+
+fn main() : i32 {
+    at_a_sum(1);
+    at_a_call();
+    println("${at_a_counter()}");
+    at_a_slot_of_another_array();
+    let kept = handed_back();
+    println("kept ${kept.v}");
+    drops_one_slot_twice();
+    return 0;
+}

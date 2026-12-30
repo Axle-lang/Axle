@@ -380,7 +380,7 @@ grouped name.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `return arr[i]` at an index that calls or may trap, or an element bound to a local and returned through it | The element read leaves the proof and the exit retains the whole array: nothing is freed | a take-out that evaluates the index once |
+| An element bound to a local and returned through it | The element read leaves the proof and the exit retains the whole array: nothing is freed | a take-out that follows the local |
 | A buffer re-bound under a branch or in a loop while a second name holds the old one | The stored name keeps the old value's release, and a value a store displaces leaks | a release conditional on the store having run |
 | An element store into a buffer `element_reclaim` refuses (an element read or alias anywhere, a non-fresh value, an effectful index) | The displaced object leaks until teardown; nothing is freed twice | the `elements/element_reclaim.rs` rows |
 
