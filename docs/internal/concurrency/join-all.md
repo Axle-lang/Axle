@@ -177,9 +177,8 @@ function, whose body:
    (`HirJoinCreate::elem_result`) into the new array, reclaims the collector
    (`axle_join_finish(collector)`, which frees the results buffer it always
    owned), nulls its slot,
-   boxes the array pointer through the same composite convention any
-   `Future<Array<_>>`-returning coroutine already uses
-   (`thunk::widen_value_to_i64`), stores `__state = DONE` and returns.
+   widens the array's address into the slot as any coroutine returning a `T[]`
+   does (`thunk::widen_value_to_i64`), stores `__state = DONE` and returns.
 
 A `.timeout(ms)` that expires while the join is parked on a child is the one
 path that runs **neither** terminal step: `axle_coro_cancel` drops the row, and
@@ -193,7 +192,7 @@ call, and is refused (`msg::JOIN_STEP_GUARD_FOLDED`).
 The narrowing in step 3 is `join_narrow.rs`, split out because it is the one
 phase about *converting values* rather than about which state the machine is
 in. `axle_join_results` exposes an `i64[count]` buffer — every child
-result boxed through the uniform 64-bit coroutine slot — and the walk is a
+result carried through the uniform 64-bit coroutine slot — and the walk is a
 kernel `CountedLoop` over it, narrowing each element to `T` and widening it
 to the destination array's storage shape.
 

@@ -24,7 +24,7 @@
 //! error. The set answering `Some` is the set E0729 admits (both read
 //! `HirType::is_handle_portable`; `contract_tests` asserts they coincide).
 
-use axle_hir_core::ty::HirType;
+use axle_hir_core::ty::{ArraySize, HirType};
 
 use axle_codegen_llvm_kernel::widths::Abi64Encoding;
 
@@ -78,14 +78,20 @@ pub(super) fn abi64_encoding_of(
             Some(Abi64Encoding::SignedInt { bits: 64 })
         }
 
-        // One machine word each; the ownership discipline is settled elsewhere.
+        // One machine word each; the ownership discipline is settled elsewhere. A
+        // `T[]` is the address of its buffer, and a box around it would be the
+        // block an abandoned array is released through in place of the buffer.
         HirType::HeapOwned(_)
         | HirType::HeapShared(_)
         | HirType::HeapWeak(_)
         | HirType::ArenaRef(..)
         | HirType::Borrow(_)
         | HirType::String
-        | HirType::Ptr(_) => Some(Abi64Encoding::Pointer),
+        | HirType::Ptr(_)
+        | HirType::Array {
+            size: ArraySize::Dynamic,
+            ..
+        } => Some(Abi64Encoding::Pointer),
 
         // Same predicate as the wrapped rows, so bare and wrapped handles agree;
         // every other user type is a composite and takes the box.
@@ -96,7 +102,11 @@ pub(super) fn abi64_encoding_of(
         }),
         // A trait object is a plain address, never a handle.
         HirType::TraitObject { .. } => Some(Abi64Encoding::Boxed),
-        HirType::Tuple(_) | HirType::Array { .. } => Some(Abi64Encoding::Boxed),
+        HirType::Tuple(_)
+        | HirType::Array {
+            size: ArraySize::Static(_),
+            ..
+        } => Some(Abi64Encoding::Boxed),
 
         // Refused upstream by E0729; named rather than swept into a wildcard so
         // the refusal stays a decision.

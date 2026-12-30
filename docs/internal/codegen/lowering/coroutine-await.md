@@ -224,8 +224,8 @@ reaches the merge exception-free.
 ## Uniform widen/narrow ABI
 
 Handed thunk results, resume returns and both awaits share one convention:
-scalars sext/zext, floats bitcast through f64, pointers
-ptrtoint/inttoptr, composites boxed via `axle_spawn_args_alloc` and
+scalars sext/zext, floats bitcast through f64, pointers (a `T[]` is the address
+of its buffer) ptrtoint/inttoptr, composites (a tuple, a struct, a static array) boxed via `axle_spawn_args_alloc` and
 unboxed+freed on the consumption side. On the thunk's composite-box
 path a `None` result — the target returned void yet the HIR result type
 is composite — bails with `internal_err(msg::SPAWN_COMPOSITE_RESULT_NONE)`

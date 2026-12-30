@@ -217,7 +217,7 @@ fn emit_thunk<'ctx, 'hir>(
 
 /// [`widen_value_to_i64`] behind a target that may have raised. A result
 /// whose [`Abi64Encoding`](axle_codegen_llvm_kernel::widths::Abi64Encoding) is
-/// `Boxed` (a `Tuple`, an `Array`, a non-handle `User`) is boxed via
+/// `Boxed` (a tuple, a static array, a non-handle `User`) is boxed via
 /// `axle_spawn_args_alloc`, behind an exception poll: with a throw pending the
 /// runtime discards the return value before the consumer can unbox it
 /// (`axle_thread_await` and `try_consume` restash the exception and answer
