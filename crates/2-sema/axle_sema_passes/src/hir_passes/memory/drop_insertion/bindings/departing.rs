@@ -265,18 +265,25 @@ impl DepartureWatch {
 impl Walker<'_> {
     /// Before `stmt` is walked: take off the release of every watched binding
     /// of this block the statement may hand on, so no exit at or after it
-    /// releases a value somebody else now holds.
+    /// releases a value somebody else now holds. A site of `stmt` that raises before
+    /// the value is taken is told apart first (`unwind::still_owned`).
     pub(in super::super) fn release_leaving_bindings_before(&mut self, stmt: &HirStmt) {
         let facts = self.tables.exit_retention.facts;
-        for local in self.departure_watch.leaving_in_stmt(stmt, facts) {
-            self.withdraw_release(local, Withheld::MovedOut);
-        }
+        let leaving = self.departure_watch.leaving_in_stmt(stmt, facts);
+        self.note_still_owned_in_stmt(stmt, &leaving);
+        self.withdraw_departed(leaving);
     }
 
     /// [`Self::release_leaving_bindings_before`] for a block's tail.
     pub(in super::super) fn release_leaving_bindings_before_tail(&mut self, tail: &HirExpr) {
         let facts = self.tables.exit_retention.facts;
-        for local in self.departure_watch.leaving_in_expr(tail, facts) {
+        let leaving = self.departure_watch.leaving_in_expr(tail, facts);
+        self.note_still_owned_in_tail(tail, &leaving);
+        self.withdraw_departed(leaving);
+    }
+
+    fn withdraw_departed(&mut self, leaving: Vec<LocalId>) {
+        for local in leaving {
             self.withdraw_release(local, Withheld::MovedOut);
         }
     }

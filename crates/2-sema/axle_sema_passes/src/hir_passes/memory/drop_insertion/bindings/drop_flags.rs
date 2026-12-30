@@ -18,8 +18,8 @@
 //! The flag is set **before** the statement that moves, not after it: a callee
 //! that raises has taken the value, and a handler of this frame that resumes
 //! past the call would otherwise find the flag clear and release a value that is
-//! gone. A raise ahead of the call, in an argument, leaves the flag set over a
-//! value nobody took, which leaks and never frees twice.
+//! gone. A raise ahead of the call, in an argument, finds the flag set over a
+//! value nobody took, and its edge clears it (`unwind::still_owned`).
 //!
 //! The planner and the walk read one door table, and the walk counts the doors
 //! of each flagged name it reaches: a door planned and never reached would

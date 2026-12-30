@@ -65,6 +65,7 @@ use crate::hir_passes::memory::drop_insertion::program::collectors::RootedField;
 use crate::hir_passes::memory::drop_insertion::program::program_tables::ProgramTables;
 use crate::hir_passes::memory::drop_insertion::reclaim::string_reclaim::StringAccumulators;
 use crate::hir_passes::memory::drop_insertion::reclaim::turns::leaving::LeavingValues;
+use crate::hir_passes::memory::drop_insertion::unwind::still_owned::StillOwned;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::TryFrame;
 use crate::hir_passes::LocalMinter;
 
@@ -317,6 +318,8 @@ pub(in super::super) struct Walker<'a> {
     /// [`Self::stamp_throwing_calls`]; stamped onto the raising nodes it
     /// names after the walk.
     pub(super) unwind_stamps: &'a mut HashMap<HirNodeId, UnwindCleanups>,
+    /// What the raising sites evaluated ahead of a departure still answer for.
+    pub(in super::super) still_owned: StillOwned,
     /// Reassigned owned locals whose superseded value is safe to reclaim before
     /// EVERY overwrite — the flow-insensitive floor
     /// (`reclaim::local_reclaim::eligible_reassigned_locals`). At a `s = V`

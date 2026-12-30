@@ -20,8 +20,8 @@
 //! Such a departure is marked where it happens: the operand `a` becomes
 //! `{ flag = true; a }`, so the flag is set exactly when the operand is
 //! evaluated, before the door takes it. A raise in an operand evaluated after
-//! it leaves the flag set over a value nobody took, which leaks and never frees
-//! twice — the direction the statement-level mark errs in too.
+//! it finds the flag set over a value nobody took, as one does behind the
+//! statement-level mark: its edge clears the flag (`unwind::still_owned`).
 //!
 //! The walk stops at every nested block: its statements and its tail are
 //! marked when `rewrite_block` reaches them.
@@ -46,7 +46,7 @@ use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 impl<'a> Walker<'a> {
     /// The doors of this body, those the plan was made from.
-    pub(super) fn departure_doors(&self) -> DepartureDoors<'_> {
+    pub(in super::super) fn departure_doors(&self) -> DepartureDoors<'_> {
         self.tables.departure_doors(Some(&self.placed_in_slots))
     }
 

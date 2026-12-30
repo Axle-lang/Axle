@@ -82,16 +82,30 @@ impl Walker<'_> {
     ///
     /// `ran` is the chain the exit has already emitted ahead of the site: what
     /// it released is gone, so the edge leaves it out and replays only what is
-    /// still owned.
-    fn active_unwind_decs(&mut self, raised: &Raised, span: Span, ran: &ExitChain) -> ActiveUnwind {
+    /// still owned. What `site` runs ahead of a departure is owned there still
+    /// (`unwind::still_owned`).
+    fn active_unwind_decs(
+        &mut self,
+        site: HirNodeId,
+        raised: &Raised,
+        span: Span,
+        ran: &ExitChain,
+    ) -> ActiveUnwind {
         let mut raise = self.raise_of(raised);
+        self.still_owned.put_back_at(site, &mut raise.released);
         raise.released.retain(|entry| !ran.has_run(entry));
         if self.unwinding == Unwinding::Underway {
             raise.released.retain(|entry| !entry.is_deferred_body());
         }
-        let set = self.cleanup_set_of(&raise.released);
+        let mut stmts = self.clear_flags_set_ahead_of(site, span);
+        // A list that clears a flag is no longer the one its releases name.
+        let set = match stmts.is_empty() {
+            true => self.cleanup_set_of(&raise.released),
+            false => CleanupSetId::UNSHAREABLE,
+        };
+        stmts.extend(self.release_batch(raise.released, span));
         ActiveUnwind {
-            stmts: self.release_batch(raise.released, span),
+            stmts,
             set,
             withheld: raise.withheld,
         }
@@ -129,7 +143,7 @@ impl Walker<'_> {
             }
             let is_call = target.is_some();
             let raised = self.raised_at(target);
-            let active = self.active_unwind_decs(&raised, span, ran);
+            let active = self.active_unwind_decs(id, &raised, span, ran);
             let withheld = match is_call {
                 true => self.withheld_unwind_decs(active.withheld, span),
                 false => Vec::new(),

@@ -184,7 +184,7 @@ if (!__moved$a) { release(a); }                     // every exit that releases 
 | Where | What the flag does |
 |---|---|
 | declaration | declared clear right after the `let`; the release is filed under the name's own backing: the pre-walk's withholding does not apply to a candidate |
-| a door on the spine of an expression statement or a block's tail (a call, a store) | the flag is set **before** the statement, so a callee that raises has taken the value and a handler that resumes past the call finds the flag set |
+| a door on the spine of an expression statement or a block's tail (a call, a store) | the flag is set **before** the statement, so a callee that raises has taken the value and a handler that resumes past the call finds the flag set; an operand that raises before the callee runs clears it on its own edge ([unwind](unwind.md#what-a-statement-still-owns-when-an-operand-raises)) |
 | a door off the spine (a condition, `&&`, a branch of the operand), or any door in a `let` initialiser or a `return` value | the operand `a` becomes `{ flag = true; a }` (`bindings::flag_in_place`): the flag is set exactly when the door is reached |
 | scope exit, `return`, `break`, `continue`, every unwind edge | the one door that emits a release (`Walker::push_entry`) wraps it as `if (!flag) { release }` |
 | a store `a = V` of storage this body owns | the old value is copied into a temp, the store runs, the copy is released behind the flag, and the flag is cleared: the name then holds a value of its own. When another name still reaches the old value the store splits it instead, or the stored name parts from it (below) |
@@ -393,10 +393,9 @@ What still leaks, never frees twice:
 
 - a name that is not a candidate (the list above): the value leaks on the path that did not
   move it;
-- an operand that raises before its door takes it (a later argument of the same call, a later
-  value of the same literal, a constructor that raises after parking the argument, whose unwind
-  releases the fields it wrote): the flag is already set, so the name's value leaks on that
-  path, or is released by the object;
+- a name of a coroutine, or one that parts from its set's value, given away beside an operand
+  that raises: the flag is already set, and the edge cannot clear it
+  ([what a statement still owns](unwind.md#what-a-statement-still-owns-when-an-operand-raises));
 - a name leaving through a launch, or through a door inside a deferred body or a
   closure: it carries no flag and keeps the body-wide withholding;
 - an `own` parameter also handed on by a position that is no marked door (a `return`, a

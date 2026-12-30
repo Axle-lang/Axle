@@ -166,7 +166,7 @@ impl CallMoves<'_> {
 /// deferred body runs on some paths only, and a leaf holds no door. The match
 /// names every kind, so a new one must choose a side before it compiles — a kind
 /// wrongly left off the spine leaks, one wrongly put on it double-frees.
-pub(super) fn for_each_spine_node(expr: &HirExpr, visit: &mut impl FnMut(&HirExpr)) {
+pub(in super::super) fn for_each_spine_node(expr: &HirExpr, visit: &mut impl FnMut(&HirExpr)) {
     match &expr.kind {
         HirExprKind::Assign(assign) => {
             for_each_spine_node(&assign.value, visit);

@@ -45,6 +45,7 @@ use crate::hir_passes::memory::drop_insertion::program::program_tables::ProgramT
 use crate::hir_passes::memory::drop_insertion::reclaim::string_reclaim::{
     CalleeFacts, StringAccumulators,
 };
+use crate::hir_passes::memory::drop_insertion::unwind::still_owned::StillOwned;
 use crate::hir_passes::LocalMinter;
 
 /// What the walk writes into besides the body, held across a whole function
@@ -150,6 +151,7 @@ impl<'a> Walker<'a> {
             minter: LocalMinter::for_function(f),
             releases: exits.ledger,
             unwind_stamps,
+            still_owned: StillOwned::default(),
             reclaim_locals: stores.at_every_store,
             reclaim_after_tasks: stores.after_the_tasks,
             joined_locals: stores.lent_to_joined_tasks,
