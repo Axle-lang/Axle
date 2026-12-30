@@ -3,9 +3,11 @@
 // nothing else owns. Every `Maker` here builds one, so the store that displaces
 // the previous child releases it. `Recycler.reuse()` is the other direction: it
 // hands back a cell it still owns, so the store that would displace the previous
-// child must release nothing.
+// child must release nothing. That cell then lies in the arrays of two objects, and
+// nothing says which of them ends last: neither releases it.
 //
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: an object held by the arrays of two owners is released by neither
 
 trait Widget {
     fn cost(self) : i32;
