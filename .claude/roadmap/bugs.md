@@ -95,7 +95,7 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1058` | `axle_tls` and the reactor: deadlines and re-arms that do not do what the surface says | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1059` | `std::io`: a pipe has no size, `Scanner` reads an error as the end, two path answers break their own rule | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1060` | `std::text`: quoting, JSON numbers, version, offsets and base64 strictness answer against their docs | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
-| `§1061` | `std::sys`: a long argument reads as empty, a long path reads as empty, `Process` loses its child | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
+| `§1061` | `std::sys`: a long path reads as empty, `Process` loses its child | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1062` | `std::time` and `std::net`: a recursion on `i64::MIN`, probes that multiply a deadline, closes that declare what they never raise | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1063` | The stdlib build script checks less than it claims | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1166` | A generic class built inside a generic `Thread::run` entry fails LLVM verification | 🟠 | Requested by a server program |
@@ -1929,9 +1929,8 @@ MISSING FACT: either per-instance state (a handle through `native/handles.rs`, o
 **Size**: M
 **Source**: scout hunt of stdlib and runtime natives, third pass.
 
-### §1061 — `std::sys`: a long argument reads as empty, a long path reads as empty, `Process` loses its child 🟡
+### §1061 — `std::sys`: a long path reads as empty, `Process` loses its child 🟡
 
-- An argv token longer than `ARG_BYTES` reads `""` (`__argAt`), so `argParseFlag` misses it and `argFirstPositional` counts an overlong option as the first positional. Refuse, or grow as `getEnv` does.
 - `cwd()` folds `PATH_TOO_LONG` and `PATH_DOES_NOT_FIT` into `""`; `getEnv` past `ENV_VALUE_MAX_BYTES` returns `""` while `hasEnv` is true, against the "never cut" header. A typed refusal changes the surface.
 - `pageSize()` is the constant 4096, wrong on Apple Silicon, and `sys.md` says 4 KiB: a `sysconf` binding with a per-target selector.
 - `copyFromString(dst, src, n)` is public with an unbounded `n`; make it private to `std::core::bytes` or add a checked door.
@@ -1940,7 +1939,7 @@ MISSING FACT: either per-instance state (a handle through `native/handles.rs`, o
 - `Process.waitFor` loses the child and its captured output when `offload_or` answers the fallback (a worker panic): the child is taken out of the state first and never put back.
 - `spawn_gate` (`sys_windows.rs`) uses `std` `OnceLock` and `Mutex` where the runtime's const-constructible `Mutex` would do; needs an `nm` check of the staticlib first.
 
-**Guard**: a sample per line (overlong argument, overlong path, `waitFor` after a failed offload); a test of the typed refusals once the surface is chosen.
+**Guard**: a sample per line (overlong path, `waitFor` after a failed offload); a test of the typed refusals once the surface is chosen.
 **Where**: `crates/5-stdlib/axle_stdlib/axle/sys/`, `crates/5-stdlib/axle_stdlib/native/sys/`
 **Size**: M
 **Source**: scout hunt of stdlib and runtime natives, third pass.

@@ -33,8 +33,8 @@ pub const ARG_DOES_NOT_FIT : i64 = -4;
  * How large a scratch buffer a caller of `argAtInto` gives it.
  *
  * A capacity, not a bound the platform imposes; an argument that outruns it
- * comes back as `ARG_DOES_NOT_FIT`. Smaller than an environment value's,
- * because an argument that long is a file list a program should have been
- * handed through a file.
+ * comes back as `ARG_DOES_NOT_FIT`, and the caller asks again with a larger one.
+ * Smaller than an environment value's, because arguments are short: the first
+ * buffer is the one nearly every call keeps.
  */
 pub const ARG_BYTES : i64 = 4096;

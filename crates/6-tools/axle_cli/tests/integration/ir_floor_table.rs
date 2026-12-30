@@ -25,6 +25,10 @@
 //! happens. With nothing owed to the arguments it frees the block and returns.
 //! The row is what the compiler emits with it.
 //!
+//! `crew_fanout`, `idle_tasks`, `spawn_burst` and `wake_hops` read their task count
+//! from the command line, and record the cold function that reads an argument too
+//! long for the first buffer. The path they take holds a call to it, no more.
+//!
 //! `astar_grid`, `bicubic_sample`, `display_compose`, `gap_dda`, `ggx_brdf`,
 //! `particles_grid`, `probe_trilinear`, `shaft_march`, `tonemap_srgb` and
 //! `voxel_dda` record a cost of the arena: their scalar buffers are declared
@@ -112,7 +116,7 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "bicubic_sample", o1: Level { traps: 8, instructions: 420 }, o2: Level { traps: 0, instructions: 386 } },
     Budget { bench: "bits_intensive", o1: Level { traps: 0, instructions: 31 }, o2: Level { traps: 0, instructions: 24 } },
     Budget { bench: "churn", o1: Level { traps: 1, instructions: 119 }, o2: Level { traps: 1, instructions: 117 } },
-    Budget { bench: "crew_fanout", o1: Level { traps: 4, instructions: 1413 }, o2: Level { traps: 4, instructions: 1634 } },
+    Budget { bench: "crew_fanout", o1: Level { traps: 4, instructions: 1536 }, o2: Level { traps: 4, instructions: 1758 } },
     Budget { bench: "dijkstra_heap", o1: Level { traps: 7, instructions: 467 }, o2: Level { traps: 5, instructions: 482 } },
     Budget { bench: "display_compose", o1: Level { traps: 33, instructions: 1048 }, o2: Level { traps: 14, instructions: 1048 } },
     Budget { bench: "euler10_sum_primes_sieve", o1: Level { traps: 2, instructions: 52 }, o2: Level { traps: 1, instructions: 84 } },
@@ -143,7 +147,7 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "hashmap_string_owned", o1: Level { traps: 1, instructions: 779 }, o2: Level { traps: 1, instructions: 684 } },
     Budget { bench: "hashset_intensive", o1: Level { traps: 0, instructions: 534 }, o2: Level { traps: 0, instructions: 466 } },
     Budget { bench: "hit_record", o1: Level { traps: 0, instructions: 455 }, o2: Level { traps: 0, instructions: 356 } },
-    Budget { bench: "idle_tasks", o1: Level { traps: 1, instructions: 168 }, o2: Level { traps: 1, instructions: 148 } },
+    Budget { bench: "idle_tasks", o1: Level { traps: 1, instructions: 291 }, o2: Level { traps: 1, instructions: 272 } },
     Budget { bench: "int_format", o1: Level { traps: 5, instructions: 182 }, o2: Level { traps: 5, instructions: 179 } },
     Budget { bench: "licm_hoist", o1: Level { traps: 0, instructions: 18 }, o2: Level { traps: 0, instructions: 49 } },
     Budget { bench: "lru_cache", o1: Level { traps: 7, instructions: 657 }, o2: Level { traps: 7, instructions: 568 } },
@@ -167,11 +171,11 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "sort_int", o1: Level { traps: 2, instructions: 328 }, o2: Level { traps: 1, instructions: 363 } },
     Budget { bench: "sparse_fill", o1: Level { traps: 31, instructions: 769 }, o2: Level { traps: 31, instructions: 737 } },
     Budget { bench: "spawn_await_throughput", o1: Level { traps: 0, instructions: 33 }, o2: Level { traps: 0, instructions: 30 } },
-    Budget { bench: "spawn_burst", o1: Level { traps: 2, instructions: 878 }, o2: Level { traps: 1, instructions: 939 } },
+    Budget { bench: "spawn_burst", o1: Level { traps: 2, instructions: 1001 }, o2: Level { traps: 1, instructions: 1063 } },
     Budget { bench: "strmap_intensive", o1: Level { traps: 5, instructions: 821 }, o2: Level { traps: 5, instructions: 737 } },
     Budget { bench: "tonemap_srgb", o1: Level { traps: 0, instructions: 233 }, o2: Level { traps: 0, instructions: 281 } },
     Budget { bench: "trig_poly", o1: Level { traps: 0, instructions: 249 }, o2: Level { traps: 0, instructions: 227 } },
     Budget { bench: "voxel_dda", o1: Level { traps: 1, instructions: 373 }, o2: Level { traps: 1, instructions: 764 } },
-    Budget { bench: "wake_hops", o1: Level { traps: 7, instructions: 868 }, o2: Level { traps: 3, instructions: 790 } },
+    Budget { bench: "wake_hops", o1: Level { traps: 7, instructions: 991 }, o2: Level { traps: 3, instructions: 914 } },
     Budget { bench: "word_freq_topk", o1: Level { traps: 5, instructions: 963 }, o2: Level { traps: 4, instructions: 877 } },
 ];

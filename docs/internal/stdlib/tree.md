@@ -169,27 +169,27 @@ axle/
     bytes.axle                               415
     checks.axle                              131
     util.axle                                115
-  ffi/                                      1025  (10 files)
+  ffi/                                      1033  (10 files)
     args.axle                                 40
     env.axle                                  93
     file.axle                                 50
     libm.axle                                329
     panic.axle                                15
     path.axle                                125
-    libc/                                    373  (4 files)
+    libc/                                    381  (4 files)
       cstr.axle                               86
-      fs.axle                                162
+      fs.axle                                170
       mem.axle                               100
       proc.axle                               25
-  io/                                       1983  (2 files)
-    io.axle                                 1389
+  io/                                       2006  (2 files)
+    io.axle                                 1412
     path.axle                                594
   lang/                                      126  (1 files)
     lang.axle                                126
-  net/                                      3264  (11 files)
+  net/                                      3270  (11 files)
     dns.axle                                 344
     http.axle                                232
-    httpbody.axle                            299
+    httpbody.axle                            303
     httpbytes.axle                           345
     httpcall.axle                            470
     httphead.axle                            271
@@ -197,15 +197,15 @@ axle/
     httpreq.axle                             254
     httpxchg.axle                            231
     net.axle                                 637
-    tls.axle                                  64
+    tls.axle                                  66
   numeric/                                   890  (3 files)
     ieee.axle                                134
     math.axle                                649
     random.axle                              107
-  sys/                                      1271  (6 files)
+  sys/                                      1292  (6 files)
     cli.axle                                 154
     env.axle                                 206
-    process.axle                             430
+    process.axle                             451
     sys.axle                                 219
     sysinfo.axle                             219
     target.axle                               43

@@ -288,9 +288,8 @@ Axle: the two spellings of a flag, the two spellings of an option, the
 first-positional walk. The vector is captured once, so a lookup is a walk over
 it rather than a syscall.
 
-An argument longer than the module's scratch buffer reads back as `""` rather
-than as a prefix: a cut argument still matches a flag name and would be acted
-on, where an absent one is simply not found. The value after `--name=` is cut
+An argument is read whole, whatever its length: the scratch buffer doubles until
+it fits, as `getEnv`'s does. The value after `--name=` is cut
 with `std::text`'s byte-indexed `__txtSubstr`, not with the character-indexed
 `substring`, which is what keeps these lookups non-throwing.
 
