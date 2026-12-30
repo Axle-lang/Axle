@@ -23,4 +23,3 @@ pub(super) mod store_rebind;
 pub(super) mod store_transfer;
 pub(super) mod string_reclaim;
 pub(super) mod turns;
-pub(super) mod value_reads;

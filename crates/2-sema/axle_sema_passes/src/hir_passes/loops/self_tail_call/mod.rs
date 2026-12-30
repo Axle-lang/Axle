@@ -83,6 +83,7 @@ mod tests {
         HirArithBinary, HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirExprKind,
     };
     use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+    use axle_hir::query::Probe;
     use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind, HirWhileStmt};
 
     use super::run;
@@ -584,21 +585,7 @@ mod tests {
 
     /// Whether any expression under `block` names a parameter.
     fn reads_a_param(block: &HirBlock) -> bool {
-        use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-        struct Scan {
-            found: bool,
-        }
-        impl HirVisit for Scan {
-            fn visit_expr(&mut self, e: &HirExpr) {
-                if matches!(e.kind, HirExprKind::Param(_)) {
-                    self.found = true;
-                }
-                walk_hir_expr(self, e);
-            }
-        }
-        let mut scan = Scan { found: false };
-        walk_hir_block(&mut scan, block);
-        scan.found
+        block.any_expr(|e| Probe::found_when(matches!(e.kind, HirExprKind::Param(_))))
     }
 
     /// A self-call passing one argument to a two-parameter function is not a

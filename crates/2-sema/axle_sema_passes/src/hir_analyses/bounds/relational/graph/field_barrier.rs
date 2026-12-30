@@ -19,8 +19,8 @@ use std::collections::HashSet;
 use axle_hir_core::ids::{FunctionId, ParamId};
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, RootBinding};
+use axle_hir::query::Probe;
 use axle_hir::stmt::HirBlock;
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 
 use super::extract::{is_self_or_alias, self_alias_locals};
 use super::parking_callees::ParkingCallees;
@@ -142,14 +142,12 @@ pub(crate) fn contains_field_barrier<'a>(
     recv: Option<ParamId>,
     write_facts: Option<WriteFacts<'a>>,
 ) -> bool {
-    let mut scan = FieldBarrierScan {
-        found: false,
+    let barriers = FieldBarriers {
         self_aliases,
         recv,
         write_facts,
     };
-    scan.visit_expr(expr);
-    scan.found
+    expr.any_expr(|e| Probe::found_when(barriers.holds_at(&e.kind)))
 }
 
 /// `true` when `body` (statements + tail) contains a field barrier — a call /
@@ -159,41 +157,20 @@ pub(crate) fn contains_field_barrier<'a>(
 /// A grow helper whose body has one cannot be trusted to have a *complete*
 /// `rebound` set (a sub-call could resize a buffer the direct scan never sees),
 /// so its capacity-doubling exclusion set would be unsound — it is not
-/// validated.
+/// validated. No write facts are read for the same reason: the set must be
+/// *complete*, and a call that is only proven quiet does not make it so.
 pub(crate) fn body_has_field_barrier(body: &HirBlock, recv: Option<ParamId>) -> bool {
-    let aliases = self_alias_locals(body, recv);
-    let mut walk = BodyBarrier {
-        found: false,
-        self_aliases: &aliases,
+    let self_aliases = self_alias_locals(body, recv);
+    let barriers = FieldBarriers {
+        self_aliases: &self_aliases,
         recv,
+        write_facts: None,
     };
-    walk_hir_block(&mut walk, body);
-    walk.found
+    body.any_expr(|e| Probe::found_when(barriers.holds_at(&e.kind)))
 }
 
-/// The statement-level walk behind [`body_has_field_barrier`].
-struct BodyBarrier<'a> {
-    found: bool,
-    self_aliases: &'a HashSet<u32>,
-    recv: Option<ParamId>,
-}
-
-impl HirVisit for BodyBarrier<'_> {
-    fn visit_expr(&mut self, e: &HirExpr) {
-        // No write facts: a grow helper's `rebound` set must be *complete*, so a
-        // call that only ever reads is still conservatively kept here — its reads
-        // are not what the completeness question is about, and `None` is the
-        // direction that keeps a check.
-        if !self.found && contains_field_barrier(e, self.self_aliases, self.recv, None) {
-            self.found = true;
-        }
-        // `contains_field_barrier` already recurses; do not descend again.
-    }
-}
-
-/// The subtree walk behind [`contains_field_barrier`].
-struct FieldBarrierScan<'a> {
-    found: bool,
+/// What decides whether one node is a field barrier.
+struct FieldBarriers<'a> {
     self_aliases: &'a HashSet<u32>,
     recv: Option<ParamId>,
     /// The stamped no-write proofs, when the caller has them. `None` keeps every
@@ -202,7 +179,7 @@ struct FieldBarrierScan<'a> {
     write_facts: Option<WriteFacts<'a>>,
 }
 
-impl FieldBarrierScan<'_> {
+impl FieldBarriers<'_> {
     /// Whether this call may rebind a `self` field: an opaque target, a callee
     /// that may park, or one handed the receiver / a reference binding, unless
     /// the callee is proven to write and free nothing.
@@ -247,7 +224,7 @@ impl FieldBarrierScan<'_> {
     /// those kinds are barriers on the one list
     /// [`HirExprKind::hands_off_to_another_task`] holds. No other kind touches
     /// foreign state.
-    fn is_barrier(&self, kind: &HirExprKind) -> bool {
+    fn holds_at(&self, kind: &HirExprKind) -> bool {
         match kind {
             HirExprKind::Call(call) => self.call_may_rebind_field(call),
             HirExprKind::Closure(_) | HirExprKind::AddrOf(_) => true,
@@ -255,15 +232,6 @@ impl FieldBarrierScan<'_> {
             // task; the classifier above decides that, and is exhaustive.
             other => other.hands_off_to_another_task(),
         }
-    }
-}
-
-impl HirVisit for FieldBarrierScan<'_> {
-    fn visit_expr(&mut self, e: &HirExpr) {
-        if self.is_barrier(&e.kind) {
-            self.found = true;
-        }
-        walk_hir_expr(self, e);
     }
 }
 

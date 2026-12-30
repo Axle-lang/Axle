@@ -36,9 +36,9 @@ use axle_interval::RangeInclusion;
 
 use axle_common::Mutability;
 use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::query::BindingWrites;
+use axle_hir::query::{BindingWrites, Probe};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl, HirWhileStmt};
-use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt, HirVisit, HirVisitMut};
+use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
 use crate::hir_passes::loops::auto_vectorize::refusal::{
     Refusal, BOUND_WRITTEN_IN_BODY, COUNTER_WRITTEN_IN_BODY, EXITS_BEFORE_THE_STEP,
@@ -205,19 +205,17 @@ impl<'h> CountedShape<'h> {
         }
 
         let mut writes = BindingWrites::default();
-        let mut exits = LoopExits::default();
         for stmt in self.rest {
             let written = stmt.binding_writes();
             writes.locals.extend(written.locals);
             writes.params.extend(written.params);
-            exits.visit_stmt(stmt);
         }
 
         if writes.locals.contains(&self.seed.local) {
             return Err(Refusal::shape(COUNTER_WRITTEN_IN_BODY));
         }
 
-        if exits.found {
+        if self.rest.iter().any(exits_the_range) {
             return Err(Refusal::shape(EXITS_BEFORE_THE_STEP));
         }
 
@@ -258,20 +256,11 @@ impl<'h> UpperBound<'h> {
     }
 }
 
-/// Whether a statement of the body breaks out of the loop or skips to the next
-/// trip, at any depth.
-#[derive(Default)]
-struct LoopExits {
-    found: bool,
-}
-
-impl HirVisit for LoopExits {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if matches!(stmt.kind, HirStmtKind::Break | HirStmtKind::Continue) {
-            self.found = true;
-        }
-        walk_hir_stmt(self, stmt);
-    }
+/// Whether `stmt` breaks out of the loop or skips to the next trip, at any depth.
+fn exits_the_range(stmt: &HirStmt) -> bool {
+    stmt.any_stmt(|s| {
+        Probe::found_when(matches!(s.kind, HirStmtKind::Break | HirStmtKind::Continue))
+    })
 }
 
 /// Every read of one local rewritten as a read of another.

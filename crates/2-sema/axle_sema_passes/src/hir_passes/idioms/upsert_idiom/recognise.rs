@@ -95,7 +95,7 @@ pub(super) fn at<'a>(ops: &UpsertOps, stmts: &'a [HirStmt], i: usize) -> Option<
             // a *write* to the container or to the key rebinds the name the miss
             // arm emits, so the insertion would land somewhere the source never
             // named.
-            if mentions_local(updated, *map)
+            if updated.contains_read_of(*map)
                 || assigns_local(updated, *map)
                 || assigns_local(updated, *key_local)
             {
@@ -185,30 +185,6 @@ fn is_pure(expr: &HirExpr) -> bool {
         HirExprKind::Cast(c) => is_pure(&c.expr),
         _ => false,
     }
-}
-
-/// Whether `expr` reads `local` anywhere inside it.
-fn mentions_local(expr: &HirExpr, local: LocalId) -> bool {
-    use axle_hir::visitor::{walk_hir_expr, HirVisit};
-
-    struct Scan {
-        want: LocalId,
-        found: bool,
-    }
-    impl HirVisit for Scan {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            if matches!(e.kind, HirExprKind::Local(id) if id == self.want) {
-                self.found = true;
-            }
-            walk_hir_expr(self, e);
-        }
-    }
-    let mut scan = Scan {
-        want: local,
-        found: false,
-    };
-    scan.visit_expr(expr);
-    scan.found
 }
 
 /// Whether `expr` **writes** `local` — the half a read walk cannot see.

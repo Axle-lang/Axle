@@ -2,7 +2,7 @@
 //! place might have observed — the one answer LICM's load hoist and CSE's
 //! address-taken window both rest on.
 //!
-//! [`MemoryWriteFinder`] walks a statement, a block or an expression and stops
+//! [`MemoryWrites`] walks a statement, a block or an expression and stops
 //! at the first node whose own effect is a write. Both classifiers
 //! ([`stmt_kind_writes_memory`], [`expr_kind_writes_memory`]) name every variant,
 //! so a node kind added to the HIR is classified here before anything compiles.
@@ -16,8 +16,8 @@
 //! Entry: any HIR. Exit: a verdict; the walk mutates nothing.
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::query::Probe;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 /// Whether taking an address is itself counted as a write.
 ///
@@ -30,66 +30,40 @@ pub(crate) enum AddressOf {
     Ignored,
 }
 
-/// Finds the first node in a subtree whose own effect writes memory.
-pub(crate) struct MemoryWriteFinder<'a> {
+/// What decides whether a subtree writes memory.
+pub(crate) struct MemoryWrites<'a> {
     /// Whether a given `Call` is known to write nothing. A pass with purity
     /// facts answers from them; one without answers `false` for every call.
-    call_is_quiet: &'a dyn Fn(&HirExpr) -> bool,
-    address_of: AddressOf,
-    found: bool,
+    pub(crate) call_is_quiet: &'a dyn Fn(&HirExpr) -> bool,
+    pub(crate) address_of: AddressOf,
 }
 
-impl<'a> MemoryWriteFinder<'a> {
-    /// A finder that has seen nothing yet.
-    pub(crate) fn searching(
-        call_is_quiet: &'a dyn Fn(&HirExpr) -> bool,
-        address_of: AddressOf,
-    ) -> Self {
-        Self {
-            call_is_quiet,
-            address_of,
-            found: false,
-        }
+impl MemoryWrites<'_> {
+    fn at_stmt(&self, stmt: &HirStmt) -> Probe {
+        Probe::found_when(stmt_kind_writes_memory(&stmt.kind))
+    }
+
+    fn at_expr(&self, expr: &HirExpr) -> Probe {
+        Probe::found_when(expr_kind_writes_memory(
+            expr,
+            self.call_is_quiet,
+            self.address_of,
+        ))
     }
 
     /// Whether any statement of `block`, or its tail, writes memory.
-    pub(crate) fn in_block(mut self, block: &HirBlock) -> bool {
-        self.visit_block(block);
-        self.found
+    pub(crate) fn in_block(&self, block: &HirBlock) -> bool {
+        block.any_node(|s| self.at_stmt(s), |e| self.at_expr(e))
     }
 
     /// Whether `stmt` or anything nested in it writes memory.
-    pub(crate) fn in_stmt(mut self, stmt: &HirStmt) -> bool {
-        self.visit_stmt(stmt);
-        self.found
+    pub(crate) fn in_stmt(&self, stmt: &HirStmt) -> bool {
+        stmt.any_node(|s| self.at_stmt(s), |e| self.at_expr(e))
     }
 
     /// Whether `expr` or anything nested in it writes memory.
-    pub(crate) fn in_expr(mut self, expr: &HirExpr) -> bool {
-        self.visit_expr(expr);
-        self.found
-    }
-}
-
-impl HirVisit for MemoryWriteFinder<'_> {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if self.found {
-            return;
-        }
-        self.found = stmt_kind_writes_memory(&stmt.kind);
-        if !self.found {
-            walk_hir_stmt(self, stmt);
-        }
-    }
-
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if self.found {
-            return;
-        }
-        self.found = expr_kind_writes_memory(expr, self.call_is_quiet, self.address_of);
-        if !self.found {
-            walk_hir_expr(self, expr);
-        }
+    pub(crate) fn in_expr(&self, expr: &HirExpr) -> bool {
+        expr.any_node(|s| self.at_stmt(s), |e| self.at_expr(e))
     }
 }
 

@@ -36,8 +36,7 @@ impl Probe {
     }
 }
 
-/// The walk behind [`HirBlock::any_node`], [`HirStmt::any_expr`] and
-/// [`HirExpr::any_expr`].
+/// The walk behind every `any_*` door below.
 struct Search<OnStmt, OnExpr> {
     on_stmt: OnStmt,
     on_expr: OnExpr,
@@ -73,8 +72,8 @@ where
 }
 
 impl HirBlock {
-    /// Whether `on_stmt` or `on_expr` answers [`Probe::Found`] on any statement
-    /// or expression of this block, nested ones included.
+    /// Whether `on_stmt` or `on_expr` answers [`Probe::Found`] on any statement or
+    /// expression of this block, nested ones included.
     pub fn any_node(
         &self,
         on_stmt: impl FnMut(&HirStmt) -> Probe,
@@ -94,33 +93,71 @@ impl HirBlock {
     pub fn any_expr(&self, on_expr: impl FnMut(&HirExpr) -> Probe) -> bool {
         self.any_node(|_| Probe::Descend, on_expr)
     }
+
+    /// [`HirBlock::any_node`] asking only about statements: every expression is
+    /// walked through, since a value block holds statements too.
+    pub fn any_stmt(&self, on_stmt: impl FnMut(&HirStmt) -> Probe) -> bool {
+        self.any_node(on_stmt, |_| Probe::Descend)
+    }
 }
 
 impl HirStmt {
-    /// Whether `on_expr` answers [`Probe::Found`] on any expression of this
-    /// statement, nested statements included.
-    pub fn any_expr(&self, on_expr: impl FnMut(&HirExpr) -> Probe) -> bool {
+    /// Whether `on_stmt` or `on_expr` answers [`Probe::Found`] on this statement or
+    /// anything under it.
+    pub fn any_node(
+        &self,
+        on_stmt: impl FnMut(&HirStmt) -> Probe,
+        on_expr: impl FnMut(&HirExpr) -> Probe,
+    ) -> bool {
         let mut search = Search {
-            on_stmt: |_: &HirStmt| Probe::Descend,
+            on_stmt,
             on_expr,
             found: false,
         };
         search.visit_stmt(self);
         search.found
     }
+
+    /// [`HirStmt::any_node`] asking only about expressions: every statement is
+    /// walked through.
+    pub fn any_expr(&self, on_expr: impl FnMut(&HirExpr) -> Probe) -> bool {
+        self.any_node(|_| Probe::Descend, on_expr)
+    }
+
+    /// [`HirStmt::any_node`] asking only about statements: every expression is
+    /// walked through, since a value block holds statements too.
+    pub fn any_stmt(&self, on_stmt: impl FnMut(&HirStmt) -> Probe) -> bool {
+        self.any_node(on_stmt, |_| Probe::Descend)
+    }
 }
 
 impl HirExpr {
-    /// Whether `on_expr` answers [`Probe::Found`] on this expression or any
-    /// expression under it.
-    pub fn any_expr(&self, on_expr: impl FnMut(&HirExpr) -> Probe) -> bool {
+    /// Whether `on_stmt` or `on_expr` answers [`Probe::Found`] on this expression or
+    /// anything under it.
+    pub fn any_node(
+        &self,
+        on_stmt: impl FnMut(&HirStmt) -> Probe,
+        on_expr: impl FnMut(&HirExpr) -> Probe,
+    ) -> bool {
         let mut search = Search {
-            on_stmt: |_: &HirStmt| Probe::Descend,
+            on_stmt,
             on_expr,
             found: false,
         };
         search.visit_expr(self);
         search.found
+    }
+
+    /// [`HirExpr::any_node`] asking only about expressions: every statement is
+    /// walked through.
+    pub fn any_expr(&self, on_expr: impl FnMut(&HirExpr) -> Probe) -> bool {
+        self.any_node(|_| Probe::Descend, on_expr)
+    }
+
+    /// [`HirExpr::any_node`] asking only about statements: every expression is
+    /// walked through, since a value block holds statements too.
+    pub fn any_stmt(&self, on_stmt: impl FnMut(&HirStmt) -> Probe) -> bool {
+        self.any_node(on_stmt, |_| Probe::Descend)
     }
 }
 
@@ -225,5 +262,28 @@ mod tests {
             Span::dummy(),
         );
         assert!(body.any_node(|_| Probe::Found, |_| Probe::Descend));
+    }
+
+    /// A value block holds statements, so a search for one walks through the
+    /// expressions above it.
+    #[test]
+    fn test_any_stmt_finds_a_statement_inside_a_value_block() {
+        let exit = HirStmt::new(HirStmtKind::Return(None), Span::dummy());
+        let block = HirBlock::new(vec![exit], Span::dummy());
+        let value = expr(HirExprKind::Block(Box::new(block)));
+        let outer = HirStmt::new(HirStmtKind::Expression(value.clone()), Span::dummy());
+
+        let is_return =
+            |stmt: &HirStmt| Probe::found_when(matches!(stmt.kind, HirStmtKind::Return(_)));
+        assert!(value.any_stmt(is_return));
+        assert!(outer.any_stmt(is_return));
+        assert!(!expr(HirExprKind::IntLiteral(TARGET)).any_stmt(is_return));
+    }
+
+    #[test]
+    fn test_any_stmt_asks_the_statement_it_starts_from() {
+        let exit = HirStmt::new(HirStmtKind::Break, Span::dummy());
+        assert!(exit.any_stmt(|stmt| Probe::found_when(matches!(stmt.kind, HirStmtKind::Break))));
+        assert!(!exit.any_stmt(|_| Probe::Skip));
     }
 }

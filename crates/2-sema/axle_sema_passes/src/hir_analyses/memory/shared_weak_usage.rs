@@ -27,9 +27,11 @@
 //! default. Missing a weak use here would free a block out from under a live
 //! `Weak` (use-after-free), so every rule errs toward `false`.
 
-use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::{HirProgram, HirTypeDef};
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
+use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::HirExprKind;
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::query::Probe;
 
 /// Set [`HirProgram::program_weak_free`] — `true` iff no `Weak<T>` can exist.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -40,55 +42,23 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// `true` if any `HeapWeak` type or `Downgrade` node appears anywhere in the
 /// program — the conservative "a weak reference could exist" predicate.
 fn uses_weak(program: &HirProgram) -> bool {
-    // Weak in a type definition's fields (a struct/class/exception holding a
-    // `Weak<T>` slot).
-    for (_, def) in program.types.iter() {
-        let fields = match def {
-            HirTypeDef::Struct { fields, .. }
-            | HirTypeDef::Class { fields, .. }
-            | HirTypeDef::Exception { fields, .. } => fields,
-            _ => continue,
-        };
-        if fields.iter().any(|f| f.ty.mentions_weak()) {
-            return true;
-        }
-    }
-
-    // Weak in a signature / local, or a `Downgrade` node in a body.
-    let mut scanner = WeakScanner { found: false };
-    for f in &program.functions {
-        if f.return_type.mentions_weak()
-            || f.params.iter().any(|p| p.ty.mentions_weak())
-            || f.locals.iter().any(|l| l.ty.mentions_weak())
-        {
-            return true;
-        }
-        walk_hir_block(&mut scanner, &f.body);
-        if scanner.found {
-            return true;
-        }
-    }
-    false
+    let in_a_type = program
+        .types
+        .iter()
+        .flat_map(|(_, def)| def.declared_fields())
+        .any(|field| field.ty.mentions_weak());
+    in_a_type || program.functions.iter().any(function_uses_weak)
 }
 
-/// Flags the first `Downgrade` node or `HeapWeak`-typed expression. Only
-/// `visit_expr` is overridden; the default descent reaches a `Downgrade`
-/// nested anywhere in the body.
-struct WeakScanner {
-    found: bool,
-}
-
-impl HirVisit for WeakScanner {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if self.found {
-            return;
-        }
-        if matches!(expr.kind, HirExprKind::Downgrade(_)) || expr.ty.mentions_weak() {
-            self.found = true;
-            return;
-        }
-        walk_hir_expr(self, expr);
-    }
+fn function_uses_weak(f: &HirFunction) -> bool {
+    let params = f.params.iter().map(|p| &p.ty);
+    let locals = f.locals.iter().map(|l| &l.ty);
+    f.return_type.mentions_weak()
+        || params.chain(locals).any(HirType::mentions_weak)
+        || f.body.any_expr(|e| {
+            let makes_one = matches!(e.kind, HirExprKind::Downgrade(_));
+            Probe::found_when(makes_one || e.ty.mentions_weak())
+        })
 }
 
 #[cfg(test)]
@@ -100,7 +70,7 @@ mod tests {
     use axle_hir_core::verdict::HirFunctionKind;
 
     use axle_hir::expr::HirExpr;
-    use axle_hir::program::{HirField, HirFunction};
+    use axle_hir::program::{HirField, HirFunction, HirTypeDef};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use super::*;

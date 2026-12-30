@@ -22,12 +22,9 @@
 
 use std::mem;
 
-use axle_hir_core::ids::LocalId;
-
-use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmtKind};
-use axle_hir::visitor;
-use axle_hir::visitor::{walk_hir_block_mut, HirVisit, HirVisitMut};
+use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 
 /// Fold each value-less declaration in `body`, at every nesting depth, into the
 /// store that first gives it a value.
@@ -85,7 +82,7 @@ fn first_store_of(block: &HirBlock, decl: usize) -> Option<usize> {
         .iter()
         .enumerate()
         .skip(decl + 1)
-        .find(|(_, s)| mentions_local(local, |m| m.visit_stmt(s)))?;
+        .find(|(_, s)| s.mentions_local(local))?;
     let HirStmtKind::Expression(e) = &stmt.kind else {
         return None;
     };
@@ -93,7 +90,7 @@ fn first_store_of(block: &HirBlock, decl: usize) -> Option<usize> {
         return None;
     };
     let stores_the_local = matches!(assign.target, HirLValue::Local(id) if id == local);
-    let reads_the_local = mentions_local(local, |m| m.visit_expr(&assign.value));
+    let reads_the_local = assign.value.mentions_local(local);
     (stores_the_local && !reads_the_local).then_some(index)
 }
 
@@ -110,49 +107,11 @@ fn take_stored_value(block: &mut HirBlock, store: usize) -> Option<HirExpr> {
     Some(mem::replace(assign.value.as_mut(), placeholder))
 }
 
-/// `true` when anything `visit` reaches names `local` — a read, a store, an
-/// address, a capture.
-fn mentions_local(local: LocalId, visit: impl FnOnce(&mut Mentions)) -> bool {
-    let mut m = Mentions {
-        local,
-        found: false,
-    };
-    visit(&mut m);
-    m.found
-}
-
-struct Mentions {
-    local: LocalId,
-    found: bool,
-}
-
-impl HirVisit for Mentions {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if matches!(expr.kind, HirExprKind::Local(id) if id == self.local) {
-            self.found = true;
-        }
-        visitor::walk_hir_expr(self, expr);
-    }
-
-    fn visit_lvalue(&mut self, lvalue: &HirLValue) {
-        if matches!(lvalue, HirLValue::Local(id) if *id == self.local) {
-            self.found = true;
-        }
-        visitor::walk_hir_lvalue(self, lvalue);
-    }
-
-    fn visit_capture_source(&mut self, source: &CaptureSource) {
-        if matches!(source, CaptureSource::Local(id) if *id == self.local) {
-            self.found = true;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
 
     use axle_hir::expr::HirAssignExpr;

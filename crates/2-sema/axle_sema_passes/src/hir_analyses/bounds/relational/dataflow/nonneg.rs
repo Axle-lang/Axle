@@ -182,9 +182,7 @@ impl NonnegPremise {
             local,
             start_ceiling: None,
         };
-        let starts = defs
-            .iter()
-            .filter(|def| !def.locals_mentioned().contains(&local));
+        let starts = defs.iter().filter(|def| !def.mentions_local(local));
 
         let mut ceiling = None;
         for start in starts {

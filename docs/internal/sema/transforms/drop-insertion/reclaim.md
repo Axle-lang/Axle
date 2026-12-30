@@ -278,7 +278,7 @@ its shape, not its id, so a nested store sharing the statement's id is still mov
 
 ### One verdict for every path
 
-The reads of the stored value are answered in `reclaim/value_reads.rs`; the one walk the local reclaim reads is `reclaim/reclaim_scan.rs`.
+Whether the stored value reads the local it overwrites is `HirExpr::contains_read_of`; the one walk the local reclaim reads is `reclaim/reclaim_scan.rs`.
 
 The walk visits a loop body or a branch once, so the verdict of step 2 is emitted
 once and must hold on every path to `s`'s exit, including the paths that skip the

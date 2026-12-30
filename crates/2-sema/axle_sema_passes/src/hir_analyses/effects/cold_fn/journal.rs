@@ -14,8 +14,8 @@ use axle_hir_core::stamp::Reason;
 use axle_hir_core::verdict::ColdArm;
 
 use axle_hir::program::HirFunction;
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
+use axle_hir::query::Probe;
+use axle_hir::stmt::{HirBlock, HirStmtKind};
 
 use axle_sema_decisions::{record, recording, Blocker, Decision, Outcome, Subject};
 
@@ -38,7 +38,7 @@ impl Coldness {
                 Cow::Borrowed("every path of the body leaves by `throw`"),
             ),
             Coldness::Leaves(exit) => {
-                if !ThrowFinder::holds_throw(&function.body) {
+                if !holds_throw(&function.body) {
                     return;
                 }
                 (
@@ -71,27 +71,9 @@ impl NormalExit {
     }
 }
 
-/// Finds whether a body holds a `throw` anywhere, however deep.
-#[derive(Default)]
-struct ThrowFinder {
-    found: bool,
-}
-
-impl ThrowFinder {
-    fn holds_throw(body: &HirBlock) -> bool {
-        let mut finder = ThrowFinder::default();
-        walk_hir_block(&mut finder, body);
-        finder.found
-    }
-}
-
-impl HirVisit for ThrowFinder {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if matches!(stmt.kind, HirStmtKind::Throw(_)) {
-            self.found = true;
-        }
-        walk_hir_stmt(self, stmt);
-    }
+/// Whether `body` holds a `throw` anywhere, however deep.
+fn holds_throw(body: &HirBlock) -> bool {
+    body.any_stmt(|stmt| Probe::found_when(matches!(stmt.kind, HirStmtKind::Throw(_))))
 }
 
 impl ArmVerdict {

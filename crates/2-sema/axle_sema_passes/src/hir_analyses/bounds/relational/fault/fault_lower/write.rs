@@ -26,7 +26,7 @@ use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
 use super::lower::{LenGuard, Lower};
-use super::recognise::{mentions_local, BoundSpec};
+use super::recognise::{reads_a_local, BoundSpec};
 use super::splice::substitute;
 use crate::hir_analyses::relational::domain::decompose::self_field;
 use crate::hir_analyses::relational::domain::ty_facts::int_bits;
@@ -158,7 +158,7 @@ pub(crate) fn single_index_store(
     // The store target must be `self.<D>[..]`, and after substitution neither the
     // receiver nor the index may still name a local — one would dangle at the
     // call site.
-    if self_field(receiver, recv).is_none() || mentions_local(receiver) || mentions_local(idx) {
+    if self_field(receiver, recv).is_none() || reads_a_local(receiver) || reads_a_local(idx) {
         return None;
     }
     let HirExprKind::Param(vp) = &a.value.kind else {

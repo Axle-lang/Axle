@@ -74,7 +74,7 @@ visitor of its own:
 | which locals / params a subtree reassigns or takes the address of | `HirBlock::binding_writes`, `HirStmt::binding_writes`, `HirExpr::binding_writes`; asked of one binding with `BindingWrites::contains` |
 | which locals / params an expression reads, captures included | `HirExpr::binding_reads`, `HirExpr::local_reads` |
 | which locals a block assigns directly | `HirBlock::local_writes` |
-| whether any node of a subtree answers a question the caller states, stopping at the first yes and skipping a subtree that cannot hold it | `HirBlock::any_expr`, `HirBlock::any_node`, `HirExpr::any_expr`, each taking a closure that answers `Probe::{Found, Skip, Descend}` (`query/flow/search.rs`); the fixed questions are `HirExpr::contains_call`, `block_contains_arena_alloc` |
+| whether any node of a subtree answers a question the caller states, stopping at the first yes and skipping a subtree that cannot hold it | `any_expr`, `any_stmt` and `any_node` on `HirBlock`, `HirStmt` and `HirExpr`, each taking a closure that answers `Probe::{Found, Skip, Descend}` (`query/flow/search.rs`); the fixed questions are `HirExpr::contains_call`, `HirExpr::contains_read_of`, `HirExpr::contains_self_read`, `block_contains_arena_alloc` |
 | which field slots a block stores into or addresses | `HirBlock::field_slot_writes` |
 | what a block can do to a value read from memory | `HirBlock::memory_effects`, with `HirExpr::reads_an_element` |
 | the bare local or parameter an expression names | `RootBinding::named_by` |

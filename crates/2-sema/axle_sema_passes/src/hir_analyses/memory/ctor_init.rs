@@ -43,8 +43,8 @@ use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::query::Probe;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirSuperCall};
-use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 
 use super::ctor_base::{self, ClassShape};
 use super::ctor_reads::WrittenFields;
@@ -227,35 +227,18 @@ fn reads_unwritten_state(
 /// constructor's exit. A lambda is a function of its own, so its `return` is
 /// not seen here.
 fn contains_early_exit(stmt: &HirStmt) -> bool {
-    let mut probe = EarlyExitProbe { found: false };
-    probe.visit_stmt(stmt);
-    probe.found
+    stmt.any_stmt(is_early_exit)
 }
 
 /// The same question for an expression, for a trailing `self.f = { … }` whose
 /// value block can leave the constructor before the store lands.
 fn contains_early_exit_expr(expr: &HirExpr) -> bool {
-    let mut probe = EarlyExitProbe { found: false };
-    probe.visit_expr(expr);
-    probe.found
+    expr.any_stmt(is_early_exit)
 }
 
-/// Flags the first `return` / `throw` statement in the walked subtree.
-struct EarlyExitProbe {
-    found: bool,
-}
-
-impl HirVisit for EarlyExitProbe {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if self.found {
-            return;
-        }
-        if matches!(stmt.kind, HirStmtKind::Return(_) | HirStmtKind::Throw(_)) {
-            self.found = true;
-            return;
-        }
-        walk_hir_stmt(self, stmt);
-    }
+fn is_early_exit(stmt: &HirStmt) -> Probe {
+    let leaves = matches!(stmt.kind, HirStmtKind::Return(_) | HirStmtKind::Throw(_));
+    Probe::found_when(leaves)
 }
 
 /// Tally `expr` into `written` when it is a direct `self.<field> = …`

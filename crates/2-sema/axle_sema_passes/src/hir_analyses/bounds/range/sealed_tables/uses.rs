@@ -25,6 +25,7 @@ use axle_hir_core::ids::LocalId;
 use axle_interval::Interval;
 
 use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind, HirLValue};
+use axle_hir::query::Probe;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 
@@ -192,26 +193,7 @@ impl HirVisit for TableUses<'_> {
 
 /// Whether `value` reads a cell of `table` anywhere inside it.
 fn reads_cell_of(value: &HirExpr, table: LocalId) -> bool {
-    let mut finder = CellReader {
-        table,
-        found: false,
-    };
-    finder.visit_expr(value);
-    finder.found
-}
-
-struct CellReader {
-    table: LocalId,
-    found: bool,
-}
-
-impl HirVisit for CellReader {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if element_read(expr) == Some(self.table) {
-            self.found = true;
-        }
-        walk_hir_expr(self, expr);
-    }
+    value.any_expr(|expr| Probe::found_when(element_read(expr) == Some(table)))
 }
 
 /// The local `expr` is, when it is nothing but that local.

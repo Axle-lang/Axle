@@ -6,7 +6,6 @@ use axle_hir_core::ids::LocalId;
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 
-use super::local_uses;
 use super::quiet_callees::QuietCallees;
 use super::target::FillTarget;
 
@@ -45,7 +44,7 @@ impl<'a> IndexedStore<'a> {
         let quiet_only = self
             .value
             .is_read_only_but_for_quiet_calls(&|callee| quiet.holds(callee));
-        quiet_only && !local_uses::expr_references_local(self.value, buffer)
+        quiet_only && !self.value.mentions_local(buffer)
     }
 }
 
@@ -83,7 +82,7 @@ impl FillTarget {
                     stores += 1;
                 }
                 None => {
-                    if local_uses::stmt_references_local(stmt, self.local) {
+                    if stmt.mentions_local(self.local) {
                         return false;
                     }
                     rule.note_unrelated(stmt);

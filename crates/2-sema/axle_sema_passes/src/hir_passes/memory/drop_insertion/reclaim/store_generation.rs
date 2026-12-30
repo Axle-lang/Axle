@@ -48,7 +48,6 @@ use axle_sema_facts::ownership::reclaim::is_fresh_owned_alloc;
 use super::alias_handoff::AliasHandoff;
 use super::joined_displaced::AfterTasks;
 use super::store_rebind::{DisplacedBacking, StoreSite};
-use super::value_reads::value_reads_local;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{
     displaced_handed_on_site, displaced_leaked_site, displaced_released_site, DisplacedLeft,
     DisplacedLocal,
@@ -261,7 +260,7 @@ impl Walker<'_> {
         value: &HirExpr,
         local: LocalId,
     ) -> bool {
-        !value_reads_local(value, local)
+        !value.contains_read_of(local)
             || is_fresh_owned_alloc(value)
             || self.call_returns_fresh_owned(Some(value))
     }

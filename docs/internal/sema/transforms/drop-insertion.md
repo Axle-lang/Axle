@@ -109,7 +109,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 - **Answers.** the value a reassignment supersedes
 - **Files.** `aliasing`, `local_reclaim`, `local_flow`, `local_cfg`,
   `shared_reclaim`, `string_reclaim`, `reassign`, `alias_handoff`,
-  `reclaim_scan`, `value_reads`, `store_rebind`, `store_generation`,
+  `reclaim_scan`, `store_rebind`, `store_generation`,
   `store_transfer`, `joined_displaced`, `flow_escapes`
 
 **Folder.** `fields/`

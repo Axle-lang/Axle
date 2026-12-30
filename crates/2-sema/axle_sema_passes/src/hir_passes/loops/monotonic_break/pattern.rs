@@ -11,7 +11,8 @@ use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::UnaryOp;
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{CaptureSource, HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirUnaryExpr};
+use axle_hir::expr::{CaptureSource, HirAssignExpr, HirExpr, HirExprKind, HirUnaryExpr};
+use axle_hir::query::Probe;
 use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
@@ -177,31 +178,12 @@ fn detect_from_if_stmt(if_stmt: &HirIfStmt, forbidden: &ForbiddenLocals) -> Opti
 /// `BoolLiteral(true)` to `Local(flag)` somewhere in its (recursively
 /// reachable) body. Bails on the first hit.
 fn then_assigns_true(block: &HirBlock, flag: LocalId) -> bool {
-    let mut walker = AssignTrueFinder { flag, found: false };
-    walker.visit_block(block);
-    walker.found
-}
-
-struct AssignTrueFinder {
-    flag: LocalId,
-    found: bool,
-}
-
-impl HirVisit for AssignTrueFinder {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if self.found {
-            return;
-        }
-        if let HirExprKind::Assign(HirAssignExpr {
-            target: HirLValue::Local(id),
-            value,
-        }) = &expr.kind
-        {
-            if *id == self.flag && matches!(value.kind, HirExprKind::BoolLiteral(true)) {
-                self.found = true;
-                return;
-            }
-        }
-        walk_hir_expr(self, expr);
-    }
+    block.any_expr(|expr| {
+        let HirExprKind::Assign(HirAssignExpr { target, value }) = &expr.kind else {
+            return Probe::Descend;
+        };
+        let raises_the_flag =
+            target.as_local() == Some(flag) && matches!(value.kind, HirExprKind::BoolLiteral(true));
+        Probe::found_when(raises_the_flag)
+    })
 }

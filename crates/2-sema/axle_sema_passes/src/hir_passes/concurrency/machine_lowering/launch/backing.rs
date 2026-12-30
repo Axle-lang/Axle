@@ -27,11 +27,9 @@ use axle_hir_core::verdict::{SpawnRuntime, SuspensionKind};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
-use axle_hir::stmt::{HirBlock, HirStmt};
-use axle_hir::visitor::{
-    walk_hir_block, walk_hir_block_mut, walk_hir_expr, walk_hir_expr_mut, walk_hir_stmt, HirVisit,
-    HirVisitMut,
-};
+use axle_hir::query::Probe;
+use axle_hir::stmt::HirBlock;
+use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr_mut, HirVisitMut};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
@@ -54,12 +52,11 @@ pub(in super::super) enum ResumeWaits {
 impl ResumeWaits {
     /// Where the finished `machine` over the frame `layout` waits.
     pub(in super::super) fn of(machine: &HirBlock, layout: &FrameLayout) -> Self {
-        let mut walk = InlineWaits {
-            layout,
-            found: false,
-        };
-        walk_hir_block(&mut walk, machine);
-        match walk.found {
+        let waits_inline = machine.any_node(
+            |stmt| Probe::found_when(stmt.suspension_point() == SuspensionKind::LeavesFrame),
+            |expr| Probe::found_when(expr.leaves_frame() && !is_guarded(expr, layout)),
+        );
+        match waits_inline {
             true => ResumeWaits::InsideASegment,
             false => ResumeWaits::BetweenSegments,
         }
@@ -77,32 +74,13 @@ impl ResumeWaits {
     }
 }
 
-/// Looks for a wait no readiness guard precedes.
-struct InlineWaits<'a> {
-    layout: &'a FrameLayout,
-    found: bool,
-}
-
-impl InlineWaits<'_> {
-    /// Whether `expr` consumes a handle the machine was cut at.
-    fn is_guarded(&self, expr: &HirExpr) -> bool {
-        match &expr.kind {
-            HirExprKind::Await(awaited) => self.layout.is_pend_read(&awaited.future),
-            HirExprKind::AwaitTimeout(bounded) => self.layout.is_pend_read(&bounded.future),
-            _ => false,
-        }
-    }
-}
-
-impl HirVisit for InlineWaits<'_> {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        self.found |= stmt.suspension_point() == SuspensionKind::LeavesFrame;
-        walk_hir_stmt(self, stmt);
-    }
-
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        self.found |= expr.leaves_frame() && !self.is_guarded(expr);
-        walk_hir_expr(self, expr);
+/// Whether `expr` consumes a handle the machine was cut at, so a readiness guard
+/// precedes the wait.
+fn is_guarded(expr: &HirExpr, layout: &FrameLayout) -> bool {
+    match &expr.kind {
+        HirExprKind::Await(awaited) => layout.is_pend_read(&awaited.future),
+        HirExprKind::AwaitTimeout(bounded) => layout.is_pend_read(&bounded.future),
+        _ => false,
     }
 }
 
@@ -245,6 +223,8 @@ impl HirVisitMut for LaunchStamper<'_> {
 mod tests {
     use axle_hir_core::naming::machine_clone_name;
     use axle_hir_core::verdict::MachineForm;
+
+    use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 
     use axle_sema_decisions::recorder;
 

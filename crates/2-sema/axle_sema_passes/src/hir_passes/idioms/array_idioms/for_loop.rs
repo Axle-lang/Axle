@@ -56,7 +56,7 @@ pub(super) fn try_rewrite_for_loop(stmt: &HirStmt, facts: &BodyFacts<'_>) -> Opt
     // The bounds must be hoistable to the preheader — a bound that reads
     // the induction variable would change each iteration, so the derived
     // range would not be the loop-invariant `lo..hi` the idiom needs.
-    if super::references_local(lo, induction) || super::references_local(hi, induction) {
+    if lo.contains_read_of(induction) || hi.contains_read_of(induction) {
         return None;
     }
     let range = HirRangeBinary {

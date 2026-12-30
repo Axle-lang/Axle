@@ -30,8 +30,8 @@ use axle_hir_core::ops::{CmpOp, LogicOp};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirAccessor, HirFunction, HirProgram};
+use axle_hir::query::Probe;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
 use crate::hir_analyses::relational::domain::decompose::self_field;
 use crate::hir_analyses::relational::domain::ty_facts::int_bits;
@@ -243,7 +243,7 @@ pub(crate) fn non_fault_return(body: &HirBlock) -> Option<HirExpr> {
     let tail = body.stmts.get(1..)?;
     let happy = tail_return(tail, body.result.as_deref())?;
     // A free `Local` in the spliced expression would dangle at the call site.
-    (!mentions_local(&happy)).then_some(happy)
+    (!reads_a_local(&happy)).then_some(happy)
 }
 
 /// The single unconditional return of a straight-line tail: exactly one trailing
@@ -264,23 +264,8 @@ fn tail_return(tail: &[HirStmt], result: Option<&HirExpr>) -> Option<HirExpr> {
 
 /// `true` when `e`'s subtree reads a `Local` — a binding local to the accessor
 /// body, which has no meaning once the expression is spliced at a call site.
-pub(super) fn mentions_local(e: &HirExpr) -> bool {
-    struct LocalReader {
-        found: bool,
-    }
-    impl HirVisit for LocalReader {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            if matches!(&e.kind, HirExprKind::Local(_)) {
-                self.found = true;
-            }
-            if !self.found {
-                walk_hir_expr(self, e);
-            }
-        }
-    }
-    let mut reader = LocalReader { found: false };
-    reader.visit_expr(e);
-    reader.found
+pub(super) fn reads_a_local(e: &HirExpr) -> bool {
+    e.any_expr(|e| Probe::found_when(matches!(e.kind, HirExprKind::Local(_))))
 }
 
 fn param_of(e: &HirExpr) -> Option<ParamId> {

@@ -199,7 +199,7 @@ fn recognise_copy(
     // Any indexable buffer — a pointer-like one or an array with a header or a
     // static count — resolves to its element 0 at codegen.
     let src_recv = read.receiver.as_ref();
-    if !src_recv.names_one_buffer() || super::references_local(src_recv, induction) {
+    if !src_recv.names_one_buffer() || src_recv.contains_read_of(induction) {
         return None;
     }
     if !same_element_type(&receiver.ty, &src_recv.ty) {
@@ -255,7 +255,7 @@ fn statically_within(receiver: &HirExpr, range: &HirRangeBinary, facts: &BodyFac
 fn runtime_fill_admissible(value: &HirExpr, elem_ty: &HirType, induction: LocalId) -> bool {
     array_fill::storage_byte_size(elem_ty) == Some(1)
         && value.is_pure_arith_leaf()
-        && !super::references_local(value, induction)
+        && !value.contains_read_of(induction)
 }
 
 /// `true` when the `dst` and `src` array receivers are provably distinct
@@ -279,7 +279,7 @@ fn receivers_provably_distinct(dst: &HirExpr, src: &HirExpr, facts: &BodyFacts<'
     }
     facts.earlier_decls.contains(&d)
         && facts.aliases.unshared_until_escape(d)
-        && !super::references_local(src, d)
+        && !src.contains_read_of(d)
 }
 
 /// The proven element count of the buffer `receiver` denotes, or `None`

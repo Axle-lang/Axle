@@ -84,12 +84,12 @@ impl TransferCandidate {
             .stmts
             .iter()
             .skip(at + 1)
-            .any(|s| s.locals_mentioned().contains(&candidate.source))
+            .any(|s| s.mentions_local(candidate.source))
             || (at < block.stmts.len()
                 && block
                     .result
                     .as_ref()
-                    .is_some_and(|r| r.locals_mentioned().contains(&candidate.source)));
+                    .is_some_and(|r| r.mentions_local(candidate.source)));
         (!mentioned_after).then_some(candidate)
     }
 
@@ -140,7 +140,7 @@ impl TransferCandidate {
                     let declared_before = *declared.get(&candidate.source)? < at;
                     let mentioned_after = arm.stmts[i + 1..]
                         .iter()
-                        .any(|s| s.locals_mentioned().contains(&candidate.source));
+                        .any(|s| s.mentions_local(candidate.source));
                     (declared_before && !mentioned_after).then_some(candidate)
                 })
             })

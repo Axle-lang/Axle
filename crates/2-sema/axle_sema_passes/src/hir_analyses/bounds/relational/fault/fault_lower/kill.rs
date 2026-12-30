@@ -21,8 +21,8 @@ use std::collections::HashSet;
 use axle_hir_core::ids::FunctionId;
 
 use axle_hir::expr::{ExprWrite, HirCallExpr, HirExpr, HirExprKind, HirLValue};
+use axle_hir::query::Probe;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use super::lower::{LenGuard, Lower};
 use crate::hir_analyses::relational::methods::MethodTable;
@@ -42,7 +42,7 @@ use crate::hir_analyses::relational::methods::MethodTable;
 ///   effect;
 /// - a **store to a struct field or through a pointer** (`self.len = 0`,
 ///   `*p = 0`) — which may write a length field, possibly through an alias;
-/// - a **hand-off to concurrent code** — see [`GuardKillWalk::kills`].
+/// - a **hand-off to concurrent code** — see [`GuardKills::at`].
 ///
 /// An element store (`data[i] = v`, a [`HirLValue::Index`]) is *not*
 /// invalidating — it changes contents, never the logical length. `pure` is the
@@ -54,13 +54,11 @@ pub(super) fn invalidates_all_guards(
     pure: &HashSet<FunctionId>,
     table: &MethodTable,
 ) -> bool {
-    let mut walk = GuardKillWalk {
-        pure,
-        table,
-        hit: false,
-    };
-    walk.visit_stmt(s);
-    walk.hit
+    let kills = GuardKills { pure, table };
+    s.any_node(
+        |stmt| Probe::found_when(runs_a_base_constructor(stmt)),
+        |expr| Probe::found_when(kills.at(&expr.kind)),
+    )
 }
 
 /// `true` when evaluating `e` may change some container's length through a
@@ -76,24 +74,25 @@ pub(super) fn expression_invalidates_all_guards(
     pure: &HashSet<FunctionId>,
     table: &MethodTable,
 ) -> bool {
-    let mut walk = GuardKillWalk {
-        pure,
-        table,
-        hit: false,
-    };
-    walk.visit_expr(e);
-    walk.hit
+    let kills = GuardKills { pure, table };
+    e.any_node(
+        |stmt| Probe::found_when(runs_a_base_constructor(stmt)),
+        |expr| Probe::found_when(kills.at(&expr.kind)),
+    )
 }
 
-/// The subtree walk behind [`invalidates_all_guards`], stopping at the first
-/// kill.
-struct GuardKillWalk<'a> {
+/// A `super(…)` call runs a base-class body of unknown effect.
+fn runs_a_base_constructor(stmt: &HirStmt) -> bool {
+    matches!(stmt.kind, HirStmtKind::SuperCall(_))
+}
+
+/// What decides whether one expression kills every guard.
+struct GuardKills<'a> {
     pure: &'a HashSet<FunctionId>,
     table: &'a MethodTable,
-    hit: bool,
 }
 
-impl GuardKillWalk<'_> {
+impl GuardKills<'_> {
     /// A pure length-accessor / bounded-read call mutates nothing. Any other
     /// resolved callee — or an unresolved / indirect / native one
     /// ([`MethodTable::callee`] → `None`, e.g. a `Constructor` target) — may
@@ -120,7 +119,7 @@ impl GuardKillWalk<'_> {
     ///
     /// Not a kill: `HandleIsDone` and `HandleIsAlive` are non-driving peeks that
     /// run nothing and suspend nothing. Their operand is a child the walk visits.
-    fn kills(&self, kind: &HirExprKind) -> bool {
+    fn at(&self, kind: &HirExprKind) -> bool {
         match kind {
             HirExprKind::Call(call) => self.call_kills(call),
             // `self.len--` shrinks a length field through a field lvalue.
@@ -136,30 +135,6 @@ impl GuardKillWalk<'_> {
             // the classifier above decides that, and is exhaustive.
             other => other.hands_off_to_another_task(),
         }
-    }
-}
-
-impl HirVisit for GuardKillWalk<'_> {
-    fn visit_stmt(&mut self, s: &HirStmt) {
-        if self.hit {
-            return;
-        }
-        if matches!(s.kind, HirStmtKind::SuperCall(_)) {
-            self.hit = true;
-            return;
-        }
-        walk_hir_stmt(self, s);
-    }
-
-    fn visit_expr(&mut self, e: &HirExpr) {
-        if self.hit {
-            return;
-        }
-        if self.kills(&e.kind) {
-            self.hit = true;
-            return;
-        }
-        walk_hir_expr(self, e);
     }
 }
 
