@@ -30,7 +30,7 @@ use std::process::{self, Command};
 use std::{env, fs};
 
 use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
-use axle_common::abi::alloc_report::{self, ALLOCS, FREES, LINE_PREFIX};
+use axle_common::abi::alloc_report::{self, ALLOCS, FOREIGN_FREES, FREES, LINE_PREFIX};
 
 use axle_codegen::OptLevel;
 
@@ -198,6 +198,16 @@ pub(super) fn is_tally_line(line: &str) -> bool {
     line.strip_prefix(LINE_PREFIX)
         .and_then(|rest| rest.strip_prefix(ALLOCS))
         .is_some_and(|rest| rest.starts_with('='))
+}
+
+/// How many blocks `stderr` says were freed that the allocator never handed out. The
+/// report has a line for them only when there are some.
+pub(super) fn foreign_frees_of(stderr: &str) -> u64 {
+    let opening = format!("{LINE_PREFIX}{FOREIGN_FREES}=");
+    stderr
+        .lines()
+        .find(|line| line.starts_with(&opening))
+        .map_or(0, |line| field(line, FOREIGN_FREES))
 }
 
 /// Read `key=<u64>` out of the report line.

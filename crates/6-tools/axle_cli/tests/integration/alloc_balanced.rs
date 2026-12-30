@@ -43,7 +43,7 @@ use std::path::{Path, PathBuf};
 
 use axle_common::abi::alloc_report::{ALLOCS, FREES};
 
-use super::alloc_stats::{build_sample_and_run, field, is_tally_line};
+use super::alloc_stats::{build_sample_and_run, field, foreign_frees_of, is_tally_line};
 use super::support::{collect_axle_files, expected_exit_code, workspace_root};
 use crate::parallel::parallel_map;
 
@@ -123,6 +123,9 @@ impl Claim {
 struct Tally {
     allocs: u64,
     frees: u64,
+    /// Blocks handed to the allocator that it never gave out. An object of the arena
+    /// freed by hand is one, and the two other counts still meet.
+    foreign_frees: u64,
 }
 
 impl Tally {
@@ -182,6 +185,7 @@ fn tally_of(path: &Path, source: &str, tag: &str) -> Result<Option<Tally>, ()> {
         .map(|report| Tally {
             allocs: field(report, ALLOCS),
             frees: field(report, FREES),
+            foreign_frees: foreign_frees_of(&stderr),
         })
         .filter(|tally| tally.allocs > 0);
     Ok(tally)
@@ -212,6 +216,10 @@ fn failure_of(reading: &Reading) -> Option<String> {
             "is marked `// ALLOC_UNBALANCED:` and counts no allocation: remove the marker"
                 .to_string(),
         ),
+        Reading::Counted(_, tally) if tally.foreign_frees > 0 => Some(format!(
+            "frees {} block(s) the allocator never handed out",
+            tally.foreign_frees
+        )),
         Reading::Counted(Claim::Balanced, tally) => (!tally.is_balanced()).then(|| {
             format!(
                 "{} allocations, {} releases",
@@ -356,14 +364,21 @@ mod verdict {
     const LEAKING: Tally = Tally {
         allocs: 3,
         frees: 2,
+        foreign_frees: 0,
     };
     const BALANCED: Tally = Tally {
         allocs: 3,
         frees: 3,
+        foreign_frees: 0,
     };
     const OVER_RELEASING: Tally = Tally {
         allocs: 3,
         frees: 4,
+        foreign_frees: 0,
+    };
+    const FREEING_WHAT_IS_NOT_ITS_OWN: Tally = Tally {
+        foreign_frees: 1,
+        ..BALANCED
     };
 
     #[test]
@@ -371,6 +386,15 @@ mod verdict {
         assert!(failure_of(&Reading::Counted(Claim::Balanced, LEAKING)).is_some());
         assert!(failure_of(&Reading::Counted(Claim::Balanced, OVER_RELEASING)).is_some());
         assert!(failure_of(&Reading::Counted(Claim::Balanced, BALANCED)).is_none());
+    }
+
+    /// No claim covers it: the counts meet, and memory is given back twice.
+    #[test]
+    fn test_failure_of_a_foreign_free_is_reported_under_either_claim() {
+        for claim in [Claim::Balanced, opted_out()] {
+            let reading = Reading::Counted(claim, FREEING_WHAT_IS_NOT_ITS_OWN);
+            assert!(failure_of(&reading).is_some());
+        }
     }
 
     /// The marker is an inventory entry, so one that no longer describes its
