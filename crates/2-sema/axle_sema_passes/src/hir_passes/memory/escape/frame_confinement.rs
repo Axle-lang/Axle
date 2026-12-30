@@ -79,20 +79,19 @@ use crate::hir_analyses::loop_arena_scope::{
 
 /// Stamp [`FrameConfinement`] on every `new T[k]` in the program that a frame
 /// alone can reach.
-pub(super) fn stamp_frame_confinement(program: &mut HirProgram) {
-    let facts = OwnershipFacts::build(program);
+pub(super) fn stamp_frame_confinement(program: &mut HirProgram, facts: &OwnershipFacts) {
     for function in program
         .functions
         .iter_mut()
         .filter(|f| f.is_rewritable_body())
     {
         let reach = FrameReach {
-            reached_only_in_frame: IndexOnlyLocals::lending(&function.body, &facts),
+            reached_only_in_frame: IndexOnlyLocals::lending(&function.body, facts),
         };
         FrameConfiner::of(&reach).visit_block(&mut function.body);
         let mut iterations = IterationConfiner {
             reach: &reach,
-            facts: &facts,
+            facts,
             open: Vec::new(),
         };
         walk_iteration_scopes(&mut function.body, &HashSet::new(), &mut iterations);
@@ -319,7 +318,8 @@ mod tests {
     fn stamped_program(function: HirFunction) -> HirProgram {
         let mut program = HirProgram::new();
         program.push_function(function);
-        stamp_frame_confinement(&mut program);
+        let facts = OwnershipFacts::build(&program);
+        stamp_frame_confinement(&mut program, &facts);
         program
     }
 

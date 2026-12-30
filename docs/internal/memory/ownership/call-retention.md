@@ -19,6 +19,7 @@
 | Is argument `i` kept? Who holds it? | `OwnershipFacts::holders_of`, `retains_arg` (`retention/kept.rs`) |
 | Is it only lent (may sit in a frame or arena)? | `lends_arg`, `lends_address` (`retention/kept.rs`) |
 | What the body does itself | `ownership/param/store_away.rs` |
+| What it inherits from the callees it hands the argument to | `ownership/param/store_away/inheritance.rs` |
 | What a launch keeps | `ownership/param/store_away/launch.rs` |
 
 Paths are under `crates/2-sema/axle_sema_facts/src/ownership/`.
@@ -171,6 +172,36 @@ A value the scan does not follow is safe for the first and wrong for the second,
 
 The rung travels along the forwarding edges like the others, and crosses to an importing program as `BodyKeep::Unfollowed`.
 
+## The answer is read once
+
+A dozen passes ask what a callee keeps, and each takes its own `OwnershipFacts`. Reading every body is most of the price of one, so the bodies are read by the first pass that asks and the answer is stated on the parameters.
+
+```text
+ bodies ──► store_away ──► param_keeps ──► HirParameter::body_keep
+                                                  │
+        ┌───────────────┬─────────────────┬───────┴─────────┐
+        ▼               ▼                 ▼                 ▼
+  object_sharing   ownership checks   escape_analyse   drop_insertion …
+```
+
+| A function whose parameters are | `store_away` |
+|---|---|
+| all stated | believes them, and leaves the body alone |
+| not all stated: a pass added the function, or gave it other parameters | reads the body, and its callees' statements |
+
+**When the answer changes.** One pass changes what a function keeps: `string_acquire` stores a copy of a text where the body stored the text. What the bodies keep of their **texts** is read again right after it (`param_keeps_after_acquire`); every other parameter keeps its first answer.
+
+```text
+ Mine(m : string) { self.message = m; }              m is Retained: the caller must not free it
+ Mine(m : string) { self.message = clone(m); }       m is Nothing: the caller frees it
+```
+
+Any other rewrite leaves what the function does for its callers as it is. A later reading can still say less (the argument moved into a coroutine frame) or word it otherwise (`Unfollowed` once a release is written beside the use). It never says "kept" where the statement says "not kept", which is the reading that would free an object twice.
+
+`param_keeps` stands after `site_constructor`, `synth_destructors` and `bound_dispatch`: from there on, every call names the body it runs.
+
+Guards: `param_keeps_agreement.rs` withdraws every stamp at the end of sema and reads the bodies of the whole corpus again; `param_keeps_tests.rs` holds the shapes.
+
 ## A body compiled elsewhere
 
 A stdlib method with an Axle body is compiled once, by the stdlib build. It reaches a program as a declaration with no body to scan and every parameter rebuilt as borrowed, so a constructor doing `self.data = data` would read "keeps nothing":
@@ -189,7 +220,7 @@ The caller would keep `data` on its release list while the stream's teardown rel
    for a constructor, which is not a function export.
 2. The stdlib synthesis restates each entry on the parameter it builds
    (`HirParameter::set_body_keep`, a `BodyKeep`).
-3. `store_away` starts every row from that stamp (`Scan::keeps_of`), so a
+3. `store_away` reads that stamp in place of a body (`Keep::stated_by`), so a
    body-less function answers what its own build derived and a caller that
    forwards to it inherits the rung through the ordinary edge.
 

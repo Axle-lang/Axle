@@ -94,7 +94,7 @@ by nothing but `check_pass_is_scheduled.sh`, which rejects a new one.
 |---:|---|---:|---|:-:|
 | 0 | `lower_all_crates` — prelude/import synthesis, name registration, body lowering | per-crate loop | hand (`lowering/per_crate.rs`) | ✅ `register-names` |
 | 1 | `freeze` — id tables frozen, node-id watermark published | 1 | hand | ✅ |
-| 5 | pre-check transforms, opened by the three rows that settle what each launch runs (`native_launch`, `machine_clone`, `lent_arguments`) and the five that settle what the program is made of (`site_constructor`, `synth_destructors`, `bound_dispatch`, `object_sharing`, `crate_symbols`, the last for a workspace only) and closed by the four `string` hand-over rows (`upsert_idiom`, `string_acquire`, `returns_owned_string_after_acquire`, `materialize_temps`) | 25 | `Pipeline` (`pre_check::pre_check_schedule`) | ✅ per row |
+| 5 | pre-check transforms, opened by the three rows that settle what each launch runs (`native_launch`, `machine_clone`, `lent_arguments`) and the six that settle what the program is made of (`site_constructor`, `synth_destructors`, `bound_dispatch`, `param_keeps`, `object_sharing`, `crate_symbols`, the last for a workspace only) and closed by the five `string` hand-over rows (`upsert_idiom`, `string_acquire`, `returns_owned_string_after_acquire`, `param_keeps_after_acquire`, `materialize_temps`) | 29 | `Pipeline` (`pre_check::pre_check_schedule`) | ✅ per row |
 | 10b | `reach::drop_unjudged` (only for a binary of several crates): stamps and strips the dependency bodies neither the entry nor the built crate reaches | 1 | hand | ✅ |
 | 11 | blocking checks + interleaved transforms, closed by the `ffi_string_ownership` stamp | 42 | `Pipeline` (`checks_schedule`) | ✅ per row |
 | 13 | `string_array_release::run` | 1 | hand | ❌ |
@@ -1328,9 +1328,9 @@ src/
       return_type.rs                         123
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              88378  (544 files)
+  hir_passes/                              88558  (546 files)
     config.rs                                295
-    mod.rs                                    66
+    mod.rs                                    67
     temp_local.rs                            151
     write_effects.rs                         204
     branch_outline/                          425  (5 files)
@@ -1510,15 +1510,17 @@ src/
         mod.rs                                73
         rewrite.rs                           284
         transform.rs                         226
-    memory/                                54935  (348 files)
+    memory/                                55090  (350 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                            87
       arm_ends.rs                             79
       exception_message.rs                   325
       materialize_temps.rs                   397
-      mod.rs                                  34
+      mod.rs                                  35
       own_arg_temps.rs                       378
       owning_tuples.rs                       279
+      param_keeps.rs                          46
+      param_keeps_tests.rs                   109
       param_rc_convention.rs                 376
       payload_binder_move.rs                 440
       ptr_offset.rs                          261
@@ -1780,11 +1782,11 @@ src/
           throw_exit.rs                       80
           walker.rs                          383
           walker_ops.rs                      342
-      escape/                               6348  (45 files)
+      escape/                               6347  (45 files)
         conditional_tests.rs                 240  [test]
         dropped_place_tests.rs                77  [test]
         escaping_allocations.rs               53
-        frame_confinement.rs                 221
+        frame_confinement.rs                 220
         kept_aggregate_tests.rs              106  [test]
         mod.rs                               174
         number_read_tests.rs                  79  [test]
@@ -1946,10 +1948,10 @@ src/
         key.rs                               295
         mod.rs                               366
         writes.rs                            139
-    transforms_schedule/                     881  (3 files)
+    transforms_schedule/                     905  (3 files)
       mod.rs                                 215
       post_check.rs                          264
-      pre_check.rs                           402
+      pre_check.rs                           426
   pass/                                      301  (4 files)
     facts.rs                                 136
     mod.rs                                    39
@@ -2067,7 +2069,7 @@ src/
     cursor.rs                                263
     mod.rs                                    31
     tests.rs                                 403  [test]
-  ownership/                                7166  (38 files)
+  ownership/                                7175  (38 files)
     huge_tier.rs                              67
     mod.rs                                    59
     provenance.rs                            285
@@ -2082,11 +2084,11 @@ src/
       released_elsewhere.rs                  256
       sole_use_params.rs                     168
       sole_use_params_tests.rs               187
-    param/                                  2055  (13 files)
+    param/                                  2064  (13 files)
       keep.rs                                220
       mod.rs                                  26
       receiver.rs                            136
-      store_away.rs                          429
+      store_away.rs                          438
       capture/                               656  (2 files)
         mod.rs                               299
         walk.rs                              357

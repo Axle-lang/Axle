@@ -78,11 +78,16 @@ impl HirParameter {
         self.passing = passing;
     }
 
-    /// Stamp [`Self::body_keep`] — the fact's one write door. The stdlib
-    /// synthesis is the single writer: it restates what the exporting build
-    /// derived from the body.
+    /// Stamp [`Self::body_keep`] — the fact's one write door.
+    /// `hir_passes::memory::param_keeps` concludes it for the bodies of the program;
+    /// the stdlib synthesis restates what the exporting build derived from the others.
     pub fn set_body_keep(&mut self, body_keep: BodyKeep) {
-        self.body_keep = body_keep;
+        self.body_keep = Some(body_keep);
+    }
+
+    /// Withdraw [`Self::body_keep`], for a body that has to be read again.
+    pub fn withdraw_body_keep(&mut self) {
+        self.body_keep = None;
     }
 
     /// Stamp [`Self::slot_class`] — the fact's one write door.

@@ -304,7 +304,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§526` | Reassigning a `mut` parameter does not have the same effect for a class and for a struct | [`bugs.md`](bugs.md) |
 | `§527` | A `for … of` variable or a `try` resource cannot be written | [`bugs.md`](bugs.md) |
 | `§528` | Class invariants are checked by re-resolving each method on every pass | [`perf.md`](perf.md) |
-| `§530` | Ownership facts are rebuilt by every pass that reads them | [`perf.md`](perf.md) |
+| `§530` | What a function returns is asked of every body again at each round | [`perf.md`](perf.md) |
 | `§640` | An image stencil keeps a trap per load when the index is not the counter | [`perf.md`](perf.md) |
 | `§546` | `x as i32` on a bounded float remains an `fptosi.sat` | [`perf.md`](perf.md) |
 | `§547` | A by-value struct helper is not inlined into the per-pixel loop | [`perf.md`](perf.md) |

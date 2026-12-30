@@ -133,7 +133,7 @@ pub(crate) fn stamp_escapes(program: &mut HirProgram) {
         }
     }
     handover::stamp_handovers(program, &facts, &torn_down, &results);
-    stamp_frame_confinement(program);
+    stamp_frame_confinement(program, &facts);
 }
 
 /// Rewrite each `HeapAlloc` that does not outlive its frame to a `StackAlloc`, then

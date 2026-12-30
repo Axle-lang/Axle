@@ -499,7 +499,7 @@ src/
     result.rs                                 64
     shape.rs                                 306
     spelling.rs                               77
-  verdict/                                  5514  (82 files)
+  verdict/                                  5513  (82 files)
     mod.rs                                   109
     abi/                                     419  (8 files)
       mod.rs                                  17
@@ -557,7 +557,7 @@ src/
       local_role.rs                           38
       mod.rs                                  15
       reach.rs                                20
-    memory/                                 2164  (32 files)
+    memory/                                 2163  (32 files)
       mod.rs                                  51
       allocation/                            485  (7 files)
         abandoned.rs                          55
@@ -567,8 +567,8 @@ src/
         escape.rs                            123
         fill_elision.rs                       40
         mod.rs                                10
-      handover/                              127  (5 files)
-        body_keep.rs                          34
+      handover/                              126  (5 files)
+        body_keep.rs                          33
         caller_elements.rs                    25
         container_move.rs                     34
         mod.rs                                 8
@@ -701,7 +701,7 @@ src/
       mod.rs                                 291
       ops.rs                                  45
       stmt.rs                                430
-  program/                                  7973  (66 files)
+  program/                                  7895  (66 files)
     analyses_run.rs                          150
     doors.rs                                 197
     fact_doors.rs                            295
@@ -719,21 +719,21 @@ src/
     mint/                                    121  (2 files)
       mod.rs                                   7
       node_id_alloc.rs                       114
-    model/                                  3770  (25 files)
+    model/                                  3692  (25 files)
       declared_types.rs                       87
       mod.rs                                  17
-      bindings/                              485  (4 files)
-        binding.rs                           259
-        binding_doors.rs                     139
+      bindings/                              420  (4 files)
+        binding.rs                           189
+        binding_doors.rs                     144
         mod.rs                                 6
         param_rights.rs                       81
-      functions/                            1705  (8 files)
+      functions/                            1692  (8 files)
         analysis_doors.rs                    425
         annotation_value.rs                   92
         function.rs                          467
         function_doors.rs                    174
         function_inline_gate.rs               69
-        function_methods.rs                  421
+        function_methods.rs                  408
         function_windows.rs                   45
         mod.rs                                12
       type_defs/                             772  (6 files)

@@ -505,9 +505,9 @@ twice (`nonneg_values`, `assume_suppressed`, `discharged_faults`, `call_site_unw
 program (call resolution, ownership table per parameter, plus the interprocedural
 saturation of `param::store_away`). Its per-stage reconstruction by reader is
 **intentional**: the header of `crates/2-sema/axle_sema_facts/src/ownership/retention.rs`
-says "one build per reader … rewrites leave a stale table". What remains to be redone
-is `TypeIndices::compute` (see the sites below), and `escape/mod.rs`
-(`stamp_escapes`, `promote_stack_allocations`) which builds twice between stages.
+says "one build per reader … rewrites leave a stale table". Its expensive half,
+what each body keeps of its arguments, is stated once on the parameters (`param_keeps`).
+What remains to be redone is `TypeIndices::compute` (see the sites below).
 
 This is not a divergence — it is the same answer recomputed, so the cost
 is compilation time and nothing else. The shape of the fix is not
@@ -519,8 +519,7 @@ self-contained snapshot because it survives a mutable borrow of the program.
 (l.38), `crates/2-sema/axle_sema_passes/src/hir_checks/ctor_field_init/no_constructor.rs` (l.24),
 `crates/2-sema/axle_sema_passes/src/hir_checks/exceptions/exception_check.rs` (l.69),
 `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/driver.rs` (l.72),
-`.../drop_insertion/moved_out.rs` (l.541), `crates/3-codegen/axle_codegen_lowering/src/ctx/program_codegen.rs` (l.394) ;
-`escape/mod.rs` (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/mod.rs`, `stamp_escapes`, `promote_stack_allocations`).
+`.../drop_insertion/moved_out.rs` (l.541), `crates/3-codegen/axle_codegen_lowering/src/ctx/program_codegen.rs` (l.394).
 > **To reconfirm:** line numbers to reread; `handover/entry.rs` and `call/resolve.rs` (DtorIndex) not re-verified.
 **Docs**: `docs/internal/sema/analyses/` (escape, ownership) > **To reconfirm:** exact page.
 **Proposal**: one index table per run, set once and read by the stages; the

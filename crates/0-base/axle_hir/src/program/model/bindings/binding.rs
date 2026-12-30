@@ -1,10 +1,11 @@
-//! Parameter / local binding types — [`HirParameter`], [`HirLocal`],
-//! [`SlotClass`], [`ParamAbiAttrs`]. These describe **how a binding
-//! lives** (SSA register vs. entry-block alloca) and **what LLVM
-//! attributes are stamped on it** (nonnull, noundef).
+//! The two kinds of binding a function has: [`HirParameter`] and [`HirLocal`].
 //!
-//! The actual decisions are made by sema passes; codegen consumes the
-//! annotated fields without re-deriving them.
+//! A binding is lowered with its name, its type and its span. Every other field is a fact
+//! a sema pass concludes about it, and codegen reads. The type of the field explains the
+//! fact; the comment here says who writes it, who reads it, and what its default costs.
+//!
+//! These facts are on the binding, not in a table keyed by its id: a pass that rebuilds or
+//! inlines a body carries them along, where a table would lose the entry in silence.
 
 use axle_common::OwnershipKind;
 use axle_diagnostics::{SourceId, SourceSpan, Span};
@@ -23,57 +24,51 @@ pub struct HirParameter {
     pub ty: HirType,
     pub ownership: OwnershipKind,
     pub span: Span,
-    /// Whether passing an argument here moves it into a move-in owned
-    /// container slot (consuming the source).
-    ///
-    /// Stamped by the reclaim rewrite, read only by the E0501 consume site. See
+    /// Whether an argument given here moves into a slot of an owned container; see
     /// [`ContainerMove`].
+    ///
+    /// Written by the reclaim rewrite, read by the check that refuses to use the argument
+    /// afterwards (E0501).
     #[serde(default)]
     pub container_move: ContainerMove,
-    /// The refcount calling convention for a strong-refcounted `Shared<T>`
-    /// argument — `Consumes` (the sound default: the callee may co-own it) or
-    /// `Borrows` (proven non-retaining + caller-dominated, so the net-zero
-    /// refcount pair is elided).
+    /// Whether the callee may keep a `Shared<T>` argument, or only borrows it; see
+    /// [`ParamRcConvention`]. A borrowed one needs no count.
     ///
-    /// Stamped by `hir_passes::param_rc_convention`, read by `refcount_balance`
-    /// alone: codegen transcribes the count operations sema emitted. See
-    /// [`ParamRcConvention`].
+    /// Written by `hir_passes::param_rc_convention`, read by `refcount_balance`. The default,
+    /// `Consumes`, costs a count.
     #[serde(default)]
     pub rc_convention: ParamRcConvention,
-    /// What the body does with the argument past the call, for a declaration
-    /// whose body lives in another build; see [`BodyKeep`]. Stamped by the
-    /// stdlib synthesis from the export, read by the parameter retention
-    /// table. Not persisted: a carried generic body is analysed where it lands.
-    #[serde(skip)]
-    pub body_keep: BodyKeep,
-    /// Whether the argument can be null its type denies: `NonNull` when every
-    /// call site hands a value its frame proves, stamped by
-    /// `hir_passes::local_nullability` and read wherever a local's stamp is.
+    /// What the body keeps of the argument once the call returns; see [`BodyKeep`].
     ///
-    /// Not persisted — it is a proof over one program's call sites, and the
-    /// `MaybeNull` default withholds it until a compilation makes it.
+    /// `None` until the body is read. A parameter a pass adds or replaces starts there, so it
+    /// never answers for the one it took the place of.
+    ///
+    /// Written by `hir_passes::memory::param_keeps`, and by the stdlib synthesis for a body
+    /// compiled elsewhere. Not persisted: a carried generic body is read where it lands.
+    #[serde(skip)]
+    pub body_keep: Option<BodyKeep>,
+    /// Whether the argument can be null although its type says otherwise.
+    ///
+    /// Written by `hir_passes::local_nullability`. Not persisted: `NonNull` is a proof over the
+    /// call sites of one program, and the default withholds it.
     #[serde(skip)]
     pub nullability: PointerNullability,
-    /// Whether every caller hands an `own` array a buffer whose element
-    /// objects it alone held; see [`CallerElements`]. Not persisted — a proof
-    /// over one program's call sites.
+    /// Whether every caller of an `own` array was the only one to hold its objects; see
+    /// [`CallerElements`]. Not persisted: a proof over the call sites of one program.
     #[serde(skip)]
     pub caller_elements: CallerElements,
-    /// How the argument crosses the call boundary; see [`ParamPassing`]. Not
-    /// persisted: decided from the signature and, for a struct the body only
-    /// reads, from the body, through `set_passing`'s one writer.
+    /// How the argument crosses the call: by value or by address; see [`ParamPassing`].
+    ///
+    /// Written by `hir_passes::param_passing`. Not persisted: it is decided again from the
+    /// signature and the body.
     #[serde(skip)]
     pub passing: ParamPassing,
-    /// Storage class decided by sema's `slot_class` pass.
-    /// See [`SlotClass`].
+    /// Whether the parameter needs a stack slot; see [`SlotClass`]. Written by the
+    /// `slot_class` pass.
     pub slot_class: SlotClass,
-    /// LLVM-ABI parameter attribute summary. All three booleans are
-    /// stamped by sema's `hir_analyses::param_abi_attrs::run`: `nonnull` /
-    /// `noundef` from the type, `noalias` from the OR of the source
-    /// `@noalias` annotation and the structural lone-`own`-pointer
-    /// rule. Codegen reads these fields and applies the matching LLVM
-    /// param attributes without re-deriving them — "codegen reads,
-    /// sema decides".
+    /// The LLVM attributes the parameter carries; see [`ParamAbiAttrs`]. Written by
+    /// `hir_analyses::param_abi_attrs`: from the type for `nonnull` and `noundef`, from
+    /// `@noalias` or a lone `own` pointer for `noalias`.
     pub abi_attrs: ParamAbiAttrs,
 }
 
@@ -84,157 +79,92 @@ pub struct HirLocal {
     pub name: String,
     pub ty: HirType,
     pub span: Span,
-    /// Storage class decided by sema's `slot_class::run` pass. The pass
-    /// downgrades locals from the default `Alloca` to `Direct` when their body
-    /// has no `Assign` / `Compound` / `IncDec` targeting them and no `&local`
-    /// operator anywhere in the function body. A `Direct` local holds the
-    /// init's SSA value straight in `EmitState::locals` — codegen skips the
-    /// `alloca`/`store`/`load` chain that mem2reg would have collapsed at
-    /// `-O1+`, mirroring the existing [`HirParameter::slot_class`] behaviour
-    /// for read-only params.
+    /// Whether the local needs a stack slot; see [`SlotClass`].
+    ///
+    /// Written by the `slot_class` pass. A local nothing stores over and whose address nobody
+    /// takes is `Direct`: it is its initialiser's SSA value, with no slot.
     pub slot_class: SlotClass,
-    /// `true` when this local owns an `AxleString` returned from a
-    /// `#[axle_native]` shim. Codegen emits `axle_string_free` at
-    /// function exit. Populated by
-    /// `hir_analyses::ffi_string_ownership::compute`.
+    /// Whether the local owns a string a native function returned, which codegen frees at the
+    /// function's exits. Written by `hir_analyses::ffi_string_ownership`.
     #[serde(default)]
     pub owns_ffi_string: bool,
-    /// `true` when this binding is an inlined container whose whole owned
-    /// graph was promoted off the heap, so the **frame** reclaims it and no
-    /// scope-exit destructor is owed.
+    /// Whether the frame reclaims this container and everything it owns, so no destructor runs
+    /// at the end of its scope.
     ///
-    /// Its synthesised destructor would `libc::free` each child, and the
-    /// children are stack slots — freeing a frame address corrupts it. The
-    /// elision is therefore all-or-nothing, and it is a fact about *this
-    /// binding*, which is why it rides here rather than in a program-level set
-    /// keyed on `(FunctionId, LocalId)`: such a set loses its entry the moment
-    /// a pass re-materialises the node, and a lookup that misses reads exactly
-    /// like a container that was never elided — a destructor that runs over
-    /// stack children. Stamped by `hir_passes::escape::owned_stack`, read by
-    /// `drop_insertion::walk::for_function`.
+    /// The destructor would free each child, and these children are stack slots: it is all of
+    /// them or none. Written by `hir_passes::escape::owned_stack`, read by `drop_insertion`.
     #[serde(default)]
     pub frame_reclaims_owned_graph: bool,
-    /// `Some(N)` when the local was **declared** by a `T[N]` /
-    /// `T[N](v)` / `new T[N]` expression with a constant `N`.
-    /// Populated through [`Self::set_static_buf_count`] by
-    /// `axle_sema_lowering::hir_builder::stmt::var_decl` at lowering time and
-    /// never rewritten. `None` for dynamic / non-array initialisers.
+    /// The constant `N` of the `T[N]`, `T[N](v)` or `new T[N]` that declared the local.
     ///
-    /// The count names the first buffer the local held, so it is not the
-    /// local's length once the body re-binds it. It is read through
-    /// `axle_sema_facts::place::counts::BufferCounts`, which refuses it for a
-    /// re-bound local.
+    /// It is the count of the **first** buffer the local held. Read it through
+    /// `axle_sema_facts::place::counts::BufferCounts`, which refuses it once the local is bound
+    /// again. Written at lowering, through [`Self::set_static_buf_count`].
     pub static_buf_count: Option<u64>,
-    /// `true` when a load of this local materialises a statically
-    /// non-null pointer (`HeapOwned` / `HeapShared` / `Borrow` /
-    /// `ArenaRef`, never `Nullable<T>`). Codegen reads this to stamp
-    /// `!nonnull` on the local-load instruction instead of re-deriving
-    /// from the type. The bare `Local(id)` read carries no access-node
-    /// payload, so the fact lives on the binding. Populated by
-    /// `hir_analyses::load_abi_attrs` (mirror of the field-load
-    /// `HirFieldExpr.load_attrs.nonnull`).
+    /// Whether a load of the local gives a pointer that is never null, for `!nonnull`.
+    ///
+    /// A bare read of a local has no node to carry the fact, as `HirFieldExpr::load_attrs` does
+    /// for a field. Written by `hir_analyses::load_abi_attrs`.
     pub load_nonnull: bool,
-    /// Whether the binding can hold a null its type denies: a `Shared<T>`
-    /// local bound from an unwritten `new Shared<T>[n]` slot needs the
-    /// refcount null guard and must not load with `!nonnull`. Stamped by
-    /// `hir_passes::local_nullability`, read through
-    /// [`crate::expr::HirExpr::operand_nullability_with`]; the `MaybeNull` default costs
-    /// a guard where a wrong `NonNull` would cost a fault.
+    /// Whether the local can hold a null although its type says otherwise: a `Shared<T>` read
+    /// from a slot of `new Shared<T>[n]` nobody wrote.
+    ///
+    /// Written by `hir_passes::local_nullability`, read through
+    /// [`crate::expr::HirExpr::operand_nullability_with`]. The default costs a guard; a wrong
+    /// `NonNull` would cost a fault.
     #[serde(default)]
     pub nullability: PointerNullability,
-    /// `true` when this binding's strong-refcount pair is **net-zero**: it
-    /// aliases a `Shared<T>` binding declared in an enclosing scope, and every
-    /// use of it is a projection receiver — so nothing can hand its share on.
+    /// Whether the local needs no count of its own: `let alias = cur;`, where `cur` outlives
+    /// `alias` and `alias` is only read through.
     ///
-    /// The source outlives it, so the object's count can never reach zero while
-    /// it is live, and a read hands nothing on, so neither the retain
-    /// `refcount_balance` would prepend nor the release `drop_insertion` would
-    /// append is due. Dropping both halves is the point: the pair is the whole
-    /// of what `let alias = cur;` costs, and leaving one behind moves the count
-    /// by one.
-    ///
-    /// A fact about *this* binding, for the same reason
-    /// [`Self::frame_reclaims_owned_graph`] is one: the two consumers are
-    /// different passes, and `drop_insertion` folds a first store into a
-    /// declaration before it walks, so a set recomputed on each side would see
-    /// two different bodies and come apart. Stamped by
-    /// `hir_passes::refcount_balance`, read by it and by
-    /// `drop_insertion::walk::decl`.
+    /// The retain and the release go together. Dropping only one moves the count by one, so the
+    /// two passes that would write them read this one answer: `hir_passes::refcount_balance`,
+    /// which also writes it, and `drop_insertion`.
     #[serde(default)]
     pub refcount_pair_is_net_zero: bool,
-    /// `true` when this local is a `match` enum-payload binder whose value was
-    /// **moved out of the scrutinee's inline union**: the arm hands the payload
-    /// to a new owner, so the binder — not the scrutinee — is the payload's
-    /// releaser once the arm is entered.
+    /// Whether this `match` binder took the payload out of its enum, and releases it.
     ///
-    /// The binder alloca is a copy of a union slot, and the scrutinee's
-    /// tag-keyed `DropEnumPayload` still releases that slot at scope exit. Two
-    /// owners, one allocation. The stamp is how sema states the fix: codegen
-    /// clears the union slot when the arm body starts, so the enum's teardown
-    /// finds null, and `drop_insertion` files the binder's own scope-exit
-    /// release at the arm's end.
-    ///
-    /// A fact about *this* binding, not a program-level set keyed on
-    /// `(FunctionId, LocalId)`: an inlined or re-materialised body carries it
-    /// with the local it belongs to. Stamped by
-    /// `hir_passes::payload_binder_move`, read by `drop_insertion` and by
-    /// codegen's match lowering.
+    /// The binder is a copy of the enum's slot, and the enum releases what its slot holds. So
+    /// codegen clears the slot when the arm starts, and `drop_insertion` releases the binder at
+    /// the end of the arm. Written by `hir_passes::payload_binder_move`.
     #[serde(default)]
     pub binder_owns_payload: bool,
-    /// `true` when this enum local's payload has been **moved out by a `match`
-    /// binder**: some arm took the union field, so the slot behind the value's
-    /// tag is cleared and the enum is only partially alive afterwards.
+    /// Whether a `match` arm took the payload of this enum ([`Self::binder_owns_payload`]).
     ///
-    /// A second `match` over it would bind the cleared slot — a pointer the
-    /// binder's new owner already released — and passing the value on copies
-    /// that same cleared slot. The ownership flow refuses any later read of a
-    /// local carrying this stamp; the enum's own tag-keyed teardown stays
-    /// correct because it reads the null.
-    ///
-    /// Stamped by `hir_passes::payload_binder_move`, read by
-    /// `hir_checks::ownership::flow`, which refuses every later read of the
-    /// local. Codegen clears the slot from the binder's own stamp
-    /// ([`Self::binder_owns_payload`]).
+    /// The slot is cleared, so the enum's own release is safe, but its value is gone:
+    /// `hir_checks::ownership::flow` refuses any later read. Written by
+    /// `hir_passes::payload_binder_move`.
     #[serde(default)]
     pub payload_moved_out: bool,
-    /// What the compiler minted this local for, when it is not a binding the
-    /// author wrote; see [`LocalRole`]. Stamped by the synthesiser that mints the
-    /// local, through [`Self::set_role`].
+    /// What the compiler minted the local for; see [`LocalRole`]. The default is a binding the
+    /// author wrote.
     ///
-    /// Not persisted: it is read by the whole-program proofs of the build that
-    /// synthesised the local, and the default role withholds an exemption, so a
-    /// local that reaches a later build without it costs a leak, never a double
-    /// release.
+    /// Written by whoever mints the local. Not persisted: without it a later build leaks at
+    /// worst, since the role only grants exemptions.
     #[serde(skip)]
     pub role: LocalRole,
-    /// Whether every task launched on a value this local holds is awaited
-    /// before the body returns; see [`LaunchJoins`]. Stamped by
-    /// `hir_passes::escape::handover::joined_tasks` through
-    /// [`Self::set_launch_joins`]. `drop_insertion` reads it to release the value
-    /// a reassignment displaces and to close a stdlib handle behind the awaits;
-    /// `machine_lowering`, to keep the value out of the frame's teardown.
+    /// Whether every task launched on the local's value is awaited before the body returns; see
+    /// [`LaunchJoins`].
     ///
-    /// Not persisted: the proof is over one body, and the default withholds the
-    /// release, so a local that reaches a later build without it costs a leak,
-    /// never a release under a live task.
+    /// Written by `hir_passes::escape::handover::joined_tasks`. `drop_insertion` reads it before
+    /// it releases a value a task could still use, and `machine_lowering` before it leaves that
+    /// value out of the frame's teardown. Not persisted: the default costs a leak, never a
+    /// release under a live task.
     #[serde(skip)]
     pub launch_joins: LaunchJoins,
 }
 
-/// Offset that marks a span as carrying no source position; `Span`'s display
-/// and `is_synthetic` read it as "synthetic".
+/// The offset `Span::is_synthetic` reads as "no source position".
 const UNANCHORED_OFFSET: u32 = u32::MAX;
 
-/// Span of a local built without a source anchor: a runtime-synthesised node
-/// whose position is the synthetic marker, so a diagnostic printing it says so
-/// instead of pointing at a byte.
+/// The span of a local built without one: a diagnostic that prints it says so, instead of
+/// pointing at a byte of the source.
 const UNANCHORED_LOCAL_SPAN: Span = Span::RuntimeSynth {
     function: SourceSpan::new(SourceId::ANONYMOUS, UNANCHORED_OFFSET, UNANCHORED_OFFSET),
 };
 
-/// Base of a struct-update literal. `span` has no meaningful default, so a
-/// production literal names `span:` before `..HirLocal::default()`; a fixture
-/// that never reaches a diagnostic leaves the unanchored span.
+/// The base of a struct-update literal. Production code names `span:` before it; only a
+/// fixture that reaches no diagnostic keeps the unanchored one.
 impl Default for HirLocal {
     fn default() -> Self {
         Self {

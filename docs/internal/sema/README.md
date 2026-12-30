@@ -237,13 +237,13 @@ The two transform tables, in row order (module names):
 ```text
 pre-check   owning_tuples
             native_launch · machine_clone · lent_arguments · site_constructor
-            returned_choice · synth_destructors · bound_dispatch · object_sharing
-            crate_symbols
+            returned_choice · synth_destructors · bound_dispatch · param_keeps
+            object_sharing · crate_symbols
             param_passing · for_of_range_end · const_fold · peephole · abs_idiom
             array_idioms · retention · result_alias · factory_inline · ctor_inline
             returns_owned_string · escape (escape_analyse, escape_promote)
             upsert_idiom · string_acquire · returns_owned_string_after_acquire
-            materialize_temps
+            param_keeps_after_acquire · materialize_temps
 
 post-check  inline_trivial · self_tail_call · const_fold_cleanup · peephole_cleanup
             safe_field_narrow · div_guard · gather_literal · gather_addresses

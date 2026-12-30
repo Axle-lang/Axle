@@ -34,7 +34,7 @@ use axle_hir_core::tables::builtins::builtin_retains_arg;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::BodyKeep;
 
-use axle_hir::program::{HirParameter, HirProgram};
+use axle_hir::program::{HirFunction, HirParameter, HirProgram};
 
 /// The type-definition questions [`Keep::of_stored_type`] cannot answer from
 /// the `HirType` alone.
@@ -111,9 +111,9 @@ impl Keep {
         }
     }
 
-    /// The rung a body this program cannot see keeps its parameter at, read
-    /// off the stamp its own build exported.
-    pub(crate) fn imported(stamp: BodyKeep) -> Keep {
+    /// The rung a parameter is stated to be kept at, by this build or by the one that
+    /// compiled its body.
+    pub(crate) fn stated(stamp: BodyKeep) -> Keep {
         match stamp {
             BodyKeep::Nothing => Keep::Nothing,
             BodyKeep::Unfollowed => Keep::Unfollowed,
@@ -122,8 +122,17 @@ impl Keep {
         }
     }
 
-    /// The rung as the stamp an export carries to the programs that receive
-    /// this body as a declaration.
+    /// The rung `function` states for each of its parameters, the weakest where it states
+    /// nothing.
+    pub(crate) fn stated_by(function: &HirFunction) -> Vec<Keep> {
+        let params = function.params.iter();
+        params
+            .map(|param| param.body_keep.map(Keep::stated).unwrap_or_default())
+            .collect()
+    }
+
+    /// The rung as the stamp a parameter states, and an export carries to the programs
+    /// that receive this body as a declaration.
     pub fn exported(self) -> BodyKeep {
         match self {
             Keep::Nothing => BodyKeep::Nothing,
@@ -257,9 +266,9 @@ fn guard() : void {}
     /// What a build proves of a body reaches its importers unchanged. A rung lost on
     /// the way would answer "dead after the call" for an object still alive.
     #[test]
-    fn test_exported_every_rung_is_imported_as_itself() {
+    fn test_exported_every_rung_is_stated_as_itself() {
         for rung in [Keep::Nothing, Keep::Unfollowed, Keep::Retained, Keep::Sole] {
-            assert_eq!(Keep::imported(rung.exported()), rung);
+            assert_eq!(Keep::stated(rung.exported()), rung);
         }
     }
 

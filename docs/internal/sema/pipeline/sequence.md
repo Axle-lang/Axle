@@ -53,6 +53,8 @@
 │      fresh ids, after the freeze, before any check)        │
 │    → bound_dispatch (a trait call with one body to run     │
 │      is retargeted to that body)                           │
+│    → param_keeps (what each function keeps of each         │
+│      argument: HirParameter::body_keep; stamps only)       │
 │    → object_sharing (which classes may have an instance    │
 │      held by several owning places; stamps only)           │
 │    → crate_symbols (workspace only: link_symbol, after     │
@@ -79,6 +81,8 @@
 │      survives — before the hoist erases producer vs. name) │
 │    → returns_owned_string_after_acquire (the same stamp,   │
 │      read again over the copies string_acquire added)      │
+│    → param_keeps_after_acquire (the param_keeps stamp of   │
+│      each text, read again: a kept text is now a copy)     │
 │    → materialize_temps (hoist owned-str temps)             │
 ├────────────────────────────────────────────────────────────┤
 │ 2.5 reach, first verdict (reach::drop_unjudged)            │

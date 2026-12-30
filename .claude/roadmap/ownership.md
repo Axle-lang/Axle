@@ -104,7 +104,7 @@ leaks (`Decline::PartGivenAway`): emptying its `next` first would let it be rele
 
 | What is rebuilt | Where | Issues |
 |---|---|---|
-| `OwnershipFacts::build` (18 sites), `final_exit::check` on every build | every pass that reads it | #216, #444 |
+| `final_exit::check`, on every build | after the final releases | |
 | The call graph, five times | `may_throw`, `nofree`, `reached` → `shared/call_graph.rs` | #219 |
 | `DtorIndex`, about ten times; `destructor_classes()` at each call | `axle_hir` query/lookup, `escape`, `element_reclaim` | |
 | `TraitRows::of`, 18 production sites | analyses | |

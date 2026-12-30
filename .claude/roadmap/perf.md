@@ -61,7 +61,7 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 213 | The difference kernel cannot state a product of two fields | 🟡 | sema bounds |
 | 212 | No "one field ≤ a constant" form in the class invariants | 🟡 | sema bounds |
 | 528 | The class invariants are checked by re-resolving each method at every round | 🟡 | sema bounds |
-| 530 | The ownership facts are rebuilt by each pass that reads them | 🟡 | sema memory |
+| 530 | What a function returns is asked of every body again at each round | 🟡 | sema memory |
 | 640 | An image stencil keeps a trap per load: the index is a carried variable (`at = at + 3`) or `base + clamp(k)`, not the counter | 🔴 | sema bounds |
 | 546 | `x as i32` on a float just bounded by `min` / `max` stays a `fptosi.sat` | 🟡 | sema ranges + codegen |
 | 547 | A small helper taking a struct by value is not inlined into the per-pixel loop that calls it twice | 🟡 | inliner |
@@ -1531,52 +1531,26 @@ Cloning the body and rebuilding the CFG weigh almost nothing (under 15 ms in tot
 
 ---
 
-### 530. Ownership facts are rebuilt by each pass that reads them 🟡
+### 530. What a function returns is asked of every body again at each round 🟡
 
-**The fact.** `OwnershipFacts::build` is a snapshot of the whole program. Almost all of its cost is `store_away::build`, which walks each body to find out which parameter is guarded. A compilation builds fifteen of them, one per pass that needs it.
+**The fact.** `returns_fresh::compute` climbs to a fixpoint: a function that returns what another
+returns waits for that one's verdict. Each round asks every candidate body again, and a chain of
+calls takes one round per link.
 
-Measurement on a large program (9,449 functions):
+**What to do.** Ask again only the callers of a function whose verdict rose. The callers come from
+the call graph (`axle_sema_facts::call::graph::from_hir`).
 
-| Derivation | Calls | Cumulative time |
-|---|---|---|
-| `store_away::build` | 15 | ~230 ms |
-| `returns_fresh::compute` | 3 | ~70 ms |
-| call graph (`from_hir::build`) | 8 | ~60 ms |
-| `suspending::derive` | 1 | ~20 ms |
-| `EnumeratedCalls::build` | 4 | not measured |
+**Where.** `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/program/returns_fresh.rs`
+(`compute_taking`).
 
-| Pass | Where |
-|---|---|
-| ownership check | `hir_checks/ownership/mod.rs` |
-| `async_check` | `hir_checks/concurrency/async_check.rs` |
-| escape (twice) | `hir_passes/memory/escape/mod.rs` |
-| owned strings | `hir_analyses/memory/ffi_string_ownership/facts.rs`, `returns_owned_string.rs` |
-| thread locality | `hir_analyses/memory/thread_locality/run.rs`, `thread_result_release.rs` |
-| object sharing, payload binders, string acquisition | `hir_analyses/memory/object_sharing/mod.rs`, `payload_binder_move.rs`, `string_acquire/driver.rs` |
-| `synth_destructors`, `drop_insertion` | once each |
-
-Within a pass, the snapshot is shared: `drop_insertion` and `synth_destructors` now build only one. What remains is the sharing **between** passes.
-
-In `drop_insertion`, the rest of the time is elsewhere: the per-function preparation (`Walker::for_function`, about twenty walks of the body), `returns_fresh::compute`, the disqualification walk of `FieldPlan::build`, and the stamping of unwind cleanups.
-
-**Repro.** `axle build --verbose` on a large program, then an `Instant` around each `OwnershipFacts::build`.
-
-**Where.** `crates/2-sema/axle_sema_facts/src/ownership/retention.rs`
-(`OwnershipFacts::build`), `crates/2-sema/axle_sema_facts/src/ownership/param/store_away.rs`.
+**Repro.** A program whose functions form a long chain of `return next();`, timed with
+`axle build --verbose`.
 
 **Docs.** `docs/internal/sema/transforms/drop-insertion.md`.
 
-**What blocks.** A cache between passes is correct only if each pass that changes what the snapshot reads invalidates it, and it reads three things: the bodies (`store_away`), the signatures, and the parameter stamps (`body_keep`, `container_move`).
+**Guard.** The verdicts are the same as a full round's, on the corpus.
 
-The simple case gains almost nothing: two consecutive check passes, which take the program only for reading, could share safely, but almost all the readers are passes that rewrite or stamp.
-
-What is needed is dependency-based invalidation: each pass declares what it changes (bodies, signatures, parameter stamps), and the snapshot is rebuilt only if one of its three sources has moved. A stale snapshot costs a leak or a double release.
-
-**A lead that does not require a cache.** `returns_fresh::compute` asks every candidate body again at each round. Only the callers of a function whose verdict has risen need re-evaluation.
-
-**Guard.** The compile-and-run corpus and `opt_floor_equivalence` unchanged; a test that, after each pass, compares the cached snapshot to a rebuilt snapshot; the raw IR byte-for-byte identical on the benches and `compile_pass`.
-
-**Cost** 🟡 (compile time, on the order of 20 % of sema).
+**Cost** 🟡 (compile time). #216
 
 ---
 

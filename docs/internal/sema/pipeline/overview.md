@@ -91,12 +91,13 @@ run_recovering()
  ├─ lower_all_crates → freeze             (stdlib synthesis, names, bodies, id freeze)
  └─ gate 1: no errors so far?
      ├─ pre-check transforms  ([owning_tuples → native_launch → machine_clone, when code is emitted] → lent_arguments,
-     │                         site_constructor → synth_destructors → bound_dispatch → object_sharing
-     │                         → [crate_symbols, workspace only],
+     │                         site_constructor → synth_destructors → bound_dispatch → param_keeps
+     │                         → object_sharing → [crate_symbols, workspace only],
      │                         param_passing, for_of_range_end, const_fold … ctor_inline,
      │                         returns_owned_string → escape_analyse → escape_promote,
      │                         upsert_idiom → string_acquire
-     │                         → returns_owned_string_after_acquire → materialize_temps)
+     │                         → returns_owned_string_after_acquire → param_keeps_after_acquire
+     │                         → materialize_temps)
      ├─ reach, first verdict  (before the checks: drops the bodies they are not asked to judge)
      ├─ blocking checks       (⟂ rows are mutating transforms; the last row stamps ffi_string_ownership)
      └─ gate 2: no errors after the blocking checks?
