@@ -4,19 +4,13 @@
 //! Entry invariant: `synth_destructors` has run, so an element type with a
 //! destructor is known to have one. Exit invariant: every enum with an owning
 //! payload has an entry, and an enum without one is a teardown codegen refuses.
-//!
-//! The slots of a `T[]` payload are the enum's to release: building the variant
-//! moved the array in. The strings of a `string[]` are not, since nothing proves
-//! the array was their owner; they stay, which leaks and never frees twice.
 
 use std::collections::HashMap;
 
 use axle_hir_core::ids::TypeId;
-use axle_hir_core::verdict::ElementOwnership;
 
-use axle_hir::program::{EnumTeardown, HirProgram, HirTypeDef};
-
-use crate::hir_passes::memory::slot_tables::SlotTables;
+use axle_hir::program::{EnumTeardown, HirProgram};
+use axle_hir::query::destructors::DtorIndex;
 
 /// Stamp the teardown of every enum that owns a payload.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -25,22 +19,14 @@ pub(crate) fn run(program: &mut HirProgram) {
 }
 
 fn teardowns_of(program: &HirProgram) -> HashMap<TypeId, EnumTeardown> {
-    let traits = program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. }));
-    let slots = SlotTables {
-        destructors: &program.destructor_classes(),
-        traits: &traits,
-        types: &program.types,
-        handle_classes: &program.stdlib_handle_classes,
+    let destructors = DtorIndex::build(program);
+    let teardown_of = |id: TypeId| {
+        let teardown = program.derive_enum_teardown(id, &destructors)?;
+        Some((id, teardown))
     };
     program
         .types
         .iter()
-        .filter_map(|(id, def)| {
-            let HirTypeDef::Enum { variants, .. } = def else {
-                return None;
-            };
-            let slots_of = |elem: &_| slots.cleanup_of(elem, ElementOwnership::owns_objects());
-            Some((*id, EnumTeardown::of(variants, slots_of)?))
-        })
+        .filter_map(|(id, _)| teardown_of(*id))
         .collect()
 }

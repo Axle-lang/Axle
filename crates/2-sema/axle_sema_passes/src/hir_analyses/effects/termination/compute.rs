@@ -10,6 +10,7 @@ use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::query::destructors::DtorIndex;
 use axle_hir::visitor::HirVisit;
 
+use axle_sema_facts::call::released::ReleasedBodies;
 use axle_sema_facts::call::resolve::CtorIndex;
 use axle_sema_facts::call::trait_rows::TraitRows;
 use axle_sema_facts::place::addr_taken;
@@ -136,7 +137,10 @@ fn classify_local(
     let mut walker = TerminationWalker {
         program,
         ctors,
-        destructors,
+        released: ReleasedBodies {
+            program,
+            destructors,
+        },
         trait_rows,
         addr_taken: &address_taken,
         local: LocalTermination::default(),

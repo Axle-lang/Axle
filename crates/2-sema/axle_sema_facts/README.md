@@ -80,7 +80,7 @@ The one call-site → body resolution, and the graph built from it.
 | Folder | Holds |
 |---|---|
 | `graph/` | `edge`, `from_hir`, `param_index`, `sites`: the graph and its build |
-| `resolution/` | `resolve`, `trait_rows`: which body a site enters |
+| `resolution/` | `resolve`, `trait_rows`: which body a site enters; `released`: which `drop()` a release may run |
 | `suspending/` | which calls can park the frame that makes them |
 | `writes.rs` | what a call may write in memory its caller sees |
 
