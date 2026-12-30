@@ -10,11 +10,10 @@
 //! so a fold is never wider than the program it replaces; only the finished
 //! value is carried into a slot. Integers are folded in `i128`.
 //!
-//! `+ - *` and negation are **errors** when the result leaves its type, where
-//! the run-time operation would wrap. A shift is a **bit** operation and wraps
-//! exactly as the run-time instruction does, so `1 << 31` over an `i32` is the
-//! sign bit; only a count outside `0..width` is refused. A float of type `f32`
-//! is rounded to single precision after every operation.
+//! `+ - * <<` and negation are **errors** when the result leaves its type, where
+//! the run-time operation would wrap: `1 << 31` over an `i32` is refused, as it is
+//! for the tag of an enum. A shift count outside `0..width` is refused too. A float
+//! of type `f32` is rounded to single precision after every operation.
 
 use axle_common::IntKind;
 use axle_diagnostics::Span;
@@ -190,10 +189,9 @@ fn division_is_defined(
 ///
 /// The count must lie in `0..width`, as it must for a literal count at run
 /// time (`shift_count_too_wide`, whose message states the valid range, a
-/// negative count included). The result wraps within the shifted type: `<<`
-/// drops the bits that leave the width, `>>` replicates the sign, and `>>>`
-/// shifts the unsigned image of the value and reads the result back in the
-/// type.
+/// negative count included). `<<` answers the exact product, which the type then
+/// holds or refuses; `>>` replicates the sign, and `>>>` shifts the unsigned image
+/// of the value and reads the result back in the type.
 fn shift(
     ctx: &mut LowerCtx,
     site: OperatorSite,
@@ -215,7 +213,7 @@ fn shift(
         return FoldedConst::poison();
     }
     let shifted = match site.op {
-        BinaryOp::ShiftLeft => kind.wrap(value << count),
+        BinaryOp::ShiftLeft => value << count,
         BinaryOp::ShiftRight => value >> count,
         BinaryOp::UShiftRight => {
             let unsigned = IntKind::of(kind.width(), false);
@@ -338,11 +336,23 @@ mod tests {
         )
     }
 
-    /// `1 << 31` over an `i32` is the sign bit, as the run-time `shl` makes it.
+    /// A left shift that leaves its type is refused, at both ends of the range.
     #[test]
-    fn test_shift_left_into_the_sign_bit_wraps() {
-        let folded = shifted(BinaryOp::ShiftLeft, HirType::I32, 1, 31);
-        assert!(matches!(folded.value, HirConstValue::Int(i) if i == i128::from(i32::MIN)));
+    fn test_shift_left_past_the_type_is_refused() {
+        assert!(shifted(BinaryOp::ShiftLeft, HirType::I32, 1, 31).is_poison());
+        assert!(shifted(BinaryOp::ShiftLeft, HirType::I8, 1, 7).is_poison());
+        assert!(shifted(BinaryOp::ShiftLeft, HirType::I32, -3, 31).is_poison());
+        assert!(shifted(BinaryOp::ShiftLeft, HirType::U64, u64::MAX.into(), 63).is_poison());
+    }
+
+    /// The bounds themselves are held: `-1 << 31` is the least `i32`, and the top bit
+    /// of an unsigned type is a value of it.
+    #[test]
+    fn test_shift_left_onto_a_bound_is_held() {
+        let least = shifted(BinaryOp::ShiftLeft, HirType::I32, -1, 31);
+        assert!(matches!(least.value, HirConstValue::Int(i) if i == i128::from(i32::MIN)));
+        let top = shifted(BinaryOp::ShiftLeft, HirType::U32, 1, 31);
+        assert!(matches!(top.value, HirConstValue::Int(i) if i == 1 << 31));
     }
 
     /// `>>` replicates the sign and `>>>` fills with zero: `-1 >> 1` stays `-1`

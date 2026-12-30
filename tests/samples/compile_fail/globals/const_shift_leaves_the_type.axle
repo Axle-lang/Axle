@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0001
+// `1 << 31` is 2147483648, which no `i32` holds: a constant is refused where it
+// leaves its type, instead of becoming a negative number.
+
+const TOP : i32 = 1 << 31;
+
+fn main() : i32 { return TOP; }

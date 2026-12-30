@@ -677,7 +677,11 @@ Hashes and pseudo-random generators wrap with the plain operators, as in
 `state * 1664525 + 1013904223`, so they need no spelling at all. A literal operand
 of an intent method takes the receiver's type when it fits; an operand of another
 integer type is **E0810**, and a wrong number of arguments is **E0811**. Shifts and bitwise operators never
-overflow-check, and floats follow IEEE 754.
+overflow-check at run time, and floats follow IEEE 754.
+
+A `const` and the tag of an enum are held to their type, shifts included:
+`const TOP : i32 = 1 << 31;` is refused, because 2147483648 is not an `i32`.
+Write `-1 << 31` for the least `i32`, or declare the constant `u32`.
 
 ### Operator summary
 

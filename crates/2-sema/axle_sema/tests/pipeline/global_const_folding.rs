@@ -270,11 +270,15 @@ fn test_const_bit_not_of_a_literal_in_a_float_slot_complements_as_integer() {
     );
 }
 
-/// **A shift wraps within its type**: `1 << 31` is the sign bit of an `i32`.
+/// **A left shift is held to its type**, as `+` is: `1 << 31` is one more than the
+/// greatest `i32`, where `-1 << 31` is the least.
 #[test]
-fn test_const_shift_left_into_the_sign_bit_is_the_minimum() {
-    let program = analyse("const SIGN : i32 = 1 << 31;\n");
-    assert_eq!(int_of(&program, "SIGN"), i128::from(i32::MIN));
+fn test_const_shift_left_past_the_type_is_one_diagnostic() {
+    only_error("const TOP : i32 = 1 << 31;\n", ErrorCode::E0001);
+
+    let program = analyse("const LEAST : i32 = -1 << 31;\nconst HIGH : u32 = 1 << 31;\n");
+    assert_eq!(int_of(&program, "LEAST"), i128::from(i32::MIN));
+    assert_eq!(int_of(&program, "HIGH"), 1 << 31);
 }
 
 /// **A shift count outside the width is refused**, as it is for a literal count
