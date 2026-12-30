@@ -407,6 +407,7 @@ fn resolve_pure_shared_source(expr: &HirExpr) -> Option<&HirExpr> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
 
     use axle_hir::expr::{HirCallExpr, HirCallTarget, HirFieldExpr};
 
@@ -448,7 +449,11 @@ mod tests {
     /// receiver's.
     fn shared_field(receiver: HirExpr) -> HirExpr {
         expr(
-            HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), 0, TypeId::new(1))),
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(receiver),
+                FieldIndex::new(0),
+                TypeId::new(1),
+            )),
             shared_ty(),
         )
     }
@@ -489,7 +494,7 @@ mod tests {
     /// A lambda runs any number of times, and its environment holds one count.
     #[test]
     fn test_classify_init_captured_handle_owes_an_inc() {
-        let captured = expr(HirExprKind::EnvCapture(0), shared_ty());
+        let captured = expr(HirExprKind::EnvCapture(FieldIndex::new(0)), shared_ty());
         assert!(matches!(
             classify_init(&captured, &tys(&[])),
             RcInitSource::AliasIncDue(_)

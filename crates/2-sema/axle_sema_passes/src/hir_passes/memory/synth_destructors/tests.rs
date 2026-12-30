@@ -3,6 +3,7 @@
 use axle_diagnostics::Span;
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::naming::Visibility;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::ArraySize;
 use axle_hir_core::verdict::{
     ArrayElementCleanup, DtorOrigin, FieldSlot, Finalization, HirFunctionKind,
@@ -134,7 +135,11 @@ fn self_data(cid: TypeId) -> HirExpr {
         HirNodeId::new(0),
         Span::dummy(),
         dyn_arr(HirType::I8),
-        HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), 0, cid)),
+        HirExprKind::Field(HirFieldExpr::new(
+            Box::new(receiver),
+            FieldIndex::new(0),
+            cid,
+        )),
     )
 }
 
@@ -266,7 +271,7 @@ fn stamped_string_array_field_uses_free_string() {
     // Only the first class's field is stamped element-owning.
     p.owned_string_array_fields.insert(FieldSlot {
         origin: owned,
-        index: 0,
+        index: FieldIndex::new(0),
     });
     run(&mut p);
 
@@ -412,7 +417,11 @@ fn test_run_subclass_frees_own_fields_only_then_chains() {
     match &dtor.body.stmts[0].kind {
         HirStmtKind::FreeArray { ptr, .. } => match &ptr.kind {
             HirExprKind::Field(f) => {
-                assert_eq!(f.index, 1, "own field keeps its flattened layout index")
+                assert_eq!(
+                    f.index,
+                    FieldIndex::new(1),
+                    "own field keeps its flattened layout index"
+                )
             }
             other => panic!("expected Field receiver, got {other:?}"),
         },
@@ -694,7 +703,11 @@ fn test_run_two_owned_fields_release_in_reverse_declaration_order() {
             other => panic!("expected FreeArray, got {other:?}"),
         })
         .collect();
-    assert_eq!(released, vec![1, 0], "the later field is released first");
+    assert_eq!(
+        released,
+        [FieldIndex::new(1), FieldIndex::new(0)],
+        "the later field is released first"
+    );
 }
 
 /// A struct is a value, but a field can hold an allocation that only the struct

@@ -250,6 +250,7 @@ impl HirExpr {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
 
     use super::*;
@@ -264,7 +265,7 @@ mod tests {
         let literal = expr(HirExprKind::StructInit(HirStructInit {
             ty: TypeId::new(1),
             fields: vec![HirFieldInit {
-                index: 0,
+                index: FieldIndex::new(0),
                 value: expr(HirExprKind::IntLiteral(1)),
                 span: Span::dummy(),
             }],
@@ -280,7 +281,7 @@ mod tests {
             .into_iter()
             .enumerate()
             .map(|(index, value)| HirFieldInit {
-                index: index as u32,
+                index: FieldIndex::at(index),
                 value,
                 span: Span::dummy(),
             })

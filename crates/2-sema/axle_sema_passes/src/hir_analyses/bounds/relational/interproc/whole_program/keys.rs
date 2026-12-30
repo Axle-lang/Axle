@@ -47,8 +47,8 @@ impl CallSiteRec {
             // A callee's `self.<f>` is the caller's `<receiver>.<f>`: the same
             // storage under two spellings, which is exactly what a canonical key
             // exists to bridge.
-            Term::Field(f) => self.recv_fields.get(f as usize)?.own,
-            Term::FieldLen(f) => self.recv_fields.get(f as usize)?.len,
+            Term::Field(f) => self.recv_fields.get(f.index())?.own,
+            Term::FieldLen(f) => self.recv_fields.get(f.index())?.len,
             Term::Zero
             | Term::Local(_)
             | Term::Len(Place::Local(_))
@@ -91,8 +91,7 @@ impl Unit<'_> {
         // The receiver's own fields. A class states its helpers' contracts over
         // them — `self.len + k <= self.cap` — and a basis of parameters alone
         // projects every one of those away before the summary is stored.
-        let fields =
-            (0..interface::RECEIVER_FIELDS).flat_map(|f| [Term::Field(f), Term::FieldLen(f)]);
+        let fields = interface::carried_fields().flat_map(|f| [Term::Field(f), Term::FieldLen(f)]);
         let params = (0..self.param_index_bound())
             .map(ParamId::new)
             .flat_map(|i| [Term::Param(i), Term::ContainerSize(Place::Param(i))]);

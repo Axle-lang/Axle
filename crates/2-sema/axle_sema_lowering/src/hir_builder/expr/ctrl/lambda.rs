@@ -30,6 +30,7 @@ use std::mem;
 use axle_common::abi::stdlib_naming;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::FunctionId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{FnAbi, FunctionSig, HirType};
 use axle_hir_core::verdict::HirFunctionKind;
 
@@ -156,11 +157,8 @@ pub(crate) fn check(
     let layout = ClosureEnvLayout {
         field_tys: captures.iter().map(|c| c.ty.clone()).collect(),
     };
-    let index_of: HashMap<CaptureSource, u32> = scan
-        .captures
-        .iter()
-        .enumerate()
-        .map(|(i, c)| (c.source, i as u32))
+    let index_of: HashMap<CaptureSource, FieldIndex> = FieldIndex::numbered(&scan.captures)
+        .map(|(index, capture)| (capture.source, index))
         .collect();
     rewrite_body_captures(&mut hir_body, &index_of, outer);
     let fid = LambdaFunction {

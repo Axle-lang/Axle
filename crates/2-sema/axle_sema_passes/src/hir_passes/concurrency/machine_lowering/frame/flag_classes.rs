@@ -15,6 +15,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::UnaryOp;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::LocalRole;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
@@ -39,19 +40,19 @@ enum FlagKind {
 }
 
 /// The guard a release runs under: the innermost drop flag, or none.
-type Guard = Option<u32>;
+type Guard = Option<FieldIndex>;
 
 /// The drop flags of one frame and the released fields each guards.
 #[derive(Debug, Default)]
 pub(in super::super) struct FlagClasses {
     /// For each departure flag's field, the released fields its guards cover.
-    departures: HashMap<u32, BTreeSet<u32>>,
+    departures: HashMap<FieldIndex, BTreeSet<FieldIndex>>,
     /// The released fields no clearing covers: some other flag guards them (a
     /// set of it does not mark the value leaving), or a departure flag that
     /// guards several slots does.
-    uncleared: HashSet<u32>,
+    uncleared: HashSet<FieldIndex>,
     /// The guards each released field is released under, one per release site.
-    guards: HashMap<u32, HashSet<Guard>>,
+    guards: HashMap<FieldIndex, HashSet<Guard>>,
 }
 
 impl FlagClasses {
@@ -60,7 +61,7 @@ impl FlagClasses {
         body: &HirBlock,
         slots: FrameSlots,
         locals: &[HirLocal],
-        fields: &HashMap<LocalId, u32>,
+        fields: &HashMap<LocalId, FieldIndex>,
     ) -> Self {
         let flags = locals
             .iter()
@@ -92,7 +93,7 @@ impl FlagClasses {
     /// before the snapshot names the old slot): which slot holds it at the
     /// departure is not known here, so none is cleared and all stay off.
     fn settle_shared_flags(&mut self) {
-        let shared: Vec<u32> = self
+        let shared: Vec<FieldIndex> = self
             .departures
             .iter()
             .filter(|(_, released)| released.len() > 1)
@@ -107,17 +108,17 @@ impl FlagClasses {
 
     /// The released fields the departure flag in `field` guards, or `None` when
     /// `field` holds no departure flag.
-    pub(super) fn guarded_by_departure(&self, field: u32) -> Option<&BTreeSet<u32>> {
+    pub(super) fn guarded_by_departure(&self, field: FieldIndex) -> Option<&BTreeSet<FieldIndex>> {
         self.departures.get(&field)
     }
 
     /// The released fields no departure clears.
-    pub(super) fn uncleared(&self) -> &HashSet<u32> {
+    pub(super) fn uncleared(&self) -> &HashSet<FieldIndex> {
         &self.uncleared
     }
 
     /// `true` when the body releases `field` somewhere.
-    pub(super) fn is_released(&self, field: u32) -> bool {
+    pub(super) fn is_released(&self, field: FieldIndex) -> bool {
         self.guards.contains_key(&field)
     }
 
@@ -133,7 +134,7 @@ impl FlagClasses {
     /// ([`Self::uncleared`]) does not: neither reaches the descriptor,
     /// and the flag guarding both belongs to their value, not to the value an
     /// admissible member is released under another flag for.
-    pub(super) fn share_a_guard_among_entries(&self, component: &BTreeSet<u32>) -> bool {
+    pub(super) fn share_a_guard_among_entries(&self, component: &BTreeSet<FieldIndex>) -> bool {
         self.pairs_sharing_a_guard(component)
             .into_iter()
             .any(|(first, second)| {
@@ -143,8 +144,11 @@ impl FlagClasses {
 
     /// Each pair of distinct released fields of `component` released under
     /// one guard.
-    fn pairs_sharing_a_guard(&self, component: &BTreeSet<u32>) -> Vec<(u32, u32)> {
-        let released: Vec<(u32, &HashSet<Guard>)> = component
+    fn pairs_sharing_a_guard(
+        &self,
+        component: &BTreeSet<FieldIndex>,
+    ) -> Vec<(FieldIndex, FieldIndex)> {
+        let released: Vec<(FieldIndex, &HashSet<Guard>)> = component
             .iter()
             .filter_map(|field| self.guards.get(field).map(|guards| (*field, guards)))
             .collect();
@@ -164,16 +168,16 @@ impl FlagClasses {
 
 struct GuardWalk {
     slots: FrameSlots,
-    flags: HashMap<u32, FlagKind>,
+    flags: HashMap<FieldIndex, FlagKind>,
     /// The flag fields of the guards around the current statement, outermost
     /// first.
-    enclosing: Vec<u32>,
+    enclosing: Vec<FieldIndex>,
     classes: FlagClasses,
 }
 
 impl GuardWalk {
     /// The flag field `stmt` guards its block behind: `if (!flag) { … }`.
-    fn guard_of(&self, stmt: &HirStmt) -> Option<u32> {
+    fn guard_of(&self, stmt: &HirStmt) -> Option<FieldIndex> {
         let HirStmtKind::If(guard) = &stmt.kind else {
             return None;
         };
@@ -191,7 +195,7 @@ impl GuardWalk {
             .filter(|field| self.flags.contains_key(field))
     }
 
-    fn record_release(&mut self, field: u32) {
+    fn record_release(&mut self, field: FieldIndex) {
         let innermost = self.enclosing.last().copied();
         self.classes
             .guards
@@ -247,7 +251,7 @@ impl FrameSlots {
     ///
     /// Flow-insensitive: two fields linked anywhere in the body are one
     /// component, which errs towards treating more slots as holding the payload.
-    pub(in super::super) fn copies_in(self, body: &HirBlock) -> Components<u32> {
+    pub(in super::super) fn copies_in(self, body: &HirBlock) -> Components<FieldIndex> {
         let mut walk = CopyWalk {
             slots: self,
             components: Components::default(),
@@ -260,8 +264,8 @@ impl FrameSlots {
 /// `frame.target = frame.source`: after it, both slots hold one payload.
 #[derive(Clone, Copy)]
 pub(super) struct FieldCopy {
-    pub(super) source: u32,
-    pub(super) target: u32,
+    pub(super) source: FieldIndex,
+    pub(super) target: FieldIndex,
 }
 
 impl FieldCopy {
@@ -289,7 +293,7 @@ impl FieldCopy {
 
 struct CopyWalk {
     slots: FrameSlots,
-    components: Components<u32>,
+    components: Components<FieldIndex>,
 }
 
 impl HirVisit for CopyWalk {

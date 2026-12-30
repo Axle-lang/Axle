@@ -424,6 +424,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, TypeId};
     use axle_hir_core::ops::UnaryOp;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
 
     use super::*;
@@ -572,7 +573,7 @@ mod tests {
             2,
             HirExprKind::Field(HirFieldExpr::new(
                 Box::new(expr(1, HirExprKind::Local(LocalId::new(7)))),
-                0,
+                FieldIndex::new(0),
                 TypeId::new(1),
             )),
         );

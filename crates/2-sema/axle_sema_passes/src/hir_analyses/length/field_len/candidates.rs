@@ -21,6 +21,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming::Visibility;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::ClassOrigin;
 
 use axle_hir::program::{HirField, HirProgram, HirTypeDef};
@@ -49,15 +50,9 @@ pub(super) fn candidates(program: &HirProgram) -> HashMap<FieldKey, Count> {
         let Some(fields) = def.class_fields() else {
             continue;
         };
-        for (index, field) in fields.iter().enumerate() {
+        for (index, field) in FieldIndex::numbered(fields) {
             if field.ty.is_dynamic_array() && every_writer_is_in_this_unit(program, field) {
-                out.insert(
-                    FieldKey {
-                        origin: id,
-                        index: index as u32,
-                    },
-                    Count::Unseen,
-                );
+                out.insert(FieldKey { origin: id, index }, Count::Unseen);
             }
         }
     }

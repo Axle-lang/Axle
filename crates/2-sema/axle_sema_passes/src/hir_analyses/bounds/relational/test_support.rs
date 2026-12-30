@@ -6,6 +6,7 @@
 
 use axle_common::limits;
 use axle_hir_core::ids::{HirNodeId, ParamId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
@@ -236,7 +237,11 @@ pub(crate) fn verified_class_edges(program: &HirProgram) -> Vec<InvEdge> {
 /// `true` when some class has a verified invariant `Field(hi) <= Field(lo)` (a
 /// `(Field(hi), Field(lo), c)` edge with `c <= 0`) — e.g. `len <= cap` for
 /// `hi`/`lo` = the `len`/`cap` field slots.
-pub(crate) fn verified_field_le_field(program: &HirProgram, hi: u32, lo: u32) -> bool {
+pub(crate) fn verified_field_le_field(
+    program: &HirProgram,
+    hi: FieldIndex,
+    lo: FieldIndex,
+) -> bool {
     let helpers = grow_helpers(program);
     let table = MethodTable::build(program);
     class_invariants(program, &helpers, &table)

@@ -9,6 +9,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, ParamId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ops::ArithOp;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
 use axle_hir_core::verdict::{
@@ -70,12 +71,12 @@ fn struct_init_and_field_access_compile() {
             ty: point_id,
             fields: vec![
                 HirFieldInit {
-                    index: 0,
+                    index: FieldIndex::new(0),
                     value: int(1),
                     span: Span::dummy(),
                 },
                 HirFieldInit {
-                    index: 1,
+                    index: FieldIndex::new(1),
                     value: int(2),
                     span: Span::dummy(),
                 },
@@ -89,7 +90,7 @@ fn struct_init_and_field_access_compile() {
         HirType::I32,
         HirExprKind::Field(axle_hir::expr::HirFieldExpr {
             receiver: Box::new(init),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: point_id,
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
@@ -1308,7 +1309,7 @@ fn compile_field_access_ir(field_count: usize, index: u32) -> String {
     });
     let inits: Vec<HirFieldInit> = (0..field_count)
         .map(|i| HirFieldInit {
-            index: i as u32,
+            index: FieldIndex::at(i),
             value: int((i as i128 + 1) * 10),
             span: Span::dummy(),
         })
@@ -1329,7 +1330,7 @@ fn compile_field_access_ir(field_count: usize, index: u32) -> String {
         HirType::I32,
         HirExprKind::Field(axle_hir::expr::HirFieldExpr {
             receiver: Box::new(init),
-            index,
+            index: FieldIndex::new(index),
             origin: point_id,
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
@@ -1401,7 +1402,7 @@ fn safe_field_reads_the_field_only_under_the_null_guard() {
         HirType::Nullable(Box::new(ptr_i32.clone())),
         HirExprKind::SafeField(axle_hir::expr::HirFieldExpr {
             receiver: Box::new(recv),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: node_id,
             load_attrs: LoadAbiAttrs::default(),
             bytes: AccessBytes::default(),
@@ -1498,7 +1499,7 @@ fn safe_field_on_a_value_field_builds_the_tagged_pair() {
         HirType::Nullable(Box::new(HirType::I32)),
         HirExprKind::SafeField(axle_hir::expr::HirFieldExpr {
             receiver: Box::new(recv),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: node_id,
             load_attrs: LoadAbiAttrs::default(),
             bytes: AccessBytes::default(),
@@ -1824,7 +1825,7 @@ mod struct_init_field_slot {
             HirExprKind::StructInit(axle_hir::expr::HirStructInit {
                 ty,
                 fields: vec![HirFieldInit {
-                    index: 0,
+                    index: FieldIndex::new(0),
                     value: init,
                     span: Span::dummy(),
                 }],

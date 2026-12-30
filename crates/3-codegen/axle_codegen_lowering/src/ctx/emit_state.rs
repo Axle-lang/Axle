@@ -6,6 +6,7 @@
 //! a scattered reset is the previous function's value read as this one's.
 
 use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_codegen_kernel::caches::DenseMap;
 use axle_codegen_llvm_kernel::ir::{Addr, Block, Int, Pointer};
@@ -76,7 +77,7 @@ pub(crate) struct CaughtExceptionOwner<'ctx> {
     /// `HirCatchClause::frame_field`: `Some` for a machine handler whose binding
     /// became a coroutine-frame field, `None` for a sync one living in
     /// `value_slot`.
-    pub(crate) frame_field: Option<u32>,
+    pub(crate) frame_field: Option<FieldIndex>,
     /// Where `bind_caught_exception` wrote a sync handler's binding.
     pub(crate) value_slot: Addr<'ctx>,
 }

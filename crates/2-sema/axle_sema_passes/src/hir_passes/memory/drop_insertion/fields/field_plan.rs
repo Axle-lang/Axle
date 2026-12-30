@@ -53,6 +53,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
     ArrayElementCleanup, ElementOwnership, FieldSlot, HirFunctionKind, LocalRole, SlotOwnership,
@@ -132,20 +133,20 @@ pub(in super::super) struct FieldPlan {
 impl FieldPlan {
     /// `true` when some function returns the field, so a call may hand a view
     /// of its buffer.
-    pub(super) fn is_viewed(&self, origin: TypeId, index: u32) -> bool {
+    pub(super) fn is_viewed(&self, origin: TypeId, index: FieldIndex) -> bool {
         self.viewed.contains(&FieldSlot { origin, index })
     }
 
     /// The release for a store into `(origin, index)`, or `None` when the field
     /// is not eligible.
-    pub(super) fn lookup(&self, origin: TypeId, index: u32) -> Option<&FieldRelease> {
+    pub(super) fn lookup(&self, origin: TypeId, index: FieldIndex) -> Option<&FieldRelease> {
         self.eligible.get(&FieldSlot { origin, index })
     }
 
     /// The eligible fields of `class`, by flattened index: the ones a
     /// constructor of it may release itself, each being named by nothing else.
-    pub(in super::super) fn sole_fields_of(&self, class: TypeId) -> Vec<u32> {
-        let mut fields: Vec<u32> = self
+    pub(in super::super) fn sole_fields_of(&self, class: TypeId) -> Vec<FieldIndex> {
+        let mut fields: Vec<FieldIndex> = self
             .eligible
             .keys()
             .filter(|slot| slot.origin == class)
@@ -238,7 +239,7 @@ impl FieldPlan {
 
     /// `self` with `(origin, index)` also returned bare by some function.
     #[cfg(test)]
-    pub(super) fn with_accessor_of(mut self, origin: TypeId, index: u32) -> Self {
+    pub(super) fn with_accessor_of(mut self, origin: TypeId, index: FieldIndex) -> Self {
         self.viewed.insert(FieldSlot { origin, index });
         self
     }
@@ -246,7 +247,7 @@ impl FieldPlan {
     /// A plan admitting exactly `(origin, index)`, for a walker test that
     /// needs a field the whole-program solve would have proven.
     #[cfg(test)]
-    pub(super) fn admitting(origin: TypeId, index: u32, release: FieldRelease) -> Self {
+    pub(super) fn admitting(origin: TypeId, index: FieldIndex, release: FieldRelease) -> Self {
         FieldPlan {
             eligible: HashMap::from([(FieldSlot { origin, index }, release)]),
             ..Default::default()
@@ -381,7 +382,7 @@ impl<'a> FieldReleases<'a> {
     fn of_field(&self, field: FieldSlot) -> Option<FieldRelease> {
         let program = self.program;
         let declared = program.type_def(field.origin).declared_fields();
-        let ty = declared.get(field.index as usize)?.ty.clone();
+        let ty = declared.get(field.index.index())?.ty.clone();
 
         let proofs = &program.ownership_proofs;
         let elements = ElementOwnership {
@@ -439,6 +440,7 @@ mod tests {
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, ParamId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ops::CastKind;
+    use axle_hir_core::positions::TraitMethodIndex;
     use axle_hir_core::ty::{ArraySize, ScalarSignedness};
     use axle_hir_core::verdict::{AccessBytes, HirAllocStrategy, ResultAlias};
 
@@ -514,7 +516,11 @@ mod tests {
     fn field_read(class: TypeId) -> HirExpr {
         expr(
             dyn_array_ty(),
-            HirExprKind::Field(HirFieldExpr::new(Box::new(receiver()), 0, class)),
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(receiver()),
+                FieldIndex::new(0),
+                class,
+            )),
         )
     }
 
@@ -525,7 +531,7 @@ mod tests {
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: Box::new(receiver()),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: class,
                     bytes: AccessBytes::default(),
                 },
@@ -582,7 +588,7 @@ mod tests {
         let class = array_field_class(&mut p, "Buffer", None);
         p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
         assert!(
-            solve(&p).lookup(class, 0).is_some(),
+            solve(&p).lookup(class, FieldIndex::new(0)).is_some(),
             "a field only ever overwritten with a fresh unique owner, never aliased out, is eligible"
         );
     }
@@ -609,7 +615,7 @@ mod tests {
         );
         p.push_function(fn_with_body("grow", vec![decl, store]));
         assert!(
-            solve(&p).lookup(class, 0).is_some(),
+            solve(&p).lookup(class, FieldIndex::new(0)).is_some(),
             "a clean single-owner temp moved into the field is a safe move-in — eligible"
         );
     }
@@ -639,7 +645,7 @@ mod tests {
         let class = array_field_class(&mut p, "Buffer", None);
         store_of_a_parameter(&mut p, class, OwnershipKind::Owned);
         assert!(
-            solve(&p).lookup(class, 0).is_some(),
+            solve(&p).lookup(class, FieldIndex::new(0)).is_some(),
             "the caller hands an `own` parameter over, so storing it moves in a unique owner"
         );
     }
@@ -662,7 +668,7 @@ mod tests {
         });
         p.push_function(f);
         assert!(
-            solve(&p).lookup(class, 0).is_none(),
+            solve(&p).lookup(class, FieldIndex::new(0)).is_none(),
             "one buffer stored into two places has two holders"
         );
     }
@@ -673,7 +679,7 @@ mod tests {
         let class = array_field_class(&mut p, "Buffer", None);
         store_of_a_parameter(&mut p, class, OwnershipKind::Borrowed);
         assert!(
-            solve(&p).lookup(class, 0).is_none(),
+            solve(&p).lookup(class, FieldIndex::new(0)).is_none(),
             "a borrowed parameter's storage stays the caller's: releasing the displaced value is unproven"
         );
     }
@@ -701,7 +707,7 @@ mod tests {
         let replace = store_stmt(class, fresh_array());
         p.push_function(fn_with_body("peek", vec![alias, replace]));
         assert!(
-            solve(&p).lookup(class, 0).is_none(),
+            solve(&p).lookup(class, FieldIndex::new(0)).is_none(),
             "a field aliased out anywhere in the program stays disqualified (leak is safe, dangle is not)"
         );
     }
@@ -736,7 +742,7 @@ mod tests {
         local.set_role(role);
         teardown.locals.push(local);
         p.push_function(teardown);
-        solve(&p).lookup(class, 0).is_some()
+        solve(&p).lookup(class, FieldIndex::new(0)).is_some()
     }
 
     /// The copy a destructor binds to release an enum field is the release
@@ -804,7 +810,7 @@ mod tests {
         );
         p.push_function(fn_with_body("duplicate", vec![copy]));
         assert!(
-            solve(&p).lookup(holder, 0).is_none(),
+            solve(&p).lookup(holder, FieldIndex::new(0)).is_none(),
             "a field of a struct copied whole is aliased: freeing its displaced value dangles the source"
         );
     }
@@ -818,7 +824,7 @@ mod tests {
             vec![store_stmt(holder, fresh_array())],
         ));
         assert!(
-            solve(&p).lookup(holder, 0).is_some(),
+            solve(&p).lookup(holder, FieldIndex::new(0)).is_some(),
             "no whole-struct copy anywhere: the field keeps its release"
         );
     }
@@ -883,7 +889,10 @@ mod tests {
         let class = array_field_class(&mut p, "Buffer", None);
         push_accessor(&mut p, class);
         p.push_function(fn_with_body("user", user));
-        assert!(solve(&p).lookup(class, 0).is_none(), "{why}");
+        assert!(
+            solve(&p).lookup(class, FieldIndex::new(0)).is_none(),
+            "{why}"
+        );
     }
 
     /// Whether `Buffer.data` keeps its release when `user` runs beside the
@@ -893,7 +902,7 @@ mod tests {
         let class = array_field_class(&mut p, "Buffer", None);
         push_accessor(&mut p, class);
         p.push_function(fn_with_body("user", user(class)));
-        solve(&p).lookup(class, 0).is_some()
+        solve(&p).lookup(class, FieldIndex::new(0)).is_some()
     }
 
     /// The function id `grow`, the writer of the field, receives.
@@ -943,10 +952,13 @@ mod tests {
         p.push_function(fn_with_body("user", vec![statement(accessor_slot_read())]));
         let plan = solve(&p);
         assert!(
-            plan.lookup(class, 0).is_some(),
+            plan.lookup(class, FieldIndex::new(0)).is_some(),
             "a view that dies inside its expression does not alias the field"
         );
-        assert!(plan.is_viewed(class, 0), "the accessor is recorded");
+        assert!(
+            plan.is_viewed(class, FieldIndex::new(0)),
+            "the accessor is recorded"
+        );
     }
 
     #[test]
@@ -958,7 +970,7 @@ mod tests {
         tail.body.result = Some(Box::new(field_read(class)));
         p.push_function(tail);
         assert!(
-            solve(&p).lookup(class, 0).is_some(),
+            solve(&p).lookup(class, FieldIndex::new(0)).is_some(),
             "the function body's own tail is an accessor return, not an escape"
         );
     }
@@ -977,7 +989,7 @@ mod tests {
         )));
         p.push_function(user);
         assert!(
-            solve(&p).lookup(class, 0).is_none(),
+            solve(&p).lookup(class, FieldIndex::new(0)).is_none(),
             "a block result other than the body's own flows somewhere unknown"
         );
     }
@@ -1023,7 +1035,7 @@ mod tests {
         ));
         p.push_function(fn_with_body("helper", vec![statement(unit_call(GROW))]));
         assert!(
-            solve(&p).lookup(class, 0).is_none(),
+            solve(&p).lookup(class, FieldIndex::new(0)).is_none(),
             "the writer is reached through a callee of a callee"
         );
     }
@@ -1041,7 +1053,7 @@ mod tests {
         ));
         p.push_function(fn_with_body("helper", Vec::new()));
         assert!(
-            solve(&p).lookup(class, 0).is_some(),
+            solve(&p).lookup(class, FieldIndex::new(0)).is_some(),
             "a callee that reaches no store cannot free the buffer"
         );
     }
@@ -1053,7 +1065,7 @@ mod tests {
             HirExprKind::Call(HirCallExpr {
                 target: HirCallTarget::TraitMethod {
                     trait_id: TypeId::new(5),
-                    method_index: 0,
+                    method_index: TraitMethodIndex::new(0),
                 },
                 args: Vec::new(),
                 callee_span: sp(),
@@ -1124,7 +1136,7 @@ mod tests {
             vec![store_stmt(sink, accessor_call())],
         ));
         assert!(
-            solve(&p).lookup(class, 0).is_none(),
+            solve(&p).lookup(class, FieldIndex::new(0)).is_none(),
             "a view stored into another place outlives the expression"
         );
     }
@@ -1160,7 +1172,7 @@ mod tests {
         );
         p.push_function(fn_with_body("user", vec![statement(keep)]));
         assert!(
-            solve(&p).lookup(class, 0).is_none(),
+            solve(&p).lookup(class, FieldIndex::new(0)).is_none(),
             "a callee that may keep its argument keeps the view"
         );
     }
@@ -1191,7 +1203,7 @@ mod tests {
             HirExprKind::Call(HirCallExpr {
                 target: HirCallTarget::TraitMethod {
                     trait_id: TypeId::new(5),
-                    method_index: 0,
+                    method_index: TraitMethodIndex::new(0),
                 },
                 args: Vec::new(),
                 callee_span: sp(),
@@ -1221,7 +1233,7 @@ mod tests {
         );
         p.push_function(fn_with_body("grow", vec![store_stmt(class, call)]));
         assert!(
-            solve(&p).lookup(class, 0).is_none(),
+            solve(&p).lookup(class, FieldIndex::new(0)).is_none(),
             "a store whose value is an opaque call is not a unique-owner move-in"
         );
     }
@@ -1251,7 +1263,7 @@ mod tests {
             vec![HirStmt::new(HirStmtKind::Expression(call), sp())],
         ));
         assert!(
-            solve(&p).lookup(class, 0).is_none(),
+            solve(&p).lookup(class, FieldIndex::new(0)).is_none(),
             "the field moved into a method argument may be retained — not eligible"
         );
     }
@@ -1281,7 +1293,7 @@ mod tests {
             vec![HirStmt::new(HirStmtKind::Expression(alloc), sp())],
         ));
         assert!(
-            solve(&p).lookup(class, 0).is_none(),
+            solve(&p).lookup(class, FieldIndex::new(0)).is_none(),
             "a field moved into a constructor argument is retained — not eligible"
         );
     }
@@ -1300,7 +1312,7 @@ mod tests {
             vec![store_stmt(derived, fresh_array())],
         ));
         assert!(
-            solve(&p).lookup(derived, 0).is_none(),
+            solve(&p).lookup(derived, FieldIndex::new(0)).is_none(),
             "a derived class's field is not standalone"
         );
     }
@@ -1313,7 +1325,7 @@ mod tests {
         let _derived = array_field_class(&mut p, "Derived", Some(base));
         p.push_function(fn_with_body("grow", vec![store_stmt(base, fresh_array())]));
         assert!(
-            solve(&p).lookup(base, 0).is_none(),
+            solve(&p).lookup(base, FieldIndex::new(0)).is_none(),
             "a class that is a base is not standalone — a derived view could alias the field"
         );
     }
@@ -1356,7 +1368,7 @@ mod tests {
         );
         p.push_function(fn_with_body("set", vec![store_stmt(class, fresh)]));
         assert!(
-            solve(&p).lookup(class, 0).is_none(),
+            solve(&p).lookup(class, FieldIndex::new(0)).is_none(),
             "a refcounted field is excluded — its balance is refcount_balance's"
         );
     }
@@ -1390,7 +1402,7 @@ mod tests {
         });
         p.owned_string_array_fields.insert(FieldSlot {
             origin: class,
-            index: 0,
+            index: FieldIndex::new(0),
         });
         class
     }
@@ -1402,7 +1414,11 @@ mod tests {
     fn string_field_read(class: TypeId) -> HirExpr {
         expr(
             string_array_ty(),
-            HirExprKind::Field(HirFieldExpr::new(Box::new(receiver()), 0, class)),
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(receiver()),
+                FieldIndex::new(0),
+                class,
+            )),
         )
     }
 
@@ -1449,7 +1465,7 @@ mod tests {
         ));
         let plan = solve(&p);
         let release = plan
-            .lookup(class, 0)
+            .lookup(class, FieldIndex::new(0))
             .expect("the field is still single-owner: only its elements moved");
         match &release.cleanup {
             FieldCleanup::FreeArray(ArrayElementCleanup::None) => {}
@@ -1471,7 +1487,9 @@ mod tests {
             ],
         ));
         let plan = solve(&p);
-        let release = plan.lookup(class, 0).expect("the field is eligible");
+        let release = plan
+            .lookup(class, FieldIndex::new(0))
+            .expect("the field is eligible");
         match &release.cleanup {
             FieldCleanup::FreeArray(ArrayElementCleanup::FreeString) => {}
             other => panic!("no slot is read, so the walk stays; got {other:?}"),
@@ -1518,7 +1536,7 @@ mod tests {
         p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
         let replace = store_stmt(class, fresh_array());
         p.push_function(fn_with_body("user", vec![bind_stmt(value(class)), replace]));
-        solve(&p).lookup(class, 0).is_some()
+        solve(&p).lookup(class, FieldIndex::new(0)).is_some()
     }
 
     /// `let v = self.data;` that nothing reads and nothing stores under: the
@@ -1529,7 +1547,7 @@ mod tests {
         let class = array_field_class(&mut p, "Buffer", None);
         p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
         p.push_function(fn_with_body("user", vec![bind_stmt(field_read(class))]));
-        assert!(solve(&p).lookup(class, 0).is_some());
+        assert!(solve(&p).lookup(class, FieldIndex::new(0)).is_some());
     }
 
     #[test]
@@ -1608,11 +1626,11 @@ mod tests {
         push_branching_accessor(&mut p, class);
         let plan = solve(&p);
         assert!(
-            plan.is_viewed(class, 0),
+            plan.is_viewed(class, FieldIndex::new(0)),
             "`return c ? self.data : x` hands the caller a view of the field"
         );
         assert!(
-            plan.lookup(class, 0).is_some(),
+            plan.lookup(class, FieldIndex::new(0)).is_some(),
             "an accessor alone, never bound, disqualifies nothing"
         );
     }
@@ -1627,7 +1645,7 @@ mod tests {
             vec![bind_stmt(accessor_call()), store_stmt(class, fresh_array())],
         ));
         assert!(
-            solve(&p).lookup(class, 0).is_none(),
+            solve(&p).lookup(class, FieldIndex::new(0)).is_none(),
             "binding a call to a function that returns the field on one branch holds the view"
         );
     }
@@ -1680,7 +1698,7 @@ mod tests {
         );
         make.return_type = dyn_array_ty();
         p.push_function(make);
-        solve(&p).lookup(class, 0).is_some()
+        solve(&p).lookup(class, FieldIndex::new(0)).is_some()
     }
 
     #[test]
@@ -1718,7 +1736,7 @@ mod tests {
             "grow",
             vec![store_stmt(class, widened(opaque))],
         ));
-        assert!(solve(&p).lookup(class, 0).is_none());
+        assert!(solve(&p).lookup(class, FieldIndex::new(0)).is_none());
     }
 
     /// `class Label { text : string }` and a method storing a fresh concat
@@ -1757,17 +1775,17 @@ mod tests {
         p.set_field_payloads(FieldPayloadOwnership {
             owned_strings: HashSet::from([FieldSlot {
                 origin: label,
-                index: 0,
+                index: FieldIndex::new(0),
             }]),
             shared_slots: HashSet::new(),
         });
         assert!(
-            solve(&p).lookup(label, 0).is_some(),
+            solve(&p).lookup(label, FieldIndex::new(0)).is_some(),
             "control: the stamped decision owns the field, so its stores reclaim"
         );
         p.set_field_payloads(FieldPayloadOwnership::default());
         assert!(
-            solve(&p).lookup(label, 0).is_none(),
+            solve(&p).lookup(label, FieldIndex::new(0)).is_none(),
             "a field the stamp says owns no buffer must not be reclaimed"
         );
     }
@@ -1819,7 +1837,10 @@ mod tests {
         let (plan, class) = plan_beside_identity(FIRST_ARGUMENT, |class, same| {
             return_of(array_call(same, field_read(class)))
         });
-        assert!(plan.is_viewed(class, 0), "the caller receives the field");
+        assert!(
+            plan.is_viewed(class, FieldIndex::new(0)),
+            "the caller receives the field"
+        );
     }
 
     #[test]
@@ -1827,7 +1848,7 @@ mod tests {
         let (plan, class) = plan_beside_identity(FIRST_ARGUMENT, |class, same| {
             return_of(array_call(same, array_call(same, field_read(class))))
         });
-        assert!(plan.is_viewed(class, 0));
+        assert!(plan.is_viewed(class, FieldIndex::new(0)));
     }
 
     #[test]
@@ -1843,7 +1864,7 @@ mod tests {
             );
             return_of(branch)
         });
-        assert!(plan.is_viewed(class, 0));
+        assert!(plan.is_viewed(class, FieldIndex::new(0)));
     }
 
     /// An unread callee may hand its argument back: the field must not be
@@ -1854,7 +1875,7 @@ mod tests {
             let (plan, class) = plan_beside_identity(alias, |class, callee| {
                 return_of(array_call(callee, field_read(class)))
             });
-            assert!(plan.is_viewed(class, 0), "{alias:?}");
+            assert!(plan.is_viewed(class, FieldIndex::new(0)), "{alias:?}");
         }
     }
 
@@ -1865,9 +1886,9 @@ mod tests {
         let (plan, class) = plan_beside_identity(ResultAlias::NoInput, |class, copy| {
             return_of(array_call(copy, field_read(class)))
         });
-        assert!(!plan.is_viewed(class, 0));
+        assert!(!plan.is_viewed(class, FieldIndex::new(0)));
         assert!(
-            plan.lookup(class, 0).is_some(),
+            plan.lookup(class, FieldIndex::new(0)).is_some(),
             "the displaced value is freed"
         );
     }
@@ -1878,7 +1899,7 @@ mod tests {
             vec![store_stmt(class, array_call(same, field_read(class)))]
         });
         assert!(
-            plan.lookup(class, 0).is_none(),
+            plan.lookup(class, FieldIndex::new(0)).is_none(),
             "a second holder of the buffer"
         );
     }
@@ -1893,7 +1914,7 @@ mod tests {
             ]
         });
         assert!(
-            plan.lookup(class, 0).is_none(),
+            plan.lookup(class, FieldIndex::new(0)).is_none(),
             "the store would free the buffer the local reads"
         );
     }

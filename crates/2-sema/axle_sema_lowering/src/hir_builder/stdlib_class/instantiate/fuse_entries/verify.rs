@@ -17,6 +17,7 @@
 //! map) rather than producing a body that reads the wrong bytes.
 
 use axle_hir_core::ids::{FunctionId, LocalId};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
@@ -30,8 +31,8 @@ use crate::hir_builder::ctx::LowerCtx;
 pub(super) fn uses_are_rewritable(
     ctx: &LowerCtx,
     template_methods: &[FunctionId],
-    key_idx: u32,
-    val_idx: u32,
+    key_idx: FieldIndex,
+    val_idx: FieldIndex,
 ) -> bool {
     for &fid in template_methods {
         let Some(f) = ctx.program.try_function(fid) else {
@@ -54,8 +55,8 @@ pub(super) fn uses_are_rewritable(
 /// Counts the fused fields' uses and rejects any that is not an indexing, an
 /// array allocation, or a whole-array bind to a local.
 struct UseCheck {
-    key_idx: u32,
-    val_idx: u32,
+    key_idx: FieldIndex,
+    val_idx: FieldIndex,
     /// Locals bound to a whole fused array, so their scope-exit release is
     /// recognised rather than counted as an unhandled bare use.
     aliases: Vec<LocalId>,

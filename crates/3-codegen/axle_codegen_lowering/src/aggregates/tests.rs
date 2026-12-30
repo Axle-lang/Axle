@@ -5,6 +5,7 @@
 use axle_common::DataInit;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, ParamId};
+use axle_hir_core::positions::{FieldIndex, VariantIndex};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
     ArrayCountCheck, ArrayCountProof, CountCeiling, FillElision, HirAllocStrategy,
@@ -44,7 +45,7 @@ fn tuple_access_lowers_to_extractvalue() {
         HirType::I32,
         HirExprKind::TupleAccess {
             base: Box::new(tuple),
-            index: 1,
+            index: FieldIndex::new(1),
         },
     );
     let f = HirFunction {
@@ -812,7 +813,7 @@ fn test_tuple_access_last_element_extracts_index_two() {
         HirType::I32,
         HirExprKind::TupleAccess {
             base: Box::new(tuple),
-            index: 2,
+            index: FieldIndex::new(2),
         },
     );
     let ir = compile_return_ir(HirType::I32, access);
@@ -970,7 +971,7 @@ fn enum_target_ctor_ir(fields: Vec<HirType>, payload: Vec<HirExpr>) -> String {
         HirType::User(enum_id),
         HirExprKind::EnumCtor {
             enum_ty: enum_id,
-            variant_index: 1,
+            variant_index: VariantIndex::new(1),
             discriminant: 99,
             payload,
         },

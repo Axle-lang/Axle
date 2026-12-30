@@ -29,6 +29,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{FunctionId, LocalId, ParamId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
@@ -55,7 +56,7 @@ pub(crate) fn precondition_edges(
     candidates: &[InvEdge],
     scope: GrowScope,
 ) -> Vec<InvEdge> {
-    let mut done: HashSet<u32> = HashSet::new();
+    let mut done: HashSet<FieldIndex> = HashSet::new();
     let mut out = Vec::new();
     for &(hi, lo, c) in candidates {
         // A candidate `X <= helper.field` (`X - field <= c`, `c <= 0`).
@@ -78,7 +79,7 @@ pub(crate) fn precondition_edges(
 #[derive(Clone, Copy)]
 pub(crate) struct GrowScope<'a> {
     pub(crate) program: &'a HirProgram,
-    pub(crate) positivity_fields: &'a HashSet<u32>,
+    pub(crate) positivity_fields: &'a HashSet<FieldIndex>,
     pub(crate) fns: &'a [&'a HirFunction],
     pub(crate) class: TypeId,
     pub(crate) table: &'a MethodTable,
@@ -88,7 +89,12 @@ pub(crate) struct GrowScope<'a> {
 /// site of `helper_fid` across the class (and there is at least one). The
 /// `seen == ok` equality is the soundness gate: `seen` counts every target call,
 /// `ok` only the ones the structured walk positively discharged.
-fn discharges(helper_fid: FunctionId, x: u32, helper: &GrowHelper, scope: GrowScope) -> bool {
+fn discharges(
+    helper_fid: FunctionId,
+    x: FieldIndex,
+    helper: &GrowHelper,
+    scope: GrowScope,
+) -> bool {
     let mut d = Discharge {
         helper_fid,
         x,
@@ -128,10 +134,10 @@ enum Rebind {
 
 struct Discharge<'a> {
     helper_fid: FunctionId,
-    x: u32,
-    field: u32,
+    x: FieldIndex,
+    field: FieldIndex,
     param: usize,
-    positivity_fields: &'a HashSet<u32>,
+    positivity_fields: &'a HashSet<FieldIndex>,
     class: TypeId,
     /// The class whose field rebinds taint a path, for the write walk.
     owner: FieldOwner<'a>,

@@ -86,7 +86,7 @@ impl RefTarget {
             }
             RefTarget::Field { origin, index } => {
                 let def = hir.try_type_def(origin)?;
-                let field = def.declared_fields().get(usize::try_from(index).ok()?)?;
+                let field = def.declared_fields().get(index.index())?;
                 Some(field.name.clone())
             }
             RefTarget::Type(id) => type_refs::type_short_name(hir, id),
@@ -155,7 +155,7 @@ impl RefTarget {
                 def.declared_fields()
                     .iter()
                     .enumerate()
-                    .any(|(slot, f)| slot != index as usize && f.name == new_name)
+                    .any(|(slot, f)| slot != index.index() && f.name == new_name)
             }
             RefTarget::Type(id) => {
                 type_refs::type_by_name(hir, new_name).is_some_and(|other| other != id)

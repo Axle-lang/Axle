@@ -268,7 +268,7 @@ fn mark_self_field_write(expr: &HirExpr, class: TypeId, written: &mut [bool]) {
     if !matches!(receiver.kind, HirExprKind::SelfExpr) {
         return;
     }
-    if let Some(slot) = written.get_mut(*index as usize) {
+    if let Some(slot) = written.get_mut(index.index()) {
         *slot = true;
     }
 }
@@ -279,6 +279,7 @@ mod tests {
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ops::{ArithOp, CompoundOp};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{AccessBytes, ErrorMask, HirFunctionKind};
 
@@ -339,7 +340,7 @@ mod tests {
                 HirType::HeapOwned(Box::new(HirType::User(class))),
                 HirExprKind::SelfExpr,
             )),
-            index,
+            index: FieldIndex::new(index),
             origin: class,
             bytes: AccessBytes::default(),
         };
@@ -784,7 +785,11 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::I32,
-            HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), index, class)),
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(receiver),
+                FieldIndex::new(index),
+                class,
+            )),
         )
     }
 
@@ -838,7 +843,7 @@ mod tests {
                 HirType::HeapOwned(Box::new(HirType::User(class))),
                 HirExprKind::SelfExpr,
             )),
-            index,
+            index: FieldIndex::new(index),
             origin: class,
             bytes: AccessBytes::default(),
         };
@@ -865,7 +870,7 @@ mod tests {
                 HirType::HeapOwned(Box::new(HirType::User(class))),
                 HirExprKind::Local(LocalId::new(0)),
             )),
-            index,
+            index: FieldIndex::new(index),
             origin: class,
             bytes: AccessBytes::default(),
         };
@@ -990,7 +995,7 @@ mod tests {
                         HirType::HeapOwned(Box::new(HirType::User(class))),
                         HirExprKind::SelfExpr,
                     )),
-                    index: 1,
+                    index: FieldIndex::new(1),
                     origin: other,
                     bytes: AccessBytes::default(),
                 },

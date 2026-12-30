@@ -8,6 +8,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
 use axle_hir_core::naming::{self, MACHINE_FRAME_PARAM_ID};
 use axle_hir_core::ops::ArithOp;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_hir_core::verdict::{MachineForm, SlotDropKind};
 
@@ -724,7 +725,7 @@ try {
         assert!(
             f.frame_drops
                 .iter()
-                .any(|d| d.field == label_field as u32 && d.kind == SlotDropKind::String),
+                .any(|d| d.field == FieldIndex::at(label_field) && d.kind == SlotDropKind::String),
             "{name}: the owned string local must reach the teardown descriptor: {:?}",
             f.frame_drops
         );
@@ -886,7 +887,7 @@ fn test_machine_lowering_owned_string_field_recorded() {
     };
     let idx = f.frame_drops[0].field;
     let field = fields
-        .get(idx as usize)
+        .get(idx.index())
         .expect("recorded owned-string field index must be in range");
     // Frame layout: [0]=__state, [1]=s (String, the owned local).
     assert_eq!(

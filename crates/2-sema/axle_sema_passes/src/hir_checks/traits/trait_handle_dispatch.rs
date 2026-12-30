@@ -131,6 +131,7 @@ impl HirVisit for DispatchCollector<'_> {
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::positions::TraitMethodIndex;
 
     use axle_hir::expr::HirCallExpr;
     use axle_hir::program::{HirFunction, HirTypeDef};
@@ -180,7 +181,7 @@ mod tests {
                 HirExprKind::Call(HirCallExpr {
                     target: HirCallTarget::TraitMethod {
                         trait_id,
-                        method_index: 0,
+                        method_index: TraitMethodIndex::new(0),
                     },
                     args: Vec::new(),
                     callee_span: sp(),
@@ -236,7 +237,7 @@ mod tests {
             HirExprKind::Call(HirCallExpr {
                 target: HirCallTarget::TraitMethod {
                     trait_id,
-                    method_index: 0,
+                    method_index: TraitMethodIndex::new(0),
                 },
                 args: Vec::new(),
                 callee_span: sp(),

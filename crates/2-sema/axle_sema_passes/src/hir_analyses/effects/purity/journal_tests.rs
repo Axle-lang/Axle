@@ -3,6 +3,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::stamp::Reason;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::Reach;
@@ -116,7 +117,7 @@ fn applied_with(stmts: Vec<HirStmt>, reason: Reason) -> Decision {
 fn local_field() -> HirExpr {
     expr(HirExprKind::Field(HirFieldExpr::new(
         Box::new(expr(HirExprKind::Local(LocalId::new(0)))),
-        0,
+        FieldIndex::new(0),
         TypeId::new(1),
     )))
 }

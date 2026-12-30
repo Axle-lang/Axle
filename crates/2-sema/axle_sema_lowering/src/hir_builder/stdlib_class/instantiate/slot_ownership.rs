@@ -13,6 +13,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ArrayElementCleanup;
 
@@ -44,7 +45,7 @@ pub(super) enum SlotOwnership {
 pub(super) fn classify(
     elem: &HirType,
     receiver: &HirExpr,
-    owned_string_fields: &HashSet<u32>,
+    owned_string_fields: &HashSet<FieldIndex>,
     trait_ids: &HashSet<TypeId>,
 ) -> SlotOwnership {
     match elem {
@@ -121,7 +122,7 @@ pub(super) fn classify(
 pub(super) fn cleanup(
     elem: &HirType,
     receiver: &HirExpr,
-    owned_string_fields: &HashSet<u32>,
+    owned_string_fields: &HashSet<FieldIndex>,
     trait_ids: &HashSet<TypeId>,
 ) -> Option<ArrayElementCleanup> {
     match classify(elem, receiver, owned_string_fields, trait_ids) {
@@ -134,7 +135,7 @@ pub(super) fn cleanup(
 /// `true` when `receiver` reads a backing `string[]` field this instance owns
 /// move-in. Bounds the string-teardown blast radius to genuine generic element
 /// backings.
-fn backs_owned_strings(receiver: &HirExpr, owned_string_fields: &HashSet<u32>) -> bool {
+fn backs_owned_strings(receiver: &HirExpr, owned_string_fields: &HashSet<FieldIndex>) -> bool {
     matches!(
         &receiver.kind,
         HirExprKind::Field(f) if owned_string_fields.contains(&f.index)

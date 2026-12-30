@@ -49,6 +49,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
@@ -151,7 +152,7 @@ impl LoadAbiAttrsPass {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct DeclaredField {
     owner: TypeId,
-    index: u32,
+    index: FieldIndex,
 }
 
 impl DeclaredField {
@@ -173,8 +174,7 @@ fn nullable_fields(program: &HirProgram) -> HashSet<DeclaredField> {
         .types
         .iter()
         .flat_map(|(owner, def)| {
-            (0u32..)
-                .zip(def.declared_fields())
+            FieldIndex::numbered(def.declared_fields())
                 .filter(|(_, field)| matches!(field.ty, HirType::Nullable(_)))
                 .map(move |(index, _)| DeclaredField {
                     owner: *owner,
@@ -292,7 +292,7 @@ mod tests {
                     HirType::User(TypeId::new(0)),
                     HirExprKind::IntLiteral(0),
                 )),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: TypeId::new(0),
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),

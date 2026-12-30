@@ -273,7 +273,7 @@ impl StatementWriter<'_> {
                 ..
             } => {
                 write_indent(self.out, indent);
-                let owned: Vec<u32> = owned_fields.iter().map(|f| f.index).collect();
+                let owned: Vec<u32> = owned_fields.iter().map(|f| f.index.into()).collect();
                 let _ = writeln!(
                     self.out,
                     "drop_closure_env[{:?}]({}) owned={:?};",

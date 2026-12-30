@@ -39,6 +39,7 @@ use std::collections::HashSet;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
+use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
@@ -304,12 +305,17 @@ impl<'a> ExceptionVisitor<'a> {
     /// A trait-typed call has no single static callee, but the contract's `!` set
     /// is the union every declarer must honour; checking it keeps a checked
     /// exception from crossing the call unhandled.
-    fn check_trait_method_throws(&mut self, trait_id: TypeId, method_index: u32, span: Span) {
+    fn check_trait_method_throws(
+        &mut self,
+        trait_id: TypeId,
+        method_index: TraitMethodIndex,
+        span: Span,
+    ) {
         let (throws, callee_name) = {
             let HirTypeDef::Trait { methods, name, .. } = self.program.type_def(trait_id) else {
                 return;
             };
-            let Some(contract) = methods.get(method_index as usize) else {
+            let Some(contract) = methods.get(method_index.index()) else {
                 return;
             };
             (

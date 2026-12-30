@@ -14,6 +14,7 @@ use std::collections::HashSet;
 use axle_common::Mutability;
 use axle_hir_core::ids::{ParamId, TypeId};
 use axle_hir_core::naming;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
     ArrayElementCleanup, ElementOwnership, LocalRole, PointerNullability,
@@ -222,7 +223,7 @@ impl FieldCleanup {
 
 /// One field to release: its layout index and the cleanup shape.
 pub(crate) struct OwnedField {
-    pub(crate) index: u32,
+    pub(crate) index: FieldIndex,
     pub(crate) ty: HirType,
     pub(crate) cleanup: FieldCleanup,
 }
@@ -690,7 +691,7 @@ mod tests {
         let mut ids = NodeIdAllocator::new(0);
         let mut minter = LocalMinter::from_seed(0);
         let field = OwnedField {
-            index: 0,
+            index: FieldIndex::new(0),
             ty: HirType::User(TypeId::new(0)),
             cleanup: FieldCleanup::EnumPayload(TypeId::new(0)),
         };
@@ -731,7 +732,7 @@ mod tests {
         let mut ids = NodeIdAllocator::new(0);
         let mut minter = LocalMinter::from_seed(0);
         let field = OwnedField {
-            index: 0,
+            index: FieldIndex::new(0),
             ty: HirType::String,
             cleanup: FieldCleanup::FreeString,
         };

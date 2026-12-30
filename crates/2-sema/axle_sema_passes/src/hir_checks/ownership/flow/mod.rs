@@ -170,6 +170,7 @@ mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::positions::{FieldIndex, VariantIndex};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::SlotClass;
 
@@ -688,9 +689,9 @@ mod tests {
             HirMatchArm {
                 pattern: HirPattern::EnumVariant {
                     enum_ty,
-                    variant_index: 0,
+                    variant_index: VariantIndex::new(0),
                     discriminant: 0,
-                    bindings: vec![(0, binder)],
+                    bindings: vec![(FieldIndex::new(0), binder)],
                 },
                 guard: None,
                 body: arm_body,
@@ -699,7 +700,7 @@ mod tests {
             HirMatchArm {
                 pattern: HirPattern::EnumVariant {
                     enum_ty,
-                    variant_index: 1,
+                    variant_index: VariantIndex::new(1),
                     discriminant: 1,
                     bindings: Vec::new(),
                 },

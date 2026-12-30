@@ -36,6 +36,7 @@
 
 use axle_common::abi;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::{Addr, Int, Pointer};
@@ -94,7 +95,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// and the LLVM struct. A header class's fields shift by
     /// [`CLASS_HEADER_SLOTS`]; throwable classes, monomorphic classes and structs
     /// map 1:1 up to sema's field permutation.
-    pub(crate) fn phys_field_index(&self, ty: TypeId, logical: u32) -> u32 {
+    pub(crate) fn phys_field_index(&self, ty: TypeId, logical: FieldIndex) -> u32 {
         // Sema's packing permutes the user fields among themselves; the header
         // sits in front of all of them.
         class::field_slot(self, ty, logical) + self.class_header_slots(ty)

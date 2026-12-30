@@ -292,6 +292,7 @@ impl OwnershipFacts {
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ids::{FunctionId, TypeId};
+    use axle_hir_core::positions::TraitMethodIndex;
     use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
     use axle_hir_core::verdict::MachineForm;
 
@@ -336,7 +337,7 @@ fn main() : i32 { return 0; }
             .expect("the fixture declares `Tap`");
         HirCallTarget::TraitMethod {
             trait_id,
-            method_index: 0,
+            method_index: TraitMethodIndex::new(0),
         }
     }
 

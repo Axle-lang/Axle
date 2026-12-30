@@ -101,6 +101,7 @@ impl<'f> Mutated<'f> {
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ids::{LocalId, ParamId};
+    use axle_hir_core::positions::FieldIndex;
 
     use axle_hir::query::place::PlaceRoot;
 
@@ -110,17 +111,17 @@ mod tests {
     const PARAM: Binding = Binding::Param(ParamId::new(3));
     const LUMA: FieldSlot = FieldSlot {
         origin: TypeId::new(1),
-        index: 7,
+        index: FieldIndex::new(7),
     };
     const SAMPLES: FieldSlot = FieldSlot {
         origin: TypeId::new(2),
-        index: 0,
+        index: FieldIndex::new(0),
     };
 
     fn slot(origin: u32, index: u32) -> FieldSlot {
         FieldSlot {
             origin: TypeId::new(origin),
-            index,
+            index: FieldIndex::new(index),
         }
     }
 

@@ -7,6 +7,7 @@
 //! source identifier.
 
 use crate::ids::{LocalId, ParamId};
+use crate::positions::FieldIndex;
 
 use super::member_keys::is_internal;
 
@@ -111,7 +112,7 @@ pub const MACHINE_STATE_FIELD: &str = "__state";
 /// state-store rewrite, and the dispatch's `__state == k` read all key
 /// off this one constant — if the layout ever prefixes another word,
 /// the three sites move together.
-pub const MACHINE_STATE_FIELD_INDEX: u32 = 0;
+pub const MACHINE_STATE_FIELD_INDEX: FieldIndex = FieldIndex::new(0);
 
 /// The rewritten resume function's sole parameter (the frame
 /// pointer).
@@ -124,12 +125,12 @@ pub const MACHINE_FRAME_PARAM_NAME: &str = "__frame";
 pub const MACHINE_FRAME_PARAM_ID: ParamId = ParamId::new(0);
 
 /// Pending-handle slot appended to a frame per await site.
-pub fn machine_pend_field_name(index: u32) -> String {
+pub fn machine_pend_field_name(index: FieldIndex) -> String {
     format!("__pend_{}", index)
 }
 
 /// Deadline slot appended to a frame per await site that has one.
-pub fn machine_deadline_field_name(index: u32) -> String {
+pub fn machine_deadline_field_name(index: FieldIndex) -> String {
     format!("__deadline_{}", index)
 }
 
@@ -266,7 +267,7 @@ pub const ADDRESS_EXPRESSION_LABEL: &str = "<address-expression>";
 /// Fallback display label for a class field whose declaring type
 /// declares no field at that index — the identity the HIR carries
 /// when the type table cannot name it. Format: `field#{index}`.
-pub fn fallback_field_label(index: u32) -> String {
+pub fn fallback_field_label(index: FieldIndex) -> String {
     format!("field#{}", index)
 }
 

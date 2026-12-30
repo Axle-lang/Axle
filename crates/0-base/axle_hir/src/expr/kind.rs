@@ -2,6 +2,7 @@
 //! produces and codegen dispatches on.
 
 use axle_hir_core::ids::{FunctionId, GlobalId, LocalId, ParamId, StringId, TypeId};
+use axle_hir_core::positions::{FieldIndex, VariantIndex};
 use axle_hir_core::verdict::RefcountAtomicity;
 
 use crate::stmt::HirBlock;
@@ -68,7 +69,7 @@ pub enum HirExprKind {
     /// the payload into the variant's slice of the inline union.
     EnumCtor {
         enum_ty: TypeId,
-        variant_index: u32,
+        variant_index: VariantIndex,
         discriminant: i64,
         payload: Vec<HirExpr>,
     },
@@ -243,7 +244,7 @@ pub enum HirExprKind {
     /// during lowering, so codegen can `extractvalue` unconditionally.
     TupleAccess {
         base: Box<HirExpr>,
-        index: u32,
+        index: FieldIndex,
     },
 
     // === Control flow as expression ===
@@ -440,7 +441,7 @@ pub enum HirExprKind {
     /// A leaf — the environment field type comes from the function's
     /// `closure_env` layout. Minted only by the lambda-hoist body rewrite;
     /// never appears in a creating frame.
-    EnvCapture(u32),
+    EnvCapture(FieldIndex),
 
     // === Cache ===
     /// Bring the line the inner place expression addresses into cache, and

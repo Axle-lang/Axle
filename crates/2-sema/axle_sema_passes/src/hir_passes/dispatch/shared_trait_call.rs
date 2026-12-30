@@ -45,6 +45,7 @@ use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
 use axle_hir_core::naming;
+use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{HirFunctionKind, InlineRequest, ParamPassing};
 
@@ -116,7 +117,7 @@ pub(crate) fn run(program: &mut HirProgram) {
                 continue;
             };
 
-            let Some(method) = methods.get(slot.method_index as usize) else {
+            let Some(method) = methods.get(slot.method_index.index()) else {
                 continue;
             };
             dispatcher_function(&mut ids, slot, receiver_name, method, *span)
@@ -198,7 +199,7 @@ fn dispatchable_slot(
     dispatchable: &HashMap<TypeId, String>,
     call: &HirCallExpr,
     trait_id: TypeId,
-    method_index: u32,
+    method_index: TraitMethodIndex,
 ) -> Option<TraitCallSlot> {
     let receiver = call.args.first()?;
     let receiver_trait = receiver.ty.peel_class_id()?;
@@ -310,6 +311,7 @@ fn dispatcher_function(
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ids::{FunctionId, TypeId};
+    use axle_hir_core::positions::TraitMethodIndex;
     use axle_hir_core::verdict::HirFunctionKind;
 
     use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
@@ -324,7 +326,7 @@ mod tests {
         TraitCallSlot {
             receiver_trait: trait_id,
             slot_trait: trait_id,
-            method_index,
+            method_index: TraitMethodIndex::new(method_index),
         }
     }
 

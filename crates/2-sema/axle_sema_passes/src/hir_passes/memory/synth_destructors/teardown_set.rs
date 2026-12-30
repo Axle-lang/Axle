@@ -29,6 +29,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::limits;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::FieldSlot;
 
@@ -69,10 +70,10 @@ impl TeardownSet {
             };
             bases.insert(*tid, base);
             field_counts.insert(*tid, fields.len());
-            let owns_a_field = fields.iter().enumerate().any(|(index, field)| {
+            let owns_a_field = FieldIndex::numbered(fields).any(|(index, field)| {
                 let slot = FieldSlot {
                     origin: *tid,
-                    index: index as u32,
+                    index,
                 };
                 is_owned_heap_field(&field.ty)
                     || owned_strings.contains(&slot)

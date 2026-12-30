@@ -5,6 +5,7 @@
 use axle_common::DataInit;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+use axle_hir_core::positions::{FieldIndex, VariantIndex};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, HirAllocStrategy};
 
@@ -54,7 +55,7 @@ fn fresh_payload() -> HirStmt {
 fn store_into_the_field() -> HirExpr {
     let constructor = expr(HirExprKind::EnumCtor {
         enum_ty: HOLDER_TYPE,
-        variant_index: 0,
+        variant_index: VariantIndex::new(0),
         discriminant: 0,
         payload: vec![expr(HirExprKind::Local(PAYLOAD))],
     });
@@ -62,7 +63,7 @@ fn store_into_the_field() -> HirExpr {
     expr(HirExprKind::Assign(HirAssignExpr {
         target: HirLValue::Field {
             receiver: Box::new(receiver),
-            index: FIELD_INDEX,
+            index: FieldIndex::new(FIELD_INDEX),
             origin: HOLDER_TYPE,
             bytes: Default::default(),
         },
@@ -115,7 +116,7 @@ fn test_clean_move_ins_refuses_a_temp_read_after_an_enum_took_it() {
 fn test_clean_move_ins_refuses_a_temp_an_enum_outside_a_slot_takes() {
     let constructor = expr(HirExprKind::EnumCtor {
         enum_ty: HOLDER_TYPE,
-        variant_index: 0,
+        variant_index: VariantIndex::new(0),
         discriminant: 0,
         payload: vec![expr(HirExprKind::Local(PAYLOAD))],
     });

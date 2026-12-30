@@ -3,6 +3,7 @@
 use axle_common::IntBits;
 use axle_diagnostics::Span;
 use axle_hir_core::naming::Visibility;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::RttiLayout;
 
@@ -228,16 +229,19 @@ fn test_phys_field_index_shifts_only_past_a_leading_header() {
     let cg = codegen(&context, &hir);
 
     assert_eq!(
-        cg.phys_field_index(TypeId::new(POLY), 0),
+        cg.phys_field_index(TypeId::new(POLY), FieldIndex::new(0)),
         CLASS_HEADER_SLOTS
     );
     assert_eq!(
-        cg.phys_field_index(TypeId::new(POLY), 1),
+        cg.phys_field_index(TypeId::new(POLY), FieldIndex::new(1)),
         1 + CLASS_HEADER_SLOTS
     );
-    assert_eq!(cg.phys_field_index(MONO, 1), 1);
-    assert_eq!(cg.phys_field_index(TypeId::new(BOOM), 2), 2);
-    assert_eq!(cg.phys_field_index(RECORD, 1), 1);
+    assert_eq!(cg.phys_field_index(MONO, FieldIndex::new(1)), 1);
+    assert_eq!(
+        cg.phys_field_index(TypeId::new(BOOM), FieldIndex::new(2)),
+        2
+    );
+    assert_eq!(cg.phys_field_index(RECORD, FieldIndex::new(1)), 1);
 }
 
 /// Sema's permutation reorders the user fields among themselves, and the
@@ -251,15 +255,21 @@ fn test_phys_field_index_applies_the_permutation_before_the_header_shift() {
     let cg = codegen(&context, &hir);
 
     assert_eq!(
-        cg.phys_field_index(TypeId::new(POLY), 0),
+        cg.phys_field_index(TypeId::new(POLY), FieldIndex::new(0)),
         1 + CLASS_HEADER_SLOTS
     );
     assert_eq!(
-        cg.phys_field_index(TypeId::new(POLY), 1),
+        cg.phys_field_index(TypeId::new(POLY), FieldIndex::new(1)),
         CLASS_HEADER_SLOTS
     );
-    assert_eq!(cg.phys_field_index(TypeId::new(BOOM), 0), 2);
-    assert_eq!(cg.phys_field_index(TypeId::new(BOOM), 1), 0);
+    assert_eq!(
+        cg.phys_field_index(TypeId::new(BOOM), FieldIndex::new(0)),
+        2
+    );
+    assert_eq!(
+        cg.phys_field_index(TypeId::new(BOOM), FieldIndex::new(1)),
+        0
+    );
 }
 
 /// A throwable's tag is its per-compilation id, the number `main`

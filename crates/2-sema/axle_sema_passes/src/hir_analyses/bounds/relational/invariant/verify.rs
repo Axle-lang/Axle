@@ -40,6 +40,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::program::HirFunction;
 
@@ -106,7 +107,7 @@ struct Round<'a> {
     surviving: Vec<InvEdge>,
     /// The fields positivity proves `>= 1`, for the grow-precondition
     /// discharge of a scaled `self.cap * k` argument.
-    positivity_fields: &'a HashSet<u32>,
+    positivity_fields: &'a HashSet<FieldIndex>,
 }
 
 impl Round<'_> {
@@ -182,7 +183,12 @@ impl Round<'_> {
     /// Drop each candidate naming a field the unmodellable body rebinds, unless
     /// every write to that field is a literal the candidate admits. A candidate
     /// over fields the body does not rebind is out of its reach and stays.
-    fn withdraw_unmodelled(&self, f: &HirFunction, rebound: &HashSet<u32>, kept: &mut [bool]) {
+    fn withdraw_unmodelled(
+        &self,
+        f: &HirFunction,
+        rebound: &HashSet<FieldIndex>,
+        kept: &mut [bool],
+    ) {
         let literals = literal_stores(&f.body, rebound, f.receiver_param());
         for (candidate, &edge) in self.candidates.iter().enumerate() {
             if !kept[candidate] || !edge_names_field(edge, rebound) {

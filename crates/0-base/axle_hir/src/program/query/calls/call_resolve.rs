@@ -170,6 +170,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, MethodId, ParamId, TypeId};
     use axle_hir_core::naming;
+    use axle_hir_core::positions::TraitMethodIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
     use axle_hir_core::verdict::HirFunctionKind;
@@ -241,7 +242,7 @@ mod tests {
     fn through(trait_id: TypeId, slot: u32) -> HirCallTarget {
         HirCallTarget::TraitMethod {
             trait_id,
-            method_index: slot,
+            method_index: TraitMethodIndex::new(slot),
         }
     }
 

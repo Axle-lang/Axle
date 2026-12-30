@@ -13,6 +13,7 @@
 use std::collections::BTreeSet;
 
 use crate::ids::TypeId;
+use crate::positions::FieldIndex;
 
 /// A field's storage: the class that declares it and its position in that
 /// class's flattened layout. Two receivers may be one object, so a store is
@@ -22,7 +23,7 @@ pub struct FieldSlot {
     /// The class the field access is typed against.
     pub origin: TypeId,
     /// The field's index in `origin`'s flattened layout.
-    pub index: u32,
+    pub index: FieldIndex,
 }
 
 /// The slots of a summary that stores none, borrowed by [`CalleeWrites::stored_slots`].
@@ -110,7 +111,7 @@ mod tests {
     fn slot(index: u32) -> FieldSlot {
         FieldSlot {
             origin: TypeId::new(3),
-            index,
+            index: FieldIndex::new(index),
         }
     }
 

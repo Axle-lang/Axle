@@ -12,6 +12,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{BuiltinId, FunctionId, HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::naming::{ctor_of, dtor_of};
 use axle_hir_core::ops::{ArithOp, CmpOp, IncDecOp};
+use axle_hir_core::positions::{FieldIndex, TraitMethodIndex};
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_hir_core::verdict::{HirAllocStrategy, TerminationInfo};
 
@@ -663,7 +664,7 @@ fn test_classify_counted_for_param_bound_rewritten_in_body_is_not_progressing() 
 fn test_classify_counted_for_field_bound_is_not_progressing() {
     let bound = node(HirExprKind::Field(HirFieldExpr::new(
         Box::new(param_at(0)),
-        0,
+        FieldIndex::new(0),
         TypeId::new(1),
     )));
     let grow = stmt(HirStmtKind::Expression(node(HirExprKind::IncDec(
@@ -671,7 +672,7 @@ fn test_classify_counted_for_field_bound_is_not_progressing() {
             exactness: Default::default(),
             target: HirLValue::Field {
                 receiver: Box::new(param_at(0)),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: TypeId::new(1),
                 bytes: Default::default(),
             },
@@ -743,7 +744,7 @@ fn dispatch_through_trait() -> HirStmt {
         HirCallExpr {
             target: HirCallTarget::TraitMethod {
                 trait_id: DISPATCHED_TRAIT,
-                method_index: 0,
+                method_index: TraitMethodIndex::new(0),
             },
             args: vec![],
             callee_span: sp(),
@@ -806,7 +807,7 @@ fn test_classify_trait_method_call_is_opaque() {
     let dispatch = node(HirExprKind::Call(HirCallExpr {
         target: HirCallTarget::TraitMethod {
             trait_id: TypeId::new(3),
-            method_index: 0,
+            method_index: TraitMethodIndex::new(0),
         },
         args: vec![],
         callee_span: sp(),

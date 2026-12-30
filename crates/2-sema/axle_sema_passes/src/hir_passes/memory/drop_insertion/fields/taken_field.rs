@@ -48,6 +48,7 @@ use std::cell::LazyCell;
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::Finalization;
 
@@ -62,7 +63,7 @@ pub(in super::super) struct HeldField {
     /// The local holding the object.
     pub(in super::super) holder: LocalId,
     /// The field, by flattened index.
-    pub(in super::super) index: u32,
+    pub(in super::super) index: FieldIndex,
     /// The class that declares the field.
     pub(in super::super) origin: TypeId,
 }

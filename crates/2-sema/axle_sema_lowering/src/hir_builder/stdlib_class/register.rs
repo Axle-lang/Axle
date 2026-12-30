@@ -15,6 +15,7 @@ use axle_common::abi::symbol_dispatch::mangle_method;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir_core::naming::{ctor_of, CTOR_NAME};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::AccessBytes;
 
@@ -130,7 +131,7 @@ pub(super) fn register_synthetic_ctor(
 pub(super) fn register_exception_ctor(
     ctx: &mut LowerCtx,
     site: &CtorSite<'_>,
-    message_field_index: u32,
+    message_field_index: FieldIndex,
 ) -> FunctionId {
     let CtorSite {
         class_id,

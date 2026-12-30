@@ -7,6 +7,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind, HirLValue};
@@ -23,7 +24,7 @@ use crate::hir_analyses::relational::methods::MethodTable;
 pub(super) struct Ctx<'a> {
     program: &'a HirProgram,
     table: &'a MethodTable,
-    size_fields: &'a HashMap<TypeId, u32>,
+    size_fields: &'a HashMap<TypeId, FieldIndex>,
     memo: HashMap<(FunctionId, usize), SizeEffect>,
     in_progress: HashSet<(FunctionId, usize)>,
 }
@@ -34,7 +35,7 @@ impl<'a> Ctx<'a> {
     pub(super) fn new(
         program: &'a HirProgram,
         table: &'a MethodTable,
-        size_fields: &'a HashMap<TypeId, u32>,
+        size_fields: &'a HashMap<TypeId, FieldIndex>,
     ) -> Self {
         Ctx {
             program,

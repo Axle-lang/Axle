@@ -266,7 +266,7 @@ fn seed_spawn_target(
                     if iface != trait_id {
                         continue;
                     }
-                    if let Some(&fid) = row.get(*method_index as usize) {
+                    if let Some(&fid) = row.get(method_index.index()) {
                         seed_from_function(program, fid, launch, seeds);
                     }
                 }

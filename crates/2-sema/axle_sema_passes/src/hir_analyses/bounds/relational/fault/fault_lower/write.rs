@@ -406,6 +406,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
     use axle_hir_core::ops::{ArithOp, BitOp, CastKind, CmpOp};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::{
@@ -557,7 +558,7 @@ mod tests {
     fn self_data() -> HirExpr {
         expr(HirExprKind::Field(HirFieldExpr::new(
             Box::new(expr(HirExprKind::SelfExpr)),
-            0,
+            FieldIndex::new(0),
             TypeId::new(1),
         )))
     }
@@ -769,7 +770,7 @@ mod tests {
     fn test_single_index_store_refuses_a_store_into_another_objects_field() {
         let other_field = expr(HirExprKind::Field(HirFieldExpr::new(
             Box::new(param(INDEX_PARAM)),
-            0,
+            FieldIndex::new(0),
             TypeId::new(1),
         )));
         let block = setter_body(
@@ -930,7 +931,7 @@ mod tests {
     fn test_can_be_dropped_refuses_a_field_of_a_checked_read() {
         let field = expr(HirExprKind::Field(HirFieldExpr::new(
             Box::new(index_read(BoundsCheckPolicy::Checked)),
-            0,
+            FieldIndex::new(0),
             TypeId::new(1),
         )));
         assert!(!can_be_dropped(&field));

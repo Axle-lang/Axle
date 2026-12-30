@@ -31,6 +31,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{HirType, TupleShape};
 
 use axle_ast::declaration::{DestructureDecl as AstDestructureDecl, Mutability};
@@ -133,7 +134,7 @@ impl ParkedInitialiser {
             elem_ty,
             HirExprKind::TupleAccess {
                 base: Box::new(base),
-                index: index as u32,
+                index: FieldIndex::at(index),
             },
         )
     }

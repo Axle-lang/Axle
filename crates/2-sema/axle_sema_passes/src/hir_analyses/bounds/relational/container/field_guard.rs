@@ -10,6 +10,7 @@
 
 use axle_hir_core::ids::ParamId;
 use axle_hir_core::ops::CmpOp;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 
@@ -22,7 +23,7 @@ pub(super) struct FieldGuard {
     /// The bare binding on the larger side.
     pub(super) term: Term,
     /// The field on the smaller side, by flattened index.
-    pub(super) field: u32,
+    pub(super) field: FieldIndex,
 }
 
 impl FieldGuard {
@@ -57,7 +58,7 @@ mod tests {
 
     const RECEIVER: ParamId = ParamId::new(0);
     const CAPACITY: ParamId = ParamId::new(1);
-    const CAP_FIELD: u32 = 2;
+    const CAP_FIELD: FieldIndex = FieldIndex::new(2);
 
     fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

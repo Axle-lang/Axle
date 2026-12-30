@@ -209,7 +209,7 @@ pub(crate) fn lvalue_type(ctx: &LowerCtx, lv: &HirLValue) -> HirType {
                 .sigs
                 .field_layouts
                 .get(origin)
-                .and_then(|layout| layout.get(*index as usize))
+                .and_then(|layout| layout.get(index.index()))
                 .map(|entry| entry.ty.clone());
             // `access::lookup_field` validated this field before the
             // `HirLValue::Field` was built, so on well-formed HIR the layout

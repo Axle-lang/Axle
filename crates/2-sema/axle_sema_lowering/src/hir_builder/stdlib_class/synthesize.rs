@@ -4,10 +4,9 @@
 //! lowering choice, and method tables wired through
 //! [`super::register`].
 
-use axle_common::abi;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, TypeId};
-use axle_hir_core::naming;
+use axle_hir_core::naming::{self, EXCEPTION_MESSAGE_FIELD};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ClassOrigin;
 
@@ -314,9 +313,9 @@ impl ClassSite<'_> {
         };
         if is_exception_heap {
             let message_field = fields
-                .get(abi::EXCEPTION_MESSAGE_FIELD_INDEX as usize)
+                .get(EXCEPTION_MESSAGE_FIELD.index())
                 .filter(|f| matches!(f.ty, HirType::String))
-                .map(|_| abi::EXCEPTION_MESSAGE_FIELD_INDEX);
+                .map(|_| EXCEPTION_MESSAGE_FIELD);
             // With no `message` field there is nothing to store and no native
             // `_new`, so a defined, empty ctor stands in for an undefined link
             // symbol.

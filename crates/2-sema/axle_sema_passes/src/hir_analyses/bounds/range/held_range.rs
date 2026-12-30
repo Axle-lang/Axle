@@ -14,6 +14,7 @@
 //! for is no key: the read answers nothing and the caller falls back to ⊤.
 
 use axle_hir_core::ids::LocalId;
+use axle_hir_core::positions::FieldIndex;
 use axle_interval::Interval;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
@@ -30,10 +31,10 @@ const ENDS_PER_RANGE: u32 = 2;
 
 /// The position of `start` among a range value's fields
 /// (`axle_hir_core::naming::RANGE_FIELD_NAMES`).
-const START_FIELD: u32 = 0;
+const START_FIELD: FieldIndex = FieldIndex::new(0);
 
 /// The position of `end` among a range value's fields.
-const END_FIELD: u32 = 1;
+const END_FIELD: FieldIndex = FieldIndex::new(1);
 
 /// One bound of a range value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,7 +46,7 @@ enum RangeEnd {
 impl RangeEnd {
     /// The end the field `index` of a range value names; the third field,
     /// `inclusive`, is no bound.
-    fn of_field(index: u32) -> Option<Self> {
+    fn of_field(index: FieldIndex) -> Option<Self> {
         match index {
             START_FIELD => Some(RangeEnd::Start),
             END_FIELD => Some(RangeEnd::End),
@@ -104,7 +105,7 @@ impl RangeCtx {
         &self,
         env: &Env,
         range: &HirExpr,
-        field: u32,
+        field: FieldIndex,
     ) -> Option<Interval> {
         let HirExprKind::Local(local) = range.kind else {
             return None;

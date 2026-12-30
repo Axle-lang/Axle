@@ -9,6 +9,7 @@ use axle_common::DataInit;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::ops::{ArithOp, CmpOp};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
@@ -71,7 +72,7 @@ fn self_data() -> HirExpr {
         arr_ty(),
         HirExprKind::Field(HirFieldExpr::new(
             Box::new(expr(HirType::Unit, HirExprKind::SelfExpr)),
-            0,
+            FieldIndex::new(0),
             TypeId::new(1),
         )),
     )
@@ -80,7 +81,7 @@ fn self_data() -> HirExpr {
 fn self_data_lvalue() -> HirLValue {
     HirLValue::Field {
         receiver: Box::new(expr(HirType::Unit, HirExprKind::SelfExpr)),
-        index: 0,
+        index: FieldIndex::new(0),
         origin: TypeId::new(1),
         bytes: AccessBytes::default(),
     }

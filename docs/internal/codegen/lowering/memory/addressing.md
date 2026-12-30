@@ -37,6 +37,22 @@ computed through the LLVM data layout. `mem/index/field_gep.rs::cached_struct_fi
 reuses the GEP of a repeated access within a block, so a read and a write of the
 same field share one `getelementptr`.
 
+### Declared position or physical slot
+
+A field is known by its **declared position**, a `FieldIndex`. LLVM addresses a
+**physical slot**, a plain `u32`. Which door turns one into the other depends on who
+laid the struct out:
+
+```text
+ FieldIndex ──┬─ class, struct ───────────► phys_field_index ───► u32 ─► cached_struct_field_gep
+ (declared)   │                             permutation, header
+              └─ frame, environment, ─────► declared_field_addr ────────► struct_gep
+                 tuple, variant payload     declared order is the slot
+```
+
+Passing a declared position of a class straight to a GEP would read another field:
+the two types make that a build error.
+
 ### Safe field access — `obj?.field`
 
 The result is an entry-block alloca slot, pre-set to the answer for a null

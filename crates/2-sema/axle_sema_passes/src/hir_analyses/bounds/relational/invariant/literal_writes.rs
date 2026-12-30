@@ -17,6 +17,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{Binding, ExprWrite, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::HirBlock;
@@ -47,11 +48,11 @@ impl StoredRange {
 /// of those literals.
 #[derive(Debug, Default)]
 pub(crate) struct LiteralStores {
-    ranges: HashMap<u32, StoredRange>,
+    ranges: HashMap<FieldIndex, StoredRange>,
     /// The fields the invariant names *and* the body rebinds, literal or not —
     /// `rebound` arrives already scoped to the named fields. An array field in it
     /// has a length the literal stores say nothing about.
-    written: HashSet<u32>,
+    written: HashSet<FieldIndex>,
 }
 
 impl LiteralStores {
@@ -82,7 +83,7 @@ impl LiteralStores {
         }
     }
 
-    fn range(&self, field: u32) -> Option<StoredRange> {
+    fn range(&self, field: FieldIndex) -> Option<StoredRange> {
         self.ranges.get(&field).copied()
     }
 }
@@ -92,7 +93,7 @@ impl LiteralStores {
 /// may then write any field, and no store the scan sees is the whole story.
 pub(crate) fn literal_stores(
     body: &HirBlock,
-    rebound: &HashSet<u32>,
+    rebound: &HashSet<FieldIndex>,
     recv: Option<ParamId>,
 ) -> Option<LiteralStores> {
     if body_has_field_barrier(body, recv) {
@@ -137,14 +138,14 @@ enum Stored {
 
 /// One walk over a body.
 struct Scan<'a> {
-    fields: &'a HashSet<u32>,
+    fields: &'a HashSet<FieldIndex>,
     aliases: &'a HashSet<LocalId>,
     recv: Option<ParamId>,
-    seen: HashMap<u32, Stored>,
+    seen: HashMap<FieldIndex, Stored>,
 }
 
 impl Scan<'_> {
-    fn record(&mut self, field: u32, literal: Option<i128>) {
+    fn record(&mut self, field: FieldIndex, literal: Option<i128>) {
         let next = match (self.seen.get(&field).copied(), literal) {
             (Some(Stored::Other), _) | (_, None) => Stored::Other,
             (Some(Stored::Literals(range)), Some(value)) => {
@@ -277,12 +278,16 @@ fn main() : i32 {
             .get(&stack)
             .into_iter()
             .flatten()
-            .any(|&(hi, lo, c)| hi == Term::Field(1) && lo == Term::FieldLen(0) && c == 0)
+            .any(|&(hi, lo, c)| {
+                hi == Term::Field(FieldIndex::new(1))
+                    && lo == Term::FieldLen(FieldIndex::new(0))
+                    && c == 0
+            })
     }
 
-    fn stores(field: u32, lowest: i128, highest: i128, written: &[u32]) -> LiteralStores {
+    fn stores(field: u32, lowest: i128, highest: i128, written: &[FieldIndex]) -> LiteralStores {
         LiteralStores {
-            ranges: HashMap::from([(field, StoredRange { lowest, highest })]),
+            ranges: HashMap::from([(FieldIndex::new(field), StoredRange { lowest, highest })]),
             written: written.iter().copied().collect(),
         }
     }
@@ -383,7 +388,7 @@ fn main() : i32 {
 
     #[test]
     fn test_out_of_window_literal_poisons_the_in_window_ones() {
-        let fields = HashSet::from([1u32]);
+        let fields = HashSet::from([FieldIndex::new(1)]);
         let aliases = HashSet::new();
         let mut scan = Scan {
             fields: &fields,
@@ -391,44 +396,73 @@ fn main() : i32 {
             recv: None,
             seen: HashMap::new(),
         };
-        scan.record(1, stored_literal(&store_of(HirType::U8, 0)));
-        scan.record(1, stored_literal(&store_of(HirType::U8, 300)));
-        assert!(matches!(scan.seen.get(&1), Some(Stored::Other)));
+        scan.record(
+            FieldIndex::new(1),
+            stored_literal(&store_of(HirType::U8, 0)),
+        );
+        scan.record(
+            FieldIndex::new(1),
+            stored_literal(&store_of(HirType::U8, 300)),
+        );
+        assert!(matches!(
+            scan.seen.get(&FieldIndex::new(1)),
+            Some(Stored::Other)
+        ));
     }
 
     #[test]
     fn test_preserves_a_floor_of_the_most_negative_integer_does_not_overflow() {
-        let s = stores(1, 0, 0, &[1]);
-        assert!(!s.preserves((Term::Zero, Term::Field(1), i128::MIN)));
+        let s = stores(1, 0, 0, &[FieldIndex::new(1)]);
+        assert!(!s.preserves((Term::Zero, Term::Field(FieldIndex::new(1)), i128::MIN)));
     }
 
     #[test]
     fn test_preserves_ceiling_and_floor_against_zero() {
-        let s = stores(1, 0, 3, &[1]);
-        assert!(s.preserves((Term::Field(1), Term::Zero, 3)));
-        assert!(!s.preserves((Term::Field(1), Term::Zero, 2)));
-        assert!(s.preserves((Term::Zero, Term::Field(1), 0)));
-        assert!(!s.preserves((Term::Zero, Term::Field(1), -1)));
+        let s = stores(1, 0, 3, &[FieldIndex::new(1)]);
+        assert!(s.preserves((Term::Field(FieldIndex::new(1)), Term::Zero, 3)));
+        assert!(!s.preserves((Term::Field(FieldIndex::new(1)), Term::Zero, 2)));
+        assert!(s.preserves((Term::Zero, Term::Field(FieldIndex::new(1)), 0)));
+        assert!(!s.preserves((Term::Zero, Term::Field(FieldIndex::new(1)), -1)));
     }
 
     #[test]
     fn test_preserves_counter_against_length_needs_a_non_negative_ceiling() {
-        let s = stores(1, 0, 0, &[1]);
-        assert!(s.preserves((Term::Field(1), Term::FieldLen(0), 0)));
-        assert!(!s.preserves((Term::Field(1), Term::FieldLen(0), -1)));
+        let s = stores(1, 0, 0, &[FieldIndex::new(1)]);
+        assert!(s.preserves((
+            Term::Field(FieldIndex::new(1)),
+            Term::FieldLen(FieldIndex::new(0)),
+            0
+        )));
+        assert!(!s.preserves((
+            Term::Field(FieldIndex::new(1)),
+            Term::FieldLen(FieldIndex::new(0)),
+            -1
+        )));
     }
 
     #[test]
     fn test_preserves_refuses_a_length_whose_array_the_body_rebinds() {
-        let s = stores(1, 0, 0, &[0, 1]);
-        assert!(!s.preserves((Term::Field(1), Term::FieldLen(0), 0)));
+        let s = stores(1, 0, 0, &[FieldIndex::new(0), FieldIndex::new(1)]);
+        assert!(!s.preserves((
+            Term::Field(FieldIndex::new(1)),
+            Term::FieldLen(FieldIndex::new(0)),
+            0
+        )));
     }
 
     #[test]
     fn test_preserves_refuses_relations_to_another_counter_or_a_length_floor() {
-        let s = stores(1, 0, 0, &[1, 2]);
-        assert!(!s.preserves((Term::Field(1), Term::Field(2), 0)));
-        assert!(!s.preserves((Term::FieldLen(0), Term::Field(1), 0)));
-        assert!(!s.preserves((Term::Field(3), Term::Zero, 0)));
+        let s = stores(1, 0, 0, &[FieldIndex::new(1), FieldIndex::new(2)]);
+        assert!(!s.preserves((
+            Term::Field(FieldIndex::new(1)),
+            Term::Field(FieldIndex::new(2)),
+            0
+        )));
+        assert!(!s.preserves((
+            Term::FieldLen(FieldIndex::new(0)),
+            Term::Field(FieldIndex::new(1)),
+            0
+        )));
+        assert!(!s.preserves((Term::Field(FieldIndex::new(3)), Term::Zero, 0)));
     }
 }

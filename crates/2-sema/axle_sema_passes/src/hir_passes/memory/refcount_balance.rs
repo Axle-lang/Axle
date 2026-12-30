@@ -406,6 +406,7 @@ impl HirStmtRewrite for Walker<'_> {
 mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::positions::{FieldIndex, VariantIndex};
     use axle_hir_core::stamp::{Reason, Stamped};
     use axle_hir_core::verdict::{
         AccessBytes, BoundsCheckPolicy, HirAllocStrategy, HirLenSource, IndexSignedness,
@@ -589,7 +590,7 @@ mod tests {
             shared_ty(),
             HirExprKind::Field(HirFieldExpr {
                 receiver: Box::new(obj),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: TypeId::new(2),
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
@@ -742,7 +743,7 @@ mod tests {
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: Box::new(obj),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: TypeId::new(2),
                     bytes: AccessBytes::default(),
                 },
@@ -899,7 +900,7 @@ mod tests {
             HirExprKind::StructInit(HirStructInit {
                 ty: TypeId::new(3),
                 fields: vec![HirFieldInit {
-                    index: 0,
+                    index: FieldIndex::new(0),
                     value,
                     span: sp(),
                 }],
@@ -1002,7 +1003,7 @@ mod tests {
             HirType::I32,
             HirExprKind::Field(HirFieldExpr::new(
                 Box::new(local_expr(local, shared_ty())),
-                0,
+                FieldIndex::new(0),
                 TypeId::new(1),
             )),
         );
@@ -1168,7 +1169,11 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             shared_ty(),
-            HirExprKind::Field(HirFieldExpr::new(Box::new(call), 0, TypeId::new(1))),
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(call),
+                FieldIndex::new(0),
+                TypeId::new(1),
+            )),
         );
         let prog = run_on(
             vec![local(1, shared_ty())],
@@ -1217,7 +1222,11 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             shared_ty(),
-            HirExprKind::Field(HirFieldExpr::new(Box::new(obj), 0, TypeId::new(2))),
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(obj),
+                FieldIndex::new(0),
+                TypeId::new(2),
+            )),
         );
         let return_stmt = HirStmt::new(HirStmtKind::Return(Some(field)), sp());
         let prog = run_on(
@@ -1238,7 +1247,7 @@ mod tests {
             cell_ty.clone(),
             HirExprKind::EnumCtor {
                 enum_ty: TypeId::new(4),
-                variant_index: 0,
+                variant_index: VariantIndex::new(0),
                 discriminant: 0,
                 payload: vec![local_expr(0, shared_ty())],
             },

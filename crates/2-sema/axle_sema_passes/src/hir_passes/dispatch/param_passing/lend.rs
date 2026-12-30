@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::mem;
 
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
+use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ParamPassing;
 
@@ -19,7 +20,7 @@ struct Callees {
     methods: HashMap<(TypeId, MethodId), FunctionId>,
     /// A trait contract slot, `(trait, method_index)`, by the passing of the
     /// parameters after the receiver.
-    contracts: HashMap<(TypeId, u32), Vec<ParamPassing>>,
+    contracts: HashMap<(TypeId, TraitMethodIndex), Vec<ParamPassing>>,
 }
 
 impl Callees {
@@ -42,11 +43,11 @@ impl Callees {
                 _ => None,
             })
             .flat_map(|(id, methods)| {
-                methods.iter().enumerate().filter_map(move |(index, m)| {
+                TraitMethodIndex::numbered(methods).filter_map(move |(index, m)| {
                     let passing: Vec<ParamPassing> = m.params.iter().map(|p| p.passing).collect();
                     passing
                         .contains(&ParamPassing::ByAddress)
-                        .then_some(((id, index as u32), passing))
+                        .then_some(((id, index), passing))
                 })
             })
             .collect();

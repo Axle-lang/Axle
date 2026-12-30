@@ -13,7 +13,6 @@
 //! `NodeId` and `SourceId` are **not** redefined here: the first is
 //! `axle_common`'s, the second `axle_diagnostics`'.
 
-use std::fmt;
 use std::num::NonZeroU32;
 
 /// Declares the ids of one domain: a number no other domain's id can stand for.
@@ -52,19 +51,21 @@ macro_rules! id {
         }
 
         /// The number alone, for a generated name or a dump that says the domain itself.
-        impl fmt::Display for $name {
-            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 self.number.fmt(f)
             }
         }
 
-        impl fmt::Debug for $name {
-            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        impl std::fmt::Debug for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 f.debug_tuple(stringify!($name)).field(&self.number).finish()
             }
         }
     };
 }
+
+pub(crate) use id;
 
 id! {
     /// Identifier of a crate (a single `axle.toml` package) participating in

@@ -27,6 +27,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::program::{HirFunction, HirProgram};
 
@@ -143,7 +144,12 @@ impl ClassDerivation<'_> {
 
     /// Drop every edge naming one of `fields`, tracing the stage when it had
     /// anything to look at.
-    fn drop_edges_naming(&self, edges: &mut Vec<InvEdge>, fields: &HashSet<u32>, stage: &str) {
+    fn drop_edges_naming(
+        &self,
+        edges: &mut Vec<InvEdge>,
+        fields: &HashSet<FieldIndex>,
+        stage: &str,
+    ) {
         if fields.is_empty() {
             return;
         }

@@ -82,10 +82,16 @@ impl TemplateInstances {
 mod tests {
     use axle_diagnostics::Span;
 
+    use axle_hir_core::positions::FieldIndex;
+
     use super::*;
     use crate::hir_analyses::relational::domain::terms::Term;
 
-    const LEN_LE_CAP: InvEdge = (Term::Field(1), Term::Field(0), 0);
+    const LEN_LE_CAP: InvEdge = (
+        Term::Field(FieldIndex::new(1)),
+        Term::Field(FieldIndex::new(0)),
+        0,
+    );
 
     fn push_class(program: &mut HirProgram, name: &str, template: Option<TypeId>) -> TypeId {
         program.push_type(HirTypeDef::Class {

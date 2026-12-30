@@ -350,6 +350,7 @@ impl DepartureDoors<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
 
     use axle_hir::expr::HirAssignExpr;
     use axle_hir::program::HirProgram;
@@ -382,7 +383,7 @@ mod tests {
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: Box::new(receiver),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: TypeId::new(1),
                     bytes: Default::default(),
                 },

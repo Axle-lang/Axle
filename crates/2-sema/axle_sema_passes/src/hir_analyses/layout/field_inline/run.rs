@@ -2,6 +2,7 @@
 //! cycle filter, written to `HirProgram::inline_fields`.
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::program::HirProgram;
@@ -50,7 +51,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 }
 
 /// Whether `program` decided to inline `index` of `parent`.
-pub fn is_inlined(program: &HirProgram, parent: TypeId, index: u32) -> bool {
+pub fn is_inlined(program: &HirProgram, parent: TypeId, index: FieldIndex) -> bool {
     program
         .inline_fields
         .get(&parent)

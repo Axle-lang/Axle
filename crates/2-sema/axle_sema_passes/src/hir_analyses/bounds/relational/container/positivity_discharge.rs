@@ -24,6 +24,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{FunctionId, ParamId};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
@@ -51,7 +52,7 @@ use crate::hir_analyses::relational::domain::terms::Term;
 pub(crate) fn all_call_sites_discharge(
     target: FunctionId,
     arg_pos: usize,
-    positive: &HashSet<u32>,
+    positive: &HashSet<FieldIndex>,
     scope: ClassScope<'_>,
 ) -> bool {
     let mut d = Discharge {
@@ -84,7 +85,7 @@ pub(crate) fn all_call_sites_discharge(
 struct Discharge<'p> {
     target: FunctionId,
     arg_pos: usize,
-    positive: &'p HashSet<u32>,
+    positive: &'p HashSet<FieldIndex>,
     program: &'p HirProgram,
     /// The receiver of the body currently being walked — a `self.<f>` guard term
     /// is `Field(f)` only for that parameter.

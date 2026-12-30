@@ -16,6 +16,7 @@
 use axle_common::limits;
 use axle_hir_core::ids::ParamId;
 use axle_hir_core::ops::{CmpOp, LogicOp, UnaryOp};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
@@ -54,7 +55,7 @@ enum FieldSpelling {
 
 impl FieldSpelling {
     /// The term naming the field itself.
-    fn own(self, f: u32) -> Term {
+    fn own(self, f: FieldIndex) -> Term {
         match self {
             FieldSpelling::SelfRooted => Term::Field(f),
             FieldSpelling::Rooted(p) => Term::PlaceField(p, f),
@@ -62,7 +63,7 @@ impl FieldSpelling {
     }
 
     /// The term naming that field's element count.
-    fn len(self, f: u32) -> Term {
+    fn len(self, f: FieldIndex) -> Term {
         match self {
             FieldSpelling::SelfRooted => Term::FieldLen(f),
             FieldSpelling::Rooted(p) => Term::PlaceFieldLen(p, f),
@@ -280,7 +281,7 @@ impl<'a> SizeCtx<'a> {
                 None => return Vec::new(),
             }
         };
-        (0..interface::RECEIVER_FIELDS)
+        interface::carried_fields()
             .map(|f| FieldKeys {
                 own: keys.get(spelling.own(f)),
                 len: keys.get(spelling.len(f)),

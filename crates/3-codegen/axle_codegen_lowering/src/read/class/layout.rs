@@ -4,6 +4,7 @@
 //! tables sema stamped on it, so each map has exactly one reader, in this file.
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{HirType, LayoutRepr};
 
 use crate::ProgramCodegen;
@@ -38,10 +39,10 @@ pub(crate) fn layout_repr(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> Option<Lay
 ///
 /// Derived from [`field_slots`], so a table not applied wholesale is not applied
 /// piecewise.
-pub(crate) fn field_slot(cg: &ProgramCodegen<'_, '_>, id: TypeId, logical: u32) -> u32 {
+pub(crate) fn field_slot(cg: &ProgramCodegen<'_, '_>, id: TypeId, logical: FieldIndex) -> u32 {
     field_slots(cg, id)
-        .and_then(|slots| slots.get(logical as usize).copied())
-        .unwrap_or(logical)
+        .and_then(|slots| slots.get(logical.index()).copied())
+        .unwrap_or(logical.into())
 }
 
 /// The class stored **inside** `host` at declaration index `logical`, or `None`
@@ -55,7 +56,7 @@ pub(crate) fn field_slot(cg: &ProgramCodegen<'_, '_>, id: TypeId, logical: u32) 
 pub(crate) fn inlined_child(
     cg: &ProgramCodegen<'_, '_>,
     host: TypeId,
-    logical: u32,
+    logical: FieldIndex,
 ) -> Option<TypeId> {
     if !cg
         .hir
@@ -67,7 +68,7 @@ pub(crate) fn inlined_child(
     }
     cg.type_def(host)?
         .declared_fields()
-        .get(logical as usize)?
+        .get(logical.index())?
         .ty
         .directly_owned_user()
 }
@@ -75,7 +76,7 @@ pub(crate) fn inlined_child(
 /// Whether `host` stores any child inline, i.e. whether its body must be
 /// emitted after its children's.
 pub(crate) fn has_inlined_children(cg: &ProgramCodegen<'_, '_>, host: TypeId) -> bool {
-    (0..field_count(cg, host) as u32).any(|i| inlined_child(cg, host, i).is_some())
+    FieldIndex::first(field_count(cg, host)).any(|field| inlined_child(cg, host, field).is_some())
 }
 
 /// The type field `logical` of `id` is **declared** at, which a load of it reads.
@@ -85,11 +86,11 @@ pub(crate) fn has_inlined_children(cg: &ProgramCodegen<'_, '_>, host: TypeId) ->
 pub(crate) fn field_type<'hir>(
     cg: &ProgramCodegen<'_, 'hir>,
     id: TypeId,
-    logical: u32,
+    logical: FieldIndex,
 ) -> Option<&'hir HirType> {
     cg.type_def(id)?
         .declared_fields()
-        .get(logical as usize)
+        .get(logical.index())
         .map(|f| &f.ty)
 }
 

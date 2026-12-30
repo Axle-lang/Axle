@@ -69,6 +69,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
     use axle_hir_core::naming::Visibility;
+    use axle_hir_core::positions::TraitMethodIndex;
     use axle_hir_core::ty::{ArraySize, FnAbi, HirType};
     use axle_hir_core::verdict::HirFunctionKind;
 
@@ -1301,7 +1302,7 @@ mod tests {
             &mut p,
             HirCallTarget::TraitMethod {
                 trait_id: job,
-                method_index: 0,
+                method_index: TraitMethodIndex::new(0),
             },
             Vec::new(),
             table,

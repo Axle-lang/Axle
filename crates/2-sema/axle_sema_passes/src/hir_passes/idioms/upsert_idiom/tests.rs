@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use axle_common::Mutability;
 use axle_hir_core::ids::{FunctionId, HirNodeId};
 use axle_hir_core::ops::{ArithOp, CastKind};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::{AccessBytes, HirFunctionKind, MapUpsertOps};
 
 use axle_hir::expr::{HirCallExpr, HirLValue};
@@ -735,7 +736,7 @@ fn test_upsert_a_field_read_default_is_refused() {
         HirType::I64,
         HirExprKind::Field(axle_hir::expr::HirFieldExpr {
             receiver: Box::new(local_expr(0, HirType::Unit)),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(MAP),
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
@@ -804,7 +805,7 @@ fn test_upsert_an_update_reading_a_field_of_the_map_is_refused() {
         HirType::I64,
         HirExprKind::Field(axle_hir::expr::HirFieldExpr {
             receiver: Box::new(local_expr(0, HirType::Unit)),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(MAP),
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
@@ -1147,7 +1148,7 @@ fn test_upsert_a_cast_around_a_call_default_is_refused() {
 fn test_upsert_a_field_write_through_the_map_between_the_two_is_refused() {
     let target = HirLValue::Field {
         receiver: Box::new(local_expr(0, HirType::Unit)),
-        index: 0,
+        index: FieldIndex::new(0),
         origin: TypeId::new(MAP),
         bytes: AccessBytes::default(),
     };

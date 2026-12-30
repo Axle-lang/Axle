@@ -32,6 +32,7 @@ use std::mem;
 
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming::machine_throw_temp_name;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::{FrameArrayDrop, FrameFieldDrop};
 
 use axle_hir::build::NodeBuilder;
@@ -59,7 +60,7 @@ pub(in super::super) struct ReleasedFields {
 
 impl ReleasedFields {
     /// Keep only the fields `kept` admits.
-    pub(in super::super) fn retain_fields(&mut self, kept: impl Fn(u32) -> bool) {
+    pub(in super::super) fn retain_fields(&mut self, kept: impl Fn(FieldIndex) -> bool) {
         self.values.retain(|drop| kept(drop.field));
         self.arrays.retain(|drop| kept(drop.field));
     }
@@ -114,10 +115,10 @@ pub(in super::super) fn handed_on_fields(
     body: &HirBlock,
     slots: FrameSlots,
     flags: &FlagClasses,
-    copies: &Components<u32>,
+    copies: &Components<FieldIndex>,
     departures: &PlacedDepartures,
-) -> HashSet<u32> {
-    let mut handed: HashSet<u32> = departures.unplaced.clone();
+) -> HashSet<FieldIndex> {
+    let mut handed: HashSet<FieldIndex> = departures.unplaced.clone();
     for field in WholeReads::of_block(body, slots, &departures.temps) {
         handed.extend(copies.of(field));
     }
@@ -186,7 +187,7 @@ impl HirVisitMut for NullAfterRelease<'_> {
 pub(super) struct WholeReads<'a> {
     slots: FrameSlots,
     departed: &'a HashSet<LocalId>,
-    fields: HashSet<u32>,
+    fields: HashSet<FieldIndex>,
 }
 
 impl<'a> WholeReads<'a> {
@@ -202,7 +203,7 @@ impl<'a> WholeReads<'a> {
         body: &HirBlock,
         slots: FrameSlots,
         departed: &'a HashSet<LocalId>,
-    ) -> HashSet<u32> {
+    ) -> HashSet<FieldIndex> {
         let mut walk = Self::new(slots, departed);
         walk.visit_block(body);
         walk.fields
@@ -212,7 +213,7 @@ impl<'a> WholeReads<'a> {
         stmt: &HirStmt,
         slots: FrameSlots,
         departed: &'a HashSet<LocalId>,
-    ) -> HashSet<u32> {
+    ) -> HashSet<FieldIndex> {
         let mut walk = Self::new(slots, departed);
         walk.visit_stmt(stmt);
         walk.fields
@@ -222,7 +223,7 @@ impl<'a> WholeReads<'a> {
         expr: &HirExpr,
         slots: FrameSlots,
         departed: &'a HashSet<LocalId>,
-    ) -> HashSet<u32> {
+    ) -> HashSet<FieldIndex> {
         let mut walk = Self::new(slots, departed);
         walk.visit_expr(expr);
         walk.fields
@@ -294,7 +295,7 @@ impl HirVisit for WholeReads<'_> {
 /// `owns_ffi_string` fields of the layout); a field with a release statement is
 /// left to [`handed_on_fields`], which keeps it off the descriptor.
 pub(in super::super) struct ThrownFields<'a> {
-    pub(in super::super) owned: &'a HashSet<u32>,
+    pub(in super::super) owned: &'a HashSet<FieldIndex>,
     pub(in super::super) slots: FrameSlots,
 }
 
@@ -334,7 +335,7 @@ struct ThrowHoist<'a> {
     /// Set while walking a `throw`'s value, so only its reads are captured.
     capturing: bool,
     /// The reads lifted out of that value, each with the slot it names.
-    lifted: Vec<(u32, Hoisted)>,
+    lifted: Vec<(FieldIndex, Hoisted)>,
 }
 
 impl NodeBuilder for ThrowHoist<'_> {
@@ -382,7 +383,7 @@ impl ThrowHoist<'_> {
     /// The `let __thwN = <field read>;` declarations, then the null stores that
     /// clear the slots — the throw that follows reads the temps, so clearing
     /// the frame after the reads is what keeps the exception whole.
-    fn handoff_stmts(&mut self, lifted: Vec<(u32, Hoisted)>) -> Vec<HirStmt> {
+    fn handoff_stmts(&mut self, lifted: Vec<(FieldIndex, Hoisted)>) -> Vec<HirStmt> {
         let mut out = Vec::with_capacity(lifted.len() * 2);
         let mut nulls = Vec::with_capacity(lifted.len());
         for (index, hoisted) in lifted {
@@ -429,7 +430,7 @@ mod tests {
     }
 
     /// [`handed_on_fields`] of a body with no drop flag and no departure.
-    fn handed_on(body: &HirBlock, slots: FrameSlots) -> HashSet<u32> {
+    fn handed_on(body: &HirBlock, slots: FrameSlots) -> HashSet<FieldIndex> {
         let flags = FlagClasses::of(body, slots, &[], &HashMap::new());
         let copies = slots.copies_in(body);
         handed_on_fields(body, slots, &flags, &copies, &PlacedDepartures::default())
@@ -449,7 +450,7 @@ mod tests {
                     HirType::HeapOwned(Box::new(HirType::User(frame_ty))),
                     HirExprKind::Param(MACHINE_FRAME_PARAM_ID),
                 )),
-                index,
+                index: FieldIndex::new(index),
                 origin: frame_ty,
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
@@ -521,7 +522,7 @@ mod tests {
         let drops = run(&mut body, FrameSlots::of(frame_ty), &mut ids);
 
         assert!(
-            drops.values.iter().any(|d| d.field == 3),
+            drops.values.iter().any(|d| d.field == FieldIndex::new(3)),
             "the frame field the unwind release frees must be recorded: {drops:?}"
         );
         let HirStmtKind::Expression(e) = &body.stmts[0].kind else {
@@ -541,7 +542,7 @@ mod tests {
             panic!("the spliced statement is the null store");
         };
         assert!(
-            matches!(&assign.target, HirLValue::Field { index, .. } if *index == 3),
+            matches!(&assign.target, HirLValue::Field { index, .. } if *index == FieldIndex::new(3)),
             "the null store targets the released frame field: {:?}",
             assign.target
         );
@@ -589,7 +590,7 @@ mod tests {
         assert_eq!(
             released.arrays,
             vec![FrameArrayDrop {
-                field: BUFFER_FIELD,
+                field: FieldIndex::new(BUFFER_FIELD),
                 release: ArrayRelease::Buffer {
                     has_header: true,
                     free_size: None,
@@ -621,7 +622,7 @@ mod tests {
         assert_eq!(
             released.arrays,
             vec![FrameArrayDrop {
-                field: WALKED_FIELD,
+                field: FieldIndex::new(WALKED_FIELD),
                 release: ArrayRelease::Walked {
                     array,
                     element_cleanup: axle_hir_core::verdict::ArrayElementCleanup::FreeString,
@@ -651,7 +652,7 @@ mod tests {
             HirStmtKind::Expression(array_field_read(BUFFER_FIELD, ARRAY_FRAME_TYPE)),
             sp(),
         ));
-        assert!(handed_on(&whole, slots).contains(&BUFFER_FIELD));
+        assert!(handed_on(&whole, slots).contains(&FieldIndex::new(BUFFER_FIELD)));
     }
 
     fn bool_lit() -> HirExpr {
@@ -710,7 +711,7 @@ mod tests {
         let HirExprKind::Assign(a) = &e.kind else {
             return false;
         };
-        matches!(&a.target, HirLValue::Field { index: i, .. } if *i == index)
+        matches!(&a.target, HirLValue::Field { index: i, .. } if *i == FieldIndex::new(index))
             && matches!(a.value.kind, HirExprKind::NullLiteral)
     }
 
@@ -818,7 +819,7 @@ mod tests {
         assert_eq!(
             released.values,
             vec![FrameFieldDrop {
-                field: STRING_FIELD,
+                field: FieldIndex::new(STRING_FIELD),
                 kind: SlotDropKind::String,
                 claim: SlotClaim::Always,
             }]
@@ -914,7 +915,8 @@ mod tests {
             HirStmtKind::Return(Some(frame_field_read(STRING_FIELD, SCRATCH_FRAME))),
             sp(),
         ));
-        assert!(handed_on(&body, FrameSlots::of(SCRATCH_FRAME)).contains(&STRING_FIELD));
+        assert!(handed_on(&body, FrameSlots::of(SCRATCH_FRAME))
+            .contains(&FieldIndex::new(STRING_FIELD)));
     }
 
     /// A read of one member of a field reads through the payload and hands
@@ -927,7 +929,7 @@ mod tests {
             HirType::I32,
             HirExprKind::Field(HirFieldExpr {
                 receiver: Box::new(frame_field_read(STRING_FIELD, SCRATCH_FRAME)),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: SCRATCH_FRAME,
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
@@ -938,7 +940,10 @@ mod tests {
             &body_of(expr_stmt(projection)),
             FrameSlots::of(SCRATCH_FRAME),
         );
-        assert!(!handed.contains(&STRING_FIELD), "{handed:?}");
+        assert!(
+            !handed.contains(&FieldIndex::new(STRING_FIELD)),
+            "{handed:?}"
+        );
     }
 
     /// Indexing a frame array reads through it, so the array field is not handed
@@ -960,8 +965,11 @@ mod tests {
             }),
         );
         let handed = handed_on(&body_of(expr_stmt(indexed)), FrameSlots::of(SCRATCH_FRAME));
-        assert!(!handed.contains(&STRING_FIELD), "{handed:?}");
-        assert!(handed.contains(&READ_FIELD), "{handed:?}");
+        assert!(
+            !handed.contains(&FieldIndex::new(STRING_FIELD)),
+            "{handed:?}"
+        );
+        assert!(handed.contains(&FieldIndex::new(READ_FIELD)), "{handed:?}");
     }
 
     /// `frame.<target> = frame.<source>`.
@@ -977,7 +985,7 @@ mod tests {
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: read.receiver.clone(),
-                    index: target,
+                    index: FieldIndex::new(target),
                     origin: frame_ty,
                     bytes: AccessBytes::default(),
                 },
@@ -1008,8 +1016,11 @@ mod tests {
             sp(),
         );
         let handed = handed_on(&body, FrameSlots::of(SCRATCH_FRAME));
-        assert!(!handed.contains(&STRING_FIELD), "{handed:?}");
-        assert!(handed.contains(&READ_FIELD), "{handed:?}");
+        assert!(
+            !handed.contains(&FieldIndex::new(STRING_FIELD)),
+            "{handed:?}"
+        );
+        assert!(handed.contains(&FieldIndex::new(READ_FIELD)), "{handed:?}");
     }
 
     /// A whole read of the copy hands on the payload, and with it every slot
@@ -1028,8 +1039,11 @@ mod tests {
             sp(),
         );
         let handed = handed_on(&body, FrameSlots::of(SCRATCH_FRAME));
-        assert!(handed.contains(&STRING_FIELD), "{handed:?}");
-        assert!(handed.contains(&READ_FIELD), "{handed:?}");
+        assert!(
+            handed.contains(&FieldIndex::new(STRING_FIELD)),
+            "{handed:?}"
+        );
+        assert!(handed.contains(&FieldIndex::new(READ_FIELD)), "{handed:?}");
     }
 
     /// A store into a projection of a frame field writes through the payload and
@@ -1043,7 +1057,7 @@ mod tests {
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: Box::new(frame_field_read(STRING_FIELD, SCRATCH_FRAME)),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: SCRATCH_FRAME,
                     bytes: AccessBytes::default(),
                 },
@@ -1051,7 +1065,10 @@ mod tests {
             }),
         );
         let handed = handed_on(&body_of(expr_stmt(store)), FrameSlots::of(SCRATCH_FRAME));
-        assert!(!handed.contains(&STRING_FIELD), "{handed:?}");
+        assert!(
+            !handed.contains(&FieldIndex::new(STRING_FIELD)),
+            "{handed:?}"
+        );
     }
 
     /// The frame fields of the parted-member case below: the member's slot
@@ -1112,13 +1129,19 @@ mod tests {
             ..HirLocal::default()
         };
         departure_local.set_role(LocalRole::DepartureFlag);
-        let fields = HashMap::from([(own, OWN_FLAG), (departure, DEPARTURE_FLAG)]);
+        let fields = HashMap::from([
+            (own, FieldIndex::new(OWN_FLAG)),
+            (departure, FieldIndex::new(DEPARTURE_FLAG)),
+        ]);
         let flags = FlagClasses::of(&body, slots, &[own_local, departure_local], &fields);
         let copies = slots.copies_in(&body);
         let handed = handed_on_fields(&body, slots, &flags, &copies, &PlacedDepartures::default());
-        assert!(!handed.contains(&HELD), "{handed:?}");
-        assert!(handed.contains(&MEMBER), "{handed:?}");
-        assert!(handed.contains(&MEMBER_SNAPSHOT), "{handed:?}");
+        assert!(!handed.contains(&FieldIndex::new(HELD)), "{handed:?}");
+        assert!(handed.contains(&FieldIndex::new(MEMBER)), "{handed:?}");
+        assert!(
+            handed.contains(&FieldIndex::new(MEMBER_SNAPSHOT)),
+            "{handed:?}"
+        );
     }
 
     /// A throw that carries an owned field's value hoists the read into a
@@ -1130,7 +1153,7 @@ mod tests {
             SINK_FN,
             vec![frame_field_read(STRING_FIELD, SCRATCH_FRAME)],
         )));
-        let owned: HashSet<u32> = [STRING_FIELD].into_iter().collect();
+        let owned: HashSet<FieldIndex> = HashSet::from([FieldIndex::new(STRING_FIELD)]);
         let mut f = HirFunction {
             name: "f".to_string(),
             ..Default::default()
@@ -1147,7 +1170,7 @@ mod tests {
         };
         assert!(matches!(
             temp.init.as_ref().map(|init| &init.kind),
-            Some(HirExprKind::Field(read)) if read.index == STRING_FIELD
+            Some(HirExprKind::Field(read)) if read.index == FieldIndex::new(STRING_FIELD)
         ));
         assert!(is_null_store_of(&body.stmts[1], STRING_FIELD));
         let HirStmtKind::Throw(thrown) = &body.stmts[2].kind else {
@@ -1170,7 +1193,7 @@ mod tests {
             SINK_FN,
             vec![frame_field_read(UNOWNED_FIELD, SCRATCH_FRAME)],
         )));
-        let owned: HashSet<u32> = HashSet::new();
+        let owned: HashSet<FieldIndex> = HashSet::new();
         let mut f = HirFunction {
             name: "f".to_string(),
             ..Default::default()
@@ -1210,7 +1233,7 @@ mod tests {
             sp(),
         );
         let mut body = body_of(branch);
-        let owned: HashSet<u32> = [STRING_FIELD].into_iter().collect();
+        let owned: HashSet<FieldIndex> = HashSet::from([FieldIndex::new(STRING_FIELD)]);
         let mut f = HirFunction {
             name: "f".to_string(),
             ..Default::default()

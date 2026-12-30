@@ -9,6 +9,7 @@
 use std::collections::HashSet;
 
 use crate::ids::TypeId;
+use crate::positions::FieldIndex;
 use crate::ty::HirType;
 use crate::verdict::{ArrayElementCleanup, LentArguments};
 
@@ -18,7 +19,7 @@ pub struct FrameFieldDrop {
     /// Index of the field in the frame struct — the same index every other
     /// frame access is addressed by, so codegen resolves the byte offset
     /// through the layout rather than carrying a second copy of it.
-    pub field: u32,
+    pub field: FieldIndex,
     /// The release this field needs.
     pub kind: SlotDropKind,
     /// The creations under which the frame owes that release.
@@ -58,7 +59,7 @@ pub enum SlotClaim {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FrameArrayDrop {
     /// Index of the field in the frame struct, as for [`FrameFieldDrop::field`].
-    pub field: u32,
+    pub field: FieldIndex,
     /// The release the body performs on the array.
     pub release: ArrayRelease,
 }
@@ -242,7 +243,7 @@ mod tests {
     #[test]
     fn test_is_owed_under_follows_the_creation_for_a_lent_argument_only() {
         let drop = |claim| FrameFieldDrop {
-            field: 1,
+            field: FieldIndex::new(1),
             kind: SlotDropKind::String,
             claim,
         };

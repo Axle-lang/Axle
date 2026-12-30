@@ -13,6 +13,7 @@ use std::iter;
 
 use axle_common::limits;
 use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::expr::{Binding, HirExpr};
@@ -40,11 +41,11 @@ pub(crate) enum Term {
     /// `self.<field_index>` — a self-rooted scalar field (a `cap` / `len` /
     /// `mask`), the subject of a class invariant. Self-rooted only: a field on
     /// any other receiver would not be coarse-stable.
-    Field(u32),
+    Field(FieldIndex),
     /// `(self.<field_index>).length` — the element count of a self-rooted
     /// buffer field, related to a scalar field by the verified class invariant
     /// (`keys.length == cap`).
-    FieldLen(u32),
+    FieldLen(FieldIndex),
     /// `place.<field_index>` — a scalar field of an arbitrary bare place (a
     /// param / local), not only `self`. The place-rooted generalisation of
     /// [`Term::Field`]: it lets a class invariant instantiated onto a parameter
@@ -52,11 +53,11 @@ pub(crate) enum Term {
     /// field from any field", not only self-rooted. Coarse-stable like
     /// [`Term::ContainerSize`]: a rebind of the place, or a mutating call,
     /// invalidates it.
-    PlaceField(Place, u32),
+    PlaceField(Place, FieldIndex),
     /// `(place.<field_index>).length` — the element count of a buffer field of
     /// an arbitrary bare place. The place-rooted generalisation of
     /// [`Term::FieldLen`] (the length side of the same invariant).
-    PlaceFieldLen(Place, u32),
+    PlaceFieldLen(Place, FieldIndex),
     /// `place.size()` — the **logical** size a recognised length accessor
     /// returns for the container bound to `place` (a `Local`/`Param`), distinct
     /// from `Len(place)` (the physical buffer length). Rooted on a bare place,
@@ -376,12 +377,12 @@ mod tests {
         for t in [
             Term::Len(Place::Local(LocalId::new(7))),
             Term::Local(LocalId::new(3)),
-            Term::FieldLen(2),
+            Term::FieldLen(FieldIndex::new(2)),
             Term::Param(ParamId::new(1)),
             Term::ContainerSize(Place::Param(ParamId::new(4))),
-            Term::Field(9),
+            Term::Field(FieldIndex::new(9)),
             Term::Local(LocalId::new(0)),
-            Term::PlaceField(Place::Local(LocalId::new(5)), 6),
+            Term::PlaceField(Place::Local(LocalId::new(5)), FieldIndex::new(6)),
         ] {
             m.intern(t).expect("eight terms fit under REL_MAX_KEYS");
         }
@@ -436,14 +437,14 @@ mod tests {
             }
         }
         assert_eq!(minted, limits::REL_MAX_KEYS);
-        assert_eq!(m.intern(Term::Field(1)), None);
+        assert_eq!(m.intern(Term::Field(FieldIndex::new(1))), None);
     }
 
     /// Field `index` of the class every fixture place is typed against.
     pub(super) fn slot(index: u32) -> FieldSlot {
         FieldSlot {
             origin: axle_hir_core::ids::TypeId::new(1),
-            index,
+            index: FieldIndex::new(index),
         }
     }
 
@@ -451,15 +452,27 @@ mod tests {
     /// container sizes, and the terms a field store must leave alone.
     fn field_map() -> (KeyMap, Vec<(Term, bool)>) {
         let killed_by_field_zero = [
-            (Term::Field(0), true),
-            (Term::FieldLen(0), true),
-            (Term::PlaceField(Place::Local(LocalId::new(7)), 0), true),
-            (Term::PlaceFieldLen(Place::Local(LocalId::new(7)), 0), true),
-            (Term::PlaceField(Place::Param(ParamId::new(2)), 0), true),
+            (Term::Field(FieldIndex::new(0)), true),
+            (Term::FieldLen(FieldIndex::new(0)), true),
+            (
+                Term::PlaceField(Place::Local(LocalId::new(7)), FieldIndex::new(0)),
+                true,
+            ),
+            (
+                Term::PlaceFieldLen(Place::Local(LocalId::new(7)), FieldIndex::new(0)),
+                true,
+            ),
+            (
+                Term::PlaceField(Place::Param(ParamId::new(2)), FieldIndex::new(0)),
+                true,
+            ),
             (Term::ContainerSize(Place::Local(LocalId::new(7))), true),
             (Term::ContainerSize(Place::Param(ParamId::new(2))), true),
-            (Term::Field(1), false),
-            (Term::PlaceField(Place::Local(LocalId::new(7)), 1), false),
+            (Term::Field(FieldIndex::new(1)), false),
+            (
+                Term::PlaceField(Place::Local(LocalId::new(7)), FieldIndex::new(1)),
+                false,
+            ),
             (Term::Local(LocalId::new(9)), false),
             (Term::Param(ParamId::new(2)), false),
             (Term::Len(Place::Local(LocalId::new(7))), false),
@@ -504,9 +517,9 @@ mod tests {
         let (m, _) = field_map();
         let killed = m.kill_keys(Overwrite::Binding(Term::Local(LocalId::new(7))), None);
         let dies = [
-            Term::PlaceField(Place::Local(LocalId::new(7)), 0),
-            Term::PlaceFieldLen(Place::Local(LocalId::new(7)), 0),
-            Term::PlaceField(Place::Local(LocalId::new(7)), 1),
+            Term::PlaceField(Place::Local(LocalId::new(7)), FieldIndex::new(0)),
+            Term::PlaceFieldLen(Place::Local(LocalId::new(7)), FieldIndex::new(0)),
+            Term::PlaceField(Place::Local(LocalId::new(7)), FieldIndex::new(1)),
             Term::ContainerSize(Place::Local(LocalId::new(7))),
             Term::Len(Place::Local(LocalId::new(7))),
         ];
@@ -514,7 +527,10 @@ mod tests {
             assert!(killed.contains(&m.get(t).expect("interned")), "{t:?}");
         }
         let lives = m
-            .get(Term::PlaceField(Place::Param(ParamId::new(2)), 0))
+            .get(Term::PlaceField(
+                Place::Param(ParamId::new(2)),
+                FieldIndex::new(0),
+            ))
             .expect("interned");
         assert!(!killed.contains(&lives));
     }

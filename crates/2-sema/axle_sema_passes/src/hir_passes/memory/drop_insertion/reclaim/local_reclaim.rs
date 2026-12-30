@@ -233,6 +233,7 @@ mod tests {
     use axle_common::{DataInit, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
+    use axle_hir_core::positions::VariantIndex;
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, HirAllocStrategy, MachineForm};
 
@@ -1191,7 +1192,7 @@ fn resize(n : i64) : i64 {
         expr(
             HirExprKind::EnumCtor {
                 enum_ty: SLOT_ENUM,
-                variant_index: 1,
+                variant_index: VariantIndex::new(1),
                 discriminant: 1,
                 payload: vec![payload],
             },

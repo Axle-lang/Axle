@@ -11,6 +11,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::{FieldSlot, RttiLayout};
 
 use axle_hir::program::{HirProgram, HirTypeDef};
@@ -39,16 +40,10 @@ pub(super) fn candidates(program: &HirProgram) -> HashMap<FieldSlot, TypeId> {
         let HirTypeDef::Class { fields, .. } = def else {
             continue;
         };
-        for (index, field) in fields.iter().enumerate() {
+        for (index, field) in FieldIndex::numbered(fields) {
             if let Some(child) = field.ty.directly_owned_user() {
                 if child_admits(program, child, &with_destructor, &frames, &hierarchical) {
-                    out.insert(
-                        FieldSlot {
-                            origin: *id,
-                            index: index as u32,
-                        },
-                        child,
-                    );
+                    out.insert(FieldSlot { origin: *id, index }, child);
                 }
             }
         }
@@ -203,6 +198,7 @@ mod tests {
     use std::collections::HashMap;
 
     use axle_hir_core::ids::TypeId;
+    use axle_hir_core::positions::FieldIndex;
 
     use super::{drop_cycles, FieldSlot};
 
@@ -212,7 +208,7 @@ mod tests {
             .iter()
             .map(|(host, index, _)| FieldSlot {
                 origin: TypeId::new(*host),
-                index: *index,
+                index: FieldIndex::new(*index),
             })
             .collect();
         let candidates = edges
@@ -221,7 +217,7 @@ mod tests {
                 (
                     FieldSlot {
                         origin: TypeId::new(*host),
-                        index: *index,
+                        index: FieldIndex::new(*index),
                     },
                     TypeId::new(*child),
                 )
@@ -241,11 +237,11 @@ mod tests {
             vec![
                 FieldSlot {
                     origin: TypeId::new(1),
-                    index: 0
+                    index: FieldIndex::new(0)
                 },
                 FieldSlot {
                     origin: TypeId::new(2),
-                    index: 0
+                    index: FieldIndex::new(0)
                 }
             ]
         );
@@ -273,7 +269,7 @@ mod tests {
             chosen,
             vec![FieldSlot {
                 origin: TypeId::new(2),
-                index: 0
+                index: FieldIndex::new(0)
             }],
             "exactly the first cyclic edge in `chosen` order is removed"
         );
@@ -296,15 +292,15 @@ mod tests {
             vec![
                 FieldSlot {
                     origin: TypeId::new(2),
-                    index: 0
+                    index: FieldIndex::new(0)
                 },
                 FieldSlot {
                     origin: TypeId::new(4),
-                    index: 0
+                    index: FieldIndex::new(0)
                 },
                 FieldSlot {
                     origin: TypeId::new(2),
-                    index: 1
+                    index: FieldIndex::new(1)
                 }
             ],
             "the bridging edge 2 → 3 lies on no cycle and must survive"

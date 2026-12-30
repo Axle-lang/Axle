@@ -34,6 +34,7 @@ pub use mem::{allocation, collections};
 
 use axle_diagnostics::Span;
 use axle_hir_core::ops::IncDecOp;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
@@ -172,7 +173,7 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
             access::safe_field_access(ctx, object, field, expr.span)
         }
         ExpressionKind::TupleAccess { object, index } => {
-            access::tuple_access(ctx, object, *index, expr.span)
+            access::tuple_access(ctx, object, FieldIndex::new(*index), expr.span)
         }
         ExpressionKind::Await(future) => concurrency::await_expr(ctx, future, expr.span),
 

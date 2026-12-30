@@ -3,6 +3,7 @@
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
 use axle_hir_core::naming::Visibility;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
@@ -22,9 +23,9 @@ use crate::test_support::{compile_errors, defining_line};
 
 /// The logical slot the fixtures read. Slot 0 is the identity access and
 /// carries no GEP, so the read goes through the second field.
-const READ_FIELD: u32 = 1;
+const READ_FIELD: FieldIndex = FieldIndex::new(1);
 /// A field index past every field the fixture struct declares.
-const UNDECLARED_FIELD: u32 = 9;
+const UNDECLARED_FIELD: FieldIndex = FieldIndex::new(9);
 /// A type id past every type a fixture registers.
 const UNREGISTERED_TYPE: TypeId = TypeId::new(4096);
 /// The element the inline-element fixture reads.
@@ -65,7 +66,7 @@ struct FieldAccess {
     receiver: ReceiverShape,
     origin: Origin,
     field_ty: HirType,
-    index: u32,
+    index: FieldIndex,
     bytes: AccessBytes,
     nonnull: bool,
     pointee: PointeeStamp,

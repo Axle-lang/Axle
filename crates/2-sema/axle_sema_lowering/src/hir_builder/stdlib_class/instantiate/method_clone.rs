@@ -15,6 +15,7 @@ use std::mem;
 
 use axle_common::abi::stdlib_symbol;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::program::{HirFunction, HirTypeDef};
@@ -50,7 +51,7 @@ pub(super) struct Instantiation<'a> {
     /// consume of an owned `string` element store; empty when no argument is
     /// `string`. Computed once per site by
     /// [`super::element_ownership::owned_string_array_fields`].
-    pub(super) owned_string_fields: &'a HashSet<u32>,
+    pub(super) owned_string_fields: &'a HashSet<FieldIndex>,
     /// What the template's abstract instances resolve to under `resolved_args`.
     pub(super) rebinding: &'a Rebinding,
     /// `true` when `resolved_args` still name a type parameter, so the clone

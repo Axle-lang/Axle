@@ -117,6 +117,7 @@ fn purity_proven(program: &HirProgram) -> HashSet<FunctionId> {
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ids::TypeId;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::verdict::{
         CalleeWrites, ErrorMask, MemoryEffect, PurityInfo, TerminationInfo,
     };
@@ -126,7 +127,7 @@ mod tests {
     fn slot(index: u32) -> FieldSlot {
         FieldSlot {
             origin: TypeId::new(3),
-            index,
+            index: FieldIndex::new(index),
         }
     }
 

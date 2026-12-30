@@ -23,6 +23,7 @@ use std::mem;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming::machine_departure_temp_name;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
@@ -42,14 +43,14 @@ use crate::hir_passes::LocalMinter;
 pub(in super::super) struct DepartureFacts<'a> {
     pub(in super::super) slots: FrameSlots,
     pub(in super::super) flags: &'a FlagClasses,
-    pub(in super::super) copies: &'a Components<u32>,
+    pub(in super::super) copies: &'a Components<FieldIndex>,
 }
 
 /// What clearing the departures of a body left behind.
 #[derive(Debug, Default)]
 pub(in super::super) struct PlacedDepartures {
     /// The released slots of the departures no statement could be found for.
-    pub(in super::super) unplaced: HashSet<u32>,
+    pub(in super::super) unplaced: HashSet<FieldIndex>,
     /// The temporaries the slot reads were lifted into: their declaration is
     /// the departure's read, not a hand-on.
     pub(in super::super) temps: HashSet<LocalId>,
@@ -75,7 +76,7 @@ impl DepartureFacts<'_> {
     }
 
     /// The departure flag field `stmt` sets, when it is `frame.flag = true`.
-    fn departure_set(&self, stmt: &HirStmt) -> Option<&BTreeSet<u32>> {
+    fn departure_set(&self, stmt: &HirStmt) -> Option<&BTreeSet<FieldIndex>> {
         let HirStmtKind::Expression(expr) = &stmt.kind else {
             return None;
         };
@@ -96,7 +97,7 @@ impl DepartureFacts<'_> {
     }
 
     /// The fields that may hold the payload one of `released` holds.
-    fn reach_of(&self, released: &BTreeSet<u32>) -> BTreeSet<u32> {
+    fn reach_of(&self, released: &BTreeSet<FieldIndex>) -> BTreeSet<FieldIndex> {
         released
             .iter()
             .flat_map(|field| self.copies.of(*field))
@@ -129,7 +130,7 @@ impl HirVisitMut for DepartureHoist<'_> {
     fn visit_block(&mut self, block: &mut HirBlock) {
         visitor::walk_hir_block_mut(self, block);
         let mut out: Vec<HirStmt> = Vec::with_capacity(block.stmts.len());
-        let mut released: BTreeSet<u32> = BTreeSet::new();
+        let mut released: BTreeSet<FieldIndex> = BTreeSet::new();
         for mut stmt in block.stmts.drain(..) {
             if let Some(guarded) = self.departures.departure_set(&stmt) {
                 released.extend(guarded.iter().copied());
@@ -162,7 +163,7 @@ impl DepartureHoist<'_> {
     /// reported unplaced.
     fn clear(
         &mut self,
-        released: &BTreeSet<u32>,
+        released: &BTreeSet<FieldIndex>,
         leaving: Leaving<'_>,
         span: Span,
     ) -> Vec<HirStmt> {
@@ -193,7 +194,7 @@ impl DepartureHoist<'_> {
             Leaving::Value(value) => reads.visit_expr(value),
             Leaving::Nowhere => {}
         }
-        let mut temps: Vec<(u32, Hoisted)> = reads.temps.into_iter().collect();
+        let mut temps: Vec<(FieldIndex, Hoisted)> = reads.temps.into_iter().collect();
         temps.sort_by_key(|(field, _)| *field);
         let mut out: Vec<HirStmt> = temps
             .into_iter()
@@ -213,9 +214,9 @@ impl DepartureHoist<'_> {
 
 /// Replaces every read of a slot in `reach` with its temporary.
 struct SlotReads<'h, 'a> {
-    reach: &'h BTreeSet<u32>,
+    reach: &'h BTreeSet<FieldIndex>,
     slots: FrameSlots,
-    temps: HashMap<u32, Hoisted>,
+    temps: HashMap<FieldIndex, Hoisted>,
     hoist: &'h mut DepartureHoist<'a>,
 }
 

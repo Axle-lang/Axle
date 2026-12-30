@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AccessBytes, HirFunctionKind, LocalRole};
 
@@ -89,7 +90,7 @@ fn program_with_candidate_teardown(copied: bool) -> HirProgram {
         HirExprKind::Assign(HirAssignExpr {
             target: HirLValue::Field {
                 receiver: Box::new(receiver.clone()),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: holder,
                 bytes: AccessBytes::default(),
             },
@@ -122,7 +123,11 @@ fn program_with_candidate_teardown(copied: bool) -> HirProgram {
             HirNodeId::new(0),
             span(),
             HirType::User(slot),
-            HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), 0, holder)),
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(receiver),
+                FieldIndex::new(0),
+                holder,
+            )),
         );
         let copy = HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {

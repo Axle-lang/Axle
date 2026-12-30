@@ -257,6 +257,7 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir_core::ids::TypeId;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirAllocStrategy;
 
@@ -343,7 +344,7 @@ mod tests {
             owned_ty(),
             HirExprKind::Field(HirFieldExpr {
                 receiver: Box::new(receiver),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: TypeId::new(0),
                 load_attrs: Default::default(),
                 bytes: Default::default(),
@@ -369,7 +370,7 @@ mod tests {
             owned_ty(),
             HirExprKind::SafeField(HirFieldExpr {
                 receiver: Box::new(read_local(23, CONTAINER)),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: TypeId::new(0),
                 load_attrs: Default::default(),
                 bytes: Default::default(),

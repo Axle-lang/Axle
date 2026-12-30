@@ -62,6 +62,7 @@ mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, ParamId, StringId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
 
@@ -460,7 +461,7 @@ mod tests {
                         HirType::User(class),
                         HirExprKind::SelfExpr,
                     )),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: class,
                     bytes: AccessBytes::default(),
                 },
@@ -800,7 +801,7 @@ mod tests {
                 HirExprKind::Assign(HirAssignExpr {
                     target: HirLValue::Field {
                         receiver: Box::new(recv),
-                        index: 0,
+                        index: FieldIndex::new(0),
                         origin: TypeId::new(0),
                         bytes: AccessBytes::default(),
                     },

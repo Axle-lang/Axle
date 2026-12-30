@@ -343,6 +343,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::ops::CastKind;
+    use axle_hir_core::positions::VariantIndex;
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::NarrowingFit;
@@ -797,7 +798,7 @@ mod tests {
             HirType::User(e_id),
             HirExprKind::EnumCtor {
                 enum_ty: e_id,
-                variant_index: 0,
+                variant_index: VariantIndex::new(0),
                 discriminant: 5,
                 payload: vec![],
             },
@@ -996,7 +997,7 @@ mod tests {
             HirType::User(e_id),
             HirExprKind::EnumCtor {
                 enum_ty: e_id,
-                variant_index: 0,
+                variant_index: VariantIndex::new(0),
                 discriminant: HIGH_BIT_DISCRIMINANT,
                 payload: vec![],
             },

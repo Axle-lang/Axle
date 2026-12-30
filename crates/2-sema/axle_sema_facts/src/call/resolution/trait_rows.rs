@@ -20,6 +20,7 @@
 use std::collections::HashMap;
 
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::TraitMethodIndex;
 
 use axle_hir::program::{HirProgram, HirTypeDef};
 
@@ -121,13 +122,17 @@ impl TraitRows {
     /// `None` when the trait has no row or a row lacks the slot: the set is
     /// then not known to be whole, and a partial set read as the whole would
     /// be a proof over bodies nobody looked at.
-    pub fn bodies(&self, trait_id: TypeId, method_index: u32) -> Option<Vec<FunctionId>> {
+    pub fn bodies(
+        &self,
+        trait_id: TypeId,
+        method_index: TraitMethodIndex,
+    ) -> Option<Vec<FunctionId>> {
         let rows = self
             .by_trait
             .get(&trait_id)
             .filter(|rows| !rows.is_empty())?;
         rows.iter()
-            .map(|row| row.get(method_index as usize).copied())
+            .map(|row| row.get(method_index.index()).copied())
             .collect()
     }
 }
@@ -150,18 +155,27 @@ mod tests {
     #[test]
     fn test_bodies_lists_one_body_per_declarer() {
         let table = rows(vec![vec![FIRST_BODY, OTHER_SLOT_BODY], vec![SECOND_BODY]]);
-        assert_eq!(table.bodies(TRAIT, 0), Some(vec![FIRST_BODY, SECOND_BODY]));
+        assert_eq!(
+            table.bodies(TRAIT, TraitMethodIndex::new(0)),
+            Some(vec![FIRST_BODY, SECOND_BODY])
+        );
     }
 
     #[test]
     fn test_bodies_refuses_a_slot_one_row_lacks() {
         let table = rows(vec![vec![FIRST_BODY, OTHER_SLOT_BODY], vec![SECOND_BODY]]);
-        assert_eq!(table.bodies(TRAIT, 1), None);
+        assert_eq!(table.bodies(TRAIT, TraitMethodIndex::new(1)), None);
     }
 
     #[test]
     fn test_bodies_refuses_a_trait_nobody_declares() {
-        assert_eq!(TraitRows::default().bodies(TRAIT, 0), None);
-        assert_eq!(rows(Vec::new()).bodies(TRAIT, 0), None);
+        assert_eq!(
+            TraitRows::default().bodies(TRAIT, TraitMethodIndex::new(0)),
+            None
+        );
+        assert_eq!(
+            rows(Vec::new()).bodies(TRAIT, TraitMethodIndex::new(0)),
+            None
+        );
     }
 }

@@ -14,6 +14,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::LocalId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{EnumPayloadDrop, HirType};
 
 use axle_hir::expr::{
@@ -204,9 +205,9 @@ pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LiteralTakeover {
     /// The fields whose value the literal is the only holder of.
-    pub taken: Vec<u32>,
+    pub taken: Vec<FieldIndex>,
     /// The fields whose value another owner keeps releasing.
-    pub carried: Vec<u32>,
+    pub carried: Vec<FieldIndex>,
 }
 
 impl LiteralTakeover {
@@ -407,6 +408,7 @@ mod tests {
     use axle_common::DataInit;
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::positions::VariantIndex;
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, HirAllocStrategy};
 
@@ -497,8 +499,8 @@ mod tests {
                 fields: values
                     .into_iter()
                     .enumerate()
-                    .map(|(i, value)| axle_hir::expr::HirFieldInit {
-                        index: i as u32,
+                    .map(|(position, value)| axle_hir::expr::HirFieldInit {
+                        index: FieldIndex::at(position),
                         value,
                         span: Span::dummy(),
                     })
@@ -518,7 +520,7 @@ mod tests {
         typed(
             HirExprKind::EnumCtor {
                 enum_ty: TypeId::new(1),
-                variant_index: 0,
+                variant_index: VariantIndex::new(0),
                 discriminant: 0,
                 payload,
             },
@@ -656,10 +658,14 @@ mod tests {
     fn test_a_literal_taking_one_field_and_carrying_another_splits_its_fields() {
         let lit = struct_lit(vec![fresh_array(), read_local(dyn_array_ty())]);
         let takeover = LiteralTakeover::of(literal_of(&lit), &NoTemps);
-        assert_eq!(takeover.taken, vec![0], "the fresh buffer is the literal's");
+        assert_eq!(
+            takeover.taken,
+            [FieldIndex::new(0)],
+            "the fresh buffer is the literal's"
+        );
         assert_eq!(
             takeover.carried,
-            vec![1],
+            [FieldIndex::new(1)],
             "the read buffer stays its owner's"
         );
         assert!(!takeover.takes_every_field());
@@ -676,15 +682,15 @@ mod tests {
             read_local(HirType::String),
         ]);
         let takeover = LiteralTakeover::of(literal_of(&lit), &NoTemps);
-        assert_eq!(takeover.taken, vec![1]);
-        assert_eq!(takeover.carried, vec![3]);
+        assert_eq!(takeover.taken, [FieldIndex::new(1)]);
+        assert_eq!(takeover.carried, [FieldIndex::new(3)]);
     }
 
     #[test]
     fn test_a_literal_of_fresh_fields_carries_nothing() {
         let lit = struct_lit(vec![fresh_array(), fresh_array()]);
         let takeover = LiteralTakeover::of(literal_of(&lit), &NoTemps);
-        assert_eq!(takeover.taken, vec![0, 1]);
+        assert_eq!(takeover.taken, [FieldIndex::new(0), FieldIndex::new(1)]);
         assert!(takeover.takes_every_field());
     }
 

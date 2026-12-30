@@ -40,6 +40,7 @@
 use std::collections::HashMap;
 
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
@@ -135,10 +136,10 @@ impl<'a> Retargeter<'a> {
     }
 
     /// The name of method `method_index` of `trait_id`'s contract.
-    fn method_name(&self, trait_id: TypeId, method_index: u32) -> Option<&str> {
+    fn method_name(&self, trait_id: TypeId, method_index: TraitMethodIndex) -> Option<&str> {
         self.contracts
             .get(&trait_id)
-            .and_then(|names| names.get(method_index as usize))
+            .and_then(|names| names.get(method_index.index()))
             .copied()
     }
 
@@ -158,7 +159,7 @@ impl<'a> Retargeter<'a> {
     fn value_body(
         &self,
         trait_id: TypeId,
-        method_index: u32,
+        method_index: TraitMethodIndex,
         receiver: &HirType,
     ) -> Option<StaticBody> {
         let passing = self.value_passing(receiver)?;
@@ -183,7 +184,7 @@ impl<'a> Retargeter<'a> {
     fn class_body(
         &self,
         trait_id: TypeId,
-        method_index: u32,
+        method_index: TraitMethodIndex,
         receiver: &HirType,
     ) -> Option<StaticBody> {
         if self.value_passing(receiver).is_some() {
@@ -333,7 +334,7 @@ mod tests {
         });
         let target = HirCallTarget::TraitMethod {
             trait_id,
-            method_index: 0,
+            method_index: TraitMethodIndex::new(0),
         };
         let body = HirBlock::new(
             vec![HirStmt::new(
@@ -377,7 +378,7 @@ mod tests {
         run(&mut p);
         assert!(matches!(
             call_target_of(&p),
-            HirCallTarget::TraitMethod { method_index, .. } if method_index == 0
+            HirCallTarget::TraitMethod { method_index, .. } if method_index == TraitMethodIndex::new(0)
         ));
     }
 
@@ -474,7 +475,7 @@ mod tests {
         let receiver = HirType::HeapOwned(Box::new(HirType::User(base)));
         let target = HirCallTarget::TraitMethod {
             trait_id,
-            method_index: 0,
+            method_index: TraitMethodIndex::new(0),
         };
         let body = HirBlock::new(
             vec![HirStmt::new(

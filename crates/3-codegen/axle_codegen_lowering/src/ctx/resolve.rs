@@ -6,6 +6,7 @@
 
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::naming::MACHINE_FRAME_PARAM_ID;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::program::HirTypeDef;
 use axle_hir::stmt::ReleasedStorage;
@@ -117,11 +118,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// The address of field `index` of the frame of the machine being resumed,
     /// for a value the HIR body names by its index and not by an expression.
-    pub(crate) fn frame_field_addr(&mut self, index: u32) -> Result<Addr<'ctx>, CodegenError> {
+    pub(crate) fn frame_field_addr(
+        &mut self,
+        index: FieldIndex,
+    ) -> Result<Addr<'ctx>, CodegenError> {
         let (frame_ty, frame) = self.current_machine_frame()?;
-        Ok(self
-            .ir()
-            .struct_gep(frame_ty, frame, index, &labels::ll_field_gep(index))?)
+        self.declared_field_addr(frame_ty, frame, index, &labels::ll_field_gep(index))
     }
 
     /// The address a release in place reads its value at.

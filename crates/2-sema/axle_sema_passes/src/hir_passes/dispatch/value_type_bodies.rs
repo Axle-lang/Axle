@@ -14,6 +14,7 @@
 use std::collections::HashMap;
 
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::TraitMethodIndex;
 
 use axle_hir::program::{HirProgram, HirTypeDef};
 
@@ -50,11 +51,11 @@ impl ValueTypeBodies {
     pub(super) fn get(
         &self,
         trait_id: TypeId,
-        method_index: u32,
+        method_index: TraitMethodIndex,
         value: TypeId,
     ) -> Option<FunctionId> {
         self.bodies
-            .get(&(trait_id, method_index as usize, value))
+            .get(&(trait_id, method_index.index(), value))
             .copied()
     }
 }

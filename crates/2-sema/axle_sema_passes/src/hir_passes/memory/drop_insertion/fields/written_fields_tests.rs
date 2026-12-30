@@ -8,6 +8,7 @@
 //! fall-through.
 
 use axle_hir_core::naming::ctor_of;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir_core::verdict::{LeakReason, UnwindOwner};
 
@@ -37,7 +38,7 @@ impl HirVisit for FieldReleases {
             _ => None,
         };
         if let Some(HirExprKind::Field(field)) = released.map(|ptr| &ptr.kind) {
-            self.indices.push(field.index);
+            self.indices.push(field.index.into());
         }
         walk_hir_stmt(self, stmt);
     }
@@ -234,7 +235,9 @@ class Holder {
     let ctor = constructor(&program, "Holder");
     assert_eq!(
         ctor.unwind_owner,
-        Some(UnwindOwner::Allocation { fields: vec![1] })
+        Some(UnwindOwner::Allocation {
+            fields: vec![FieldIndex::new(1)]
+        })
     );
 }
 
@@ -256,7 +259,9 @@ class Holder {
     let ctor = constructor(&program, "Holder");
     assert_eq!(
         ctor.unwind_owner,
-        Some(UnwindOwner::Allocation { fields: vec![0] }),
+        Some(UnwindOwner::Allocation {
+            fields: vec![FieldIndex::new(0)]
+        }),
         "the raising edge of `raise_if` releases the field"
     );
     assert_eq!(

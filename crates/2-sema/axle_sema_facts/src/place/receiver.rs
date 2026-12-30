@@ -24,6 +24,7 @@
 //! where the other saw one, and the storage would get two releases or none.
 
 use axle_hir_core::ids::LocalId;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 
@@ -61,7 +62,7 @@ pub struct RootedField {
     /// What the field hangs off.
     pub holder: FieldHolder,
     /// Flattened field index.
-    pub index: u32,
+    pub index: FieldIndex,
 }
 
 impl RootedField {
@@ -118,7 +119,7 @@ mod tests {
     fn field_of(receiver: HirExpr, index: u32) -> HirExpr {
         node(HirExprKind::Field(HirFieldExpr::new(
             Box::new(receiver),
-            index,
+            FieldIndex::new(index),
             TypeId::new(1),
         )))
     }
@@ -126,7 +127,7 @@ mod tests {
     fn field_store(index: u32) -> HirLValue {
         HirLValue::Field {
             receiver: Box::new(self_expr()),
-            index,
+            index: FieldIndex::new(index),
             origin: TypeId::new(1),
             bytes: AccessBytes::default(),
         }
@@ -147,7 +148,7 @@ mod tests {
     fn test_read_and_store_of_one_field_agree_on_the_key() {
         let field = Some(RootedField {
             holder: FieldHolder::SelfRecv,
-            index: 2,
+            index: FieldIndex::new(2),
         });
         assert_eq!(RootedField::read_by(&field_of(self_expr(), 2)), field);
         assert_eq!(RootedField::stored_by(&field_store(2)), field);

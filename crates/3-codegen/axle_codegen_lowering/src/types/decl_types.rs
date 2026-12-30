@@ -13,6 +13,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::{abi, IntKind};
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::program::{HirField, HirProgram, HirTypeDef};
@@ -146,7 +147,7 @@ fn visit_body<'hir>(
         return;
     }
     if read::class::has_inlined_children(cg, id) {
-        for logical in 0..read::class::field_count(cg, id) as u32 {
+        for logical in FieldIndex::first(read::class::field_count(cg, id)) {
             if let Some(child) = read::class::inlined_child(cg, id, logical) {
                 visit_body(cg, child, done, visiting, order);
             }
@@ -301,11 +302,9 @@ fn map_field_types<'ctx>(
     host: TypeId,
     fields: &[HirField],
 ) -> Result<Vec<Repr<'ctx>>, CodegenError> {
-    fields
-        .iter()
-        .enumerate()
+    FieldIndex::numbered(fields)
         .map(
-            |(logical, f)| match read::class::inlined_child(cg, host, logical as u32) {
+            |(logical, f)| match read::class::inlined_child(cg, host, logical) {
                 Some(child) => cg.resolve_struct_type(child).map(Repr::from),
                 None => cg.mcg.type_mapper.map(&f.ty),
             },

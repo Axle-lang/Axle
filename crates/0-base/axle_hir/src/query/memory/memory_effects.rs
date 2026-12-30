@@ -131,6 +131,7 @@ impl HirVisit for MemoryEffects {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::LentArguments;
 
@@ -168,7 +169,7 @@ mod tests {
     fn test_memory_effects_a_field_store_is_only_a_field_store() {
         let target = HirLValue::Field {
             receiver: object(),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: OWNER,
             bytes: Default::default(),
         };
@@ -219,7 +220,7 @@ mod tests {
     fn test_memory_effects_only_a_pointer_store_or_unseen_code_rewrites_an_addressed_binding() {
         let field = HirLValue::Field {
             receiver: object(),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: OWNER,
             bytes: Default::default(),
         };

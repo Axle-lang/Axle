@@ -85,6 +85,7 @@ impl HirExprKind {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::ArraySize;
     use axle_hir_core::verdict::AccessBytes;
 
@@ -105,7 +106,7 @@ mod tests {
     fn field_of(receiver: HirType) -> HirLValue {
         HirLValue::Field {
             receiver: expr(receiver),
-            index: 2,
+            index: FieldIndex::new(2),
             origin: CLASS,
             bytes: AccessBytes::default(),
         }
@@ -139,14 +140,14 @@ mod tests {
             field_of(object()).store_shape(Some(&HirType::I64)),
             StoreShape::ScalarField(FieldSlot {
                 origin: CLASS,
-                index: 2
+                index: FieldIndex::new(2)
             })
         );
         assert_eq!(
             field_of(object()).store_shape(None),
             StoreShape::ScalarField(FieldSlot {
                 origin: CLASS,
-                index: 2
+                index: FieldIndex::new(2)
             }),
             "an increment stores a number"
         );

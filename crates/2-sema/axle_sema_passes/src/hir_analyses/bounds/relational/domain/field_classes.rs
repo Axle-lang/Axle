@@ -91,6 +91,7 @@ impl FieldClasses {
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ids::{LocalId, ParamId};
+    use axle_hir_core::positions::FieldIndex;
 
     use super::*;
 
@@ -135,17 +136,17 @@ mod tests {
         use super::super::terms::{KeyMap, Overwrite, Term};
         let mut keys = KeyMap::new();
         let mine = [
-            Term::Field(0),
-            Term::PlaceField(Place::Local(LocalId::new(3)), 0),
+            Term::Field(FieldIndex::new(0)),
+            Term::PlaceField(Place::Local(LocalId::new(3)), FieldIndex::new(0)),
             Term::ContainerSize(Place::Local(LocalId::new(3))),
         ];
-        let theirs = Term::PlaceField(Place::Local(LocalId::new(4)), 0);
+        let theirs = Term::PlaceField(Place::Local(LocalId::new(4)), FieldIndex::new(0));
         for t in mine.iter().copied().chain([theirs]) {
             keys.intern(t).expect("four terms fit");
         }
         let into_entry = Overwrite::Field(axle_hir_core::verdict::FieldSlot {
             origin: ENTRY,
-            index: 0,
+            index: FieldIndex::new(0),
         });
         let killed = keys.kill_keys(into_entry, Some(&table(&[(ENTRY, MAP)])));
         assert_eq!(killed, vec![keys.get(theirs).expect("interned")]);

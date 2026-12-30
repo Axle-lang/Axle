@@ -23,6 +23,7 @@
 use std::collections::HashMap;
 
 use axle_hir_core::ids::LocalId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{EnvTier, HirCallTarget, HirClosure, HirExpr, HirExprKind, OwnedEnvField};
@@ -306,13 +307,10 @@ impl HirVisit for ClosureNames<'_> {
 /// the capture's stamps, never re-derived from the field type.
 pub(super) fn closure_env_drop(c: &HirClosure) -> ClosureEnvDrop {
     let field_tys = c.captures.iter().map(|cap| cap.ty.clone()).collect();
-    let owned_fields = c
-        .captures
-        .iter()
-        .enumerate()
+    let owned_fields = FieldIndex::numbered(&c.captures)
         .filter(|(_, cap)| cap.refcount_on_capture)
-        .map(|(i, cap)| OwnedEnvField {
-            index: i as u32,
+        .map(|(index, cap)| OwnedEnvField {
+            index,
             class_id: cap.ty.peel_class_id(),
             nullability: cap.nullability,
         })
@@ -392,7 +390,7 @@ fn subject(c : i64, k : i64, theirs : (i64) => i64) : (i64) => i64 {{ {body} }}
         ClosureEnvDrop {
             field_tys: vec![HirType::I64; field as usize + 1],
             owned_fields: vec![OwnedEnvField {
-                index: field,
+                index: FieldIndex::new(field),
                 class_id: None,
                 nullability: Default::default(),
             }],

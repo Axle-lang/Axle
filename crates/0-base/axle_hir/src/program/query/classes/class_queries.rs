@@ -9,6 +9,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{BoundedWindow, HirType};
 
 use crate::program::{HirProgram, HirTypeDef};
@@ -38,10 +39,12 @@ impl HirProgram {
     /// the slot may take because every store into it went through a checked
     /// narrowing, and an inverted declaration (`lo > hi`) is still returned as
     /// written, for the kernel's `BoundedWindow::window` to refuse.
-    pub fn field_window(&self, origin: TypeId, index: u32) -> Option<BoundedWindow> {
+    pub fn field_window(&self, origin: TypeId, index: FieldIndex) -> Option<BoundedWindow> {
         let def = self.resolved_def(origin)?;
-        let slot = usize::try_from(index).ok()?;
-        def.declared_fields().get(slot)?.ty.declared_window()
+        def.declared_fields()
+            .get(index.index())?
+            .ty
+            .declared_window()
     }
 
     /// The ids of every class named as somebody's base.
@@ -353,9 +356,9 @@ mod tests {
             None,
             vec![bounded_field("slot", window), field("data")],
         ));
-        assert_eq!(p.field_window(id, 0), Some(window));
-        assert_eq!(p.field_window(id, 1), None);
-        assert_eq!(p.field_window(id, 2), None);
+        assert_eq!(p.field_window(id, FieldIndex::new(0)), Some(window));
+        assert_eq!(p.field_window(id, FieldIndex::new(1)), None);
+        assert_eq!(p.field_window(id, FieldIndex::new(2)), None);
     }
 
     /// A struct's fields carry windows too, and a type that declares no
@@ -375,9 +378,9 @@ mod tests {
             span: Span::dummy(),
         });
         let enum_id = TypeId::new(4);
-        assert_eq!(p.field_window(point, 0), Some(window));
-        assert_eq!(p.field_window(enum_id, 0), None);
-        assert_eq!(p.field_window(TypeId::new(9_999), 0), None);
+        assert_eq!(p.field_window(point, FieldIndex::new(0)), Some(window));
+        assert_eq!(p.field_window(enum_id, FieldIndex::new(0)), None);
+        assert_eq!(p.field_window(TypeId::new(9_999), FieldIndex::new(0)), None);
     }
 
     /// A class and its subclass may be one object, and so is a class with

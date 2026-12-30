@@ -14,6 +14,7 @@ use std::collections::HashSet;
 
 use axle_common::DataInit;
 use axle_hir_core::ids::LocalId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::tables::intrinsics::IntrinsicLowering;
 use axle_hir_core::verdict::{
@@ -81,7 +82,7 @@ impl HirFunction {
 
     /// Stamp [`Self::unwind_owner`]; `drop_insertion`'s prologue
     /// (`program/unwind_owners.rs`) alone concludes it.
-    pub fn set_unwind_owner(&mut self, unwind_owner: Option<UnwindOwner<u32>>) {
+    pub fn set_unwind_owner(&mut self, unwind_owner: Option<UnwindOwner<FieldIndex>>) {
         self.unwind_owner = unwind_owner;
     }
 

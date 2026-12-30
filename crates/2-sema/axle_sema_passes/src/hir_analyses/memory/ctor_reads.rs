@@ -13,6 +13,7 @@
 //! and never a wrong answer.
 
 use axle_hir_core::ids::ParamId;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::HirStmt;
@@ -57,8 +58,8 @@ impl WrittenFields<'_> {
     }
 
     /// `true` when reading field `index` of `self` is not yet safe.
-    fn is_unwritten(&self, index: u32) -> bool {
-        !self.written.get(index as usize).copied().unwrap_or(false)
+    fn is_unwritten(&self, index: FieldIndex) -> bool {
+        !self.written.get(index.index()).copied().unwrap_or(false)
     }
 
     /// `true` when `target` is a field of `self` that is not written yet.

@@ -14,6 +14,7 @@
 //! arms, which the build still checks).
 
 use axle_hir_core::ids::{GlobalId, LocalId, ParamId, StringId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 
 use super::{
     HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirBitBinary, HirCmpBinary,
@@ -54,7 +55,7 @@ pub enum PlaceRef<'a> {
         /// The tuple value.
         base: &'a HirExpr,
         /// The element index.
-        index: u32,
+        index: FieldIndex,
     },
 }
 

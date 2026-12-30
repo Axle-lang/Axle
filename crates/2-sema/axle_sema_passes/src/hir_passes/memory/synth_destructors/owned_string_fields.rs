@@ -54,8 +54,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX;
 use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::naming::EXCEPTION_MESSAGE_FIELD;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::FieldSlot;
 
@@ -160,12 +161,12 @@ fn exception_message_fields(program: &HirProgram) -> HashSet<FieldSlot> {
             HirTypeDef::Exception {
                 base: None, fields, ..
             } if fields
-                .get(EXCEPTION_MESSAGE_FIELD_INDEX as usize)
+                .get(EXCEPTION_MESSAGE_FIELD.index())
                 .is_some_and(|f| matches!(f.ty, HirType::String)) =>
             {
                 Some(FieldSlot {
                     origin: *tid,
-                    index: EXCEPTION_MESSAGE_FIELD_INDEX,
+                    index: EXCEPTION_MESSAGE_FIELD,
                 })
             }
             _ => None,
@@ -189,11 +190,11 @@ fn string_typed_fields(program: &HirProgram) -> HashSet<FieldSlot> {
                 continue;
             }
         };
-        for (i, f) in fields.iter().enumerate() {
+        for (index, f) in FieldIndex::numbered(fields) {
             if matches!(f.ty, HirType::String) {
                 out.insert(FieldSlot {
                     origin: *tid,
-                    index: i as u32,
+                    index,
                 });
             }
         }
@@ -427,7 +428,7 @@ mod tests {
                             HirType::heap_owned_class(class),
                             HirExprKind::Param(ParamId::new(0)),
                         )),
-                        index,
+                        index: FieldIndex::new(index),
                         origin: class,
                         bytes: AccessBytes::default(),
                     },
@@ -501,7 +502,7 @@ mod tests {
         assert!(
             !owned.contains(&FieldSlot {
                 origin: class,
-                index: 0
+                index: FieldIndex::new(0)
             }),
             "a borrowed parameter is still the caller's buffer — the field must not free it"
         );
@@ -514,7 +515,7 @@ mod tests {
     fn test_owned_string_fields_own_param_store_makes_the_field_owned() {
         let (class, owned) = owned_fields(1, OwnershipKind::Owned, vec![(0, param_value())]);
         assert!(
-            owned.contains(&FieldSlot { origin: class, index: 0 }),
+            owned.contains(&FieldSlot { origin: class, index: FieldIndex::new(0) }),
             "an `own` parameter gives the buffer up, so the field holds it alone and owes a release"
         );
     }
@@ -527,7 +528,7 @@ mod tests {
         assert!(
             owned.contains(&FieldSlot {
                 origin: class,
-                index: 0
+                index: FieldIndex::new(0)
             }),
             "a value the constructor builds itself is a fresh buffer the field owns"
         );
@@ -543,10 +544,10 @@ mod tests {
         assert!(
             !owned.contains(&FieldSlot {
                 origin: class,
-                index: 0
+                index: FieldIndex::new(0)
             }) && !owned.contains(&FieldSlot {
                 origin: class,
-                index: 1
+                index: FieldIndex::new(1)
             }),
             "an `own` parameter read twice is not a sole-use producer"
         );
@@ -581,7 +582,7 @@ fn main() : i32 {
             owned_string_fields(&program, &OwnedStringFacts::build(&program)).contains(
                 &FieldSlot {
                     origin: *root,
-                    index: EXCEPTION_MESSAGE_FIELD_INDEX
+                    index: EXCEPTION_MESSAGE_FIELD
                 }
             ),
             "the message slot is the object's, whatever store wrote it"

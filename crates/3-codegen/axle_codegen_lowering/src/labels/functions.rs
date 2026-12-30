@@ -1,5 +1,7 @@
 //! Function-level labels: constructors, the entry block, profiler probes, function values and closures.
 
+use std::fmt::Display;
+
 // ── Constructor / destructor ─────────────────────────────────────────────────
 pub const LL_CTOR_CALL: &str = "ctor";
 
@@ -30,10 +32,10 @@ pub const LL_CLOSURE_VALUE: &str = "closure";
 /// heap malloc) before the captures are stored into it.
 pub const LL_CLOSURE_ENV: &str = "closure.env";
 /// GEP to the `i`-th field of a closure environment struct.
-pub fn ll_closure_env_gep(i: u32) -> String {
+pub fn ll_closure_env_gep(i: impl Display) -> String {
     format!("closure.env.gep.{i}")
 }
 /// Load of the `i`-th capture out of the current function's environment.
-pub fn ll_closure_env_load(i: u32) -> String {
+pub fn ll_closure_env_load(i: impl Display) -> String {
     format!("closure.env.load.{i}")
 }

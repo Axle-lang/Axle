@@ -286,6 +286,7 @@ impl HirVisit for LocalFree {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, ImportId, LocalId, TypeId};
+    use axle_hir_core::positions::TraitMethodIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{ArrayElementCleanup, MemoryEffect, PurityInfo};
 
@@ -755,7 +756,7 @@ mod tests {
     fn test_nofree_trait_method_call_is_not_stamped() {
         let target = HirCallTarget::TraitMethod {
             trait_id: TypeId::new(1),
-            method_index: 0,
+            method_index: TraitMethodIndex::new(0),
         };
         let mut p = program_of(vec![body_with(call_stmt(target))]);
         run(&mut p);

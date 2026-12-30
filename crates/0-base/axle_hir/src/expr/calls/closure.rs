@@ -17,6 +17,7 @@
 //! everything else is rejected in sema with a pointed diagnostic.
 
 use axle_hir_core::ids::{FunctionId, LocalId, ParamId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AllocEscape, PointerNullability};
 
@@ -111,7 +112,7 @@ pub struct Capture {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OwnedEnvField {
     /// Index of the co-owned field in the environment struct.
-    pub index: u32,
+    pub index: FieldIndex,
     /// The `Shared<T>` payload class carrying a destructor, if any —
     /// invoked on the last-strong drop before `axle_shared_free`.
     pub class_id: Option<TypeId>,

@@ -283,6 +283,7 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{ArrayBulkMode, BulkBounds};
 
@@ -340,7 +341,7 @@ mod tests {
         let receiver = expr(HirExprKind::SelfExpr);
         let target = HirLValue::Field {
             receiver: Box::new(receiver),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(1),
             bytes: Default::default(),
         };
@@ -505,7 +506,7 @@ mod tests {
     fn field_of(local: LocalId) -> HirExpr {
         expr(HirExprKind::Field(axle_hir::expr::HirFieldExpr {
             receiver: Box::new(read(local)),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(1),
             load_attrs: Default::default(),
             bytes: Default::default(),

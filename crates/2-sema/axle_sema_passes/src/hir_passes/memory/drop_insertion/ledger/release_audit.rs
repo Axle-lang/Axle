@@ -242,7 +242,7 @@ impl<'a> FieldName<'a> {
         };
         let field = def
             .declared_fields()
-            .get(site.field as usize)
+            .get(site.field.index())
             .map_or(UNNAMED, |field| field.name.as_str());
         FieldName {
             holder: def.name(),

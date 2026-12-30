@@ -7,6 +7,7 @@
 //! the union storage into its local, the mirror of `aggregates::enum_ctor`.
 
 use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::HirExpr;
 use axle_hir::pattern::HirPattern;
@@ -32,7 +33,7 @@ pub(super) struct EnumVariantArm<'a, 'ctx> {
     /// The variant's position and stamped discriminant.
     pub variant: VariantSelector,
     /// Payload field index and the local each one binds.
-    pub payload: &'a [(u32, LocalId)],
+    pub payload: &'a [(FieldIndex, LocalId)],
     /// The arm's binding records, drained when the arm exits.
     pub bindings: &'a mut Vec<(LocalId, Option<slot::LocalSlot<'ctx>>)>,
 }
@@ -100,10 +101,10 @@ fn bind_enum_payload<'ctx, 'hir>(
         field_types: field_tys,
     } = aggregates::variant_payload_struct(cg, enum_ty, variant_index)?;
     for (field_index, local_id) in binds {
-        field_tys.get(*field_index as usize).ok_or_else(|| {
+        field_tys.get(field_index.index()).ok_or_else(|| {
             internal_err(msg::enum_payload_field_index_oor(enum_ty, *field_index))
         })?;
-        let f_ptr = cg.ir().struct_gep(
+        let f_ptr = cg.declared_field_addr(
             variant_st,
             storage_ptr.ptr(),
             *field_index,
@@ -140,7 +141,7 @@ pub(super) fn clear_moved_payload_slots<'ctx, 'hir>(
     else {
         return Ok(());
     };
-    let moved: Vec<u32> = bindings
+    let moved: Vec<FieldIndex> = bindings
         .iter()
         .filter_map(|&(field_index, local)| {
             read::local::binder_owns_payload(cg, local).then_some(field_index)
@@ -168,7 +169,7 @@ pub(super) fn clear_moved_payload_slots<'ctx, 'hir>(
     let variant_st = aggregates::variant_payload_struct(cg, *enum_ty, *variant_index)?.layout;
     let null = cg.pointer_type().const_null();
     for field_index in moved {
-        let f_ptr = cg.ir().struct_gep(
+        let f_ptr = cg.declared_field_addr(
             variant_st,
             storage_ptr.ptr(),
             field_index,

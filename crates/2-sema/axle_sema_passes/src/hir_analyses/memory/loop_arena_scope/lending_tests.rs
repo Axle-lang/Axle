@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use axle_common::{DataInit, Mutability, OwnershipKind};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+use axle_hir_core::positions::{FieldIndex, TraitMethodIndex};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{AccessBytes, ContainerMove, HirAllocStrategy, MachineForm};
 
@@ -262,7 +263,7 @@ fn test_arena_value_parked_in_a_field_by_the_callee_disqualifies() {
         HirExprKind::Assign(HirAssignExpr {
             target: HirLValue::Field {
                 receiver: Box::new(expr(HirExprKind::Param(ParamId::new(0)), holder_ty.clone())),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: HOLDER_CLASS,
                 bytes: AccessBytes::default(),
             },
@@ -315,7 +316,7 @@ fn test_arena_value_passed_to_an_unresolved_callee_disqualifies() {
 fn test_arena_value_passed_through_an_unknown_trait_slot_disqualifies() {
     let target = HirCallTarget::TraitMethod {
         trait_id: HOLDER_CLASS,
-        method_index: 0,
+        method_index: TraitMethodIndex::new(0),
     };
     assert!(!loop_calling(vec![], target, HirType::Unit));
 }
@@ -440,7 +441,7 @@ fn test_names_arena_storage_scalar_read_of_an_arena_base_is_not_arena() {
     let read = expr(
         HirExprKind::TupleAccess {
             base: Box::new(local(ARENA_LOCAL, object_ty())),
-            index: 0,
+            index: FieldIndex::new(0),
         },
         HirType::I64,
     );

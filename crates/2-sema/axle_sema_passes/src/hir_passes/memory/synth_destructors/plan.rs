@@ -14,6 +14,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{CrateId, ParamId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ElementOwnership, FieldSlot, SlotOwnership};
 
@@ -82,15 +83,10 @@ impl DtorFacts<'_> {
         fields: &[HirField],
         own_from: usize,
     ) -> Vec<OwnedField> {
-        fields
-            .iter()
-            .enumerate()
+        FieldIndex::numbered(fields)
             .skip(own_from)
-            .filter_map(|(i, f)| {
-                let key = FieldSlot {
-                    origin: tid,
-                    index: i as u32,
-                };
+            .filter_map(|(index, f)| {
+                let key = FieldSlot { origin: tid, index };
                 let strings = if self.owned_string.contains(&key) {
                     SlotOwnership::Owned
                 } else {
@@ -113,7 +109,7 @@ impl DtorFacts<'_> {
                     self.owned_strings.contains(&key),
                 )
                 .map(|cleanup| OwnedField {
-                    index: i as u32,
+                    index,
                     ty: f.ty.clone(),
                     cleanup,
                 })

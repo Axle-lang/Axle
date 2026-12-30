@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 
 use axle_common::word_access::WordGuard;
 use axle_hir_core::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, ParamId, TypeId};
+use axle_hir_core::positions::{FieldIndex, TraitMethodIndex};
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::tables::builtins::{builtin_written_argument, word_intrinsic};
 use axle_hir_core::vector::{VectorOp, VectorShape};
@@ -42,7 +43,10 @@ pub enum HirCallTarget {
     /// the receiver stays a plain object pointer (no fat pointer, zero
     /// ABI change). `trait_id` indexes `HirProgram::types`;
     /// `method_index` indexes `HirTypeDef::Trait.methods`.
-    TraitMethod { trait_id: TypeId, method_index: u32 },
+    TraitMethod {
+        trait_id: TypeId,
+        method_index: TraitMethodIndex,
+    },
     /// Built-in function (`print`, `println`, …).
     Builtin(BuiltinId),
     /// Constructor for a class.
@@ -241,7 +245,7 @@ pub enum HirLValue {
     Param(ParamId),
     Field {
         receiver: Box<HirExpr>,
-        index: u32,
+        index: FieldIndex,
         origin: TypeId,
         /// What the store may claim about its bytes — stamped by
         /// `axle_sema_passes::hir_analyses::access_bytes`.
@@ -397,7 +401,7 @@ mod tests {
         );
         let field = HirLValue::Field {
             receiver: Box::new(binding.clone()),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(1),
             bytes: AccessBytes::default(),
         };
@@ -432,7 +436,7 @@ mod tests {
             },
             HirCallTarget::TraitMethod {
                 trait_id: TypeId::new(1),
-                method_index: 0,
+                method_index: TraitMethodIndex::new(0),
             },
             HirCallTarget::Builtin(BuiltinId::new(0)),
             HirCallTarget::Constructor(TypeId::new(1)),
@@ -471,7 +475,7 @@ mod tests {
     const SLOT: MethodId = MethodId::new(6);
     const BUILTIN: BuiltinId = BuiltinId::new(3);
     const UNRELATED_FUNCTION: FunctionId = FunctionId::new(99);
-    const FIRST_FIELD: u32 = 0;
+    const FIRST_FIELD: FieldIndex = FieldIndex::new(0);
 
     fn expr_of(kind: HirExprKind, ty: HirType) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
@@ -561,7 +565,7 @@ mod tests {
         let targets = [
             HirCallTarget::TraitMethod {
                 trait_id: CLASS,
-                method_index: 0,
+                method_index: TraitMethodIndex::new(0),
             },
             HirCallTarget::Indirect(Box::new(expr_of(HirExprKind::SelfExpr, HirType::Unit))),
             HirCallTarget::Import(ImportId::new(0)),
@@ -776,7 +780,7 @@ mod call_target_tests {
             (
                 HirCallTarget::TraitMethod {
                     trait_id: TypeId::new(4),
-                    method_index: 1,
+                    method_index: TraitMethodIndex::new(1),
                 },
                 "trait#4.1",
             ),

@@ -242,6 +242,7 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, ImportId, LocalId, ParamId, TypeId};
+    use axle_hir_core::positions::TraitMethodIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{LentArguments, SpawnRuntime};
 
@@ -618,7 +619,7 @@ mod tests {
 
         let trait_slot = HirCallTarget::TraitMethod {
             trait_id: TypeId::new(1),
-            method_index: 0,
+            method_index: TraitMethodIndex::new(0),
         };
         assert!(facts.may_park(&call_of(trait_slot)));
         assert!(facts.may_park(&call_of(HirCallTarget::Import(ImportId::new(0)))));

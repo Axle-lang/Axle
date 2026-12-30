@@ -11,6 +11,7 @@
 //! never agrees with.
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{HirExpr, HirLValue};
 
@@ -78,7 +79,7 @@ pub(crate) fn lvalue_ptr<'ctx, 'hir>(
 /// A field named by its logical position and the type that declares it.
 #[derive(Clone, Copy)]
 pub(crate) struct FieldRef {
-    pub(crate) index: u32,
+    pub(crate) index: FieldIndex,
     pub(crate) origin: TypeId,
 }
 

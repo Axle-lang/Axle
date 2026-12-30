@@ -11,6 +11,7 @@
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, ParamId, TypeId};
+use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{HirAllocStrategy, RefcountAtomicity};
 
@@ -262,7 +263,7 @@ impl CallSketch {
     pub(super) fn unresolvable() -> Self {
         Self::to(HirCallTarget::TraitMethod {
             trait_id: UNRESOLVED_TRAIT,
-            method_index: 0,
+            method_index: TraitMethodIndex::new(0),
         })
     }
 

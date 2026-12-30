@@ -158,6 +158,7 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::positions::{FieldIndex, VariantIndex};
     use axle_hir_core::ty::HirType;
 
     use axle_hir::expr::{
@@ -539,7 +540,7 @@ mod tests {
     fn field_place() -> axle_hir::expr::HirLValue {
         axle_hir::expr::HirLValue::Field {
             receiver: Box::new(expr(HirType::I32, HirExprKind::SelfExpr)),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: axle_hir_core::ids::TypeId::new(1),
             bytes: Default::default(),
         }
@@ -557,7 +558,7 @@ mod tests {
             HirType::User(axle_hir_core::ids::TypeId::new(3)),
             HirExprKind::EnumCtor {
                 enum_ty: axle_hir_core::ids::TypeId::new(3),
-                variant_index: 1,
+                variant_index: VariantIndex::new(1),
                 discriminant: 1,
                 payload,
             },

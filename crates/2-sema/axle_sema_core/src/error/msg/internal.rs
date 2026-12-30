@@ -9,6 +9,7 @@
 //! to the other call-site diagnostics.
 
 use axle_hir_core::ids::LocalId;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_diagnostics::Span;
 
@@ -183,7 +184,7 @@ impl SemanticError {
     );
 
     def_error!(
-        constructor_field_release_not_named(constructor: &str, field: u32) = E0001,
+        constructor_field_release_not_named(constructor: &str, field: FieldIndex) = E0001,
         "internal: the constructor `{constructor}` releases field #{field} when \
          it raises, but its raising-path owner does not name that field, so the \
          release rests on no proof that nothing else holds the value. This is a \

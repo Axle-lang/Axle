@@ -13,6 +13,7 @@ use std::mem;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming::{MACHINE_FRAME_PARAM_ID, MACHINE_FRAME_PARAM_NAME};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{FrameArrayDrop, FrameFieldDrop, MachineForm, SlotDropKind};
 
@@ -131,7 +132,7 @@ struct BodyReleases {
     /// The releases the frame's teardown may still perform.
     released: ReleasedFields,
     /// The fields whose payload the body hands on.
-    handed_on: HashSet<u32>,
+    handed_on: HashSet<FieldIndex>,
 }
 
 impl BodyReleases {
@@ -150,7 +151,8 @@ impl BodyReleases {
         // A `throw` hands the fields the descriptor frees unconditionally to its
         // exception. A field with a release statement is left off the descriptor
         // instead (`handed_on_fields`).
-        let sole_owned: HashSet<u32> = layout.sole_owned_fields.iter().map(|d| d.field).collect();
+        let sole_owned: HashSet<FieldIndex> =
+            layout.sole_owned_fields.iter().map(|d| d.field).collect();
         ThrownFields {
             owned: &sole_owned,
             slots,

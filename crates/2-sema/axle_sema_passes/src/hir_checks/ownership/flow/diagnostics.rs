@@ -12,6 +12,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{Binding, HirExpr, HirFieldExpr, HirIndexExpr, HirLValue, PlaceRef};
 
@@ -199,7 +200,11 @@ pub(super) struct FieldPath {
 
 /// `receiver.owner::index` as a [`FieldPath`], or `None` when the chain is not
 /// one this lattice keys ([`FieldChain::of`]).
-pub(super) fn field_path_of(receiver: &HirExpr, owner: TypeId, index: u32) -> Option<FieldPath> {
+pub(super) fn field_path_of(
+    receiver: &HirExpr,
+    owner: TypeId,
+    index: FieldIndex,
+) -> Option<FieldPath> {
     let (root, chain) = FieldChain::of(receiver, owner, index)?;
     Some(FieldPath {
         root,

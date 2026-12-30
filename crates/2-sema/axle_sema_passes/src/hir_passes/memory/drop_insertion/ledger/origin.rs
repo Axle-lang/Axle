@@ -202,6 +202,7 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+    use axle_hir_core::positions::{FieldIndex, VariantIndex};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
 
@@ -227,7 +228,7 @@ mod tests {
             HirType::I64,
             HirExprKind::Field(HirFieldExpr {
                 receiver: Box::new(local_operand(local)),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: TypeId::new(1),
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
@@ -276,7 +277,7 @@ mod tests {
     fn enum_of(payload: Vec<HirExpr>) -> HirExpr {
         node(HirExprKind::EnumCtor {
             enum_ty: TypeId::new(1),
-            variant_index: 0,
+            variant_index: VariantIndex::new(0),
             discriminant: 0,
             payload,
         })

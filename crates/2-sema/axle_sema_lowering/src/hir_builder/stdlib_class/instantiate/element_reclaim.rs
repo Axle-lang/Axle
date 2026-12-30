@@ -33,6 +33,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{ParamId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AccessBytes, ArrayElementCleanup, ContainerMove};
 
@@ -75,7 +76,7 @@ enum Acquire {
 pub(super) fn insert_reclaim_and_mark_moves(
     new_fn: &mut HirFunction,
     ids: &mut NodeIdAllocator,
-    owned_string_fields: &HashSet<u32>,
+    owned_string_fields: &HashSet<FieldIndex>,
     trait_ids: &HashSet<TypeId>,
 ) {
     let mut marks: Vec<u32> = Vec::new();
@@ -113,7 +114,7 @@ pub(super) fn insert_reclaim_and_mark_moves(
 pub(super) fn resolve_slot_releases(
     new_fn: &mut HirFunction,
     ids: &mut NodeIdAllocator,
-    owned_string_fields: &HashSet<u32>,
+    owned_string_fields: &HashSet<FieldIndex>,
     trait_ids: &HashSet<TypeId>,
 ) {
     let mut walker = ResolveWalker {
@@ -126,7 +127,7 @@ pub(super) fn resolve_slot_releases(
 
 struct ResolveWalker<'a> {
     ids: &'a mut NodeIdAllocator,
-    owned_string_fields: &'a HashSet<u32>,
+    owned_string_fields: &'a HashSet<FieldIndex>,
     trait_ids: &'a HashSet<TypeId>,
 }
 
@@ -264,7 +265,7 @@ struct StoreDisposition {
 
 struct ReclaimWalker<'a> {
     ids: &'a mut NodeIdAllocator,
-    owned_string_fields: &'a HashSet<u32>,
+    owned_string_fields: &'a HashSet<FieldIndex>,
     trait_ids: &'a HashSet<TypeId>,
     marks: &'a mut Vec<u32>,
 }

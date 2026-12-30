@@ -47,6 +47,7 @@ mod verify;
 
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming::Visibility;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
 
 use axle_hir::program::{HirField, HirTypeDef};
@@ -79,11 +80,11 @@ fn type_param_array(ty: &HirType) -> Option<u32> {
 /// Exactly two, not "the first two": a template with three such arrays is a
 /// shape this pass has not been shown to handle, so it declines rather than
 /// guessing which two travel together.
-pub(super) fn candidate_pair(template_fields: &[HirField]) -> Option<(u32, u32)> {
-    let mut found: Vec<u32> = Vec::new();
-    for (idx, f) in template_fields.iter().enumerate() {
+pub(super) fn candidate_pair(template_fields: &[HirField]) -> Option<(FieldIndex, FieldIndex)> {
+    let mut found: Vec<FieldIndex> = Vec::new();
+    for (idx, f) in FieldIndex::numbered(template_fields) {
         if type_param_array(&f.ty).is_some() {
-            found.push(idx as u32);
+            found.push(idx);
         }
     }
     match found.as_slice() {
@@ -93,8 +94,12 @@ pub(super) fn candidate_pair(template_fields: &[HirField]) -> Option<(u32, u32)>
 }
 
 /// `true` when both fused element types, after substitution, are plain scalars.
-pub(super) fn args_qualify(substituted: &[HirField], key_idx: u32, val_idx: u32) -> bool {
-    let elem = |i: u32| match substituted.get(i as usize).map(|f| &f.ty) {
+pub(super) fn args_qualify(
+    substituted: &[HirField],
+    key_idx: FieldIndex,
+    val_idx: FieldIndex,
+) -> bool {
+    let elem = |i: FieldIndex| match substituted.get(i.index()).map(|f| &f.ty) {
         Some(HirType::Array { elem, .. }) => Some(elem.as_ref().clone()),
         _ => None,
     };
@@ -106,17 +111,17 @@ pub(super) fn args_qualify(substituted: &[HirField], key_idx: u32, val_idx: u32)
 /// The fusion decided for one instantiation.
 pub(super) struct Plan {
     /// Template field index of the key array.
-    key_idx: u32,
+    key_idx: FieldIndex,
     /// Template field index of the value array.
-    val_idx: u32,
+    val_idx: FieldIndex,
     /// The `Entry` struct minted for this instantiation.
     entry_ty: TypeId,
     /// Instance field index the fused `entries` array lands at.
-    entry_idx: u32,
+    entry_idx: FieldIndex,
     /// Template field index → instance field index. `None` for the two fused
     /// fields, which no longer exist on the instance and are reached through the
     /// entry projection instead.
-    remap: Vec<Option<u32>>,
+    remap: Vec<Option<FieldIndex>>,
     /// The instance's field list, with the pair replaced by `entries`.
     pub(super) fields: Vec<HirField>,
 }
@@ -129,10 +134,10 @@ enum Half {
 }
 
 impl Half {
-    fn field_index(self) -> u32 {
+    fn field_index(self) -> FieldIndex {
         match self {
-            Half::Key => 0,
-            Half::Value => 1,
+            Half::Key => FieldIndex::new(0),
+            Half::Value => FieldIndex::new(1),
         }
     }
 }
@@ -193,17 +198,16 @@ pub(super) fn plan(
     // Drop the pair, append `entries`. Appending rather than reusing the key's
     // slot keeps the remap a single forward shift.
     let mut fields: Vec<HirField> = Vec::with_capacity(substituted.len() - 1);
-    let mut remap: Vec<Option<u32>> = Vec::with_capacity(substituted.len());
-    for (idx, f) in substituted.iter().enumerate() {
-        let idx = idx as u32;
+    let mut remap: Vec<Option<FieldIndex>> = Vec::with_capacity(substituted.len());
+    for (idx, f) in FieldIndex::numbered(substituted) {
         if idx == key_idx || idx == val_idx {
             remap.push(None);
             continue;
         }
-        remap.push(Some(fields.len() as u32));
+        remap.push(Some(FieldIndex::at(fields.len())));
         fields.push(f.clone());
     }
-    let entry_idx = fields.len() as u32;
+    let entry_idx = FieldIndex::at(fields.len());
     fields.push(HirField {
         name: "entries".into(),
         ty: HirType::Array {
@@ -225,8 +229,8 @@ pub(super) fn plan(
 }
 
 /// The substituted element type of field `idx`, when it is an array.
-fn array_elem(fields: &[HirField], idx: u32) -> Option<HirType> {
-    match fields.get(idx as usize).map(|f| &f.ty) {
+fn array_elem(fields: &[HirField], idx: FieldIndex) -> Option<HirType> {
+    match fields.get(idx.index()).map(|f| &f.ty) {
         Some(HirType::Array { elem, .. }) => Some(elem.as_ref().clone()),
         _ => None,
     }
@@ -272,6 +276,10 @@ mod tests {
             visibility: Visibility::Private,
         }
     }
+    /// Where the tests below declare the two arrays, after `meta`.
+    const KEYS: FieldIndex = FieldIndex::new(1);
+    const VALUES: FieldIndex = FieldIndex::new(2);
+
     fn arr(elem: HirType) -> HirType {
         HirType::Array {
             elem: Box::new(elem),
@@ -289,7 +297,7 @@ mod tests {
             field("values", arr(HirType::TypeParam(1))),
             field("cap", HirType::I64),
         ];
-        assert_eq!(candidate_pair(&fields), Some((1, 2)));
+        assert_eq!(candidate_pair(&fields), Some((KEYS, VALUES)));
     }
 
     /// Three such arrays is a shape this pass has not been shown to handle:
@@ -320,12 +328,12 @@ mod tests {
             field("keys", arr(HirType::I64)),
             field("values", arr(HirType::F64)),
         ];
-        assert!(args_qualify(&scalars, 1, 2));
+        assert!(args_qualify(&scalars, KEYS, VALUES));
         let stringy = vec![
             field("meta", arr(HirType::I8)),
             field("keys", arr(HirType::String)),
             field("values", arr(HirType::I64)),
         ];
-        assert!(!args_qualify(&stringy, 1, 2));
+        assert!(!args_qualify(&stringy, KEYS, VALUES));
     }
 }

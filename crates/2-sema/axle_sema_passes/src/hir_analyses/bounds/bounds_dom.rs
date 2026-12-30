@@ -408,6 +408,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
     use axle_hir_core::ops::{ArithOp, CmpOp, CompoundOp, IncDecOp};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
     use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
@@ -451,7 +452,7 @@ mod tests {
             HirExprKind::Field(HirFieldExpr {
                 receiver: Box::new(node(HirType::Unit, HirExprKind::SelfExpr)),
                 origin: TypeId::new(1),
-                index: 0,
+                index: FieldIndex::new(0),
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
                 receiver_storage: Default::default(),
@@ -842,7 +843,7 @@ mod tests {
                 target: HirLValue::Field {
                     receiver: Box::new(node(HirType::Unit, HirExprKind::SelfExpr)),
                     origin: TypeId::new(1),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     bytes: AccessBytes::default(),
                 },
                 value: Box::new(local(2, dyn_arr_ty())),

@@ -435,6 +435,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, TypeId};
     use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::{
@@ -671,7 +672,7 @@ mod tests {
             HirType::I32,
             HirExprKind::Field(axle_hir::expr::HirFieldExpr {
                 receiver: Box::new(recv),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: TypeId::new(1),
                 load_attrs: LoadAbiAttrs::default(),
                 bytes: AccessBytes::default(),

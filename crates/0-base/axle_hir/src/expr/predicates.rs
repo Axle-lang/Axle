@@ -411,6 +411,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, StringId, TypeId};
     use axle_hir_core::ops::{ArithOp, CastKind, UnaryOp};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::{
@@ -425,7 +426,7 @@ mod tests {
     use crate::expr::{HirAssignExpr, HirCastExpr};
 
     const LITERAL: i128 = 42;
-    const FIRST_FIELD: u32 = 0;
+    const FIRST_FIELD: FieldIndex = FieldIndex::new(0);
     const OWNER_TYPE: TypeId = TypeId::new(1);
 
     fn local_read() -> HirExpr {

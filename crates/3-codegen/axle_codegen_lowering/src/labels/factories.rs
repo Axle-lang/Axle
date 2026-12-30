@@ -1,5 +1,7 @@
 //! Indexed label factories: one spelling convention per numbered name.
 
+use std::fmt::Display;
+
 use axle_common::abi::llvm_md;
 use axle_hir_core::ids::{FunctionId, LocalId, ParamId, StringId};
 use axle_hir_core::verdict::LentArguments;
@@ -48,7 +50,7 @@ pub fn ll_str_concat_part(i: usize) -> String {
     format!("str.concat.part.{}", i)
 }
 
-pub fn ll_field_gep(i: u32) -> String {
+pub fn ll_field_gep(i: impl Display) -> String {
     format!("f.{}", i)
 }
 

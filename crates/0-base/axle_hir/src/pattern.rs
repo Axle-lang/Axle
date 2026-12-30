@@ -12,6 +12,7 @@
 use std::collections::HashMap;
 
 use axle_hir_core::ids::{LocalId, StringId, TypeId};
+use axle_hir_core::positions::{FieldIndex, VariantIndex};
 
 use crate::expr::HirExpr;
 
@@ -105,7 +106,7 @@ pub enum HirPattern {
     /// constrain the match.
     Struct {
         class_id: TypeId,
-        fields: Vec<(u32, HirPattern)>,
+        fields: Vec<(FieldIndex, HirPattern)>,
     },
     /// `Color::Red` / `Some(x)` — match an enum variant. `discriminant`
     /// is the stamped tag value codegen compares the scrutinee's tag
@@ -122,9 +123,9 @@ pub enum HirPattern {
     /// it to a `HirPattern` moves the coverage proof with it.
     EnumVariant {
         enum_ty: TypeId,
-        variant_index: u32,
+        variant_index: VariantIndex,
         discriminant: i64,
-        bindings: Vec<(u32, LocalId)>,
+        bindings: Vec<(FieldIndex, LocalId)>,
     },
     /// A pattern shape sema recognised structurally but codegen cannot
     /// match — a float literal, or a binding inside an or-pattern
@@ -230,9 +231,9 @@ mod tests {
     fn variant_binding(local: LocalId) -> HirPattern {
         HirPattern::EnumVariant {
             enum_ty: ENUM,
-            variant_index: 0,
+            variant_index: VariantIndex::new(0),
             discriminant: 0,
-            bindings: vec![(0, local)],
+            bindings: vec![(FieldIndex::new(0), local)],
         }
     }
 
@@ -243,9 +244,9 @@ mod tests {
         let nested = HirPattern::Struct {
             class_id: CLASS,
             fields: vec![
-                (0, variant_binding(PAYLOAD)),
-                (1, HirPattern::Binding(FIELD)),
-                (2, HirPattern::Wildcard),
+                (FieldIndex::new(0), variant_binding(PAYLOAD)),
+                (FieldIndex::new(1), HirPattern::Binding(FIELD)),
+                (FieldIndex::new(2), HirPattern::Wildcard),
             ],
         };
         assert_eq!(nested.bound_locals(), vec![PAYLOAD, FIELD]);
@@ -262,8 +263,8 @@ mod tests {
         let mut nested = HirPattern::Struct {
             class_id: CLASS,
             fields: vec![
-                (0, variant_binding(PAYLOAD)),
-                (1, HirPattern::Binding(FIELD)),
+                (FieldIndex::new(0), variant_binding(PAYLOAD)),
+                (FieldIndex::new(1), HirPattern::Binding(FIELD)),
             ],
         };
         nested.rename_bound_locals(&twins);

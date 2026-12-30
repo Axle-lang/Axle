@@ -3,6 +3,7 @@
 //! the variant-arity/assignability check each own one file.
 
 use axle_diagnostics::Span;
+use axle_hir_core::positions::VariantIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
@@ -40,18 +41,9 @@ pub(crate) fn try_path(
                 name: enum_name,
                 variants,
                 ..
-            } => variants
-                .iter()
-                .enumerate()
+            } => VariantIndex::numbered(variants)
                 .find(|(_, v)| v.name == *name)
-                .map(|(i, v)| {
-                    (
-                        enum_name.clone(),
-                        i as u32,
-                        v.discriminant,
-                        v.fields.clone(),
-                    )
-                }),
+                .map(|(index, v)| (enum_name.clone(), index, v.discriminant, v.fields.clone())),
             _ => None,
         })?;
     Some(lower_enum_ctor(
@@ -76,7 +68,7 @@ struct ResolvedVariant<'a> {
     enum_id: axle_hir_core::ids::TypeId,
     enum_name: &'a str,
     variant: &'a str,
-    variant_index: u32,
+    variant_index: VariantIndex,
     discriminant: i64,
     field_tys: &'a [HirType],
 }

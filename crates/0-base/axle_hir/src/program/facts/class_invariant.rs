@@ -24,6 +24,8 @@
 //! whose address escapes) must drop the edges naming that field — the analysis
 //! that produces this is where those gates live.
 
+use axle_hir_core::positions::FieldIndex;
+
 /// One side of a class-invariant relation: a term over the class's own fields.
 ///
 /// Deliberately narrower than the analysis's internal term vocabulary. A class
@@ -35,9 +37,9 @@ pub enum HirFieldTerm {
     /// relation shape as a field-to-field one.
     Zero,
     /// `self.<index>` — a scalar field, by field index.
-    Field(u32),
+    Field(FieldIndex),
     /// `self.<index>.length` — the element count of a buffer field.
-    FieldLen(u32),
+    FieldLen(FieldIndex),
 }
 
 /// A verified class invariant: `hi - lo <= bound`, holding at every method's

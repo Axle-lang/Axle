@@ -13,6 +13,7 @@
 use axle_common::abi::{symbol, MACHINE_STATE_START};
 use axle_common::IntBits;
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::LentArguments;
 
 use axle_hir::expr::HirCoroCreate;
@@ -170,10 +171,9 @@ impl<'ctx> BuiltCoroFrame<'ctx> {
 
         // Move the pre-evaluated args into the parameter fields (1..=N).
         for (i, value) in arg_values.iter().enumerate() {
-            let idx = (i + 1) as u32;
-            let gep = cg
-                .ir()
-                .struct_gep(frame_st, frame_ptr, idx, &labels::ll_field_gep(idx))?;
+            let field = FieldIndex::at(i + 1);
+            let gep =
+                cg.declared_field_addr(frame_st, frame_ptr, field, &labels::ll_field_gep(field))?;
             cg.ir().store_at(gep, *value)?;
         }
 

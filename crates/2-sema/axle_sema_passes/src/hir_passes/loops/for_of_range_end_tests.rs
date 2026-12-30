@@ -1,4 +1,5 @@
 use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{BoundsCheckPolicy, RangeSignedness};
@@ -49,7 +50,7 @@ fn call() -> HirExpr {
 fn field_end() -> HirExpr {
     expr(HirExprKind::Field(HirFieldExpr::new(
         Box::new(local(BOUND)),
-        FIELD_INDEX,
+        FieldIndex::new(FIELD_INDEX),
         FIELD_OWNER,
     )))
 }

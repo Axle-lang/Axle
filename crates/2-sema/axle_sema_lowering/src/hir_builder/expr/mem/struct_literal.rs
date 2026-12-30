@@ -23,6 +23,7 @@ use std::mem;
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::AccessBytes;
 
@@ -89,9 +90,9 @@ fn fill_defaults_and_report_omissions(
         .cloned()
         .unwrap_or_default();
     for index in unfilled_slots(written) {
-        match layout[index as usize].default.clone() {
+        match layout[index.index()].default.clone() {
             Some(expr) => {
-                let slot_ty = layout[index as usize].ty.clone();
+                let slot_ty = layout[index.index()].ty.clone();
                 let site_scope = ctx.naming.ids.swap_declaring_scope(declaring_scope.clone());
                 let value = coerce::into_slot::lower_into_slot(
                     ctx,
@@ -109,7 +110,7 @@ fn fill_defaults_and_report_omissions(
                     span: expr.span,
                 });
             }
-            None => omitted.push(layout[index as usize].name.as_str()),
+            None => omitted.push(layout[index.index()].name.as_str()),
         }
     }
     if !omitted.is_empty() {
@@ -127,12 +128,10 @@ fn fill_defaults_and_report_omissions(
 /// One producer for the two passes that ask — `..base` first, then the
 /// declared defaults — so "which fields are still missing" is answered the
 /// same way in both, and the answer narrows as each fills what it can.
-fn unfilled_slots(written: &[bool]) -> impl Iterator<Item = u32> + '_ {
-    written
-        .iter()
-        .enumerate()
+fn unfilled_slots(written: &[bool]) -> impl Iterator<Item = FieldIndex> + '_ {
+    FieldIndex::numbered(written)
         .filter(|(_, filled)| !**filled)
-        .map(|(index, _)| index as u32)
+        .map(|(index, _)| index)
 }
 
 /// The omitted names as the message reads them — `field `x``, `fields `x` and
@@ -231,7 +230,7 @@ pub(crate) fn struct_init(ctx: &mut LowerCtx, lit: StructLiteral<'_>) -> HirExpr
                         ));
                     }
                     Some(HirFieldInit {
-                        index: idx as u32,
+                        index: FieldIndex::at(idx),
                         value,
                         span: f.span,
                     })
@@ -317,19 +316,19 @@ fn fill_from_spread(
         ));
         return None;
     }
-    let unwritten: Vec<u32> = unfilled_slots(written).collect();
+    let unwritten: Vec<FieldIndex> = unfilled_slots(written).collect();
     if unwritten.is_empty() {
         // Nothing to read out of it. The base is still lowered above, so its
         // own subexpressions keep their diagnostics, and it is dropped here
         // rather than bound to a name nothing reads.
         return None;
     }
-    let field_ty = |ctx: &LowerCtx, index: u32| {
+    let field_ty = |ctx: &LowerCtx, index: FieldIndex| {
         ctx.naming
             .sigs
             .field_layouts
             .get(&ty_id)
-            .and_then(|l| l.get(index as usize))
+            .and_then(|l| l.get(index.index()))
             .map(|e| e.ty.clone())
             .unwrap_or(HirType::Error)
     };
@@ -368,7 +367,7 @@ fn fill_from_spread(
                 receiver_storage: Default::default(),
             }),
         );
-        written[index as usize] = true;
+        written[index.index()] = true;
         hir_fields.push(HirFieldInit { index, value, span });
     }
     decl
@@ -488,8 +487,8 @@ mod tests {
         let HirExprKind::StructInit(s) = e.kind else {
             panic!("expected StructInit node");
         };
-        assert_eq!(s.fields[0].index, 0);
-        assert_eq!(s.fields[1].index, 1);
+        assert_eq!(s.fields[0].index, FieldIndex::new(0));
+        assert_eq!(s.fields[1].index, FieldIndex::new(1));
         assert!(ctx.errors.is_empty());
     }
 
@@ -518,8 +517,8 @@ mod tests {
             panic!("expected StructInit node");
         };
         // First init writes field `y`, which the layout says is index 1.
-        assert_eq!(s.fields[0].index, 1);
-        assert_eq!(s.fields[1].index, 0);
+        assert_eq!(s.fields[0].index, FieldIndex::new(1));
+        assert_eq!(s.fields[1].index, FieldIndex::new(0));
         assert!(ctx.errors.is_empty());
     }
 

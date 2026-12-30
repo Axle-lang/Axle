@@ -50,6 +50,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, LocalId, MethodId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
 
 use axle_hir::build::NodeBuilder;
@@ -72,7 +73,7 @@ use crate::hir_builder::ctx::LowerCtx;
 pub(super) fn owned_string_array_fields(
     template_fields: &[HirField],
     resolved_args: &[HirType],
-) -> Vec<u32> {
+) -> Vec<FieldIndex> {
     template_fields
         .iter()
         .enumerate()
@@ -87,7 +88,8 @@ pub(super) fn owned_string_array_fields(
             let HirType::TypeParam(idx) = elem.as_ref() else {
                 return None;
             };
-            matches!(resolved_args.get(*idx as usize), Some(HirType::String)).then_some(i as u32)
+            matches!(resolved_args.get(*idx as usize), Some(HirType::String))
+                .then_some(FieldIndex::at(i))
         })
         .collect()
 }
@@ -383,6 +385,7 @@ impl HirStmtRewrite for ReturnIncWalker<'_> {
 #[cfg(test)]
 mod source_ownership_tests {
     use axle_hir_core::ids::TypeId;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::verdict::FieldSlot;
 
     use axle_hir::program::HirProgram;
@@ -433,7 +436,7 @@ mod source_ownership_tests {
             ids.iter()
                 .any(|id| hir.owned_string_array_fields.contains(&FieldSlot {
                     origin: *id,
-                    index: DATA_FIELD
+                    index: FieldIndex::new(DATA_FIELD)
                 })),
             "the backing array must carry the owned-string stamp"
         );
@@ -449,11 +452,11 @@ mod source_ownership_tests {
         for id in &ids {
             assert!(!hir.owned_string_array_fields.contains(&FieldSlot {
                 origin: *id,
-                index: LEN_FIELD
+                index: FieldIndex::new(LEN_FIELD)
             }));
             assert!(!hir.owned_string_array_fields.contains(&FieldSlot {
                 origin: *id,
-                index: CAP_FIELD
+                index: FieldIndex::new(CAP_FIELD)
             }));
         }
     }

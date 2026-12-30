@@ -14,6 +14,7 @@
 //! names no resource, which the call that receives it refuses.
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
 
 use crate::program::{HirProgram, HirTypeDef};
@@ -23,12 +24,12 @@ use crate::program::{HirProgram, HirTypeDef};
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FieldPath {
     /// One declared index per struct entered.
-    pub steps: Vec<u32>,
+    pub steps: Vec<FieldIndex>,
 }
 
 impl FieldPath {
     /// `self`, read out of field `index` of an enclosing value.
-    pub fn inside_field(mut self, index: u32) -> Self {
+    pub fn inside_field(mut self, index: FieldIndex) -> Self {
         self.steps.insert(0, index);
         self
     }
@@ -114,8 +115,7 @@ impl ZeroedValue<'_> {
         }
         self.entered.push(id);
         let places = match self.program.type_def(id) {
-            HirTypeDef::Struct { fields, .. } => (0u32..)
-                .zip(fields)
+            HirTypeDef::Struct { fields, .. } => FieldIndex::numbered(fields)
                 .flat_map(|(index, field)| {
                     self.null_places(&field.ty)
                         .into_iter()

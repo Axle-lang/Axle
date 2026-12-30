@@ -28,6 +28,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{LocalId, ParamId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, SlotFill};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
@@ -49,7 +50,7 @@ pub(super) enum Place {
     /// A binding of one body.
     Local(LocalId),
     /// A field of a standalone class or struct.
-    Field { origin: TypeId, index: u32 },
+    Field { origin: TypeId, index: FieldIndex },
 }
 
 /// How an element read of a candidate is judged.

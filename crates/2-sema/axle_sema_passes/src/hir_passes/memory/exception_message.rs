@@ -2,7 +2,7 @@
 //! one.
 //!
 //! An exception is released by whoever consumes it, and the release frees the
-//! `message` buffer at field `EXCEPTION_MESSAGE_FIELD_INDEX`. That is sound only
+//! `message` buffer at field `EXCEPTION_MESSAGE_FIELD`. That is sound only
 //! if every store into the field wrote a buffer nobody else owns.
 //!
 //! [`ExceptionMessages`] holds the whole-program half of that guarantee:
@@ -24,8 +24,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX;
 use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
+use axle_hir_core::naming::EXCEPTION_MESSAGE_FIELD;
 use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind, HirLValue};
@@ -87,7 +87,7 @@ impl ExceptionClasses {
         matches!(
             target,
             HirLValue::Field { index, origin, .. }
-                if *index == EXCEPTION_MESSAGE_FIELD_INDEX && self.contains(*origin)
+                if *index == EXCEPTION_MESSAGE_FIELD && self.contains(*origin)
         )
     }
 
@@ -96,7 +96,7 @@ impl ExceptionClasses {
         let HirExprKind::Field(field) = &expr.kind else {
             return false;
         };
-        field.index == EXCEPTION_MESSAGE_FIELD_INDEX
+        field.index == EXCEPTION_MESSAGE_FIELD
             && expr.ty.is_string()
             && (self.contains(field.origin)
                 || field

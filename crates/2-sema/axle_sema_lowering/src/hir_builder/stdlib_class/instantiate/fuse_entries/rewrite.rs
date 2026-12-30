@@ -370,7 +370,7 @@ impl HirVisitMut for Rewrite<'_, '_> {
         // Every other field of the instance shifted by the pair's removal.
         if let HirExprKind::Field(f) = &mut expr.kind {
             if matches!(f.receiver.kind, HirExprKind::SelfExpr) {
-                match self.plan.remap.get(f.index as usize) {
+                match self.plan.remap.get(f.index.index()) {
                     Some(Some(new_idx)) => f.index = *new_idx,
                     // A fused field still reachable here is the inconsistency
                     // `uses_are_rewritable` exists to prevent.
@@ -387,7 +387,7 @@ impl HirVisitMut for Rewrite<'_, '_> {
         } = lvalue
         {
             if matches!(receiver.kind, HirExprKind::SelfExpr) {
-                match self.plan.remap.get(*index as usize) {
+                match self.plan.remap.get(index.index()) {
                     Some(Some(new_idx)) => *index = *new_idx,
                     Some(None) => self.ok = false,
                     None => {}

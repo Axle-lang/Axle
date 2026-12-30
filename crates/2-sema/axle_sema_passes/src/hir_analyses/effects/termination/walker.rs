@@ -17,6 +17,7 @@
 use std::collections::HashMap;
 
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ArrayElementCleanup;
 
@@ -224,7 +225,7 @@ impl TerminationWalker<'_> {
     /// declarer: the dispatch `switch` is closed over exactly those rows, so
     /// the call returns when each of them does. A slot whose rows are not known
     /// whole stays opaque, the direction that denies the proof.
-    fn record_trait_slot(&mut self, trait_id: TypeId, method_index: u32) {
+    fn record_trait_slot(&mut self, trait_id: TypeId, method_index: TraitMethodIndex) {
         match self.trait_rows.bodies(trait_id, method_index) {
             Some(bodies) => {
                 for body in bodies {

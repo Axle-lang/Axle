@@ -20,6 +20,7 @@
 use std::collections::HashMap;
 
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::TraitMethodIndex;
 
 use axle_hir::program::{HirProgram, HirTypeDef};
 
@@ -56,11 +57,11 @@ impl SoleClassBodies {
     pub(super) fn get(
         &self,
         trait_id: TypeId,
-        method_index: u32,
+        method_index: TraitMethodIndex,
         class: TypeId,
     ) -> Option<FunctionId> {
         self.bodies
-            .get(&(trait_id, method_index as usize, class))
+            .get(&(trait_id, method_index.index(), class))
             .copied()
     }
 }
@@ -181,8 +182,14 @@ mod tests {
     fn test_get_a_body_every_descendant_shares_is_the_sole_body() {
         let (p, reader, base, derived, read) = hierarchy(false);
         let bodies = SoleClassBodies::of(&p);
-        assert_eq!(bodies.get(reader, FIRST_METHOD, base), Some(read));
-        assert_eq!(bodies.get(reader, FIRST_METHOD, derived), Some(read));
+        assert_eq!(
+            bodies.get(reader, TraitMethodIndex::new(FIRST_METHOD), base),
+            Some(read)
+        );
+        assert_eq!(
+            bodies.get(reader, TraitMethodIndex::new(FIRST_METHOD), derived),
+            Some(read)
+        );
     }
 
     #[test]
@@ -190,12 +197,14 @@ mod tests {
         let (p, reader, base, derived, _) = hierarchy(true);
         let bodies = SoleClassBodies::of(&p);
         assert_eq!(
-            bodies.get(reader, FIRST_METHOD, base),
+            bodies.get(reader, TraitMethodIndex::new(FIRST_METHOD), base),
             None,
             "a Base-typed receiver may hold a Derived, which runs another body"
         );
         assert!(
-            bodies.get(reader, FIRST_METHOD, derived).is_some(),
+            bodies
+                .get(reader, TraitMethodIndex::new(FIRST_METHOD), derived)
+                .is_some(),
             "nothing is below Derived, so its own body is the only one"
         );
     }
@@ -206,7 +215,7 @@ mod tests {
         let reader = p.push_type(reader());
         let loner = p.push_type(class("Loner", None, Vec::new(), Vec::new()));
         assert_eq!(
-            SoleClassBodies::of(&p).get(reader, FIRST_METHOD, loner),
+            SoleClassBodies::of(&p).get(reader, TraitMethodIndex::new(FIRST_METHOD), loner),
             None
         );
     }

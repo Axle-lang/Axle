@@ -27,6 +27,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{LocalId, ParamId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::{FieldSlot, HirFunctionKind, LocalRole};
 
 use axle_hir::expr::HirExprKind;
@@ -45,7 +46,7 @@ use super::explicit_tail::FieldsKeptByBody;
 pub(crate) fn proven_teardowns(
     program: &HirProgram,
     fields: impl IntoIterator<Item = FieldSlot>,
-) -> FieldClaims<TypeId, u32> {
+) -> FieldClaims<TypeId, FieldIndex> {
     let mut proven = FieldClaims::new();
     for FieldSlot {
         origin: holder,
@@ -77,7 +78,7 @@ fn holder_can_be_a_value(program: &HirProgram, holder: TypeId) -> bool {
 struct Candidate {
     local: LocalId,
     holder: TypeId,
-    index: u32,
+    index: FieldIndex,
 }
 
 /// The part of a candidate a destructor statement can be: the `let` that binds
@@ -186,7 +187,7 @@ fn settles_its_candidates_here(destructor: &HirFunction) -> bool {
 }
 
 /// Delete every candidate teardown whose field `proven` does not hold.
-pub(crate) fn prune(program: &mut HirProgram, proven: &FieldClaims<TypeId, u32>) {
+pub(crate) fn prune(program: &mut HirProgram, proven: &FieldClaims<TypeId, FieldIndex>) {
     for destructor in &mut program.functions {
         if destructor.kind.destructor_class().is_none() || !settles_its_candidates_here(destructor)
         {
@@ -209,7 +210,7 @@ pub(crate) fn prune(program: &mut HirProgram, proven: &FieldClaims<TypeId, u32>)
 
 /// The enum fields the destructors of a program tear down.
 pub(crate) struct TeardownClaims {
-    claims: FieldClaims<TypeId, u32>,
+    claims: FieldClaims<TypeId, FieldIndex>,
 }
 
 impl TeardownClaims {
@@ -220,7 +221,7 @@ impl TeardownClaims {
     pub(crate) fn of(
         program: &HirProgram,
         ownership: &OwnershipFacts,
-        proven: &FieldClaims<TypeId, u32>,
+        proven: &FieldClaims<TypeId, FieldIndex>,
     ) -> Self {
         let mut claims = FieldClaims::new();
         for destructor in &program.functions {
@@ -243,7 +244,10 @@ impl TeardownClaims {
     }
 
     /// Compare the claims with the plan's `proven` fields, both ways.
-    pub(crate) fn verify(&self, proven: &FieldClaims<TypeId, u32>) -> FieldClaimCheck<TypeId, u32> {
+    pub(crate) fn verify(
+        &self,
+        proven: &FieldClaims<TypeId, FieldIndex>,
+    ) -> FieldClaimCheck<TypeId, FieldIndex> {
         self.claims.verify(proven)
     }
 }
@@ -254,7 +258,7 @@ fn kept_by_author(
     destructor: &HirFunction,
     self_param: ParamId,
     ownership: &OwnershipFacts,
-) -> HashSet<u32> {
+) -> HashSet<FieldIndex> {
     let compiled_here = !destructor.is_native
         && destructor.link_symbol.is_none()
         && !destructor.is_template_body

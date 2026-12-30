@@ -392,6 +392,7 @@ fn is_pure_place(expr: &HirExpr) -> bool {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
 
@@ -415,7 +416,7 @@ mod tests {
     /// The first field of `self`.
     const FIRST_FIELD: RootedField = RootedField {
         holder: FieldHolder::SelfRecv,
-        index: 0,
+        index: FieldIndex::new(0),
     };
 
     fn holder() -> TypeId {
@@ -449,7 +450,7 @@ mod tests {
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: Box::new(receiver),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: holder(),
                     bytes: AccessBytes::default(),
                 },
@@ -462,7 +463,7 @@ mod tests {
     fn eligible() -> FieldPlan {
         FieldPlan::admitting(
             holder(),
-            0,
+            FieldIndex::new(0),
             FieldRelease {
                 ty: HirType::String,
                 cleanup: FieldCleanup::FreeString,
@@ -558,7 +559,11 @@ mod tests {
             open_scope(w);
             let reads_old = expr(
                 HirType::String,
-                HirExprKind::Field(HirFieldExpr::new(Box::new(self_recv()), 0, holder())),
+                HirExprKind::Field(HirFieldExpr::new(
+                    Box::new(self_recv()),
+                    FieldIndex::new(0),
+                    holder(),
+                )),
             );
             assert_eq!(released_after(w, &store(self_recv(), reads_old)), 1);
         });
@@ -808,7 +813,11 @@ mod tests {
             open_scope(w);
             let reads_sibling = expr(
                 HirType::String,
-                HirExprKind::Field(HirFieldExpr::new(Box::new(self_recv()), 1, holder())),
+                HirExprKind::Field(HirFieldExpr::new(
+                    Box::new(self_recv()),
+                    FieldIndex::new(1),
+                    holder(),
+                )),
             );
             assert_eq!(
                 released_after(w, &store(self_recv(), reads_sibling)),
@@ -834,10 +843,13 @@ mod tests {
     /// old buffer is still live, so a viewed field releases like any other.
     #[test]
     fn test_field_store_call_value_over_a_viewed_field_releases_after_the_store() {
-        with_field_plan(eligible().with_accessor_of(holder(), 0), |w| {
-            open_scope(w);
-            assert_eq!(released_after(w, &store(self_recv(), call_value())), 1);
-        });
+        with_field_plan(
+            eligible().with_accessor_of(holder(), FieldIndex::new(0)),
+            |w| {
+                open_scope(w);
+                assert_eq!(released_after(w, &store(self_recv(), call_value())), 1);
+            },
+        );
     }
 
     #[test]
@@ -850,10 +862,13 @@ mod tests {
 
     #[test]
     fn test_field_store_plain_value_over_a_viewed_field_still_releases() {
-        with_field_plan(eligible().with_accessor_of(holder(), 0), |w| {
-            open_scope(w);
-            assert_eq!(released_after(w, &store(self_recv(), other_value())), 1);
-        });
+        with_field_plan(
+            eligible().with_accessor_of(holder(), FieldIndex::new(0)),
+            |w| {
+                open_scope(w);
+                assert_eq!(released_after(w, &store(self_recv(), other_value())), 1);
+            },
+        );
     }
 
     /// A receiver that is a call is evaluated once by the store and would be

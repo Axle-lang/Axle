@@ -33,6 +33,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{LocalId, ParamId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, FieldSlot, HirFunctionKind};
 
@@ -181,7 +182,7 @@ impl FieldElementOwners {
 
     /// `true` when a store into `origin`'s field `index` may release the object
     /// it displaces.
-    pub(in super::super) fn owns_field(&self, origin: TypeId, index: u32) -> bool {
+    pub(in super::super) fn owns_field(&self, origin: TypeId, index: FieldIndex) -> bool {
         self.owners.contains(&FieldSlot { origin, index })
     }
 }
@@ -292,7 +293,7 @@ fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> Hash
             | HirTypeDef::Trait { .. }
             | HirTypeDef::Alias { .. } => continue,
         };
-        for (index, field) in fields.iter().enumerate().skip(own_from) {
+        for (index, field) in FieldIndex::numbered(fields).skip(own_from) {
             let HirType::Array {
                 size: ArraySize::Dynamic,
                 elem,
@@ -307,7 +308,7 @@ fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> Hash
             ) {
                 out.insert(FieldSlot {
                     origin: *tid,
-                    index: index as u32,
+                    index,
                 });
             }
         }
@@ -495,7 +496,11 @@ mod tests {
     fn projected(inner: HirExpr, ty: HirType) -> HirExpr {
         expr(
             ty,
-            HirExprKind::Field(HirFieldExpr::new(Box::new(inner), 0, TypeId::new(1))),
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(inner),
+                FieldIndex::new(0),
+                TypeId::new(1),
+            )),
         )
     }
 
@@ -564,7 +569,7 @@ mod tests {
             dyn_big(),
             HirExprKind::Field(HirFieldExpr::new(
                 Box::new(expr(HirType::Unit, HirExprKind::SelfExpr)),
-                0,
+                FieldIndex::new(0),
                 class,
             )),
         )
@@ -594,7 +599,7 @@ mod tests {
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: Box::new(expr(HirType::Unit, HirExprKind::SelfExpr)),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: class,
                     bytes: AccessBytes::default(),
                 },
@@ -648,7 +653,7 @@ mod tests {
             field_buffer_store(class),
             field_store(class),
         ]));
-        assert!(field_owners(&program).owns_field(class, 0));
+        assert!(field_owners(&program).owns_field(class, FieldIndex::new(0)));
     }
 
     /// An element read anywhere in the program keeps the field out: the object
@@ -662,7 +667,7 @@ mod tests {
             field_store(class),
         ]));
         program.push_function(method_body(vec![statement(field_receiver(class))]));
-        assert!(!field_owners(&program).owns_field(class, 0));
+        assert!(!field_owners(&program).owns_field(class, FieldIndex::new(0)));
     }
 
     /// A buffer whose slots alias each other (`Big[8](v)`) is refused even
@@ -677,7 +682,7 @@ mod tests {
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: Box::new(expr(HirType::Unit, HirExprKind::SelfExpr)),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: class,
                     bytes: AccessBytes::default(),
                 },
@@ -697,7 +702,7 @@ mod tests {
             }),
         ));
         program.push_function(method_body(vec![aliasing, field_store(class)]));
-        assert!(!field_owners(&program).owns_field(class, 0));
+        assert!(!field_owners(&program).owns_field(class, FieldIndex::new(0)));
     }
 
     /// A class with a base is refused: an upcast could reach the same physical
@@ -727,9 +732,9 @@ mod tests {
             field_buffer_store(derived),
             field_store(derived),
         ]));
-        assert!(!field_owners(&program).owns_field(derived, 0));
+        assert!(!field_owners(&program).owns_field(derived, FieldIndex::new(0)));
         assert!(
-            !field_owners(&program).owns_field(base, 0),
+            !field_owners(&program).owns_field(base, FieldIndex::new(0)),
             "a class that is somebody's base is not standalone either"
         );
     }
@@ -831,7 +836,7 @@ mod tests {
             field_store(class),
         ]));
         program.push_function(method_body(vec![dropped(class)]));
-        field_owners(&program).owns_field(class, 0)
+        field_owners(&program).owns_field(class, FieldIndex::new(0))
     }
 
     /// A hand `drop` releases one object and empties its slot: it reads no

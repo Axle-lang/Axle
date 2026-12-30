@@ -70,6 +70,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
     use axle_hir_core::ops::CastKind;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
 
     use super::*;
@@ -79,14 +80,14 @@ mod tests {
     use crate::pattern::HirPattern;
 
     const OWNER: TypeId = TypeId::new(1);
-    const FIRST: u32 = 0;
-    const SECOND: u32 = 1;
+    const FIRST: FieldIndex = FieldIndex::new(0);
+    const SECOND: FieldIndex = FieldIndex::new(1);
 
     fn node(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
     }
 
-    fn slot(index: u32) -> FieldSlot {
+    fn slot(index: FieldIndex) -> FieldSlot {
         FieldSlot {
             origin: OWNER,
             index,
@@ -97,7 +98,7 @@ mod tests {
         node(HirType::I32, HirExprKind::Local(LocalId::new(0)))
     }
 
-    fn field(index: u32) -> HirExpr {
+    fn field(index: FieldIndex) -> HirExpr {
         node(
             HirType::I32,
             HirExprKind::Field(HirFieldExpr::new(Box::new(local()), index, OWNER)),

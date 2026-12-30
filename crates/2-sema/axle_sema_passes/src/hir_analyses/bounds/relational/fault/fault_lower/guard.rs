@@ -153,6 +153,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
     use axle_hir_core::ops::CastKind;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
 
     use axle_hir::expr::HirCastExpr;
@@ -205,7 +206,7 @@ mod tests {
     fn bound(index_bits: u32, index_param: usize) -> BoundSpec {
         BoundSpec {
             class: TypeId::new(CLASS),
-            length_field: LENGTH_FIELD,
+            length_field: FieldIndex::new(LENGTH_FIELD),
             index_bits,
             index_param,
         }
@@ -218,7 +219,7 @@ mod tests {
             idx: Binding::Local(LocalId::new(idx)),
             recv: Binding::Local(LocalId::new(recv)),
             class: TypeId::new(class),
-            field,
+            field: FieldIndex::new(field),
             len_bits,
         }
     }
@@ -302,7 +303,7 @@ mod tests {
             idx: Binding::Param(ParamId::new(1)),
             recv: Binding::Local(LocalId::new(RECEIVER)),
             class: TypeId::new(CLASS),
-            field: LENGTH_FIELD,
+            field: FieldIndex::new(LENGTH_FIELD),
             len_bits: WIDE_BITS,
         };
         assert!(!discharges(

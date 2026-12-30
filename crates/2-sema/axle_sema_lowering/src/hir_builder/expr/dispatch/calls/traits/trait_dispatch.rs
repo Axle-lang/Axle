@@ -18,6 +18,7 @@ use std::iter;
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirCallTarget, HirExpr};
@@ -139,7 +140,7 @@ fn resolve_in_trait_closure(
     ctx: &LowerCtx,
     start: TypeId,
     method: &str,
-) -> Option<(TypeId, u32, HirTraitMethod)> {
+) -> Option<(TypeId, TraitMethodIndex, HirTraitMethod)> {
     let order = walk_ordered([start], Order::Breadth, |iface_id| {
         match ctx.program.type_def(iface_id) {
             HirTypeDef::Trait { extends, .. } => extends.clone(),
@@ -151,7 +152,7 @@ fn resolve_in_trait_closure(
             return None;
         };
         let idx = methods.iter().position(|m| m.name == method)?;
-        Some((iface_id, idx as u32, methods[idx].clone()))
+        Some((iface_id, TraitMethodIndex::at(idx), methods[idx].clone()))
     })
 }
 
@@ -191,6 +192,7 @@ mod tests {
     use std::collections::HashSet;
 
     use axle_hir_core::ids::{FunctionId, TypeId};
+    use axle_hir_core::positions::TraitMethodIndex;
     use axle_hir_core::ty::HirType;
 
     use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExprKind};
@@ -213,7 +215,7 @@ mod tests {
     /// The `(trait_id, method_index)` the function ending in `suffix` reaches:
     /// its call goes through the shared dispatcher, whose body holds the one
     /// `TraitMethod` node the resolution produced.
-    fn dispatched_slot(hir: &HirProgram, suffix: &str) -> (TypeId, u32) {
+    fn dispatched_slot(hir: &HirProgram, suffix: &str) -> (TypeId, TraitMethodIndex) {
         let caller = hir
             .functions
             .iter()
@@ -232,7 +234,7 @@ mod tests {
             .get(dispatcher.index())
             .expect("the dispatcher table names a function")
             .body;
-        let slots: Vec<(TypeId, u32)> = calls_in_body(body)
+        let slots: Vec<(TypeId, TraitMethodIndex)> = calls_in_body(body)
             .filter_map(|c| match &c.target {
                 HirCallTarget::TraitMethod {
                     trait_id,
@@ -285,7 +287,7 @@ fn callThroughSub(s : Sub) : i32 { return s.m(); }
         let hir = analyze_code(src).expect("redeclaring program compiles");
         assert_eq!(
             dispatched_slot(&hir, "callThroughSub"),
-            (trait_id(&hir, "Sub"), 0),
+            (trait_id(&hir, "Sub"), TraitMethodIndex::new(0)),
             "the receiver's own contract declares `m` and must own the slot"
         );
     }
@@ -350,7 +352,7 @@ fn callThroughSub(s : Sub) : i32 { return s.m(); }
         let hir = analyze_code(src).expect("inheriting program compiles");
         assert_eq!(
             dispatched_slot(&hir, "callThroughSub"),
-            (trait_id(&hir, "Base"), 1),
+            (trait_id(&hir, "Base"), TraitMethodIndex::new(1)),
             "`m` is declared second on `Base`, and that is the row it indexes"
         );
     }

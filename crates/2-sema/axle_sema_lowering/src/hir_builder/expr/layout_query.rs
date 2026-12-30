@@ -36,6 +36,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
 
 use axle_ast::types::AxleType;
@@ -81,13 +82,13 @@ pub(in crate::hir_builder) fn offset_of(
         ctx.err(SemanticError::layout_not_promised(
             "offsetof", &rendered, span,
         ));
-        return query(ctx, span, ty, Some(0));
+        return query(ctx, span, ty, Some(FieldIndex::new(0)));
     };
     let index = match field_index(ctx, id, field) {
         Some(i) => i,
         None => {
             ctx.err_unknown_field(&ty, field, span);
-            0
+            FieldIndex::new(0)
         }
     };
     query(ctx, span, ty, Some(index))
@@ -96,7 +97,7 @@ pub(in crate::hir_builder) fn offset_of(
 /// Build the node. Typed `i64` in both forms: a byte count and a byte
 /// offset are the same kind of number, and giving them one type keeps a
 /// mixed expression (`base + offsetof(…)`) from needing a cast.
-fn query(ctx: &mut LowerCtx, span: Span, ty: HirType, field: Option<u32>) -> HirExpr {
+fn query(ctx: &mut LowerCtx, span: Span, ty: HirType, field: Option<FieldIndex>) -> HirExpr {
     ctx.make_expr(
         span,
         HirType::I64,
@@ -149,14 +150,14 @@ fn promised_record(ctx: &LowerCtx, ty: &HirType) -> Option<TypeId> {
 /// The declaration index of `field` within `id`, read off the same layout
 /// table every `obj.field` access resolves through — so a measurement and
 /// a read cannot disagree about which field is meant.
-fn field_index(ctx: &LowerCtx, id: TypeId, field: &str) -> Option<u32> {
+fn field_index(ctx: &LowerCtx, id: TypeId, field: &str) -> Option<FieldIndex> {
     ctx.naming
         .sigs
         .field_layouts
         .get(&id)?
         .iter()
         .position(|e| e.name == field)
-        .map(|i| i as u32)
+        .map(FieldIndex::at)
 }
 
 #[cfg(test)]

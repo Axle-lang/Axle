@@ -13,6 +13,7 @@ use axle_common::abi::fn_name;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ops::CmpOp;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::tables::builtins;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 
@@ -70,11 +71,8 @@ impl CopySource {
 
     /// `S { f0: <duplicate of place.f0>, … }`.
     fn field_by_field(&self, ctx: &mut LowerCtx, struct_id: TypeId, at: Span) -> HirExpr {
-        let fields = self
-            .fields(ctx, struct_id)
-            .iter()
-            .zip(0u32..)
-            .map(|(field, index)| HirFieldInit {
+        let fields = FieldIndex::numbered(self.fields(ctx, struct_id))
+            .map(|(index, field)| HirFieldInit {
                 index,
                 value: field.duplicate(ctx, at),
                 span: at,

@@ -11,6 +11,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::build::refresh_subtree_ids;
 use axle_hir::expr::{Binding, HirExpr, HirExprKind};
@@ -112,7 +113,7 @@ pub(super) struct LenGuard {
     pub(super) recv: Binding,
     /// The class + length-accessor field the guard proves `idx <` .
     pub(super) class: TypeId,
-    pub(super) field: u32,
+    pub(super) field: FieldIndex,
     /// Bit-width of the length accessor's return type (`TS`): the guard bound
     /// `B = recv.len()` satisfies `B <= max(TS)`, so an index cast into any type
     /// at least this wide cannot truncate a value in `[0, B)`.
@@ -271,7 +272,11 @@ mod tests {
 
     /// `self.<data>[Param(1)] = Param(2)`, the store a bounded setter splices.
     fn setter_store() -> HirExpr {
-        let data = HirFieldExpr::new(Box::new(expr(HirExprKind::SelfExpr)), 0, TypeId::new(1));
+        let data = HirFieldExpr::new(
+            Box::new(expr(HirExprKind::SelfExpr)),
+            FieldIndex::new(0),
+            TypeId::new(1),
+        );
         expr(HirExprKind::Assign(HirAssignExpr {
             target: HirLValue::Index {
                 receiver: Box::new(expr(HirExprKind::Field(data))),
@@ -294,7 +299,7 @@ mod tests {
             BoundedWrite {
                 bound: BoundSpec {
                     class: TypeId::new(1),
-                    length_field: 1,
+                    length_field: FieldIndex::new(1),
                     index_bits: 64,
                     index_param: 1,
                 },

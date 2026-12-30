@@ -8,6 +8,7 @@
 //! unwinds.
 
 use axle_hir_core::ids::{LocalId, StringId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::HirExpr;
@@ -71,7 +72,7 @@ struct RangeBounds<'a> {
 /// lists.
 struct StructPattern<'a> {
     class_id: TypeId,
-    fields: &'a [(u32, HirPattern)],
+    fields: &'a [(FieldIndex, HirPattern)],
 }
 
 /// An integer-literal arm: the value and what fills the width above its bits.
@@ -835,7 +836,7 @@ mod tests {
         let mut bindings = Vec::new();
         let pattern = HirPattern::Struct {
             class_id: TypeId::new(1),
-            fields: vec![(0, HirPattern::Wildcard)],
+            fields: vec![(FieldIndex::new(0), HirPattern::Wildcard)],
         };
 
         let err = pattern_matches(

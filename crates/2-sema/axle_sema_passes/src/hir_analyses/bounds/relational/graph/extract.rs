@@ -329,6 +329,7 @@ fn escaped_overwrite(inner: &HirExpr, recv: Option<ParamId>) -> Option<Overwrite
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
 
     use axle_hir::expr::{HirArithBinary, HirFieldExpr};
@@ -492,7 +493,7 @@ mod tests {
     fn field_store(receiver: HirExpr, index: u32) -> HirLValue {
         HirLValue::Field {
             receiver: Box::new(receiver),
-            index,
+            index: FieldIndex::new(index),
             origin: TypeId::new(1),
             bytes: Default::default(),
         }
@@ -501,7 +502,7 @@ mod tests {
     fn field_read(receiver: HirExpr, index: u32) -> HirExpr {
         node(HirExprKind::Field(HirFieldExpr::new(
             Box::new(receiver),
-            index,
+            FieldIndex::new(index),
             TypeId::new(1),
         )))
     }
@@ -522,7 +523,7 @@ mod tests {
             let store = field_store(receiver, 2);
             let slot = FieldSlot {
                 origin: TypeId::new(1),
-                index: 2,
+                index: FieldIndex::new(2),
             };
             assert_eq!(lvalue_overwrite(&store), Some(Overwrite::Field(slot)));
         }
@@ -563,7 +564,7 @@ mod tests {
             escaped_overwrite(&field_read(local(7), 1), None),
             Some(Overwrite::Field(FieldSlot {
                 origin: TypeId::new(1),
-                index: 1,
+                index: FieldIndex::new(1),
             }))
         );
         assert_eq!(

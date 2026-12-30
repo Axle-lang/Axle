@@ -12,6 +12,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ops::{ArithOp, CastKind, CmpOp, LogicOp};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{BoundedWindow, HirType, ScalarSignedness};
 
 use axle_hir::expr::{
@@ -301,7 +302,11 @@ fn checks_left_reading_a_field(field_ty: HirType) -> usize {
     let record = node(HirType::I32, HirExprKind::Local(RECORD_LOCAL));
     let read = node(
         HirType::I32,
-        HirExprKind::Field(HirFieldExpr::new(Box::new(record), 0, origin)),
+        HirExprKind::Field(HirFieldExpr::new(
+            Box::new(record),
+            FieldIndex::new(0),
+            origin,
+        )),
     );
     program.push_function(HirFunction {
         name: "f".into(),

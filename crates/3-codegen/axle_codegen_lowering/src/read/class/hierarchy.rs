@@ -6,6 +6,7 @@
 //! minted after the analysis.
 
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::program::HirTypeDef;
@@ -92,7 +93,7 @@ pub(crate) fn exception_registrations(cg: &ProgramCodegen<'_, '_>) -> Vec<(TypeI
 pub(crate) fn trait_dispatch_rows(
     cg: &ProgramCodegen<'_, '_>,
     trait_id: TypeId,
-    method_index: u32,
+    method_index: TraitMethodIndex,
     receiver: &HirType,
 ) -> Result<Vec<(TypeId, FunctionId)>, CodegenError> {
     let arms = cg

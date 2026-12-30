@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use axle_diagnostics::Span;
 use axle_hir_core::naming::Visibility;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::program::{HirField, HirProgram, HirTypeDef};
 use axle_hir_exports::StdlibMetadata;
@@ -23,21 +24,21 @@ const RECORD: TypeId = TypeId::new(2);
 const UNKNOWN: TypeId = TypeId::new(99);
 
 /// Declaration index of the plain `i32` field of the host.
-const PLAIN_FIELD: u32 = 0;
+const PLAIN_FIELD: FieldIndex = FieldIndex::new(0);
 /// Declaration index of the owned-child field the analysis may inline.
-const CHILD_FIELD: u32 = 1;
+const CHILD_FIELD: FieldIndex = FieldIndex::new(1);
 /// Declaration index of a second owned-child field, left behind a pointer.
-const POINTER_FIELD: u32 = 2;
+const POINTER_FIELD: FieldIndex = FieldIndex::new(2);
 /// Declaration index of an owned field whose payload is not a class.
-const OWNED_SCALAR_FIELD: u32 = 3;
+const OWNED_SCALAR_FIELD: FieldIndex = FieldIndex::new(3);
 /// Declaration index of a field declared `i32 | null`.
-const NULLABLE_FIELD: u32 = 4;
+const NULLABLE_FIELD: FieldIndex = FieldIndex::new(4);
 /// Stored fields of the host.
 const HOST_FIELDS: usize = 5;
 /// Stored fields of the record.
 const RECORD_FIELDS: usize = 2;
 /// A declaration index past the host's last field.
-const PAST_THE_END: u32 = 9;
+const PAST_THE_END: FieldIndex = FieldIndex::new(9);
 
 fn field(name: &str, ty: HirType) -> HirField {
     HirField {
@@ -187,8 +188,8 @@ fn test_field_slot_translates_each_declaration_index_through_the_permutation() {
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    assert_eq!(field_slot(&cg, RECORD, 0), 1);
-    assert_eq!(field_slot(&cg, RECORD, 1), 0);
+    assert_eq!(field_slot(&cg, RECORD, FieldIndex::new(0)), 1);
+    assert_eq!(field_slot(&cg, RECORD, FieldIndex::new(1)), 0);
 }
 
 #[test]
@@ -197,7 +198,7 @@ fn test_field_slot_without_a_table_is_the_declaration_index() {
     let hir = fixture();
     let cg = codegen(&context, &hir);
 
-    assert_eq!(field_slot(&cg, host(), CHILD_FIELD), CHILD_FIELD);
+    assert_eq!(field_slot(&cg, host(), CHILD_FIELD), u32::from(CHILD_FIELD));
 }
 
 /// An index past the permutation is returned as it came, never indexed
@@ -209,7 +210,10 @@ fn test_field_slot_past_the_permutation_is_the_declaration_index() {
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    assert_eq!(field_slot(&cg, RECORD, PAST_THE_END), PAST_THE_END);
+    assert_eq!(
+        field_slot(&cg, RECORD, PAST_THE_END),
+        u32::from(PAST_THE_END)
+    );
 }
 
 /// A table that is not applied wholesale is not applied piecewise: the
@@ -221,8 +225,8 @@ fn test_field_slot_ignores_a_table_that_field_slots_refuses() {
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    assert_eq!(field_slot(&cg, host(), PLAIN_FIELD), PLAIN_FIELD);
-    assert_eq!(field_slot(&cg, host(), CHILD_FIELD), CHILD_FIELD);
+    assert_eq!(field_slot(&cg, host(), PLAIN_FIELD), u32::from(PLAIN_FIELD));
+    assert_eq!(field_slot(&cg, host(), CHILD_FIELD), u32::from(CHILD_FIELD));
 }
 
 #[test]

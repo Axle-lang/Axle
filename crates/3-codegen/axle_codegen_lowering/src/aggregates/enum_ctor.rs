@@ -16,6 +16,7 @@
 //! payload: only the tag is written.
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::HirExpr;
 
@@ -84,11 +85,11 @@ fn build_enum_value<'ctx, 'hir>(
             cg.ir()
                 .struct_gep(enum_st, slot.ptr(), 1, labels::LL_ENUM_PAYLOAD_GEP)?;
         let variant_st = super::variant_payload_struct(cg, enum_ty, variant.index)?.layout;
-        for (i, v) in payload.iter().enumerate() {
-            let f_ptr = cg.ir().struct_gep(
+        for (field, v) in FieldIndex::numbered(payload) {
+            let f_ptr = cg.declared_field_addr(
                 variant_st,
                 storage_ptr.ptr(),
-                i as u32,
+                field,
                 labels::LL_ENUM_FIELD_GEP,
             )?;
             cg.ir().store_at(f_ptr, *v)?;
@@ -104,6 +105,7 @@ fn build_enum_value<'ctx, 'hir>(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::positions::{FieldIndex, VariantIndex};
     use axle_hir_core::ty::HirType;
 
     use axle_hir::expr::{HirExpr, HirExprKind, HirMatch, HirMatchArm};
@@ -163,7 +165,7 @@ mod tests {
             HirType::User(e_id),
             HirExprKind::EnumCtor {
                 enum_ty: e_id,
-                variant_index: 1,
+                variant_index: VariantIndex::new(1),
                 discriminant: 1,
                 payload: vec![i32_expr(7)],
             },
@@ -173,9 +175,9 @@ mod tests {
         let arm = HirMatchArm {
             pattern: HirPattern::EnumVariant {
                 enum_ty: e_id,
-                variant_index: 1,
+                variant_index: VariantIndex::new(1),
                 discriminant: 1,
-                bindings: vec![(0, bound)],
+                bindings: vec![(FieldIndex::new(0), bound)],
             },
             guard: None,
             body: HirExpr::new(
@@ -261,7 +263,7 @@ mod tests {
             HirType::User(e_id),
             HirExprKind::EnumCtor {
                 enum_ty: e_id,
-                variant_index: 1,
+                variant_index: VariantIndex::new(1),
                 discriminant: 99,
                 payload: vec![i32_expr(42)],
             },
@@ -270,9 +272,9 @@ mod tests {
         let arm = HirMatchArm {
             pattern: HirPattern::EnumVariant {
                 enum_ty: e_id,
-                variant_index: 1,
+                variant_index: VariantIndex::new(1),
                 discriminant: 99,
-                bindings: vec![(0, bound)],
+                bindings: vec![(FieldIndex::new(0), bound)],
             },
             guard: None,
             body: HirExpr::new(
@@ -339,7 +341,7 @@ mod tests {
             HirType::User(e_id),
             HirExprKind::EnumCtor {
                 enum_ty: e_id,
-                variant_index: 0,
+                variant_index: VariantIndex::new(0),
                 discriminant: 0,
                 payload: vec![],
             },
@@ -418,7 +420,7 @@ mod tests {
             HirType::User(e_id),
             HirExprKind::EnumCtor {
                 enum_ty: e_id,
-                variant_index: 1,
+                variant_index: VariantIndex::new(1),
                 discriminant: 99,
                 payload: vec![i32_expr(42)],
             },
@@ -450,7 +452,7 @@ mod tests {
             HirType::User(e_id),
             HirExprKind::EnumCtor {
                 enum_ty: e_id,
-                variant_index: 1,
+                variant_index: VariantIndex::new(1),
                 discriminant: 1,
                 payload: vec![i32_expr(7)],
             },
@@ -479,7 +481,7 @@ mod tests {
             HirType::User(e_id),
             HirExprKind::EnumCtor {
                 enum_ty: e_id,
-                variant_index: 0,
+                variant_index: VariantIndex::new(0),
                 discriminant: 0,
                 payload: vec![],
             },

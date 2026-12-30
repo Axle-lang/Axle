@@ -54,6 +54,7 @@ pub(crate) fn nonneg_literal(expr: &HirExpr) -> Option<i128> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::ArraySize;
 
     use axle_hir::expr::{HirCastExpr, HirFieldExpr};
@@ -87,7 +88,7 @@ mod tests {
     }
 
     fn field_of(receiver: HirExpr, ty: HirType) -> HirExpr {
-        let read = HirFieldExpr::new(Box::new(receiver), 0, TypeId::new(1));
+        let read = HirFieldExpr::new(Box::new(receiver), FieldIndex::new(0), TypeId::new(1));
         expr(ty, HirExprKind::Field(read))
     }
 

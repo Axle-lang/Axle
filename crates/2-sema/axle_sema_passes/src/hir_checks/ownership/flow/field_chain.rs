@@ -16,6 +16,7 @@
 //! of a valid program.
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{Binding, HirExpr, PlaceStep};
 
@@ -27,7 +28,7 @@ pub(super) const MAX_FIELD_CHAIN: usize = 4;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(super) struct FieldStep {
     pub(super) owner: TypeId,
-    pub(super) index: u32,
+    pub(super) index: FieldIndex,
 }
 
 /// The fields read out of a binding, outermost first.
@@ -44,7 +45,7 @@ impl FieldChain {
     pub(super) fn of(
         receiver: &HirExpr,
         owner: TypeId,
-        index: u32,
+        index: FieldIndex,
     ) -> Option<(Binding, FieldChain)> {
         let mut steps = [None; MAX_FIELD_CHAIN];
         steps[0] = Some(FieldStep { owner, index });
@@ -103,7 +104,7 @@ mod tests {
     fn field(receiver: HirExpr, origin: u32, index: u32) -> HirExpr {
         node(HirExprKind::Field(HirFieldExpr {
             receiver: Box::new(receiver),
-            index,
+            index: FieldIndex::new(index),
             origin: TypeId::new(origin),
             load_attrs: LoadAbiAttrs::default(),
             bytes: AccessBytes::default(),
@@ -117,16 +118,17 @@ mod tests {
 
     #[test]
     fn test_field_chain_sibling_sub_objects_are_distinct_places() {
-        let left = FieldChain::of(&field(local(0), 1, 0), TypeId::new(2), 0);
-        let right = FieldChain::of(&field(local(0), 1, 1), TypeId::new(2), 0);
+        let left = FieldChain::of(&field(local(0), 1, 0), TypeId::new(2), FieldIndex::new(0));
+        let right = FieldChain::of(&field(local(0), 1, 1), TypeId::new(2), FieldIndex::new(0));
         assert!(left.is_some());
         assert_ne!(left, right);
     }
 
     #[test]
     fn test_field_chain_store_to_outer_field_covers_the_inner_one() {
-        let (_, inner) = FieldChain::of(&field(local(0), 1, 0), TypeId::new(2), 0).unwrap();
-        let (_, outer) = FieldChain::of(&local(0), TypeId::new(1), 0).unwrap();
+        let (_, inner) =
+            FieldChain::of(&field(local(0), 1, 0), TypeId::new(2), FieldIndex::new(0)).unwrap();
+        let (_, outer) = FieldChain::of(&local(0), TypeId::new(1), FieldIndex::new(0)).unwrap();
         assert!(inner.is_strictly_inside(&outer));
         assert!(!outer.is_strictly_inside(&inner));
         assert!(!inner.is_strictly_inside(&inner));
@@ -138,7 +140,7 @@ mod tests {
         for i in 0..MAX_FIELD_CHAIN as u32 {
             receiver = field(receiver, 1, i);
         }
-        assert!(FieldChain::of(&receiver, TypeId::new(1), 0).is_none());
+        assert!(FieldChain::of(&receiver, TypeId::new(1), FieldIndex::new(0)).is_none());
     }
 
     /// The steps come back root-first: `local.1.0` then `.5` reads field 0 of
@@ -146,7 +148,7 @@ mod tests {
     /// place for the same path.
     #[test]
     fn test_field_chain_steps_run_from_the_root_outward() {
-        let (_, chain) = FieldChain::of(&field(local(0), 1, 0), TypeId::new(2), 5)
+        let (_, chain) = FieldChain::of(&field(local(0), 1, 0), TypeId::new(2), FieldIndex::new(5))
             .expect("a two-step chain on a local is keyed");
         let steps: Vec<FieldStep> = chain.steps().collect();
         assert_eq!(
@@ -154,11 +156,11 @@ mod tests {
             vec![
                 FieldStep {
                     owner: TypeId::new(1),
-                    index: 0,
+                    index: FieldIndex::new(0),
                 },
                 FieldStep {
                     owner: TypeId::new(2),
-                    index: 5,
+                    index: FieldIndex::new(5),
                 },
             ]
         );
@@ -169,10 +171,11 @@ mod tests {
     #[test]
     fn test_field_chain_read_out_of_a_parameter_or_a_local_is_rooted_there() {
         let parameter = node(HirExprKind::Param(ParamId::new(4)));
-        let (param_root, _) =
-            FieldChain::of(&parameter, TypeId::new(1), 0).expect("a field of a parameter is keyed");
-        let (local_root, _) = FieldChain::of(&field(local(3), 1, 0), TypeId::new(2), 5)
-            .expect("a field of a local is keyed");
+        let (param_root, _) = FieldChain::of(&parameter, TypeId::new(1), FieldIndex::new(0))
+            .expect("a field of a parameter is keyed");
+        let (local_root, _) =
+            FieldChain::of(&field(local(3), 1, 0), TypeId::new(2), FieldIndex::new(5))
+                .expect("a field of a local is keyed");
         assert_eq!(param_root, Binding::Param(ParamId::new(4)));
         assert_eq!(local_root, Binding::Local(LocalId::new(3)));
     }
@@ -182,8 +185,9 @@ mod tests {
     /// directions.
     #[test]
     fn test_field_chain_inside_test_requires_the_outer_path_as_its_prefix() {
-        let (_, inner) = FieldChain::of(&field(local(0), 1, 0), TypeId::new(2), 5).unwrap();
-        let (_, other) = FieldChain::of(&local(0), TypeId::new(9), 3).unwrap();
+        let (_, inner) =
+            FieldChain::of(&field(local(0), 1, 0), TypeId::new(2), FieldIndex::new(5)).unwrap();
+        let (_, other) = FieldChain::of(&local(0), TypeId::new(9), FieldIndex::new(3)).unwrap();
         assert!(!inner.is_strictly_inside(&other));
         assert!(!other.is_strictly_inside(&inner));
     }

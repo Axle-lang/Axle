@@ -27,6 +27,7 @@ use std::collections::HashMap;
 
 use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
 use axle_hir_core::ops::{CmpOp, LogicOp};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirAccessor, HirFunction, HirProgram};
@@ -45,7 +46,7 @@ use crate::hir_analyses::relational::domain::decompose::self_field;
 pub(crate) struct BoundSpec {
     pub(crate) class: TypeId,
     /// The length field `F` the guard bounds against (`index >= self.<F>`).
-    pub(crate) length_field: u32,
+    pub(crate) length_field: FieldIndex,
     /// Bit-width of the accessor's index parameter type (the `TP` in
     /// `index: TP`). The retarget substitutes `i as TP` for the index; the width
     /// gate (`index_bits >= len_bits`) proves that cast lossless, so the spliced
@@ -143,7 +144,7 @@ pub(crate) struct OobGuard {
     /// The parameter holding the index the guard bounds.
     pub(crate) index_param: ParamId,
     /// The self field `F` the guard bounds it against (`index >= self.<F>`).
-    pub(crate) bound_field: u32,
+    pub(crate) bound_field: FieldIndex,
 }
 
 impl OobGuard {
@@ -212,7 +213,7 @@ pub(super) use crate::hir_analyses::relational::interproc::size_effect::LengthAc
 /// negative, and a bound that is smaller or negative never admits an index the
 /// full count would refuse. The consumer's width gate (`index_bits >= len_bits`)
 /// is stated on the accessor's declared return type.
-pub(crate) fn length_return(body: &HirBlock, recv: Option<ParamId>) -> Option<u32> {
+pub(crate) fn length_return(body: &HirBlock, recv: Option<ParamId>) -> Option<FieldIndex> {
     let ret = sole_return(body)?;
     self_field(ret.peel_casts(), recv)
 }
@@ -342,7 +343,7 @@ mod tests {
     fn self_len() -> HirExpr {
         node(HirExprKind::Field(HirFieldExpr::new(
             Box::new(node(HirExprKind::SelfExpr)),
-            2,
+            FieldIndex::new(2),
             TypeId::new(1),
         )))
     }
@@ -361,10 +362,16 @@ mod tests {
     #[test]
     fn test_length_return_accepts_a_lone_return_and_a_block_result() {
         let lone = HirBlock::new(vec![ret(self_len())], Span::dummy());
-        assert_eq!(length_return(&lone, Some(ParamId::new(0))), Some(2));
+        assert_eq!(
+            length_return(&lone, Some(ParamId::new(0))),
+            Some(FieldIndex::new(2))
+        );
         let mut result_only = HirBlock::new(vec![], Span::dummy());
         result_only.result = Some(Box::new(self_len()));
-        assert_eq!(length_return(&result_only, Some(ParamId::new(0))), Some(2));
+        assert_eq!(
+            length_return(&result_only, Some(ParamId::new(0))),
+            Some(FieldIndex::new(2))
+        );
     }
 
     /// The straight-line accessor shape — a single unconditional `return <expr>`

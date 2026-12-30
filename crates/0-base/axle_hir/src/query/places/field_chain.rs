@@ -51,6 +51,7 @@ impl HirExpr {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
 
@@ -69,7 +70,7 @@ mod tests {
     fn field_of(receiver: HirExpr) -> HirExpr {
         wrap(HirExprKind::Field(HirFieldExpr {
             receiver: Box::new(receiver),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(1),
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),

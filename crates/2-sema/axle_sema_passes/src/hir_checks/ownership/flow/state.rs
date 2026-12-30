@@ -258,6 +258,7 @@ pub(super) fn seed_params(params: &[HirParameter], state: &mut State) {
 mod tests {
     use axle_diagnostics::{SourceId, SourceSpan, SyntheticReason};
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{AccessBytes, LoadAbiAttrs};
 
@@ -278,8 +279,9 @@ mod tests {
 
     /// The key of field `index` read out of local `local`.
     fn field_key(local: u32, index: u32) -> BindingKey {
-        let (root, chain) = FieldChain::of(&local_expr(local), TypeId::new(1), index)
-            .expect("a one-step field chain on a local is keyed");
+        let (root, chain) =
+            FieldChain::of(&local_expr(local), TypeId::new(1), FieldIndex::new(index))
+                .expect("a field read straight out of a local is keyed");
         BindingKey::Field { root, chain }
     }
 
@@ -480,14 +482,14 @@ mod tests {
             HirType::I32,
             HirExprKind::Field(HirFieldExpr {
                 receiver: Box::new(local_expr(0)),
-                index: 2,
+                index: FieldIndex::new(2),
                 origin: TypeId::new(1),
                 load_attrs: LoadAbiAttrs::default(),
                 bytes: AccessBytes::default(),
                 receiver_storage: Default::default(),
             }),
         );
-        let (root, inner) = FieldChain::of(&inner_receiver, TypeId::new(2), 5)
+        let (root, inner) = FieldChain::of(&inner_receiver, TypeId::new(2), FieldIndex::new(5))
             .expect("a two-step field chain on a local is keyed");
         let mut state = State::default();
         state.set(field_key(0, 2), BindingState::Consumed { at: at(2) });

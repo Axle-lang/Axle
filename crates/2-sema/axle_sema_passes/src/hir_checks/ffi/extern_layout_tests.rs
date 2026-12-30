@@ -7,6 +7,7 @@
 //! nothing unless the same type without the marker was.
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::program::{HirProgram, HirTypeDef};
 
@@ -126,7 +127,7 @@ fn use_it(v : i64) : i64 {{
     let plain = analyze_code(&src("")).expect("the unmarked fixture compiles");
     let id = type_id(&plain, "Holder");
     assert!(
-        field_inline::is_inlined(&plain, id, 0),
+        field_inline::is_inlined(&plain, id, FieldIndex::new(0)),
         "the plain parent folds its child in"
     );
 
@@ -155,5 +156,5 @@ fn use_it(v : i64) : i64 {
 "#;
     let program = analyze_code(SRC).expect("the fixture compiles");
     let id = type_id(&program, "Holder");
-    assert!(!field_inline::is_inlined(&program, id, 0));
+    assert!(!field_inline::is_inlined(&program, id, FieldIndex::new(0)));
 }

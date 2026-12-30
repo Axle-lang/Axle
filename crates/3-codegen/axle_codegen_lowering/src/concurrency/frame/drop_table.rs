@@ -23,6 +23,7 @@ use axle_common::abi::{
 };
 use axle_common::IntBits;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::{
     ArrayRelease, FrameArrayDrop, FrameFieldDrop, LentArguments, SlotDropKind,
 };
@@ -75,7 +76,7 @@ impl SlotRelease<'_> {
 pub(in super::super) struct DropEntry<'a> {
     /// The slot's index in the frame struct; its byte offset comes from the
     /// layout.
-    pub(in super::super) field: u32,
+    pub(in super::super) field: FieldIndex,
     /// The release the runtime performs on the slot.
     pub(in super::super) release: SlotRelease<'a>,
 }
@@ -112,12 +113,8 @@ impl<'a> DropEntry<'a> {
     ) -> Result<(), CodegenError> {
         let null_ptr = cg.pointer_type().const_null();
         for entry in entries {
-            let gep = cg.ir().struct_gep(
-                frame_st,
-                frame_ptr,
-                entry.field,
-                &labels::ll_field_gep(entry.field),
-            )?;
+            let label = labels::ll_field_gep(entry.field);
+            let gep = cg.declared_field_addr(frame_st, frame_ptr, entry.field, &label)?;
             cg.ir().store_at(gep, null_ptr)?;
         }
         Ok(())
@@ -143,7 +140,7 @@ impl<'a> From<&'a FrameArrayDrop> for DropEntry<'a> {
 }
 
 /// The first frame field two entries claim, if any.
-fn duplicate_field(entries: &[DropEntry<'_>]) -> Option<u32> {
+fn duplicate_field(entries: &[DropEntry<'_>]) -> Option<FieldIndex> {
     let mut seen = HashSet::new();
     entries
         .iter()
@@ -211,7 +208,7 @@ pub(in super::super) fn define<'ctx>(
                 // every teardown — both are refused.
                 let off = cg
                     .abi_layout()
-                    .offset_of_element(frame_st, entry.field)
+                    .offset_of_element(frame_st, u32::from(entry.field))
                     .ok_or_else(|| internal_err(msg::CORO_FRAME_DROP_FIELD_OUT_OF_RANGE))?;
                 if off == 0 {
                     return Err(internal_err(msg::CORO_FRAME_DROP_FIELD_IS_STATE_WORD));
@@ -315,7 +312,7 @@ mod tests {
 
     fn value_entry(field: u32) -> DropEntry<'static> {
         DropEntry {
-            field,
+            field: FieldIndex::new(field),
             release: SlotRelease::Value(SlotDropKind::String),
         }
     }
@@ -325,7 +322,7 @@ mod tests {
     #[test]
     fn test_duplicate_field_is_refused() {
         let entries = [value_entry(3), value_entry(3)];
-        assert_eq!(duplicate_field(&entries), Some(3));
+        assert_eq!(duplicate_field(&entries), Some(FieldIndex::new(3)));
     }
 
     /// The refusal is `define`'s own: a descriptor built from the overlapping
@@ -345,7 +342,7 @@ mod tests {
 
         assert!(err
             .to_string()
-            .contains(&msg::coro_frame_drop_duplicate_field(3)));
+            .contains(&msg::coro_frame_drop_duplicate_field(FieldIndex::new(3))));
     }
 
     /// The control: distinct fields — including a value and an array on
@@ -358,7 +355,7 @@ mod tests {
 
     fn frame_drop(field: u32) -> FrameFieldDrop {
         FrameFieldDrop {
-            field,
+            field: FieldIndex::new(field),
             kind: SlotDropKind::String,
             claim: SlotClaim::Always,
         }
@@ -373,7 +370,7 @@ mod tests {
             value_entry(2),
             value_entry(3),
         ];
-        assert_eq!(duplicate_field(&entries), Some(2));
+        assert_eq!(duplicate_field(&entries), Some(FieldIndex::new(2)));
     }
 
     #[test]
@@ -386,7 +383,7 @@ mod tests {
     fn test_of_frame_keeps_the_value_order() {
         let values = [frame_drop(4), frame_drop(2)];
         let entries = DropEntry::of_frame(&values, &[], LentArguments::CallerKeeps);
-        let fields: Vec<u32> = entries.iter().map(|entry| entry.field).collect();
+        let fields: Vec<u32> = entries.iter().map(|entry| entry.field.into()).collect();
         assert_eq!(fields, vec![4, 2]);
     }
 
@@ -402,7 +399,7 @@ mod tests {
         let fields = |lent| -> Vec<u32> {
             DropEntry::of_frame(&values, &[], lent)
                 .iter()
-                .map(|entry| entry.field)
+                .map(|entry| entry.field.into())
                 .collect()
         };
         assert_eq!(fields(LentArguments::CallerKeeps), vec![2]);

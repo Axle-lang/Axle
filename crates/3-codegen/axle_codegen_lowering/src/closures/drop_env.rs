@@ -68,12 +68,8 @@ fn release_owned_fields<'ctx, 'hir>(
     }
     let env_st = env_struct_type(cg, field_tys)?;
     for field in owned_fields {
-        let field_ptr = cg.ir().struct_gep(
-            env_st,
-            env,
-            field.index,
-            &labels::ll_closure_env_gep(field.index),
-        )?;
+        let label = labels::ll_closure_env_gep(field.index);
+        let field_ptr = cg.declared_field_addr(env_st, env, field.index, &label)?;
         let shared = cg
             .ir()
             .load_ptr_at(field_ptr, &labels::ll_closure_env_load(field.index))?;

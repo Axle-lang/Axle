@@ -4,6 +4,8 @@
 //! stamped. Exit: the capture's value, loaded at the type the environment's own
 //! layout gives the field.
 
+use axle_hir_core::positions::FieldIndex;
+
 use axle_codegen_llvm_kernel::ir::Value;
 use axle_codegen_llvm_kernel::{calls, downcast};
 
@@ -21,7 +23,7 @@ use crate::{read, ProgramCodegen};
 /// a second chance to disagree with it.
 pub(crate) fn lower_env_capture<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    index: u32,
+    index: FieldIndex,
 ) -> Result<Value<'ctx>, CodegenError> {
     // The environment struct type is derived from the current function's
     // stamped `closure_env` layout — identical to the one the creating
@@ -51,8 +53,7 @@ pub(crate) fn lower_env_capture<'ctx, 'hir>(
     )?;
 
     let field_ptr =
-        cg.ir()
-            .struct_gep(env_st, env_ptr, index, &labels::ll_closure_env_gep(index))?;
+        cg.declared_field_addr(env_st, env_ptr, index, &labels::ll_closure_env_gep(index))?;
     Ok(cg
         .ir()
         .load_at(field_ptr, &labels::ll_closure_env_load(index))?)

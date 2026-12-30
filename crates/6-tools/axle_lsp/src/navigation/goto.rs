@@ -9,6 +9,7 @@ use tower_lsp::lsp_types::{Location, Position, Url};
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
@@ -93,9 +94,9 @@ impl UnitView<'_> {
         }
     }
 
-    fn field_span(&self, class: TypeId, index: u32) -> Option<Span> {
+    fn field_span(&self, class: TypeId, index: FieldIndex) -> Option<Span> {
         let def = self.hir.try_type_def(class)?;
-        def.declared_fields().get(index as usize).map(|f| f.span)
+        def.declared_fields().get(index.index()).map(|f| f.span)
     }
 
     fn type_head_span(&self, ty: &HirType) -> Option<Span> {

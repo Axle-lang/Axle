@@ -387,6 +387,7 @@ mod tests {
     use axle_common::Mutability;
     use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
     use axle_hir_core::ops::LogicOp;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::MachineForm;
 
@@ -823,7 +824,7 @@ mod tests {
     fn field_of(receiver: HirExpr) -> HirLValue {
         HirLValue::Field {
             receiver: Box::new(receiver),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(CALLER),
             bytes: Default::default(),
         }
@@ -855,7 +856,7 @@ mod tests {
     /// what finds it runs first.
     #[test]
     fn test_normalize_a_place_before_a_wait_keeps_its_place() {
-        let place = HirFieldExpr::new(Box::new(acts(1)), 0, TypeId::new(CALLER));
+        let place = HirFieldExpr::new(Box::new(acts(1)), FieldIndex::new(0), TypeId::new(CALLER));
         let text = expr(HirExprKind::Field(place), HirType::String);
         let f = normalized(call_expr(CALLER, vec![text, waits(2)], HirType::I32));
         assert_eq!(order_of_calls(&f), [1, 2]);

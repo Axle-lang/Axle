@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::SimdCapabilities;
 use axle_hir_core::ids::{FunctionId, HirNodeId, StringId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::LayoutRepr;
 use axle_hir_core::verdict::{ColdArm, ErrorRanks, PurityInfo, TerminationInfo};
 use axle_interval::Interval;
@@ -307,13 +308,12 @@ pub struct HirProgram {
     /// between a source field index and an LLVM slot.
     pub field_slots: HashMap<TypeId, Vec<u32>>,
     /// Fields whose class-typed child is stored **inside** its parent rather than
-    /// behind a pointer, by declaration index: one allocation and a fixed offset
-    /// for children that live and die with the parent (what an `own` field
-    /// means). Absent *is* the pointer field, as for [`Self::field_slots`]. Sole
-    /// writer `hir_analyses::field_inline`, whose gate is a list of reasons to
-    /// refuse: a field left alone costs an allocation, one wrongly inlined is a
-    /// dangling pointer.
-    pub inline_fields: HashMap<TypeId, HashSet<u32>>,
+    /// behind a pointer: one allocation and a fixed offset for children that live and
+    /// die with the parent (what an `own` field means). Absent *is* the pointer field,
+    /// as for [`Self::field_slots`]. Sole writer `hir_analyses::field_inline`, whose gate
+    /// is a list of reasons to refuse: a field left alone costs an allocation, one
+    /// wrongly inlined is a dangling pointer.
+    pub inline_fields: HashMap<TypeId, HashSet<FieldIndex>>,
     /// Per class `TypeId`, whether a fresh allocation needs a pre-ctor
     /// `memset(self, 0)`. `true` — the conservative value, also returned for an
     /// absent key — when the type has no ctor or its ctor does not provably

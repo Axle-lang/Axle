@@ -24,6 +24,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::{LeakReason, UnwindOwner};
 
 use axle_hir::build::refresh_subtree_ids;
@@ -51,9 +52,9 @@ pub(in super::super) struct WrittenFields {
     /// The constructor itself.
     ctor: FunctionId,
     /// The fields `unwind_owner` names, in declaration order.
-    owed: Vec<u32>,
+    owed: Vec<FieldIndex>,
     /// The fields the body stores into as statements of its own list.
-    spine: HashSet<u32>,
+    spine: HashSet<FieldIndex>,
     /// The verdict filed for each field the constructor owes.
     decisions: FieldDecisions,
 }
@@ -76,7 +77,7 @@ impl WrittenFields {
     }
 
     /// The site of field `index` of `class`, owed by this constructor.
-    fn site(&self, class: TypeId, index: u32) -> FieldSite {
+    fn site(&self, class: TypeId, index: FieldIndex) -> FieldSite {
         FieldSite {
             holder: class,
             field: index,
@@ -86,14 +87,14 @@ impl WrittenFields {
 
     /// `true` when a store into field `index` of `origin` is one this
     /// constructor owes a release for and has not yet filed.
-    fn awaits(&self, origin: TypeId, index: u32) -> bool {
+    fn awaits(&self, origin: TypeId, index: FieldIndex) -> bool {
         self.class == Some(origin)
             && self.owed.contains(&index)
             && self.decisions.get(&self.site(origin, index)).is_none()
     }
 
     /// The entries the walk filed, as claims of constructor `ctor`.
-    fn claims_filed(&self, ctor: FunctionId) -> FieldClaims<FunctionId, u32> {
+    fn claims_filed(&self, ctor: FunctionId) -> FieldClaims<FunctionId, FieldIndex> {
         let mut claims = FieldClaims::new();
         let Some(class) = self.class else {
             return claims;
@@ -108,7 +109,7 @@ impl WrittenFields {
 
     /// The fields the verdict names that the body stores on its own list: the
     /// ones an entry is owed for.
-    fn claims_proven(&self, ctor: FunctionId) -> FieldClaims<FunctionId, u32> {
+    fn claims_proven(&self, ctor: FunctionId) -> FieldClaims<FunctionId, FieldIndex> {
         let mut claims = FieldClaims::new();
         for index in self.owed.iter().filter(|index| self.spine.contains(index)) {
             claims.claim_field(ctor, *index);
@@ -118,7 +119,7 @@ impl WrittenFields {
 
     /// The verdict filed for field `index` of the class under construction.
     #[cfg(test)]
-    pub(super) fn verdict(&self, index: u32) -> Option<FieldOwner> {
+    pub(super) fn verdict(&self, index: FieldIndex) -> Option<FieldOwner> {
         let class = self.class?;
         self.decisions.get(&self.site(class, index))
     }
@@ -154,7 +155,7 @@ impl WrittenFields {
 }
 
 /// The fields a constructor body stores into, as statements of its own list.
-fn spine_stored_fields(f: &HirFunction) -> HashSet<u32> {
+fn spine_stored_fields(f: &HirFunction) -> HashSet<FieldIndex> {
     let Some(class) = f.kind.class() else {
         return HashSet::new();
     };

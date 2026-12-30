@@ -7,6 +7,7 @@
 //! subexpressions to reach nested writes.
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::FieldSlot;
 
 use crate::expr::{ExprWrite, HirExpr, HirLValue, MutationRef};
@@ -18,7 +19,7 @@ pub struct FieldWrite<'a> {
     /// through `(p as T).f` writes `p`'s field.
     pub receiver: &'a HirExpr,
     /// The field's flattened index.
-    pub index: u32,
+    pub index: FieldIndex,
     /// The class that declares the field.
     pub origin: TypeId,
     /// The value a plain assignment places in the field. `None` when the slot's
@@ -88,7 +89,7 @@ mod tests {
     use crate::expr::{HirAssignExpr, HirExprKind, HirFieldExpr};
 
     const CLASS: TypeId = TypeId::new(2);
-    const FIELD: u32 = 1;
+    const FIELD: FieldIndex = FieldIndex::new(1);
     const CONTAINER: LocalId = LocalId::new(4);
 
     fn expr(kind: HirExprKind) -> HirExpr {

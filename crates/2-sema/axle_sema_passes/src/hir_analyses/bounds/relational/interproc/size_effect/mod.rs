@@ -25,6 +25,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::program::HirProgram;
 
@@ -148,7 +149,7 @@ pub(crate) fn size_effects_with(program: &HirProgram, lengths: &LengthTable) -> 
 pub(crate) struct LengthTable {
     accessors: HashMap<FunctionId, LengthAccessor>,
     fids: HashSet<FunctionId>,
-    size_fields: HashMap<TypeId, u32>,
+    size_fields: HashMap<TypeId, FieldIndex>,
     bits: HashMap<TypeId, u32>,
     /// The classes whose size counts elements the stdlib keeps in memory.
     memory_backed: HashSet<TypeId>,
@@ -203,12 +204,12 @@ impl LengthTable {
 
     /// A class → the field slot its length accessor returns (`ArrayList` → `len`),
     /// for the classes that expose a single such slot.
-    pub(crate) fn size_fields(&self) -> &HashMap<TypeId, u32> {
+    pub(crate) fn size_fields(&self) -> &HashMap<TypeId, FieldIndex> {
         &self.size_fields
     }
 
     /// The size slot of `class`, or `None` when it has no single recognised one.
-    pub(crate) fn size_field(&self, class: TypeId) -> Option<u32> {
+    pub(crate) fn size_field(&self, class: TypeId) -> Option<FieldIndex> {
         self.size_fields.get(&class).copied()
     }
 
@@ -254,7 +255,7 @@ fn is_stdlib_container(program: &HirProgram, class: TypeId) -> bool {
 #[derive(Clone, Copy)]
 pub(crate) struct LengthAccessor {
     pub(crate) class: TypeId,
-    pub(crate) field: u32,
+    pub(crate) field: FieldIndex,
     pub(crate) len_bits: u32,
 }
 
@@ -301,8 +302,8 @@ fn recognise_length_accessors(program: &HirProgram) -> HashMap<FunctionId, Lengt
 /// A class → the field slot its length accessor returns (`ArrayList` → `len`).
 /// A class with no single such accessor, or several disagreeing ones, is absent
 /// (its containers are untracked — fail closed).
-fn size_fields_of(accessors: &HashMap<FunctionId, LengthAccessor>) -> HashMap<TypeId, u32> {
-    let mut candidates: HashMap<TypeId, HashSet<u32>> = HashMap::new();
+fn size_fields_of(accessors: &HashMap<FunctionId, LengthAccessor>) -> HashMap<TypeId, FieldIndex> {
+    let mut candidates: HashMap<TypeId, HashSet<FieldIndex>> = HashMap::new();
     for a in accessors.values() {
         candidates.entry(a.class).or_default().insert(a.field);
     }

@@ -13,6 +13,7 @@
 //! field, because a store into the field cannot change a length the type fixes.
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
 
 use axle_hir::program::{HirProgram, HirTypeDef};
@@ -32,14 +33,12 @@ pub(crate) fn static_length_edges(program: &HirProgram, class: TypeId) -> Vec<In
     else {
         return Vec::new();
     };
-    fields
-        .iter()
-        .enumerate()
+    FieldIndex::numbered(fields)
         .filter_map(|(index, field)| match &field.ty {
             HirType::Array {
                 size: ArraySize::Static(len),
                 ..
-            } => Some((u32::try_from(index).ok()?, i128::from(*len))),
+            } => Some((index, i128::from(*len))),
             _ => None,
         })
         .flat_map(|(index, len)| {

@@ -42,6 +42,7 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 
 use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{CtorDisposition, DtorOrigin, HirFunctionKind};
 
@@ -217,7 +218,7 @@ fn ctor_is_inlinable(
     // Collect the field inits: every statement must be one, and the
     // optional tail expression (a void ctor's discarded `self.f = …`
     // value) must be one too when present.
-    let mut inits: Vec<(u32, &HirExpr)> = Vec::with_capacity(fields.len());
+    let mut inits: Vec<(FieldIndex, &HirExpr)> = Vec::with_capacity(fields.len());
     for stmt in &ctor.body.stmts {
         match stmt_field_init(stmt, class, self_param) {
             Some(fi) => inits.push(fi),
@@ -235,7 +236,7 @@ fn ctor_is_inlinable(
     }
     let mut written = vec![false; fields.len()];
     for (index, value) in inits {
-        let idx = index as usize;
+        let idx = index.index();
         let Some(slot) = written.get_mut(idx) else {
             return false;
         };
@@ -267,7 +268,11 @@ fn ctor_body_as_statements(ctor: &HirFunction) -> Vec<HirStmt> {
 
 /// `Some((field_index, rhs))` when `stmt` is a top-level `self.field#i =
 /// rhs` write of `class`, else `None`.
-fn stmt_field_init(stmt: &HirStmt, class: TypeId, self_param: ParamId) -> Option<(u32, &HirExpr)> {
+fn stmt_field_init(
+    stmt: &HirStmt,
+    class: TypeId,
+    self_param: ParamId,
+) -> Option<(FieldIndex, &HirExpr)> {
     let HirStmtKind::Expression(expr) = &stmt.kind else {
         return None;
     };
@@ -280,7 +285,7 @@ fn assign_field_init(
     expr: &HirExpr,
     class: TypeId,
     self_param: ParamId,
-) -> Option<(u32, &HirExpr)> {
+) -> Option<(FieldIndex, &HirExpr)> {
     let HirExprKind::Assign(a) = &expr.kind else {
         return None;
     };
@@ -458,7 +463,7 @@ mod tests {
                 HirType::heap_owned_class(pair),
                 HirExprKind::SelfExpr,
             )),
-            index,
+            index: FieldIndex::new(index),
             origin: pair,
             bytes: AccessBytes::default(),
         };

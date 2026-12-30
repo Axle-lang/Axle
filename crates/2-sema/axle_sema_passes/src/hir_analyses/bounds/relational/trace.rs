@@ -48,6 +48,7 @@ macro_rules! rel_trace {
 pub(super) use rel_trace;
 
 use axle_hir_core::ids::{HirNodeId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_sema_kernel::bounds::{Obligation, Verdict};
 use axle_sema_kernel::relational::{Gate, ScaleOutcome};
@@ -115,7 +116,7 @@ pub(super) fn invariant_edges(class: TypeId, stage: &str, edges: &[InvEdge]) {
 /// something floors `cap`, and an empty seed list therefore silently disables
 /// every masked-index elision in the class while the relational edge counts look
 /// healthy.
-pub(super) fn positivity_seeds(class: TypeId, seeds: &[u32], kept: &[u32]) {
+pub(super) fn positivity_seeds(class: TypeId, seeds: &[FieldIndex], kept: &[FieldIndex]) {
     rel_trace!("inv T{class} positivity seeds={seeds:?} kept={kept:?}");
 }
 

@@ -158,6 +158,7 @@ mod tests {
     use std::collections::HashSet;
 
     use axle_hir_core::ids::TypeId;
+    use axle_hir_core::positions::FieldIndex;
 
     use axle_hir::program::HirFunction;
 
@@ -165,11 +166,11 @@ mod tests {
 
     const KEY: FieldSlot = FieldSlot {
         origin: TypeId::new(1),
-        index: 0,
+        index: FieldIndex::new(0),
     };
     const OTHER_KEY: FieldSlot = FieldSlot {
         origin: TypeId::new(1),
-        index: 1,
+        index: FieldIndex::new(1),
     };
 
     /// A program of `count` functions, each with a body.

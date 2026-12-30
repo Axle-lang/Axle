@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use axle_common::layout;
 use axle_common::layout::{FieldShape, LayoutPolicy};
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::program::{HirField, HirProgram, HirTypeDef};
 
@@ -121,11 +122,9 @@ pub(super) fn slots_for(
     if fields.len() < MIN_FIELDS_TO_PERMUTE {
         return None;
     }
-    let shapes: Vec<FieldShape> = fields
-        .iter()
-        .enumerate()
-        .map(|(i, f)| {
-            let r = u64::from(super::rank::field_rank(program, host, i as u32, &f.ty));
+    let shapes: Vec<FieldShape> = FieldIndex::numbered(fields)
+        .map(|(index, f)| {
+            let r = u64::from(super::rank::field_rank(program, host, index, &f.ty));
             FieldShape::new(r, r)
         })
         .collect();

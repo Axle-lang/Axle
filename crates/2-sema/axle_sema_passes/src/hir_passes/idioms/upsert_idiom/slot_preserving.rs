@@ -325,6 +325,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{BuiltinId, HirNodeId, LocalId, ParamId, StringId, TypeId};
     use axle_hir_core::ops::{ArithOp, CastKind, CompoundOp, IncDecOp};
+    use axle_hir_core::positions::{FieldIndex, TraitMethodIndex};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
 
@@ -358,7 +359,7 @@ mod tests {
     fn field_store() -> HirStmt {
         assign(HirLValue::Field {
             receiver: Box::new(self_expr()),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(1),
             bytes: AccessBytes::default(),
         })
@@ -369,7 +370,7 @@ mod tests {
         assign(HirLValue::Index {
             receiver: Box::new(ex(HirExprKind::Field(axle_hir::expr::HirFieldExpr {
                 receiver: Box::new(self_expr()),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: TypeId::new(1),
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
@@ -415,7 +416,7 @@ mod tests {
     fn field_of(recv: HirExpr, i: u32) -> HirExpr {
         ex(HirExprKind::Field(axle_hir::expr::HirFieldExpr {
             receiver: Box::new(recv),
-            index: i,
+            index: FieldIndex::new(i),
             origin: TypeId::new(1),
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
@@ -443,7 +444,7 @@ mod tests {
     fn field_lv(recv: HirExpr, i: u32) -> HirLValue {
         HirLValue::Field {
             receiver: Box::new(recv),
-            index: i,
+            index: FieldIndex::new(i),
             origin: TypeId::new(1),
             bytes: AccessBytes::default(),
         }
@@ -998,7 +999,7 @@ mod tests {
     fn test_slot_preserving_a_trait_call_disturbs() {
         assert!(!stmt_preserves(call_to(HirCallTarget::TraitMethod {
             trait_id: TypeId::new(1),
-            method_index: 0,
+            method_index: TraitMethodIndex::new(0),
         })));
     }
 

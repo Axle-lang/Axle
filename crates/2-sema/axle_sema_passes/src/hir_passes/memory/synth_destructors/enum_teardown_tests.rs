@@ -5,6 +5,7 @@ use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::naming::Visibility;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{HirFunctionKind, LocalRole};
 
@@ -20,7 +21,7 @@ use super::{prune, TeardownClaims};
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
 
 /// The one field of the holder, and the one local of a destructor body.
-const FIELD_INDEX: u32 = 0;
+const FIELD_INDEX: FieldIndex = FieldIndex::new(0);
 const COPY_LOCAL: LocalId = LocalId::new(0);
 
 fn span() -> Span {
@@ -132,7 +133,7 @@ pub(crate) fn destructor_binding_the_field(
     }
 }
 
-fn proven_fields(holder: TypeId) -> FieldClaims<TypeId, u32> {
+fn proven_fields(holder: TypeId) -> FieldClaims<TypeId, FieldIndex> {
     let mut proven = FieldClaims::new();
     proven.claim_field(holder, FIELD_INDEX);
     proven
@@ -156,8 +157,8 @@ fn body_len(program: &HirProgram) -> usize {
 
 fn check_of(
     program: &HirProgram,
-    proven: &FieldClaims<TypeId, u32>,
-) -> FieldClaimCheck<TypeId, u32> {
+    proven: &FieldClaims<TypeId, FieldIndex>,
+) -> FieldClaimCheck<TypeId, FieldIndex> {
     let facts = OwnedStringFacts::build(program);
     TeardownClaims::of(program, facts.ownership(), proven).verify(proven)
 }

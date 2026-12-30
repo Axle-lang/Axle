@@ -52,8 +52,8 @@ pub struct Layer {
 /// and the ones before.
 const CORE_LAYERS: &[Layer] = &[
     Layer {
-        holds: "identities, operators and the names sema and codegen share",
-        modules: &["ids", "ops", "naming"],
+        holds: "identities, positions, operators and the names sema and codegen share",
+        modules: &["ids", "positions", "ops", "naming"],
     },
     Layer {
         holds: "the pass and rule behind a stamped fact",

@@ -9,6 +9,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AccessBytes, IndexSignedness};
 
@@ -239,7 +240,7 @@ enum WrittenThrough {
 fn enforce_field_writable(
     ctx: &mut LowerCtx,
     origin: TypeId,
-    index: u32,
+    index: FieldIndex,
     written_through: WrittenThrough,
     field: &str,
     span: Span,

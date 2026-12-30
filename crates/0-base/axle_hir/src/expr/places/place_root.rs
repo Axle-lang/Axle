@@ -219,6 +219,7 @@ impl HirLValue {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{AccessBytes, HirLenSource, IndexSignedness, LoadAbiAttrs};
 
@@ -242,7 +243,7 @@ mod tests {
         node(
             HirExprKind::Field(HirFieldExpr {
                 receiver: Box::new(receiver),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: TypeId::new(1),
                 load_attrs: LoadAbiAttrs::default(),
                 bytes: AccessBytes::default(),
@@ -270,7 +271,7 @@ mod tests {
         node(
             HirExprKind::TupleAccess {
                 base: Box::new(base),
-                index: 0,
+                index: FieldIndex::new(0),
             },
             HirType::I32,
         )
@@ -311,7 +312,7 @@ mod tests {
     fn test_root_binding_of_lvalue_field_on_local_returns_local() {
         let lv = HirLValue::Field {
             receiver: Box::new(local(7)),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(1),
             bytes: AccessBytes::default(),
         };

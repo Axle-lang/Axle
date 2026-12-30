@@ -11,6 +11,7 @@
 use axle_common::abi::MACHINE_STATE_DONE;
 use axle_diagnostics::Span;
 use axle_hir_core::naming::MACHINE_STATE_FIELD_INDEX;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::AccessBytes;
 
@@ -121,7 +122,7 @@ impl RefRewriter<'_> {
     /// `frame.<index> = <value>;`
     pub(in super::super) fn field_store(
         &mut self,
-        index: u32,
+        index: FieldIndex,
         value: HirExpr,
         span: Span,
     ) -> HirStmt {
@@ -129,7 +130,12 @@ impl RefRewriter<'_> {
     }
 
     /// `frame.<index>`
-    pub(in super::super) fn field_read(&mut self, index: u32, ty: HirType, span: Span) -> HirExpr {
+    pub(in super::super) fn field_read(
+        &mut self,
+        index: FieldIndex,
+        ty: HirType,
+        span: Span,
+    ) -> HirExpr {
         let receiver = self.slots().receiver(self, span);
         let origin = self.layout.type_id;
         self.build_expr(
@@ -284,7 +290,7 @@ mod tests {
             ids: &mut ids,
             current_span: sp(),
         };
-        let store = rw.field_store(3, i64_literal(), sp());
+        let store = rw.field_store(FieldIndex::new(3), i64_literal(), sp());
         let HirStmtKind::Expression(e) = &store.kind else {
             panic!("field_store must build an expression statement");
         };
@@ -294,7 +300,11 @@ mod tests {
         let HirLValue::Field { index, origin, .. } = &a.target else {
             panic!("the assignment target must be a frame field");
         };
-        assert_eq!(*index, 3, "stores into the named frame field");
+        assert_eq!(
+            *index,
+            FieldIndex::new(3),
+            "stores into the named frame field"
+        );
         assert_eq!(*origin, layout.type_id);
     }
 

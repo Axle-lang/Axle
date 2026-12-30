@@ -11,6 +11,7 @@
 
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ops::{ArithOp, CmpOp};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::{BoundsCheckPolicy, BulkBounds, CopyBounds};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, HirRangeBinary};
@@ -87,7 +88,7 @@ fn sets_to_zero(st: &HirStmt, counter: LocalId) -> bool {
 /// A place expressed as a comparable key — a self field or a local.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub(crate) enum PlaceKey {
-    SelfField(u32),
+    SelfField(FieldIndex),
     Local(LocalId),
 }
 

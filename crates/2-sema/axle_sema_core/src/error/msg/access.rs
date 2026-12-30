@@ -4,6 +4,7 @@
 
 use axle_common::Visibility;
 use axle_diagnostics::Span;
+use axle_hir_core::positions::FieldIndex;
 
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, SemanticError};
@@ -102,7 +103,7 @@ impl SemanticError {
     );
 
     /// E0016: `t.5` on a tuple of fewer elements.
-    pub fn tuple_index_out_of_bounds(index: u32, arity: usize, span: Span) -> Self {
+    pub fn tuple_index_out_of_bounds(index: FieldIndex, arity: usize, span: Span) -> Self {
         Self::new(
             ErrorCode::E0016,
             format!(

@@ -1,6 +1,7 @@
 use axle_common::{Mutability, OwnershipKind};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirAllocation, HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
@@ -506,7 +507,7 @@ fn test_run_trait_method_call_is_not_spliced() {
         HirExprKind::Call(HirCallExpr {
             target: HirCallTarget::TraitMethod {
                 trait_id: node,
-                method_index: 0,
+                method_index: TraitMethodIndex::new(0),
             },
             args: vec![HirExpr::new(
                 HirNodeId::new(6),

@@ -14,6 +14,8 @@
 
 use std::fmt::Debug;
 
+use axle_hir_core::positions::FieldIndex;
+
 /// A closure environment was stamped with the `Shared` tier, which Stage 1
 /// never emits (a refcounted environment is a later stage).
 pub const UNSUPPORTED_CLOSURE_SHARED_ENV: &str =
@@ -56,7 +58,7 @@ pub const CORO_FRAME_DROP_TABLE_NOT_CONSTANT: &str =
 /// itself but not across `frame_drops` and `frame_array_drops`, so a slot
 /// owned both ways would be released twice on every teardown. The descriptor is
 /// refused rather than emitted with the double entry.
-pub fn coro_frame_drop_duplicate_field(field: u32) -> String {
+pub fn coro_frame_drop_duplicate_field(field: FieldIndex) -> String {
     format!(
         "coro_create: frame field {field} is released by two teardown entries — \
          the value and array drop lists overlap"

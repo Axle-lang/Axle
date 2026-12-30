@@ -249,6 +249,7 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{BuiltinId, FunctionId, HirNodeId, MethodId, ParamId, TypeId};
+    use axle_hir_core::positions::{FieldIndex, TraitMethodIndex};
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::{
@@ -424,7 +425,7 @@ mod tests {
         const FIRST_BOX_CLASS: u32 = 100;
         let slot = FieldSlot {
             origin: TypeId::new(2),
-            index: 1,
+            index: FieldIndex::new(1),
         };
         let program_with = |stable: StableCallees, rows: Vec<Vec<u32>>| {
             let mut hir = axle_hir::program::HirProgram::default();
@@ -447,7 +448,7 @@ mod tests {
             if let HirExprKind::Call(c) = &mut call.kind {
                 c.target = HirCallTarget::TraitMethod {
                     trait_id: TRAIT,
-                    method_index,
+                    method_index: TraitMethodIndex::new(method_index),
                 };
             }
             let mut body = body_indexing_by(HirLenSource::Header);
@@ -495,7 +496,7 @@ mod tests {
     fn test_scan_region_stable_callee_slots_join_the_regions_writes() {
         let slot = FieldSlot {
             origin: TypeId::new(2),
-            index: 1,
+            index: FieldIndex::new(1),
         };
         let program = ProgramFacts {
             stable: StableCallees::storing([(FunctionId::new(4), vec![slot])]),
@@ -511,7 +512,7 @@ mod tests {
         assert!(facts.mutated.slots.contains(&slot));
         assert!(!facts.mutated.slots.contains(&FieldSlot {
             origin: TypeId::new(2),
-            index: 0,
+            index: FieldIndex::new(0),
         }));
     }
 
@@ -571,7 +572,7 @@ mod tests {
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: Box::new(deref_of(local(2))),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: TypeId::new(1),
                     bytes: AccessBytes::default(),
                 },
@@ -585,7 +586,7 @@ mod tests {
         assert_eq!(facts.relocator, None);
         assert!(facts.mutated.slots.contains(&FieldSlot {
             origin: TypeId::new(1),
-            index: 0,
+            index: FieldIndex::new(0),
         }));
     }
 

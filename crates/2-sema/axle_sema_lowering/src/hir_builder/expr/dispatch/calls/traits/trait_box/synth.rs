@@ -12,6 +12,7 @@ use axle_common::id_alloc::IdAllocator;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::naming::Visibility;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AccessBytes, ClassOrigin, HirFunctionKind, SelfAbiKind};
 
@@ -132,7 +133,7 @@ fn synth_ctor(
         HirExprKind::Assign(HirAssignExpr {
             target: HirLValue::Field {
                 receiver: Box::new(receiver),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: box_id,
                 bytes: AccessBytes::default(),
             },
@@ -265,7 +266,11 @@ fn synth_one_shim(
         ctx.alloc_hir_node_id(),
         span,
         boxable.field_ty.clone(),
-        HirExprKind::Field(HirFieldExpr::new(Box::new(box_ptr), 0, box_id)),
+        HirExprKind::Field(HirFieldExpr::new(
+            Box::new(box_ptr),
+            FieldIndex::new(0),
+            box_id,
+        )),
     );
     let receiver = if wants_ptr {
         // A struct / grafted-default body takes `self` by pointer: pass the

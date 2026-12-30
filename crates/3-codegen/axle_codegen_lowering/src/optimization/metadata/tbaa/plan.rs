@@ -3,6 +3,7 @@
 //! [`FieldTbaaPlan`] whose offsets are the ones the field GEPs use.
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::AliasClass;
 
 use axle_hir::program::HirTypeDef;
@@ -83,7 +84,7 @@ fn physical_field_descs(
             offset: layout.offset_of_element(st, n - 1)?,
         });
     }
-    for logical in 0..user_fields.len() as u32 {
+    for logical in FieldIndex::first(user_fields.len()) {
         let phys = cg.phys_field_index(origin, logical);
         let slot = placed.get_mut(phys as usize)?;
         // Two fields on one slot is not a permutation.
@@ -91,7 +92,7 @@ fn physical_field_descs(
             return None;
         }
         *slot = Some(FieldDesc {
-            leaf: user_fields[logical as usize].ty.single_slot_alias_class()?,
+            leaf: user_fields[logical.index()].ty.single_slot_alias_class()?,
             offset: layout.offset_of_element(st, phys)?,
         });
     }
@@ -107,7 +108,7 @@ fn physical_field_descs(
 pub(crate) fn field_tbaa_plan(
     cg: &ProgramCodegen<'_, '_>,
     origin: TypeId,
-    logical_index: u32,
+    logical_index: FieldIndex,
 ) -> Option<FieldTbaaPlan> {
     // Identified by qualified **name**, never a `TypeId`: ids are
     // per-compilation, this metadata outlives one (stdlib blobs merge) and LLVM

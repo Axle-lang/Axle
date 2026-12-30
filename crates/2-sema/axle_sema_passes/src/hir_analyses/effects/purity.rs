@@ -380,6 +380,7 @@ mod tests {
     use axle_hir::pattern::HirPattern;
     use axle_hir_core::ids::{GlobalId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::{ArithOp, CmpOp, IncDecOp, UnaryOp};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::{AccessBytes, HirLenSource, ParamPassing};
 
@@ -418,7 +419,7 @@ mod tests {
     fn param_field(param_id: u32) -> HirExpr {
         i32_expr(HirExprKind::Field(HirFieldExpr::new(
             Box::new(i32_expr(HirExprKind::Param(ParamId::new(param_id)))),
-            0,
+            FieldIndex::new(0),
             TypeId::new(1),
         )))
     }
@@ -590,7 +591,7 @@ mod tests {
         // capture, so the read stays the coarse `memory(read)`.
         let local_field = i32_expr(HirExprKind::Field(HirFieldExpr::new(
             Box::new(i32_expr(HirExprKind::Local(LocalId::new(0)))),
-            0,
+            FieldIndex::new(0),
             TypeId::new(1),
         )));
         assert_eq!(classify_return(local_field), MemoryEffect::ReadOnly);

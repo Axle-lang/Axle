@@ -337,6 +337,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
     use axle_hir_core::ops::{ArithOp, CastKind};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{
@@ -583,7 +584,7 @@ mod tests {
 
     #[test]
     fn test_for_each_field_read_reports_its_load_its_bytes_and_its_receiver() {
-        let field = HirFieldExpr::new(Box::new(int_expr()), 0, TypeId::new(1));
+        let field = HirFieldExpr::new(Box::new(int_expr()), FieldIndex::new(0), TypeId::new(1));
         let fields = fields_of(&node(HirExprKind::Field(field)));
         assert_eq!(names_of(&fields), ["load", "bytes", "receiver"]);
         assert_eq!(value_of(&fields, "receiver"), Some("Value"));

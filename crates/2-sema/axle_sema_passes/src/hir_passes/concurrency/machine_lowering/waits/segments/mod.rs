@@ -285,6 +285,7 @@ mod tests {
     use axle_hir_core::ids::{FunctionId, LocalId};
     use axle_hir_core::naming::MACHINE_STATE_FIELD_INDEX;
     use axle_hir_core::ops::UnaryOp;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::verdict::MachineForm;
 
     use axle_hir::expr::{HirAwait, HirCallExpr, HirCallTarget, HirLValue, UnwindEdge};
@@ -706,7 +707,11 @@ mod tests {
         let HirLValue::Field { index, .. } = &a.target else {
             panic!("the pend store writes a frame field");
         };
-        assert_eq!(*index, 1, "the first pend slot follows the state word");
+        assert_eq!(
+            *index,
+            FieldIndex::new(1),
+            "the first pend slot follows the state word"
+        );
         assert!(
             matches!(a.value.kind, HirExprKind::Call(_)),
             "the slot holds the awaited future"

@@ -8,6 +8,7 @@
 
 use axle_hir_core::ids::ParamId;
 use axle_hir_core::ops::{ArithOp, BitOp, CmpOp};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 
@@ -244,7 +245,7 @@ pub(crate) fn is_self(e: &HirExpr, receiver: Option<ParamId>) -> bool {
 
 /// The field index of a `self.<field>` read, or `None` when `e` does not read a
 /// field through `recv` (the receiver `is_self` accepts).
-pub(crate) fn self_field(e: &HirExpr, recv: Option<ParamId>) -> Option<u32> {
+pub(crate) fn self_field(e: &HirExpr, recv: Option<ParamId>) -> Option<FieldIndex> {
     match &e.kind {
         HirExprKind::Field(fa) if is_self(&fa.receiver, recv) => Some(fa.index),
         _ => None,

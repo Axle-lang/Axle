@@ -327,6 +327,7 @@ mod tests {
     use axle_common::{abi, Mutability};
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{AccessBytes, LentArguments};
 
@@ -684,7 +685,7 @@ fn main() : i32 {{ return 0; }}
                         HirType::I64,
                         HirExprKind::Local(BOX),
                     )),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: TypeId::new(2),
                     bytes: AccessBytes::default(),
                 },

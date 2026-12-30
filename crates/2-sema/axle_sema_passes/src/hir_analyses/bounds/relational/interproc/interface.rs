@@ -22,6 +22,7 @@
 //! callee's parameter count, any reader can say which relation an edge states.
 
 use axle_hir_core::ids::ParamId;
+use axle_hir_core::positions::FieldIndex;
 
 use crate::hir_analyses::relational::domain::terms::{Place, Term};
 
@@ -63,12 +64,8 @@ const PARAM_BASE: u32 = 1 + 2 * RECEIVER_FIELDS;
 #[cfg(test)]
 fn interface_terms(param_count: usize) -> Vec<Term> {
     let mut ts = vec![Term::Zero];
-    for f in 0..RECEIVER_FIELDS {
-        ts.push(Term::Field(f));
-    }
-    for f in 0..RECEIVER_FIELDS {
-        ts.push(Term::FieldLen(f));
-    }
+    ts.extend(carried_fields().map(Term::Field));
+    ts.extend(carried_fields().map(Term::FieldLen));
     for i in (0..param_count as u32).map(ParamId::new) {
         ts.push(Term::Param(i));
         ts.push(Term::Len(Place::Param(i)));
@@ -86,8 +83,8 @@ fn interface_terms(param_count: usize) -> Vec<Term> {
 pub(crate) fn canonical_key(term: Term) -> Option<u32> {
     match term {
         Term::Zero => Some(0),
-        Term::Field(f) if f < RECEIVER_FIELDS => Some(1 + f),
-        Term::FieldLen(f) if f < RECEIVER_FIELDS => Some(1 + RECEIVER_FIELDS + f),
+        Term::Field(f) => Some(1 + carried_field(f)?),
+        Term::FieldLen(f) => Some(1 + RECEIVER_FIELDS + carried_field(f)?),
         Term::Param(i) => Some(PARAM_BASE + TERMS_PER_PARAM * u32::from(i)),
         Term::Len(Place::Param(i)) => Some(PARAM_BASE + 1 + TERMS_PER_PARAM * u32::from(i)),
         Term::ContainerSize(Place::Param(i)) => {
@@ -95,6 +92,17 @@ pub(crate) fn canonical_key(term: Term) -> Option<u32> {
         }
         _ => None,
     }
+}
+
+/// The number of a receiver field an interface carries, [`None`] for one past them.
+fn carried_field(field: FieldIndex) -> Option<u32> {
+    let number = u32::from(field);
+    (number < RECEIVER_FIELDS).then_some(number)
+}
+
+/// The receiver fields an interface carries, in order.
+pub(crate) fn carried_fields() -> impl Iterator<Item = FieldIndex> {
+    FieldIndex::first(RECEIVER_FIELDS as usize)
 }
 
 /// One past the last canonical key a callee with `param_count` parameters can
@@ -133,10 +141,10 @@ pub(crate) fn canonical_term(key: u32) -> Term {
         return Term::Zero;
     }
     if key < 1 + RECEIVER_FIELDS {
-        return Term::Field(key - 1);
+        return Term::Field(FieldIndex::new(key - 1));
     }
     if key < PARAM_BASE {
-        return Term::FieldLen(key - 1 - RECEIVER_FIELDS);
+        return Term::FieldLen(FieldIndex::new(key - 1 - RECEIVER_FIELDS));
     }
     let rel = key - PARAM_BASE;
     let i = ParamId::new(rel / TERMS_PER_PARAM);
@@ -184,7 +192,7 @@ fn main() : i32 {
         );
         for (fid, a) in table.accessors() {
             assert!(
-                a.field < RECEIVER_FIELDS,
+                a.field < FieldIndex::new(RECEIVER_FIELDS),
                 "length accessor `{fid:?}` returns field {}, past the \
                  {RECEIVER_FIELDS}-field receiver budget — its interface facts \
                  would be dropped without a diagnostic",
@@ -257,8 +265,8 @@ fn main() : i32 {
             Term::Local(LocalId::new(3)),
             Term::Len(Place::Local(LocalId::new(2))),
             Term::ContainerSize(Place::Local(LocalId::new(2))),
-            Term::PlaceField(Place::Local(LocalId::new(0)), 1),
-            Term::PlaceFieldLen(Place::Local(LocalId::new(0)), 1),
+            Term::PlaceField(Place::Local(LocalId::new(0)), FieldIndex::new(1)),
+            Term::PlaceFieldLen(Place::Local(LocalId::new(0)), FieldIndex::new(1)),
         ] {
             assert_eq!(canonical_key(internal), None, "{internal:?}");
         }
@@ -269,10 +277,16 @@ fn main() : i32 {
         // The cap is a budget, not a claim about any class. Past it the term is
         // simply not an interface term, which costs a proof; answering a key
         // would alias whatever sits at that position for another shape.
-        assert_eq!(canonical_key(Term::Field(RECEIVER_FIELDS)), None);
-        assert_eq!(canonical_key(Term::FieldLen(RECEIVER_FIELDS)), None);
-        assert!(canonical_key(Term::Field(RECEIVER_FIELDS - 1)).is_some());
-        assert!(canonical_key(Term::FieldLen(RECEIVER_FIELDS - 1)).is_some());
+        assert_eq!(
+            canonical_key(Term::Field(FieldIndex::new(RECEIVER_FIELDS))),
+            None
+        );
+        assert_eq!(
+            canonical_key(Term::FieldLen(FieldIndex::new(RECEIVER_FIELDS))),
+            None
+        );
+        assert!(canonical_key(Term::Field(FieldIndex::new(RECEIVER_FIELDS - 1))).is_some());
+        assert!(canonical_key(Term::FieldLen(FieldIndex::new(RECEIVER_FIELDS - 1))).is_some());
     }
 
     #[test]
@@ -280,7 +294,7 @@ fn main() : i32 {
         // The unit the receiver's soundness gate forgets: both shapes of every
         // carried field, and nothing rooted at a parameter.
         let group = receiver_field_keys();
-        for f in 0..RECEIVER_FIELDS {
+        for f in carried_fields() {
             for t in [Term::Field(f), Term::FieldLen(f)] {
                 let k = canonical_key(t).expect("a carried field has a key");
                 assert!(group.contains(&k), "{t:?} missing from the group");

@@ -297,6 +297,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::CastKind;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::ArraySize;
     use axle_hir_core::verdict::AccessBytes;
 
@@ -332,7 +333,7 @@ mod tests {
     #[test]
     fn test_owes_release_refuses_a_captured_handle() {
         let captured = node(
-            HirExprKind::EnvCapture(0),
+            HirExprKind::EnvCapture(FieldIndex::new(0)),
             HirType::HeapShared(Box::new(HirType::User(TypeId::new(1)))),
         );
         assert!(!ArgsOwner::Call.owes_release_for(&captured));
@@ -450,7 +451,7 @@ mod tests {
         let field = node(
             HirExprKind::Field(HirFieldExpr::new(
                 Box::new(node(HirExprKind::SelfExpr, HirType::I64)),
-                0,
+                FieldIndex::new(0),
                 TypeId::new(1),
             )),
             owned_ty(),
@@ -553,7 +554,11 @@ mod tests {
     /// `receiver.field#0`, an `i64` read.
     fn field_of(receiver: HirExpr) -> HirExpr {
         node(
-            HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), 0, TypeId::new(1))),
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(receiver),
+                FieldIndex::new(0),
+                TypeId::new(1),
+            )),
             HirType::I64,
         )
     }
@@ -613,7 +618,7 @@ mod tests {
     fn field_place(receiver: HirExpr) -> HirLValue {
         HirLValue::Field {
             receiver: Box::new(receiver),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(1),
             bytes: AccessBytes::default(),
         }

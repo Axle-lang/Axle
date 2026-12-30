@@ -14,6 +14,7 @@
 //! boundary through `AbiLayout`.
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
 
 use axle_hir::program::{HirProgram, HirTypeDef};
@@ -27,7 +28,12 @@ use crate::hir_analyses::field_inline;
 /// sitting in the struct, not the pointer `HeapOwned<Child>` still spells. That
 /// is why this pass runs after that one — ranking a folded child as a pointer
 /// sorts the packing against a width the field does not have.
-pub(super) fn field_rank(program: &HirProgram, host: TypeId, index: u32, ty: &HirType) -> u8 {
+pub(super) fn field_rank(
+    program: &HirProgram,
+    host: TypeId,
+    index: FieldIndex,
+    ty: &HirType,
+) -> u8 {
     if field_inline::is_inlined(program, host, index) {
         if let HirType::HeapOwned(inner) = ty {
             if let HirType::User(child) = inner.as_ref() {

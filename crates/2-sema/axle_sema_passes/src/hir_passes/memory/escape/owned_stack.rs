@@ -32,6 +32,7 @@ use std::collections::HashSet;
 use std::mem;
 
 use axle_hir_core::ids::LocalId;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirProgram;
@@ -73,7 +74,7 @@ pub(super) fn promote_owned_children_to_stack(program: &mut HirProgram) {
         for l in f.locals.iter_mut() {
             l.set_frame_reclaims_owned_graph(elided.contains(&l.id));
         }
-        let rewrite: HashSet<(LocalId, u32)> = plan
+        let rewrite: HashSet<(LocalId, FieldIndex)> = plan
             .iter()
             .flat_map(|planned| {
                 let local = planned.container.local;
@@ -93,7 +94,7 @@ pub(super) fn promote_owned_children_to_stack(program: &mut HirProgram) {
 /// `StackAlloc`, carrying the shared allocation payload (mirror of
 /// [`super::promoter::StackPromoter`]).
 struct ChildPromoter {
-    rewrite: HashSet<(LocalId, u32)>,
+    rewrite: HashSet<(LocalId, FieldIndex)>,
 }
 
 impl HirVisitMut for ChildPromoter {
@@ -212,7 +213,7 @@ mod tests {
     fn store_through(receiver: HirExpr, index: u32, child_id: u32) -> HirStmt {
         let target = HirLValue::Field {
             receiver: Box::new(receiver),
-            index,
+            index: FieldIndex::new(index),
             origin: PAIR,
             bytes: AccessBytes::default(),
         };
@@ -249,7 +250,7 @@ mod tests {
                 HirType::HeapOwned(Box::new(HirType::User(PAIR))),
                 HirExprKind::Local(LocalId::new(0)),
             )),
-            index,
+            index: FieldIndex::new(index),
             origin: PAIR,
             bytes: AccessBytes::default(),
         };
@@ -450,7 +451,7 @@ mod tests {
                 HirType::HeapOwned(Box::new(HirType::User(PAIR))),
                 HirExprKind::Local(LocalId::new(0)),
             )),
-            index,
+            index: FieldIndex::new(index),
             origin: PAIR,
             bytes: AccessBytes::default(),
         };

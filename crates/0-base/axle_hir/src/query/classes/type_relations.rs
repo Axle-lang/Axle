@@ -7,6 +7,7 @@
 use axle_common::limits::MAX_INHERITANCE_DEPTH;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
+use axle_hir_core::positions::{FieldIndex, TraitMethodIndex};
 use axle_hir_core::ty::HirType;
 
 use crate::program::{HirFunction, HirProgram, HirTraitMethod, HirTypeDef};
@@ -18,10 +19,10 @@ impl HirProgram {
     /// `None` for an index the type does not declare: no path is better than an
     /// invented one in a diagnostic, and a caller that must name the field
     /// anyway has a fallback label for exactly that case.
-    pub fn declared_field_name(&self, owner: TypeId, index: u32) -> Option<&str> {
+    pub fn declared_field_name(&self, owner: TypeId, index: FieldIndex) -> Option<&str> {
         self.type_def(owner)
             .declared_fields()
-            .get(index as usize)
+            .get(index.index())
             .map(|field| field.name.as_str())
     }
 
@@ -137,9 +138,13 @@ impl HirProgram {
     /// id the program does not hold, or that is no trait.
     ///
     /// [`HirCallTarget::TraitMethod`]: crate::expr::HirCallTarget::TraitMethod
-    pub fn trait_method_at(&self, trait_id: TypeId, index: u32) -> Option<&HirTraitMethod> {
+    pub fn trait_method_at(
+        &self,
+        trait_id: TypeId,
+        index: TraitMethodIndex,
+    ) -> Option<&HirTraitMethod> {
         match self.try_type_def(trait_id)? {
-            HirTypeDef::Trait { methods, .. } => methods.get(index as usize),
+            HirTypeDef::Trait { methods, .. } => methods.get(index.index()),
             HirTypeDef::Class { .. }
             | HirTypeDef::Exception { .. }
             | HirTypeDef::Struct { .. }

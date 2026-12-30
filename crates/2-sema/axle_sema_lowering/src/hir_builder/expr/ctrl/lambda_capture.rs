@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind, HirLValue};
@@ -147,7 +148,7 @@ pub(super) fn reject_capture(
 /// resolve against the hoisted frame directly.
 pub(super) fn rewrite_body_captures(
     body: &mut HirBlock,
-    index_of: &HashMap<CaptureSource, u32>,
+    index_of: &HashMap<CaptureSource, FieldIndex>,
     outer: OuterBindings,
 ) {
     let mut rw = CaptureRewrite { index_of, outer };
@@ -201,7 +202,7 @@ impl HirVisit for CaptureScan {
 }
 
 struct CaptureRewrite<'a> {
-    index_of: &'a HashMap<CaptureSource, u32>,
+    index_of: &'a HashMap<CaptureSource, FieldIndex>,
     outer: OuterBindings,
 }
 

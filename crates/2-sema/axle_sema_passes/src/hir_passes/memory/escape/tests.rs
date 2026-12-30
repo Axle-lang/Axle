@@ -4,6 +4,7 @@
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+use axle_hir_core::positions::{FieldIndex, VariantIndex};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
     AccessBytes, BoundsCheckPolicy, HirAllocStrategy, HirFunctionKind, HirLenSource,
@@ -768,7 +769,7 @@ fn program_reassigning_a_projection(field_ty: HirType) -> HirProgram {
                 owned_ty,
                 HirExprKind::Local(c),
             )),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: ty,
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
@@ -1155,7 +1156,7 @@ fn test_escape_heap_alloc_in_struct_init_field_stays_heap_alloc() {
         HirExprKind::StructInit(axle_hir::expr::HirStructInit {
             ty,
             fields: vec![axle_hir::expr::HirFieldInit {
-                index: 0,
+                index: FieldIndex::new(0),
                 value: heap_node(62, ty),
                 span: sp(),
             }],
@@ -1189,7 +1190,7 @@ fn test_escape_heap_alloc_in_enum_payload_stays_heap_alloc() {
         HirType::User(ty),
         HirExprKind::EnumCtor {
             enum_ty: ty,
-            variant_index: 0,
+            variant_index: VariantIndex::new(0),
             discriminant: 0,
             payload: vec![heap_node(64, ty)],
         },
@@ -1507,7 +1508,7 @@ fn test_escape_compound_store_into_a_field_keeps_alloc_heap() {
             HirType::HeapOwned(Box::new(HirType::User(ty))),
             HirExprKind::Local(axle_hir_core::ids::LocalId::new(0)),
         )),
-        index: 0,
+        index: FieldIndex::new(0),
         origin: ty,
         bytes: AccessBytes::default(),
     };
@@ -1724,7 +1725,7 @@ fn test_escape_returned_safe_field_keeps_its_container_heap() {
         HirType::HeapOwned(Box::new(HirType::User(ty))),
         HirExprKind::SafeField(HirFieldExpr {
             receiver: Box::new(container_read(42)),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: ty,
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),

@@ -20,6 +20,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::positions::{FieldIndex, VariantIndex};
 use axle_hir_core::ty::HirType;
 
 use axle_ast::declaration::Mutability;
@@ -121,7 +122,7 @@ pub(super) fn convert_variant_pattern(
     let hir_bindings = bind_payload_locals(ctx, bindings, field_tys, span);
     HirPattern::EnumVariant {
         enum_ty: enum_id,
-        variant_index: idx as u32,
+        variant_index: VariantIndex::at(idx),
         discriminant: *discriminant,
         bindings: hir_bindings,
     }
@@ -135,15 +136,12 @@ fn bind_payload_locals(
     bindings: &[String],
     field_tys: &[HirType],
     span: Span,
-) -> Vec<(u32, LocalId)> {
-    bindings
-        .iter()
-        .zip(field_tys)
-        .enumerate()
-        .map(|(i, (bind_name, field_ty))| {
+) -> Vec<(FieldIndex, LocalId)> {
+    FieldIndex::numbered(bindings.iter().zip(field_tys))
+        .map(|(index, (bind_name, field_ty))| {
             let local =
                 declare_pattern_local(ctx, bind_name, field_ty.clone(), Mutability::Mutable, span);
-            (i as u32, local)
+            (index, local)
         })
         .collect()
 }

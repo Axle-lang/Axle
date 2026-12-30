@@ -3,12 +3,38 @@
 //! matched read+write field accesses collapse to a single
 //! `getelementptr`.
 
+use axle_hir_core::positions::FieldIndex;
+
 use axle_codegen_llvm_kernel::ir::{Addr, LlvmTypeIdentity, Pointer, SsaIdentity};
 use axle_codegen_llvm_kernel::types::StructRepr;
 
 use crate::ctx::{GepBounds, GepCacheKey, GepIndex, GepShape};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::ProgramCodegen;
+
+impl<'ctx> ProgramCodegen<'ctx, '_> {
+    /// The address of `field` in a struct the compiler lays out itself: a task frame, a
+    /// closure environment, a tuple, the payload of an enum variant.
+    ///
+    /// Such a struct keeps its fields in the order they are declared, so the declared
+    /// position is the slot. A class may be reordered: its fields go through
+    /// [`Self::phys_field_index`].
+    ///
+    /// # Errors
+    ///
+    /// An internal error when `struct_ty` has no such field.
+    pub(crate) fn declared_field_addr(
+        &self,
+        struct_ty: StructRepr<'ctx>,
+        base: Pointer<'ctx>,
+        field: FieldIndex,
+        label: &str,
+    ) -> Result<Addr<'ctx>, CodegenError> {
+        Ok(self
+            .ir()
+            .struct_gep(struct_ty, base, u32::from(field), label)?)
+    }
+}
 
 /// Build (or reuse) the struct-field GEP for `(recv_ptr, struct_ty, index)`.
 /// Routes through the per-block GEP CSE cache so repeated

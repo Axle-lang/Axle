@@ -92,6 +92,7 @@ impl Place {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
 
     use super::*;
@@ -101,11 +102,11 @@ mod tests {
     const ROOT: LocalId = LocalId::new(3);
     const OUTER: FieldSlot = FieldSlot {
         origin: OWNER,
-        index: 4,
+        index: FieldIndex::new(4),
     };
     const INNER: FieldSlot = FieldSlot {
         origin: OWNER,
-        index: 7,
+        index: FieldIndex::new(7),
     };
 
     fn node(kind: HirExprKind) -> HirExpr {

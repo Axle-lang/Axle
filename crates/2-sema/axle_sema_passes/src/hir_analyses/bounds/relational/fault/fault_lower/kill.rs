@@ -185,6 +185,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::IncDecOp;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{
@@ -310,7 +311,7 @@ mod tests {
     fn test_invalidates_all_guards_field_step_kills_and_local_step_does_not() {
         let field = HirLValue::Field {
             receiver: Box::new(expr(HirExprKind::SelfExpr)),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(1),
             bytes: Default::default(),
         };
@@ -353,7 +354,7 @@ mod tests {
     fn self_field_target() -> HirLValue {
         HirLValue::Field {
             receiver: Box::new(expr(HirExprKind::SelfExpr)),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(1),
             bytes: Default::default(),
         }
@@ -420,7 +421,7 @@ mod tests {
             idx: Binding::Local(LocalId::new(idx)),
             recv: Binding::Local(LocalId::new(recv)),
             class: TypeId::new(1),
-            field: 1,
+            field: FieldIndex::new(1),
             len_bits: 64,
         }
     }

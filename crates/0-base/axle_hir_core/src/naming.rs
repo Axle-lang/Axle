@@ -40,9 +40,10 @@ pub use iteration::{
 };
 
 pub use lang_names::{
-    AWAIT_KEYWORD, BUILTIN_TYPE_NAMES, FUTURE_TYPE_NAME, HASHING_COLLECTION_NAMES,
-    RANGE_FIELD_NAMES, RANGE_INCLUSIVE_FIELD, RANGE_TYPE_NAME, SELF_PARAM_NAME, SHARED_TYPE_NAME,
-    SPAWN_KEYWORD, STDLIB_EXCEPTION_NAMES, THREAD_TYPE_NAME, WEAK_TYPE_NAME,
+    AWAIT_KEYWORD, BUILTIN_TYPE_NAMES, EXCEPTION_MESSAGE_FIELD, FUTURE_TYPE_NAME,
+    HASHING_COLLECTION_NAMES, RANGE_FIELD_NAMES, RANGE_INCLUSIVE_FIELD, RANGE_TYPE_NAME,
+    SELF_PARAM_NAME, SHARED_TYPE_NAME, SPAWN_KEYWORD, STDLIB_EXCEPTION_NAMES, THREAD_TYPE_NAME,
+    WEAK_TYPE_NAME,
 };
 pub use member_keys::{
     crate_qualify, ctor_of, ctor_of_indexed, dtor_of, impl_method_fn, is_internal,
@@ -67,6 +68,7 @@ pub use visibility::Visibility;
 #[cfg(test)]
 mod tests {
     use crate::ids::{LocalId, ParamId};
+    use crate::positions::FieldIndex;
 
     use super::*;
 
@@ -135,13 +137,16 @@ mod tests {
 
     #[test]
     fn machine_pend_field_name_formats_index() {
-        assert_eq!(machine_pend_field_name(0), "__pend_0");
-        assert_eq!(machine_pend_field_name(2), "__pend_2");
+        assert_eq!(machine_pend_field_name(FieldIndex::new(0)), "__pend_0");
+        assert_eq!(machine_pend_field_name(FieldIndex::new(2)), "__pend_2");
     }
 
     #[test]
     fn machine_deadline_field_name_formats_index() {
-        assert_eq!(machine_deadline_field_name(3), "__deadline_3");
+        assert_eq!(
+            machine_deadline_field_name(FieldIndex::new(3)),
+            "__deadline_3"
+        );
     }
 
     #[test]
@@ -173,7 +178,7 @@ mod tests {
     fn fallback_labels_format_id() {
         assert_eq!(fallback_local_label(LocalId::new(4)), "local#4");
         assert_eq!(fallback_param_label(ParamId::new(9)), "param#9");
-        assert_eq!(fallback_field_label(2), "field#2");
+        assert_eq!(fallback_field_label(FieldIndex::new(2)), "field#2");
     }
 
     #[test]

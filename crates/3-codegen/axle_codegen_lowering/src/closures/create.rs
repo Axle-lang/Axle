@@ -6,6 +6,8 @@
 //! with the environment fully initialised and every co-owned `Shared<T>`
 //! capture's strong count bumped.
 
+use axle_hir_core::positions::FieldIndex;
+
 use axle_hir::expr::{CaptureSource, EnvTier, HirClosure};
 
 use axle_codegen_llvm_kernel::downcast;
@@ -40,14 +42,10 @@ pub(crate) fn lower_closure<'ctx, 'hir>(
     };
 
     // Captures are read in the creating frame and stored in capture order.
-    for (i, capture) in closure.captures.iter().enumerate() {
+    for (field, capture) in FieldIndex::numbered(&closure.captures) {
         let value = read_capture_source(cg, &capture.source)?;
-        let field_ptr = cg.ir().struct_gep(
-            env_st,
-            env_ptr,
-            i as u32,
-            &labels::ll_closure_env_gep(i as u32),
-        )?;
+        let field_ptr =
+            cg.declared_field_addr(env_st, env_ptr, field, &labels::ll_closure_env_gep(field))?;
         cg.ir().store_at(field_ptr, value)?;
         // A `Shared<T>` captured into a heap environment is co-owned: the
         // environment holds its own strong reference (sema's

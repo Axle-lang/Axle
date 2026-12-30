@@ -202,6 +202,7 @@ fn ops_of(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, ParamId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
 
@@ -241,7 +242,7 @@ mod tests {
             HirType::I64,
             HirExprKind::Field(axle_hir::expr::HirFieldExpr {
                 receiver: Box::new(ex(HirType::Unit, HirExprKind::SelfExpr)),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: TypeId::new(0),
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),

@@ -244,6 +244,7 @@ impl HirExprKind {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
 
     use super::*;
@@ -307,7 +308,7 @@ mod tests {
     fn field_store(receiver: HirExpr) -> HirLValue {
         HirLValue::Field {
             receiver: Box::new(receiver),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: axle_hir_core::ids::TypeId::new(1),
             bytes: axle_hir_core::verdict::AccessBytes::default(),
         }
@@ -366,7 +367,7 @@ mod tests {
     fn test_binding_address_of_a_field_of_a_pointer_receiver_reaches_no_slot() {
         let field = expr(HirExprKind::Field(crate::expr::HirFieldExpr {
             receiver: Box::new(local_of_type(POINTER_RECEIVER, pointer_type())),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: axle_hir_core::ids::TypeId::new(1),
             load_attrs: axle_hir_core::verdict::LoadAbiAttrs::default(),
             bytes: axle_hir_core::verdict::AccessBytes::default(),
@@ -388,7 +389,7 @@ mod tests {
         );
         let field = expr(HirExprKind::Field(crate::expr::HirFieldExpr {
             receiver: Box::new(record),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: axle_hir_core::ids::TypeId::new(1),
             load_attrs: axle_hir_core::verdict::LoadAbiAttrs::default(),
             bytes: axle_hir_core::verdict::AccessBytes::default(),

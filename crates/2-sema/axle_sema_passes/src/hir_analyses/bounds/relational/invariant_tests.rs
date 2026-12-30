@@ -8,8 +8,15 @@
 //! assume-guarantee gate). Stage 1 only *computes* the invariant, so this pins
 //! the computation's correctness ahead of the consuming stage.
 
+use axle_hir_core::positions::FieldIndex;
+
 use crate::hir_analyses::relational::{self, verified_invariant_edges};
 use crate::tests::analyze_code;
+
+/// The second and the third field of the classes below, which `len`/`cap` and
+/// `cap`/`mask` are declared at.
+const SECOND: FieldIndex = FieldIndex::new(1);
+const THIRD: FieldIndex = FieldIndex::new(2);
 
 /// `bump`-free: `peek` only reads `self`, so the constructor's `mask == cap - 1`
 /// survives verification.
@@ -214,7 +221,7 @@ fn test_grow_precondition_verifies_len_le_cap_for_add_only_vector() {
     use crate::hir_analyses::relational::verified_field_le_field;
     let program = analyze_code(MINIVEC_ADD_ONLY).expect("the add-only vector compiles");
     assert!(
-        verified_field_le_field(&program, 1, 2),
+        verified_field_le_field(&program, SECOND, THIRD),
         "`len <= cap` must verify via the __growTo precondition discharge"
     );
 }
@@ -272,7 +279,7 @@ fn test_grow_precondition_verifies_len_le_cap_with_guarded_reserve() {
     use crate::hir_analyses::relational::verified_field_le_field;
     let program = analyze_code(MINIVEC_WITH_RESERVE).expect("the reserve+add vector compiles");
     assert!(
-        verified_field_le_field(&program, 1, 2),
+        verified_field_le_field(&program, SECOND, THIRD),
         "`len <= cap` must verify: Pattern A discharges `add`, Pattern B `reserve`"
     );
 }
@@ -321,7 +328,7 @@ fn test_grow_precondition_rejects_reassigned_guard_term() {
     use crate::hir_analyses::relational::verified_field_le_field;
     let program = analyze_code(MINIVEC_RESERVE_REASSIGNS).expect("compiles");
     assert!(
-        !verified_field_le_field(&program, 1, 2),
+        !verified_field_le_field(&program, SECOND, THIRD),
         "a reassigned guard term must not discharge — `len <= cap` must stay dropped"
     );
 }
@@ -363,7 +370,7 @@ fn test_aliased_self_field_store_drops_the_false_invariant() {
     use crate::hir_analyses::relational::verified_field_le_field;
     let program = analyze_code(ALIASED_STORE_TABLE).expect("the aliased-store Table compiles");
     assert!(
-        !verified_field_le_field(&program, 2, 1),
+        !verified_field_le_field(&program, THIRD, SECOND),
         "`mask <= cap` must NOT verify: `evil` mutates `mask` through a self-alias, \
          so the invariant is broken and must be dropped (else `probe`'s access is \
          wrongly elided — a silent OOB)"
@@ -405,7 +412,7 @@ fn test_externally_written_field_drops_the_invariant() {
     use crate::hir_analyses::relational::verified_field_le_field;
     let program = analyze_code(EXTERNALLY_WRITTEN_TABLE).expect("compiles");
     assert!(
-        !verified_field_le_field(&program, 2, 1),
+        !verified_field_le_field(&program, THIRD, SECOND),
         "`mask <= cap` must NOT verify: a sibling `corrupt` stores `t.mask` from \
          outside Table, so the invariant is untrustworthy and must be dropped"
     );
@@ -456,7 +463,7 @@ fn test_waiting_same_class_mutator_drops_the_invariant() {
     use crate::hir_analyses::relational::verified_field_le_field;
     let program = analyze_code(WAITING_MUTATOR_TABLE).expect("the waiting-mutator Table compiles");
     assert!(
-        !verified_field_le_field(&program, 2, 1),
+        !verified_field_le_field(&program, THIRD, SECOND),
         "`mask <= cap` must NOT verify: a machine same-class `evict` rebinds cap/mask \
          and is skipped by the assume-guarantee verification, so the invariant is \
          untrustworthy and trusting it would elide `probe`'s masked read — a silent OOB"
@@ -494,7 +501,7 @@ fn test_addrof_of_a_class_field_drops_the_invariant() {
     use crate::hir_analyses::relational::verified_field_le_field;
     let program = analyze_code(ADDROF_ALIAS_TABLE).expect("the addr-of Table compiles");
     assert!(
-        !verified_field_le_field(&program, 2, 1),
+        !verified_field_le_field(&program, THIRD, SECOND),
         "`mask <= cap` must NOT verify: `&t.mask` aliases the field, and a store \
          through the alias could break the invariant, so trusting it would elide \
          `probe`'s masked read — a silent OOB"

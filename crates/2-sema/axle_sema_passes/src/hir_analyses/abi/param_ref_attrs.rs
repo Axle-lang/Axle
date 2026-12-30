@@ -124,6 +124,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::{ArithOp, IncDecOp};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{AccessBytes, HirLenSource, ParamPassing};
 
@@ -171,7 +172,7 @@ mod tests {
     fn field(recv: HirExpr) -> HirExpr {
         ex(HirExprKind::Field(HirFieldExpr {
             receiver: Box::new(recv),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(1),
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
@@ -182,7 +183,7 @@ mod tests {
     fn field_lv(recv: HirExpr) -> HirLValue {
         HirLValue::Field {
             receiver: Box::new(recv),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(1),
             bytes: AccessBytes::default(),
         }

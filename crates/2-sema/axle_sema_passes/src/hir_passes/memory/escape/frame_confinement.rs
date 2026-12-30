@@ -224,6 +224,7 @@ mod tests {
     use axle_common::{DataInit, Mutability};
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::{HirAllocStrategy, HirFunctionKind, HirLenSource, MachineForm};
 
@@ -615,7 +616,7 @@ mod tests {
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: Box::new(expr(HirType::I64, HirExprKind::Local(LocalId::new(1)))),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: TypeId::new(0),
                     bytes: AccessBytes::default(),
                 },

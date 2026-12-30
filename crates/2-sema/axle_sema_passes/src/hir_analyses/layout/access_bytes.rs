@@ -237,6 +237,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
     use axle_hir_core::ops::CastKind;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::{ArraySize, HirType, ProvenAlign, ScalarSignedness};
     use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
@@ -270,7 +271,11 @@ mod tests {
     fn field(receiver: HirExpr) -> HirExpr {
         expr(
             HirType::I32,
-            HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), 0, TypeId::new(3))),
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(receiver),
+                FieldIndex::new(0),
+                TypeId::new(3),
+            )),
         )
     }
 
@@ -388,7 +393,7 @@ mod tests {
             i32_array(),
             HirExprKind::Field(HirFieldExpr::new(
                 Box::new(deref(raw_pointer_to_a_class())),
-                0,
+                FieldIndex::new(0),
                 TypeId::new(3),
             )),
         );
@@ -418,7 +423,7 @@ mod tests {
     fn test_access_bytes_lvalue_matches_the_read_side() {
         let mut through_a_pointer = HirLValue::Field {
             receiver: Box::new(deref(raw_pointer_to_a_class())),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(3),
             bytes: AccessBytes::Declared,
         };
@@ -427,7 +432,7 @@ mod tests {
 
         let mut named = HirLValue::Field {
             receiver: Box::new(local(class())),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(3),
             bytes: AccessBytes::Reinterpreted,
         };
@@ -755,7 +760,7 @@ mod tests {
             class(),
             HirExprKind::TupleAccess {
                 base: Box::new(deref(raw_pointer_to_a_class())),
-                index: 0,
+                index: FieldIndex::new(0),
             },
         );
         assert_eq!(stamped(field(element)), AccessBytes::Reinterpreted);

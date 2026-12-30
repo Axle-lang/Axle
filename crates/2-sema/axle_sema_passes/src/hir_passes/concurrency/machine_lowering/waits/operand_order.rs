@@ -198,6 +198,7 @@ mod tests {
     use std::collections::{HashMap, HashSet};
 
     use axle_hir_core::ids::{LocalId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
 
     use axle_hir::expr::{HirConditional, HirFieldExpr};
@@ -219,7 +220,7 @@ mod tests {
     fn field(ty: HirType) -> HirExpr {
         let access = HirFieldExpr {
             receiver: Box::new(local(HELD, HirType::User(HOLDER))),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: HOLDER,
             load_attrs: Default::default(),
             bytes: Default::default(),

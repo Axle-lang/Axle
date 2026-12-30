@@ -13,6 +13,7 @@ use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 use axle_hir_core::naming::MACHINE_FRAME_PARAM_ID;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
     AccessBytes, ArrayRelease, FrameArrayDrop, FrameFieldDrop, SlotClaim, SlotDropKind,
@@ -41,7 +42,7 @@ pub(super) enum ReleasedSlot {
 /// A release the descriptor files against one frame field.
 pub(in super::super) trait FieldRelease: Sized {
     /// The frame field the release frees.
-    fn field(&self) -> u32;
+    fn field(&self) -> FieldIndex;
 
     /// The one of two releases of the same field that the descriptor keeps, or
     /// `None` when neither is proven to free what the other does. The field is
@@ -86,13 +87,13 @@ pub(in super::super) trait FieldRelease: Sized {
 
 /// What [`FieldRelease::one_per_field`] has settled for one field so far.
 struct FieldVerdict<R> {
-    field: u32,
+    field: FieldIndex,
     /// `None` once two entries of the field could not be reconciled.
     release: Option<R>,
 }
 
 impl FieldRelease for FrameFieldDrop {
-    fn field(&self) -> u32 {
+    fn field(&self) -> FieldIndex {
         self.field
     }
 
@@ -104,7 +105,7 @@ impl FieldRelease for FrameFieldDrop {
 }
 
 impl FieldRelease for FrameArrayDrop {
-    fn field(&self) -> u32 {
+    fn field(&self) -> FieldIndex {
         self.field
     }
 
@@ -125,7 +126,7 @@ impl FieldRelease for FrameArrayDrop {
 
 impl ReleasedSlot {
     /// The frame field the release frees.
-    pub(super) fn field(&self) -> u32 {
+    pub(super) fn field(&self) -> FieldIndex {
         match self {
             Self::Value(drop) => drop.field(),
             Self::Array(drop) => drop.field(),
@@ -148,7 +149,7 @@ impl FrameSlots {
     /// field of the *object*, which that object's own teardown releases, and
     /// nulling the frame slot for it would both mis-record the descriptor and
     /// leave the real owner's field dangling.
-    pub(super) fn field_of(self, expr: &HirExpr) -> Option<u32> {
+    pub(super) fn field_of(self, expr: &HirExpr) -> Option<FieldIndex> {
         let HirExprKind::Field(f) = &expr.kind else {
             return None;
         };
@@ -281,7 +282,7 @@ impl FrameSlots {
     fn field_release(
         self,
         operand: &HirExpr,
-        released: impl FnOnce(u32) -> ReleasedSlot,
+        released: impl FnOnce(FieldIndex) -> ReleasedSlot,
     ) -> Option<ReleasedSlot> {
         self.field_of(operand).map(released)
     }
@@ -296,7 +297,7 @@ impl FrameSlots {
     pub(super) fn target(
         self,
         builder: &mut impl NodeBuilder,
-        index: u32,
+        index: FieldIndex,
         span: Span,
     ) -> HirLValue {
         HirLValue::Field {
@@ -311,7 +312,7 @@ impl FrameSlots {
     pub(super) fn store(
         self,
         builder: &mut impl NodeBuilder,
-        index: u32,
+        index: FieldIndex,
         value: HirExpr,
         span: Span,
     ) -> HirStmt {
@@ -332,7 +333,7 @@ impl FrameSlots {
     pub(super) fn null_store(
         self,
         builder: &mut impl NodeBuilder,
-        index: u32,
+        index: FieldIndex,
         span: Span,
     ) -> HirStmt {
         let null = builder.build_expr(span, HirType::Ptr(None), HirExprKind::NullLiteral);
@@ -375,7 +376,7 @@ mod tests {
 
     fn buffer(field: u32) -> FrameArrayDrop {
         FrameArrayDrop {
-            field,
+            field: FieldIndex::new(field),
             release: ArrayRelease::Buffer {
                 has_header: true,
                 free_size: None,
@@ -385,7 +386,7 @@ mod tests {
 
     fn walked(field: u32) -> FrameArrayDrop {
         FrameArrayDrop {
-            field,
+            field: FieldIndex::new(field),
             release: ArrayRelease::Walked {
                 array: HirType::Unit,
                 element_cleanup: ArrayElementCleanup::None,
@@ -418,7 +419,7 @@ mod tests {
     /// A buffer whose pointer is the start of its block.
     fn headerless(field: u32) -> FrameArrayDrop {
         FrameArrayDrop {
-            field,
+            field: FieldIndex::new(field),
             release: ArrayRelease::Buffer {
                 has_header: false,
                 free_size: None,
@@ -429,7 +430,7 @@ mod tests {
     /// A buffer freed with the size its tier tracks.
     fn sized(field: u32) -> FrameArrayDrop {
         FrameArrayDrop {
-            field,
+            field: FieldIndex::new(field),
             release: ArrayRelease::Buffer {
                 has_header: true,
                 free_size: Some(64),
@@ -470,12 +471,12 @@ mod tests {
     #[test]
     fn test_one_per_field_files_nothing_for_two_kinds_on_one_value_field() {
         let string = FrameFieldDrop {
-            field: FIELD,
+            field: FieldIndex::new(FIELD),
             kind: SlotDropKind::String,
             claim: SlotClaim::Always,
         };
         let owned = FrameFieldDrop {
-            field: FIELD,
+            field: FieldIndex::new(FIELD),
             kind: SlotDropKind::Owned(None),
             claim: SlotClaim::Always,
         };
@@ -487,7 +488,7 @@ mod tests {
     #[test]
     fn test_one_per_field_files_a_value_field_once() {
         let string = FrameFieldDrop {
-            field: FIELD,
+            field: FieldIndex::new(FIELD),
             kind: SlotDropKind::String,
             claim: SlotClaim::Always,
         };

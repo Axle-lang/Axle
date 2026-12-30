@@ -15,6 +15,7 @@
 //! the program?) and the measurement is read off the target.
 
 use axle_common::IntBits;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::HirLayoutQuery;
@@ -53,7 +54,11 @@ fn size_of(cg: &ProgramCodegen<'_, '_>, ty: &HirType) -> Result<u64, CodegenErro
 /// `phys_field_index`, as every field *read* is. The declared index would be
 /// right only while no type is permuted and silently wrong for the first that
 /// is; a measurement and a read of one field must agree on where it went.
-fn offset_of(cg: &ProgramCodegen<'_, '_>, ty: &HirType, index: u32) -> Result<u64, CodegenError> {
+fn offset_of(
+    cg: &ProgramCodegen<'_, '_>,
+    ty: &HirType,
+    index: FieldIndex,
+) -> Result<u64, CodegenError> {
     let HirType::User(id) = ty else {
         return Err(internal_err(msg::layout_query_field_of_non_record()));
     };

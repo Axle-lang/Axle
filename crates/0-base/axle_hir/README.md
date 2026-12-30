@@ -128,7 +128,7 @@ direction: the vocabulary cannot name a node.
 ├───────────────────────────────────────────────────────────────────┤
 │ stamp                                                             │  the pass and rule behind a fact
 ├───────────────────────────────────────────────────────────────────┤
-│ ids · ops · naming                                                │  identities, operators, shared names
+│ ids · positions · ops · naming                                    │  identities, positions, operators, shared names
 └───────────────────────────────────────────────────────────────────┘
 ```
 

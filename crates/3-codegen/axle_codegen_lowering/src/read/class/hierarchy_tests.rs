@@ -1,6 +1,7 @@
 //! Unit tests of the `hierarchy` module.
 
 use axle_diagnostics::Span;
+use axle_hir_core::positions::TraitMethodIndex;
 
 use axle_hir::program::{ClassFacts, HirProgram, TraitEdgeArgs};
 use axle_hir_exports::StdlibMetadata;
@@ -367,8 +368,8 @@ fn test_trait_dispatch_rows_are_sorted_by_class_id() {
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    let rows =
-        trait_dispatch_rows(&cg, TRAIT, 0, &trait_receiver()).expect("complete rows are accepted");
+    let rows = trait_dispatch_rows(&cg, TRAIT, TraitMethodIndex::new(0), &trait_receiver())
+        .expect("complete rows are accepted");
 
     let classes: Vec<u32> = rows.iter().map(|(class, _)| u32::from(*class)).collect();
     let expected: Vec<u32> = (FIRST_CLASS..FIRST_CLASS + SORTED_CLASSES).collect();
@@ -386,10 +387,11 @@ fn test_trait_dispatch_rows_pick_the_slot_of_the_method_index() {
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    let first_method =
-        trait_dispatch_rows(&cg, TRAIT, 0, &trait_receiver()).expect("complete rows are accepted");
+    let first_method = trait_dispatch_rows(&cg, TRAIT, TraitMethodIndex::new(0), &trait_receiver())
+        .expect("complete rows are accepted");
     let second_method =
-        trait_dispatch_rows(&cg, TRAIT, 1, &trait_receiver()).expect("complete rows are accepted");
+        trait_dispatch_rows(&cg, TRAIT, TraitMethodIndex::new(1), &trait_receiver())
+            .expect("complete rows are accepted");
 
     assert_eq!(
         first_method,
@@ -418,8 +420,8 @@ fn test_trait_dispatch_rows_exclude_other_traits() {
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    let rows =
-        trait_dispatch_rows(&cg, TRAIT, 0, &trait_receiver()).expect("complete rows are accepted");
+    let rows = trait_dispatch_rows(&cg, TRAIT, TraitMethodIndex::new(0), &trait_receiver())
+        .expect("complete rows are accepted");
 
     assert_eq!(
         rows,
@@ -435,8 +437,8 @@ fn test_trait_dispatch_rows_of_an_unimplemented_trait_is_empty() {
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    let rows =
-        trait_dispatch_rows(&cg, TRAIT, 0, &trait_receiver()).expect("no rows is not an error");
+    let rows = trait_dispatch_rows(&cg, TRAIT, TraitMethodIndex::new(0), &trait_receiver())
+        .expect("no rows is not an error");
 
     assert!(rows.is_empty());
 }
@@ -453,8 +455,8 @@ fn test_trait_dispatch_rows_refuses_a_row_shorter_than_the_method_index() {
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    let err =
-        trait_dispatch_rows(&cg, TRAIT, 1, &trait_receiver()).expect_err("a short row is refused");
+    let err = trait_dispatch_rows(&cg, TRAIT, TraitMethodIndex::new(1), &trait_receiver())
+        .expect_err("a short row is refused");
 
     match err {
         CodegenError::Internal { message } => {
@@ -495,7 +497,8 @@ fn test_trait_dispatch_rows_of_an_application_keep_only_matching_declarers() {
         args: vec![HirType::I32],
     };
 
-    let rows = trait_dispatch_rows(&cg, TRAIT, 0, &applied).expect("complete rows are accepted");
+    let rows = trait_dispatch_rows(&cg, TRAIT, TraitMethodIndex::new(0), &applied)
+        .expect("complete rows are accepted");
 
     assert_eq!(
         rows,
@@ -519,8 +522,8 @@ fn test_trait_dispatch_rows_of_an_unapplied_receiver_keep_every_declarer() {
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    let rows =
-        trait_dispatch_rows(&cg, TRAIT, 0, &trait_receiver()).expect("complete rows are accepted");
+    let rows = trait_dispatch_rows(&cg, TRAIT, TraitMethodIndex::new(0), &trait_receiver())
+        .expect("complete rows are accepted");
 
     assert_eq!(rows.len(), 2);
 }

@@ -6,6 +6,7 @@ use axle_common::DataInit;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{ArenaId, BuiltinId, HirNodeId, LocalId, MethodId};
 use axle_hir_core::ops::{ArithOp, CastKind, CmpOp};
+use axle_hir_core::positions::{FieldIndex, TraitMethodIndex, VariantIndex};
 use axle_hir_core::ty::ScalarSignedness;
 use axle_hir_core::verdict::{
     AccessBytes, ArrayBulkMode, HirAllocStrategy, LentArguments, RefcountAtomicity,
@@ -112,7 +113,7 @@ fn test_rewrite_retargets_field_origin_and_reallocs_ids() {
         HirType::User(tid(3)),
         HirExprKind::Field(crate::expr::HirFieldExpr {
             receiver: Box::new(recv),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: tid(3),
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
@@ -555,12 +556,12 @@ fn test_rewrite_retargets_drop_closure_env_field_tys_and_owned_class() {
             field_tys: vec![HirType::User(tid(3)), HirType::I32],
             owned_fields: vec![
                 OwnedEnvField {
-                    index: 0,
+                    index: FieldIndex::new(0),
                     class_id: Some(tid(3)),
                     nullability: Default::default(),
                 },
                 OwnedEnvField {
-                    index: 1,
+                    index: FieldIndex::new(1),
                     class_id: None,
                     nullability: Default::default(),
                 },
@@ -615,7 +616,7 @@ fn test_rewrite_retargets_super_call_base_ctor_via_fid_map() {
 fn test_rewrite_retargets_lvalue_field_origin() {
     let mut lvalue = HirLValue::Field {
         receiver: Box::new(dummy_expr(HirType::User(tid(3)))),
-        index: 2,
+        index: FieldIndex::new(2),
         origin: tid(3),
         bytes: AccessBytes::default(),
     };
@@ -634,7 +635,7 @@ fn test_rewrite_retargets_call_target_constructor_and_trait_method() {
     let mut ctor = HirCallTarget::Constructor(tid(3));
     let mut trait_method = HirCallTarget::TraitMethod {
         trait_id: tid(3),
-        method_index: 1,
+        method_index: TraitMethodIndex::new(1),
     };
     let mut ids = NodeIdAllocator::new(0);
     with_full_rewrite(&mut ids, false, false, true, |rw| {
@@ -645,7 +646,7 @@ fn test_rewrite_retargets_call_target_constructor_and_trait_method() {
     assert!(matches!(
         trait_method,
         HirCallTarget::TraitMethod { trait_id, method_index }
-            if trait_id == tid(11) && method_index == 1
+            if trait_id == tid(11) && method_index == TraitMethodIndex::new(1)
     ));
 }
 
@@ -687,7 +688,7 @@ fn test_rewrite_retargets_struct_pattern_class_id_recursively() {
         pattern: HirPattern::Struct {
             class_id: tid(3),
             fields: vec![(
-                0,
+                FieldIndex::new(0),
                 HirPattern::Struct {
                     class_id: tid(3),
                     fields: Vec::new(),
@@ -725,7 +726,7 @@ fn test_rewrite_retargets_enum_variant_pattern_enum_ty() {
     let mut arm = HirMatchArm {
         pattern: HirPattern::EnumVariant {
             enum_ty: tid(3),
-            variant_index: 0,
+            variant_index: VariantIndex::new(0),
             discriminant: 0,
             bindings: Vec::new(),
         },
@@ -749,7 +750,7 @@ fn test_rewrite_retargets_or_pattern_sub_patterns() {
         pattern: HirPattern::Or(vec![
             HirPattern::EnumVariant {
                 enum_ty: tid(3),
-                variant_index: 0,
+                variant_index: VariantIndex::new(0),
                 discriminant: 0,
                 bindings: Vec::new(),
             },
@@ -880,7 +881,7 @@ fn test_rewrite_retargets_enum_ctor_enum_ty() {
         HirType::User(tid(3)),
         HirExprKind::EnumCtor {
             enum_ty: tid(3),
-            variant_index: 0,
+            variant_index: VariantIndex::new(0),
             discriminant: 0,
             payload: Vec::new(),
         },

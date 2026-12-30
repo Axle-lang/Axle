@@ -41,6 +41,7 @@
 
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::ops::{ArithOp, UnaryOp};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::ScalarSignedness;
 use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource};
@@ -245,7 +246,7 @@ pub(crate) enum Base {
     SelfExpr,
     Field {
         origin: TypeId,
-        index: u32,
+        index: FieldIndex,
         recv: Box<Base>,
     },
 }

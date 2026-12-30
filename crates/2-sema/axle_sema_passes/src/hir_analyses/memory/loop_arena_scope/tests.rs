@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, LocalId, TypeId};
+use axle_hir_core::positions::{FieldIndex, VariantIndex};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AccessBytes, HirAllocStrategy};
 
@@ -62,7 +63,7 @@ fn test_names_arena_storage_tuple_access_of_an_arena_base_is_arena() {
     let access = mk_expr(
         HirExprKind::TupleAccess {
             base: Box::new(base),
-            index: 0,
+            index: FieldIndex::new(0),
         },
         HirType::Unit,
     );
@@ -77,7 +78,7 @@ fn test_names_arena_storage_tuple_access_of_a_plain_base_is_not_arena() {
     let access = mk_expr(
         HirExprKind::TupleAccess {
             base: Box::new(base),
-            index: 0,
+            index: FieldIndex::new(0),
         },
         HirType::Unit,
     );
@@ -300,7 +301,7 @@ fn arena_ref_embedded_in_struct_assigned_to_outer_disqualifies() {
         HirExprKind::StructInit(HirStructInit {
             ty: TypeId::new(1),
             fields: vec![HirFieldInit {
-                index: 0,
+                index: FieldIndex::new(0),
                 value: mk_arena_alloc(),
                 span: sp(),
             }],
@@ -363,7 +364,7 @@ fn arena_ref_embedded_in_enum_payload_assigned_to_outer_disqualifies() {
     let enum_ctor = mk_expr(
         HirExprKind::EnumCtor {
             enum_ty: TypeId::new(1),
-            variant_index: 0,
+            variant_index: VariantIndex::new(0),
             discriminant: 0,
             payload: vec![mk_arena_alloc()],
         },
@@ -662,7 +663,7 @@ fn test_arena_alloc_assigned_through_field_lvalue_disqualifies() {
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: Box::new(mk_expr(HirExprKind::Local(LocalId::new(0)), outer_ty)),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: TypeId::new(1),
                     bytes: AccessBytes::default(),
                 },

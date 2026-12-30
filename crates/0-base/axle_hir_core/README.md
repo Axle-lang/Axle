@@ -41,6 +41,7 @@ the rows above its own.
 | Tier | Module | Holds |
 |---|---|---|
 | 1 | `ids` | one newtype per domain, never a bare `u32` |
+| 1 | `positions` | where a member stands in its declaration: `FieldIndex`, `VariantIndex`, `TraitMethodIndex`; built from a walk by `at`, `first` and `numbered` |
 | 1 | `ops` (private, re-exported at the root) | `operators`: `ArithOp`, `CmpOp`, `LogicOp`, `BitOp`, `UnaryOp`, `CastKind`; `update`: `CompoundOp`, `IncDecOp` |
 | 1 | `naming` | member keys, visibility, synthetic-local and language names shared across the sema / codegen boundary |
 | 2 | `stamp` (private, re-exported at the root) | `Stamped<T>`: a fact, the pass that proved it, the rule it rests on |
