@@ -11,13 +11,13 @@
 use axle_hir::expr::{HirExpr, NodeEffect};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
-use super::keys::{is_mutated, place_key};
+use super::places::stable_place;
 use super::writes::Mutated;
 
 /// Whether the loop bound is safe to precheck once at entry: it references no
 /// place the body reassigns, reads no memory whose per-iteration mutation the
 /// `mutated` set cannot model (an array element, a pointee, or a field whose
-/// base `place_key` cannot key), writes nothing itself, and hands control to
+/// base [`stable_place`] refuses), writes nothing itself, and hands control to
 /// nothing that could.
 ///
 /// A bound that can grow past the length the precheck asserted is a silent
@@ -53,10 +53,10 @@ fn disqualifies(expr: &HirExpr) -> bool {
         // `mutated` yet does change the value read here.
         NodeEffect::ReadIndirect => true,
 
-        // A field whose chain `place_key` cannot key (a shared/weak receiver
+        // A field whose chain `stable_place` refuses (a shared/weak receiver
         // anywhere in it, or an optional one, `obj?.f`) — the write to it is
-        // exactly what `super::keys::field_base` likewise refuses to record.
-        NodeEffect::ReadField => place_key(expr).is_none(),
+        // exactly what the walk of the body likewise cannot name.
+        NodeEffect::ReadField => stable_place(expr).is_none(),
 
         // Control handed to code that can store anywhere — a constructor
         // included — or that releases a buffer and can run a destructor.
@@ -76,7 +76,7 @@ fn disqualifies(expr: &HirExpr) -> bool {
 
 impl HirVisit for BoundInvariance<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        let touches_mutated = place_key(expr).is_some_and(|key| is_mutated(&key, self.mutated));
+        let touches_mutated = stable_place(expr).is_some_and(|place| self.mutated.reaches(&place));
         if touches_mutated || disqualifies(expr) {
             self.invariant = false;
         }
@@ -92,10 +92,9 @@ mod tests {
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::{AccessBytes, CtorDisposition, HirLenSource};
 
-    use axle_hir::expr::{HirAllocation, HirArithBinary, HirExprKind, HirLValue};
+    use axle_hir::expr::{Binding, HirAllocation, HirArithBinary, HirExprKind, HirLValue};
 
     use super::*;
-    use crate::hir_analyses::loop_bounds_hoist::keys::ArrayKey;
     use crate::hir_analyses::loop_bounds_hoist::writes::ClassFamilies;
 
     fn add(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
@@ -137,7 +136,7 @@ mod tests {
     fn test_bound_is_invariant_mutated_local_is_variant() {
         let families = ClassFamilies::default();
         let mut mutated = Mutated::new(&families);
-        mutated.record(ArrayKey::Local(LocalId::new(2)));
+        mutated.record_name(Binding::Local(LocalId::new(2)));
         assert!(!bound_is_invariant(&local(2), &mutated));
     }
 
@@ -302,7 +301,7 @@ mod tests {
     fn test_bound_is_invariant_arithmetic_over_untouched_locals_is_invariant() {
         let families = ClassFamilies::default();
         let mut mutated = Mutated::new(&families);
-        mutated.record(ArrayKey::Local(LocalId::new(2)));
+        mutated.record_name(Binding::Local(LocalId::new(2)));
         assert!(bound_is_invariant(&add(local(3), int(1)), &mutated));
     }
 
@@ -317,7 +316,7 @@ mod tests {
         );
         let families = ClassFamilies::default();
         let mut mutated = Mutated::new(&families);
-        mutated.record(ArrayKey::Param(ParamId::new(1)));
+        mutated.record_name(Binding::Param(ParamId::new(1)));
         assert!(!bound_is_invariant(&param, &mutated));
     }
 

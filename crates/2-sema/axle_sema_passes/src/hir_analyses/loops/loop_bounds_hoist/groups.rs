@@ -45,6 +45,7 @@ use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, HirPrecheckWindow}
 use axle_hir::build::refresh_subtree_ids;
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::NodeIdAllocator;
+use axle_hir::query::place::Place;
 use axle_hir::stmt::{HirBlock, HirBoundsPrecheck, HirPrecheckLevel};
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
 
@@ -54,7 +55,6 @@ use axle_sema_kernel::induction::{admit, span_width, LevelId, Poly};
 
 use super::base::at_first_iteration;
 use super::exactness::mark_exact;
-use super::keys::ArrayKey;
 use super::nest::Nest;
 use super::sites::Site;
 use super::unconditional::{access_id, checked_word_read, AccessId};
@@ -77,7 +77,7 @@ struct GroupKey {
 /// Everything about a group but the width its index computes in.
 #[derive(Clone, PartialEq, Eq)]
 struct Shape {
-    array: ArrayKey,
+    array: Place,
     level: LevelId,
     len_source: HirLenSource,
     extent: u32,
@@ -186,7 +186,7 @@ fn keyed(site: &Site) -> Option<Keyed<'_>> {
     Some(Keyed {
         site,
         shape: Shape {
-            array: site.key.clone(),
+            array: site.array.clone(),
             level: site.level,
             len_source: site.len_source,
             extent: site.extent,

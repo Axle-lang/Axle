@@ -763,7 +763,7 @@ src/
       zeroed_value/                          151  (2 files)
         mod.rs                               151
         tests.rs                             187  [test]
-  query/                                    4276  (47 files)
+  query/                                    4367  (48 files)
     mod.rs                                    37
     classes/                                 286  (3 files)
       exception_coverage.rs                  121
@@ -806,11 +806,12 @@ src/
       mod.rs                                  10
       recomputable.rs                        121
       window_checks.rs                        60
-    places/                                  318  (5 files)
+    places/                                  409  (6 files)
       field_chain.rs                          49
       field_slot_writes.rs                    55
-      mod.rs                                   8
+      mod.rs                                   9
       named_type.rs                           42
+      place.rs                                90
       place_peel.rs                          164
     vectors/                                 457  (7 files)
       float_values.rs                         34

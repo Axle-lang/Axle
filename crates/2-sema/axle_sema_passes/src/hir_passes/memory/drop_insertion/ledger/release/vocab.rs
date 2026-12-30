@@ -12,7 +12,7 @@ use axle_sema_decisions::Blocker;
 
 use crate::hir_passes::memory::drop_insertion::fields::decline::Decline;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::ScopeSerial;
-use crate::hir_passes::memory::drop_insertion::program::collectors::PlaceRoot;
+use crate::hir_passes::memory::drop_insertion::program::collectors::RootedField;
 
 /// A name that can reach heap storage inside one function body.
 ///
@@ -33,11 +33,8 @@ pub(in crate::hir_passes::memory::drop_insertion) enum Backed {
     /// collapse onto — the ledger grants it a release of a buffer the caller
     /// also releases.
     Param(ParamId),
-    /// A field of a container reached through a simple place (`self.f`, `x.f`)
-    /// — the `(root, field-index)` pair
-    /// [`projection_field_key`](crate::hir_passes::memory::drop_insertion::program::collectors::projection_field_key)
-    /// resolves.
-    Field(PlaceRoot, u32),
+    /// A field of a container reached through a simple place (`self.f`, `x.f`).
+    Field(RootedField),
 }
 
 /// Why a backing is released outside this scope's cleanup.

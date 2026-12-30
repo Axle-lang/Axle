@@ -59,7 +59,7 @@ use crate::hir_passes::memory::drop_insertion::ledger::release::{
 };
 use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
 use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;
-use crate::hir_passes::memory::drop_insertion::program::collectors::PlaceRoot;
+use crate::hir_passes::memory::drop_insertion::program::collectors::RootedField;
 use crate::hir_passes::memory::drop_insertion::program::program_tables::ProgramTables;
 use crate::hir_passes::memory::drop_insertion::reclaim::string_reclaim::StringAccumulators;
 use crate::hir_passes::memory::drop_insertion::reclaim::turns::leaving::LeavingValues;
@@ -255,7 +255,7 @@ pub(in super::super) struct Walker<'a> {
     /// Projection-alias locals of an owned-array field (`let old = self.f`).
     /// Reassigning `self.f` displaces that buffer, so the alias is offered its
     /// release, owed at its own scope exit (`field_store`).
-    pub(in super::super) field_aliases: HashMap<(PlaceRoot, u32), FieldReaders>,
+    pub(in super::super) field_aliases: HashMap<RootedField, FieldReaders>,
     /// Whether a field holds a value before a store, in this function.
     pub(in super::super) field_stores: FieldStoreRule,
     /// The fields this constructor releases when it raises after writing them.

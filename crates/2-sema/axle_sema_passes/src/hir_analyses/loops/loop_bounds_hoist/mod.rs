@@ -28,7 +28,7 @@
 //!   * **Every value the precheck reads holds for the whole nest** — the
 //!     bounds, the array's length, each place the index reads: no place the
 //!     region writes, none declared inside, no field reached through a shared
-//!     object ([`keys::field_base`]).
+//!     object ([`places::stable_place`]).
 //!   * **Nothing in the region can move an array** — no release, destructor,
 //!     suspension or `synchronized` block, and no user call that is not stable
 //!     ([`scan::BodyScan`]).
@@ -51,8 +51,8 @@ mod base;
 mod bound_invariance;
 mod exactness;
 mod groups;
-mod keys;
 mod nest;
+mod places;
 mod run;
 mod scan;
 mod sites;
@@ -64,5 +64,5 @@ mod writes;
 pub(crate) use groups::width_of;
 /// Re-exported so [`crate::hir_passes::loops::auto_vectorize`] asks
 /// non-negativity of the same reader rather than a second inline `n >= 0`.
-pub(crate) use keys::nonneg_literal;
+pub(crate) use places::nonneg_literal;
 pub(crate) use run::run;

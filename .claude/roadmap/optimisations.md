@@ -466,7 +466,7 @@ an empty range is clamped. **Cost**: 🟡.
 `range` now records the indices and loop bounds proved `≥ 0` in `nonneg_values`, and a window `lo >= 0` seeds
 `index_signedness`; nothing reads these entries yet. What remains: the order (`index_signedness` runs before
 `range`, see 1.15), and the literal-only reads of `hir_passes/numeric/strength_reduce.rs` (`dividend_is_nonneg`),
-`loop_bounds_hoist/exactness.rs` and `keys.rs`. **Repro**: `let i : i32 = seed & 255; a[i]` expects a
+`loop_bounds_hoist/exactness.rs` and `places.rs`. **Repro**: `let i : i32 = seed & 255; a[i]` expects a
 `zext`. **Missing fact**: that `index_signedness` reads the interval fact through the single gate
 `nonneg_facts`. **Cost**: 🟡.
 

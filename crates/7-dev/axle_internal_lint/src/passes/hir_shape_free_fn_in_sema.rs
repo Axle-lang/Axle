@@ -67,7 +67,7 @@ const CEILINGS: &[Ceiling] = &[
     },
     Ceiling {
         crate_name: "axle_sema_facts",
-        functions: 28,
+        functions: 24,
     },
     Ceiling {
         crate_name: "axle_sema_lowering",
@@ -75,7 +75,7 @@ const CEILINGS: &[Ceiling] = &[
     },
     Ceiling {
         crate_name: "axle_sema_passes",
-        functions: 194,
+        functions: 193,
     },
 ];
 

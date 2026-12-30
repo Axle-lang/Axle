@@ -47,7 +47,7 @@ use crate::hir_passes::memory::drop_insertion::decision::journal::{
 use crate::hir_passes::memory::drop_insertion::ledger::release::{
     Backed, FieldReader, ReleasePlan, Withheld,
 };
-use crate::hir_passes::memory::drop_insertion::program::collectors::lvalue_field_key;
+use crate::hir_passes::memory::drop_insertion::program::collectors::RootedField;
 use crate::hir_passes::memory::drop_insertion::walk::site_decision::DisplacedStore;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 use crate::hir_passes::synth_destructors::field_cleanup::OwnedField;
@@ -167,7 +167,7 @@ impl Walker<'_> {
         };
         let span = store.span;
         let verdict = self.displaced_value_verdict(place, placement);
-        let Some(key) = lvalue_field_key(&assign.target) else {
+        let Some(stored) = RootedField::stored_by(&assign.target) else {
             // A receiver with no shallow root (`a.b.f`) names storage no other
             // spelling resolves to: there is no backing to file against, and
             // nothing a filing could collide with.
@@ -185,8 +185,8 @@ impl Walker<'_> {
                 }
             };
         };
-        let field = Backed::Field(key.0, key.1);
-        let readers = self.field_aliases.remove(&key).unwrap_or_default();
+        let field = Backed::Field(stored);
+        let readers = self.field_aliases.remove(&stored).unwrap_or_default();
         self.releases.withdraw(&field);
         let mut release = None;
         if readers.locals.is_empty() {
@@ -378,9 +378,15 @@ mod tests {
     use crate::hir_passes::memory::drop_insertion::fields::store_rule::FieldStoreRule;
     use crate::hir_passes::memory::drop_insertion::ledger::release::FieldReaders;
     use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
-    use crate::hir_passes::memory::drop_insertion::program::collectors::PlaceRoot;
+    use crate::hir_passes::memory::drop_insertion::program::collectors::FieldHolder;
     use crate::hir_passes::memory::drop_insertion::test_support::with_field_plan;
     use crate::hir_passes::synth_destructors::field_cleanup::FieldCleanup;
+
+    /// The first field of `self`.
+    const FIRST_FIELD: RootedField = RootedField {
+        holder: FieldHolder::SelfRecv,
+        index: 0,
+    };
 
     fn holder() -> TypeId {
         TypeId::new(1)
@@ -610,7 +616,7 @@ mod tests {
                 local: LocalId::new(3),
                 scope: serial,
             });
-            w.field_aliases.insert((PlaceRoot::SelfRecv, 0), readers);
+            w.field_aliases.insert(FIRST_FIELD, readers);
             assert_eq!(
                 released_after(w, &store(self_recv(), other_value())),
                 0,
@@ -857,7 +863,7 @@ mod tests {
                 local: LocalId::new(3),
                 scope: serial,
             });
-            w.field_aliases.insert((PlaceRoot::SelfRecv, 0), readers);
+            w.field_aliases.insert(FIRST_FIELD, readers);
             assert_eq!(
                 released_after(w, &store(self_recv(), other_value())),
                 0,

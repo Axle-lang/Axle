@@ -17,11 +17,11 @@ use axle_hir_core::ids::LocalId;
 use axle_hir_core::tables::builtins::builtin_writes_caller_memory;
 use axle_hir_core::verdict::FieldSlot;
 
-use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirLValue, NodeEffect};
+use axle_hir::expr::{Binding, HirCallExpr, HirCallTarget, HirExpr, HirLValue, NodeEffect};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, StmtSideEffect};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 
-use super::keys::{array_key, ArrayKey};
+use super::places::array_place;
 use super::run::ProgramFacts;
 use super::writes::Mutated;
 
@@ -171,8 +171,8 @@ impl HirVisit for BodyScan<'_> {
 
             // `&arr` opens an opaque mutation channel to the array binding.
             NodeEffect::AddressOf(inner) => {
-                if let Some(key) = array_key(inner) {
-                    self.facts.mutated.record(key);
+                if let Some(place) = array_place(inner) {
+                    self.facts.mutated.record_address_of(&place);
                 }
             }
 
@@ -190,10 +190,10 @@ impl HirVisit for BodyScan<'_> {
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {
         match lvalue {
             HirLValue::Local(id) => {
-                self.facts.mutated.record(ArrayKey::Local(*id));
+                self.facts.mutated.record_name(Binding::Local(*id));
             }
             HirLValue::Param(id) => {
-                self.facts.mutated.record(ArrayKey::Param(*id));
+                self.facts.mutated.record_name(Binding::Param(*id));
             }
 
             // Reassigning a field swaps the array every receiver of that
@@ -209,7 +209,7 @@ impl HirVisit for BodyScan<'_> {
             HirLValue::Index { .. } => {}
 
             // A write through a pointer can rebind a struct owning a tracked
-            // array field, and no `ArrayKey` names the pointee.
+            // array field, and no place names the pointee.
             HirLValue::Deref(_) => self.note_relocator("a store through an unkeyed place"),
 
             // A statement that failed to lower writes no binding.
@@ -299,7 +299,7 @@ mod tests {
         )
     }
 
-    /// A dynamic `i32[]` place — the receiver shape [`array_key`] accepts.
+    /// A dynamic `i32[]` place — the receiver shape [`array_place`] accepts.
     fn array_local(id: u32) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
@@ -465,7 +465,7 @@ mod tests {
         );
         let facts = scanned(&all_stable, 0);
         assert_eq!(facts.relocator, None);
-        assert!(facts.mutated.stores_to(slot));
+        assert!(facts.mutated.slots.contains(&slot));
 
         let one_unstable = program_with(
             StableCallees::storing_nothing([FunctionId::new(4)]),
@@ -508,8 +508,8 @@ mod tests {
         ));
         let facts = scan_region(&body, &[], &program);
         assert_eq!(facts.relocator, None);
-        assert!(facts.mutated.stores_to(slot));
-        assert!(!facts.mutated.stores_to(FieldSlot {
+        assert!(facts.mutated.slots.contains(&slot));
+        assert!(!facts.mutated.slots.contains(&FieldSlot {
             origin: TypeId::new(2),
             index: 0,
         }));
@@ -583,7 +583,7 @@ mod tests {
             .push(HirStmt::new(HirStmtKind::Expression(store), Span::dummy()));
         let facts = scan_region(&body, &[], &program);
         assert_eq!(facts.relocator, None);
-        assert!(facts.mutated.stores_to(FieldSlot {
+        assert!(facts.mutated.slots.contains(&FieldSlot {
             origin: TypeId::new(1),
             index: 0,
         }));
@@ -678,8 +678,14 @@ mod tests {
         body.stmts
             .push(HirStmt::new(HirStmtKind::Expression(rebind), Span::dummy()));
         let facts = scan_region(&body, &[], &program);
-        assert!(facts.mutated.rebinds(&ArrayKey::Param(ParamId::new(1))));
-        assert!(!facts.mutated.rebinds(&ArrayKey::Param(ParamId::new(2))));
+        assert!(facts
+            .mutated
+            .names
+            .contains(&Binding::Param(ParamId::new(1))));
+        assert!(!facts
+            .mutated
+            .names
+            .contains(&Binding::Param(ParamId::new(2))));
     }
 
     /// `&arr` opens a channel to the array binding that no later statement shows,
@@ -699,7 +705,10 @@ mod tests {
             Span::dummy(),
         ));
         let facts = scan_region(&body, &[], &program);
-        assert!(facts.mutated.rebinds(&ArrayKey::Local(LocalId::new(2))));
+        assert!(facts
+            .mutated
+            .names
+            .contains(&Binding::Local(LocalId::new(2))));
         assert_eq!(facts.relocator, None);
     }
 

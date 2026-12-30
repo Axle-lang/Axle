@@ -1049,7 +1049,7 @@ fn loop_bounds_hoist_survives_a_call_to_a_const_reading_callee() {
 
 /// **Invariant**: the hoist reads the array's place through a whole chain of
 /// fields (`self.luma.samples`), not one level of it. The rebind half is pinned
-/// in `loop_bounds_hoist::keys`.
+/// in `loop_bounds_hoist::places`.
 #[test]
 fn loop_bounds_hoist_reaches_a_nested_field_array() {
     use axle_hir::stmt::{HirForOfStmt, HirStmt, HirStmtKind};

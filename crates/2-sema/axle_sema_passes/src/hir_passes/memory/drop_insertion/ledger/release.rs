@@ -48,7 +48,7 @@ use axle_sema_ownership::ledger::{Claim, Displaced, Origin};
 
 use super::scope::{ExitPaths, ScopeSerial};
 use crate::hir_passes::memory::drop_insertion::program::collectors::{
-    init_reads_projection, peel_to_backed, projection_field_key, PlaceRoot,
+    init_reads_projection, peel_to_backed, RootedField,
 };
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
@@ -60,10 +60,8 @@ use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 /// so writing it back costs no side effect and duplicates no `HirNodeId`.
 #[derive(Clone, Debug, PartialEq)]
 pub(in super::super) struct ContainerSlot {
-    /// `self` or the bare local the field hangs off.
-    pub(in super::super) root: PlaceRoot,
-    /// Flattened field index.
-    pub(in super::super) index: u32,
+    /// The field, and the `self` or bare local it hangs off.
+    pub(in super::super) field: RootedField,
     /// The class that declares the field — what an `HirLValue::Field` needs.
     pub(in super::super) origin: TypeId,
     /// The receiver's type, so the rebuilt root is typed.
@@ -298,13 +296,13 @@ impl Walker<'_> {
             }
             return true;
         }
-        if let Some((root, index)) = init.and_then(projection_field_key) {
-            let field = Backed::Field(root, index);
+        if let Some(read) = init.and_then(RootedField::read_by) {
+            let field = Backed::Field(read);
             self.releases.originate(field, Origin::Held);
             let _ = self.releases.claim(field, ReleasePlan::Container);
             let displaced = self.releases.alias(Backed::Local(local), field);
             self.honour(displaced);
-            self.note_field_reader(local, (root, index), init);
+            self.note_field_reader(local, read, init);
             return true;
         }
         if init.is_some_and(init_reads_projection) {
@@ -392,14 +390,14 @@ impl Walker<'_> {
         }
     }
 
-    /// Record that `local` reads `key`, and how that place is written.
+    /// Record that `local` reads `read`, and how that place is written.
     ///
     /// Two later questions read it, both about the same storage: a store to the
     /// field abandons what it held, and one of these locals may release it
     /// (`field_store`); and a `free` reaching the storage through any
     /// of them must clear the place, because the container's teardown releases
     /// it too (`clear_freed_place`).
-    fn note_field_reader(&mut self, local: LocalId, key: (PlaceRoot, u32), init: Option<&HirExpr>) {
+    fn note_field_reader(&mut self, local: LocalId, read: RootedField, init: Option<&HirExpr>) {
         let Some(HirExprKind::Field(field)) = init.map(|e| &e.kind) else {
             return;
         };
@@ -409,11 +407,10 @@ impl Walker<'_> {
         // The innermost open block is the declaration's own — this runs from
         // `join_backing`, at the `let`.
         let scope = self.current_scope();
-        let entry = self.field_aliases.entry(key).or_default();
+        let entry = self.field_aliases.entry(read).or_default();
         entry.locals.push(FieldReader { local, scope });
         entry.slot.get_or_insert(ContainerSlot {
-            root: key.0,
-            index: key.1,
+            field: read,
             origin,
             receiver_ty,
             field_ty,
