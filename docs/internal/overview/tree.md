@@ -447,7 +447,7 @@ src/
       query.rs                               139
       table.rs                               387
       tests.rs                               189  [test]
-  ty/                                       4737  (37 files)
+  ty/                                       4738  (37 files)
     mod.rs                                   320
     render.rs                                 83
     tuple.rs                                 191
@@ -471,10 +471,10 @@ src/
       parts.rs                                55
       reach.rs                                86
       tier.rs                                106
-    numeric/                                 429  (6 files)
+    numeric/                                 430  (6 files)
       bounded.rs                             132
       conversion.rs                          102
-      join.rs                                120
+      join.rs                                121
       mod.rs                                   9
       range.rs                                25
       signedness.rs                           41

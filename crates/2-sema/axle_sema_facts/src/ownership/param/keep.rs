@@ -247,7 +247,7 @@ fn guard() : void {}
     }
 
     #[test]
-    fn test_keep_retains_is_false_only_for_the_bottom_rung() {
+    fn test_keep_retains_only_what_is_proven_kept() {
         assert!(!Keep::Nothing.retains());
         assert!(Keep::Retained.retains());
         assert!(Keep::Sole.retains());
