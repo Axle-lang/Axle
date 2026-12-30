@@ -1191,7 +1191,7 @@ src/
         walk/                                300  (2 files)
           alias.rs                           127
           control.rs                         173
-  hir_checks/                              15529  (113 files)
+  hir_checks/                              15586  (113 files)
     allocation_count.rs                       98
     harness.rs                                28
     impl_target_shape.rs                      53
@@ -1245,11 +1245,11 @@ src/
       definite_assignment/                   267  (2 files)
         collect.rs                           151
         mod.rs                               116
-    ownership/                              8798  (52 files)
+    ownership/                              8855  (52 files)
       borrow_escape.rs                       392
       closeable_check.rs                     234
       launch_borrow.rs                       175
-      lent_result.rs                         265
+      lent_result.rs                         277
       loop_size.rs                            53
       mod.rs                                  57
       mut_value.rs                           164
@@ -1303,9 +1303,9 @@ src/
           expr.rs                            388
           mod.rs                             134
           stmt.rs                            358
-      lent_result/                           118  (2 files)
-        borrowed.rs                          118
-        tests.rs                             239  [test]
+      lent_result/                           163  (2 files)
+        borrowed.rs                          163
+        tests.rs                             282  [test]
       shared_view/                             0  (1 files)
         tests.rs                             130  [test]
     traits/                                  962  (8 files)
@@ -2067,7 +2067,7 @@ src/
     cursor.rs                                263
     mod.rs                                    31
     tests.rs                                 403  [test]
-  ownership/                                7290  (38 files)
+  ownership/                                7352  (38 files)
     huge_tier.rs                              67
     mod.rs                                    59
     provenance.rs                            285
@@ -2098,11 +2098,11 @@ src/
         payload_transfer.rs                   34
         target.rs                             83
         unfollowed.rs                        149
-    retention/                              1038  (8 files)
+    retention/                              1100  (8 files)
       aliases.rs                             189
       given.rs                                49
       kept.rs                                296
-      lent_results.rs                        286
+      lent_results.rs                        348
       released.rs                             55
       stored_types.rs                         97
       testing.rs                              66

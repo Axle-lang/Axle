@@ -3,6 +3,8 @@
 
 use axle_hir_core::verdict::FieldSlot;
 
+use axle_sema_facts::ownership::retention::lent_results::LentPart;
+
 /// A place inside an object this function borrows: the borrowed name, then the fields
 /// read on the way.
 #[derive(Debug, Clone, PartialEq)]
@@ -22,6 +24,15 @@ impl Place {
     }
 }
 
+/// Who receives a value that is given away.
+#[derive(Debug)]
+pub(super) enum NewOwner {
+    /// A callee or a constructor, which may release it at once.
+    Callee,
+    /// A place, and the one of a borrowed object whose value it replaces, if it is one.
+    Place { replaced: Option<Place> },
+}
+
 /// How a value came out of the place it is borrowed from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reached {
@@ -34,11 +45,23 @@ enum Reached {
     Relayed,
 }
 
+impl Reached {
+    /// How something inside a value reached this way is reached, read here.
+    fn inside(self) -> Self {
+        match self {
+            Self::InPlace | Self::Inside => Self::Inside,
+            Self::Relayed => Self::Relayed,
+        }
+    }
+}
+
 /// What a value names of the objects this function borrows.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Borrowed {
     place: Place,
     reached: Reached,
+    /// Whether an array of the borrowed object was crossed.
+    part: LentPart,
     /// How many slots are read before the borrowed object is met: none when the value is
     /// that object, two for an array of this function whose rows hold it.
     slots_around: usize,
@@ -50,6 +73,7 @@ impl Borrowed {
         Borrowed {
             place,
             reached: Reached::InPlace,
+            part: LentPart::Object,
             slots_around: 0,
         }
     }
@@ -70,12 +94,16 @@ impl Borrowed {
         }
     }
 
-    /// This value once a call handed it back.
-    pub(super) fn handed_back(self) -> Self {
+    /// The `part` of this value a call handed back.
+    pub(super) fn handed_back(self, part: LentPart) -> Self {
+        let read = match part {
+            LentPart::Object => self,
+            LentPart::Slot => self.read_from_a_slot(),
+        };
         Borrowed {
             reached: Reached::Relayed,
             slots_around: 0,
-            ..self
+            ..read
         }
     }
 
@@ -87,15 +115,21 @@ impl Borrowed {
         }
     }
 
-    /// What a slot of this value gives, when the value is an array of the function. An
-    /// element of a borrowed array is not followed.
-    pub(super) fn read_from_a_slot(self) -> Option<Self> {
-        let slots_around = self.slots_around.checked_sub(1)?;
-        Some(Borrowed {
-            reached: Reached::Relayed,
-            slots_around,
-            ..self
-        })
+    /// What a slot of this value gives: what an array of the function was given, or an
+    /// element of a borrowed array.
+    pub(super) fn read_from_a_slot(self) -> Self {
+        match self.slots_around.checked_sub(1) {
+            Some(slots_around) => Borrowed {
+                reached: Reached::Relayed,
+                slots_around,
+                ..self
+            },
+            None => Borrowed {
+                reached: self.reached.inside(),
+                part: LentPart::Slot,
+                ..self
+            },
+        }
     }
 
     pub(super) fn is_held_in_a_slot(&self) -> bool {
@@ -107,12 +141,23 @@ impl Borrowed {
         (self.reached == Reached::InPlace).then_some(&self.place)
     }
 
-    /// The place this was handed on from, `None` for a plain read: `borrow_escape`
-    /// judges those.
-    pub(super) fn lender(self) -> Option<Place> {
-        match self.reached {
-            Reached::Relayed => Some(self.place),
-            Reached::InPlace | Reached::Inside => None,
-        }
+    /// The place that still owns this value once `receiver` has it, `None` when the gift is
+    /// allowed or judged elsewhere:
+    ///
+    /// - a plain read is judged by `borrow_escape` and by the ownership flow;
+    /// - a part of what a store replaces gains no second owner: `self.head = first.after();`;
+    /// - a slot whose object is stored elsewhere is left out of its array's releases.
+    pub(super) fn lender_against(self, receiver: &NewOwner) -> Option<Place> {
+        let is_relayed = self.reached == Reached::Relayed;
+        let is_refused = match receiver {
+            NewOwner::Callee => true,
+            NewOwner::Place { replaced } => {
+                let is_put_back = replaced
+                    .as_ref()
+                    .is_some_and(|replaced| self.place.is_inside(replaced));
+                self.part == LentPart::Object && !is_put_back
+            }
+        };
+        (is_relayed && is_refused).then_some(self.place)
     }
 }

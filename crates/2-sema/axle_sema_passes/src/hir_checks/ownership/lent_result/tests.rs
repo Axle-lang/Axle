@@ -24,6 +24,7 @@ fn held(s : Spare) : Card { return s.card; }
 fn pick(s : Spare, c : bool) : Card { return c ? s.card : new Card(5); }
 fn eat(own c : Card) : i32 { return c.v; }
 fn copied(c : Card) : Card { return new Card(c.v); }
+fn at(a : Card[]) : Card { return a[0]; }
 ";
 
 const E0513: &str = "E0513";
@@ -75,6 +76,48 @@ fn test_lent_result_given_to_a_callee_or_a_constructor_is_refused() {
     ];
     for body in refused {
         assert_eq!(raised_codes(&job(body)), [E0513], "{body}");
+    }
+}
+
+/// A slot a function read out is refused to whoever may release it at once.
+#[test]
+fn test_lent_result_of_a_slot_given_to_a_callee_is_refused() {
+    let refused = [
+        "h.one.v = eat(s.first());",
+        "h.put(s.first());",
+        "let k = new Holder(s.first()); h.one.v = k.one.v;",
+        "h.one.v = eat(c ? s.first() : new Card(1));",
+        "h.one.v = eat(s.first().me());",
+        "h.one.v = eat(s.cards[0].me());",
+        "h.one.v = eat(at(s.cards));",
+        "h.one.v = eat(at(s.all()));",
+        "for (k of s.cards) { h.one.v = eat(k.me()); }",
+        "let a = [s.first()]; h.one.v = eat(own a[0]);",
+        "let a : Card[] = [held(s)]; h.one.v = eat(at(a));",
+        "let a : Card[] = [held(s)]; h.one = at(a);",
+    ];
+    let is_missed = |body: &&str| raised_codes(&job(body)) != [E0513];
+    let missed: Vec<_> = refused.into_iter().filter(is_missed).collect();
+    assert_eq!(missed, [""; 0]);
+}
+
+/// The slot keeps its object: a store leaves the release to no one, and a look takes none.
+#[test]
+fn test_lent_result_of_a_slot_is_accepted_where_the_slot_itself_is() {
+    let accepted = [
+        "h.one = s.first();",
+        "let k = s.first(); h.one = k;",
+        "h.cards[0] = s.first();",
+        "let a = [s.first()]; h.one = a[0];",
+        "h.one = at(s.cards);",
+        "h.one.v = s.first().v;",
+        "h.one = copied(s.first());",
+        "h.one.v = eat(copied(s.first()));",
+        "let t = new Spare(); h.one.v = eat(t.first());",
+        "let a : Card[] = [new Card(4)]; h.one.v = eat(at(a));",
+    ];
+    for body in accepted {
+        assert_eq!(raised_codes(&job(body)), [""; 0], "{body}");
     }
 }
 

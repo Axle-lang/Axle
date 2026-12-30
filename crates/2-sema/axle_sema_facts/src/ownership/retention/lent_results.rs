@@ -1,10 +1,10 @@
 //! Which functions hand back an object that still belongs to one of their arguments.
 //!
 //! ```text
-//!  fn held(s : Spare) : Card { return s.card; }          lent by input 0
-//!  fn again(s : Spare) : Card { return held(s); }        lent by input 0, through `held`
+//!  fn held(s : Spare) : Card { return s.card; }          lent by input 0, the object
+//!  fn again(s : Spare) : Card { return held(s); }        the same, through `held`
 //!  fn made(s : Spare) : Card { return new Card(1); }     lent by none
-//!  fn first(s : Spare) : Card { return s.cards[0]; }     lent by none: see below
+//!  fn first(s : Spare) : Card { return s.cards[0]; }     lent by input 0, a slot
 //! ```
 //!
 //! The caller reads such a result as it would read `s.card`: a look, or a loan. Giving
@@ -13,13 +13,18 @@
 //! # Which way it errs
 //!
 //! Towards **not lent**. The answer refuses programs, so it is given only where a
-//! `return` was read and leads to the argument. This is the opposite of
+//! `return` was read and leads to the argument. A call through a trait is lent when one
+//! of the bodies it may run lends. This is the opposite of
 //! [`OwnershipFacts::arguments_named_by_result`], which lists every argument the result
 //! *may* name and withholds a release.
 //!
-//! An element (`s.cards[0]`) is not followed. The release of a slot is decided by who
-//! else names its objects, so storing one elsewhere leaks at worst, and the direct
-//! `h.one = s.cards[0]` compiles too.
+//! # An object and a slot
+//!
+//! The answer says which of the two was read ([`LentPart`]), for they may not go to the
+//! same places. A slot whose object is stored elsewhere is left out of the releases of
+//! its array, so `h.one = first(s)` compiles as `h.one = s.cards[0]` does. A callee that
+//! takes the object releases it while the slot still names it: `eat(first(s))` is
+//! refused as `eat(own s.cards[0])` is.
 //!
 //! Entry: a program whose bodies are as the author wrote them. Exit: one set, read
 //! through [`LentResults::lenders_of`].
@@ -52,6 +57,54 @@ impl Input {
     }
 }
 
+/// What a result is of the input it belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LentPart {
+    /// The input, or what a chain of fields leads to.
+    Object,
+    /// What a slot of one of its arrays holds.
+    Slot,
+}
+
+impl LentPart {
+    const ALL: [Self; 2] = [Self::Object, Self::Slot];
+
+    /// What `outer`, read out of this part, is of the same input.
+    fn then(self, outer: Self) -> Self {
+        match self {
+            Self::Object => outer,
+            Self::Slot => Self::Slot,
+        }
+    }
+
+    /// The parts of the argument at `position` that one of `bodies` hands back, by `lent`.
+    fn lent_by_one_of<'a>(
+        lent: &'a HashSet<Lent>,
+        bodies: &'a [FunctionId],
+        position: usize,
+    ) -> impl Iterator<Item = Self> + 'a {
+        let is_lent = move |part: Self| {
+            let mut inputs = Input::of_each(bodies, position);
+            inputs.any(|input| lent.contains(&Lent { input, part }))
+        };
+        Self::ALL.into_iter().filter(move |&part| is_lent(part))
+    }
+}
+
+/// One input a function's result still belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Lent {
+    input: Input,
+    part: LentPart,
+}
+
+/// An argument of a call its result still belongs to.
+#[derive(Debug, Clone, Copy)]
+pub struct Lender<'e> {
+    pub argument: &'e HirExpr,
+    pub part: LentPart,
+}
+
 /// Where a value a body hands back was read from.
 #[derive(Debug)]
 enum Origin {
@@ -59,6 +112,8 @@ enum Origin {
     Input(usize),
     /// A local, or a field of it.
     Local(LocalId),
+    /// A slot of an array, read from any of these.
+    SlotOf(Vec<Origin>),
     /// The result of a call that may run any of `bodies`.
     Call {
         bodies: Vec<FunctionId>,
@@ -79,7 +134,7 @@ struct Body {
 /// The inputs each function's result still belongs to.
 #[derive(Debug, Default)]
 pub struct LentResults {
-    lent: HashSet<Input>,
+    lent: HashSet<Lent>,
 }
 
 impl LentResults {
@@ -99,34 +154,32 @@ impl LentResults {
             if body.returned.is_empty() {
                 continue;
             }
-            candidates.extend((0..function.params.len()).map(|position| Input {
+            let inputs = (0..function.params.len()).map(|position| Input {
                 function: function.id,
                 position,
-            }));
+            });
+            let parts = |input| LentPart::ALL.map(|part| Lent { input, part });
+            candidates.extend(inputs.flat_map(parts));
             bodies.insert(function.id, body);
         }
-        let lent = dataflow::grow_fixpoint(&candidates, |input, lent| {
+        let lent = dataflow::grow_fixpoint(&candidates, |candidate, lent| {
             bodies
-                .get(&input.function)
-                .is_some_and(|body| body.lends(input.position, lent))
+                .get(&candidate.input.function)
+                .is_some_and(|body| body.lends(candidate, lent))
         });
         Self { lent }
     }
 
-    /// The arguments of `call` its result still belongs to.
-    pub fn lenders_of<'e>(
-        &self,
-        call: &'e HirCallExpr,
-        facts: &OwnershipFacts,
-    ) -> Vec<&'e HirExpr> {
+    /// The arguments of `call` its result still belongs to. One is listed twice when the
+    /// result may be either part of it.
+    pub fn lenders_of<'e>(&self, call: &'e HirCallExpr, facts: &OwnershipFacts) -> Vec<Lender<'e>> {
         let bodies = facts.bodies_run_by(&call.target);
-        let is_lender = |position: usize| {
-            Input::of_each(&bodies, position).any(|input| self.lent.contains(&input))
-        };
         let arguments = call.args.iter().enumerate();
         arguments
-            .filter(|(position, _)| is_lender(*position))
-            .map(|(_, argument)| argument)
+            .flat_map(|(position, argument)| {
+                let parts = LentPart::lent_by_one_of(&self.lent, &bodies, position);
+                parts.map(move |part| Lender { argument, part })
+            })
             .collect()
     }
 }
@@ -164,16 +217,18 @@ impl Body {
         }
     }
 
-    /// Whether some returned value leads to the input at `position`, given what is
-    /// known to be `lent` by the functions it calls.
-    fn lends(&self, position: usize, lent: &HashSet<Input>) -> bool {
+    /// Whether some returned value is the part `candidate` names of its input, given what
+    /// is known to be `lent` by the functions this body calls.
+    fn lends(&self, candidate: Lent, lent: &HashSet<Lent>) -> bool {
         let mut road = Road {
             body: self,
-            position,
+            position: candidate.input.position,
+            part: candidate.part,
             lent,
             passed: HashSet::new(),
         };
-        self.returned.iter().any(|origin| road.leads_there(origin))
+        let mut returned = self.returned.iter();
+        returned.any(|origin| road.leads_there(origin, LentPart::Object))
     }
 }
 
@@ -181,37 +236,41 @@ impl Body {
 struct Road<'b> {
     body: &'b Body,
     position: usize,
-    lent: &'b HashSet<Input>,
-    /// The locals already gone through: `n = n.next` leads back to `n`.
-    passed: HashSet<LocalId>,
+    part: LentPart,
+    lent: &'b HashSet<Lent>,
+    /// The locals already gone through, and what was read out of them: `n = n.next` leads
+    /// back to `n`.
+    passed: HashSet<(LocalId, LentPart)>,
 }
 
 impl Road<'_> {
-    fn leads_there(&mut self, origin: &Origin) -> bool {
+    /// Whether `origin` is the input, once `read` was taken out of it on the way here.
+    fn leads_there(&mut self, origin: &Origin, read: LentPart) -> bool {
         match origin {
-            Origin::Input(position) => *position == self.position,
-            Origin::Local(local) => self.leads_there_through(*local),
+            Origin::Input(position) => *position == self.position && read == self.part,
+            Origin::Local(local) => self.leads_there_through(*local, read),
+            Origin::SlotOf(arrays) => self.one_leads_there(arrays, LentPart::Slot),
             Origin::Call { bodies, arguments } => {
                 let mut arguments = arguments.iter().enumerate();
                 arguments.any(|(position, origins)| {
-                    self.is_lent_by_one_of(bodies, position)
-                        && origins.iter().any(|origin| self.leads_there(origin))
+                    let mut parts = LentPart::lent_by_one_of(self.lent, bodies, position);
+                    parts.any(|part| self.one_leads_there(origins, part.then(read)))
                 })
             }
         }
     }
 
-    fn is_lent_by_one_of(&self, bodies: &[FunctionId], position: usize) -> bool {
-        Input::of_each(bodies, position).any(|input| self.lent.contains(&input))
+    fn one_leads_there(&mut self, origins: &[Origin], read: LentPart) -> bool {
+        let mut origins = origins.iter();
+        origins.any(|origin| self.leads_there(origin, read))
     }
 
-    fn leads_there_through(&mut self, local: LocalId) -> bool {
-        if !self.passed.insert(local) {
+    fn leads_there_through(&mut self, local: LocalId, read: LentPart) -> bool {
+        if !self.passed.insert((local, read)) {
             return false;
         }
-        let body = self.body;
-        let mut given = body.locals.get(&local).into_iter().flatten();
-        given.any(|origin| self.leads_there(origin))
+        let given = self.body.locals.get(&local);
+        given.is_some_and(|given| self.one_leads_there(given, read))
     }
 }
 
@@ -223,8 +282,8 @@ struct Scan<'a> {
 }
 
 impl Scan<'_> {
-    /// Where each value `value` may be was read from. A new object, a literal and a
-    /// read of a slot come from nowhere the caller owns.
+    /// Where each value `value` may be was read from. A new object and a literal come
+    /// from nowhere the caller owns.
     fn origins_of(&self, value: &HirExpr) -> Vec<Origin> {
         let leaves = value.value_leaves_through_casts();
         leaves
@@ -239,6 +298,9 @@ impl Scan<'_> {
                 bodies: self.facts.bodies_run_by(&call.target),
                 arguments: call.args.iter().map(|arg| self.origins_of(arg)).collect(),
             });
+        }
+        if let HirExprKind::Index(slot) = &holder.kind {
+            return Some(Origin::SlotOf(self.origins_of(&slot.receiver)));
         }
         if matches!(holder.kind, HirExprKind::SelfExpr) {
             return self.lent_input(self.function.receiver_param()?);
@@ -302,8 +364,17 @@ class Spare : Giver {
 fn held(s : Spare) : Card { return s.card; }
 ";
 
-    /// The inputs the result of `f`, declared by `source`, still belongs to.
+    /// The inputs the result of `f`, declared by `source`, is an object of.
     fn lent_by_f(source: &str) -> Vec<usize> {
+        inputs_lent_by_f(source, LentPart::Object)
+    }
+
+    /// The inputs the result of `f`, declared by `source`, is a slot of.
+    fn slots_lent_by_f(source: &str) -> Vec<usize> {
+        inputs_lent_by_f(source, LentPart::Slot)
+    }
+
+    fn inputs_lent_by_f(source: &str, part: LentPart) -> Vec<usize> {
         let program = analyze_code(&format!("{SPARE}{source}")).expect("the fixture compiles");
         let facts = OwnershipFacts::build(&program);
         let results = LentResults::of_program(&program, &facts);
@@ -314,7 +385,8 @@ fn held(s : Spare) : Card { return s.card; }
         (0..f.params.len())
             .filter(|&position| {
                 let function = f.id;
-                results.lent.contains(&Input { function, position })
+                let input = Input { function, position };
+                results.lent.contains(&Lent { input, part })
             })
             .collect()
     }
@@ -352,6 +424,55 @@ fn held(s : Spare) : Card { return s.card; }
     }
 
     #[test]
+    fn test_lent_results_a_slot_handed_back_is_a_slot_of_its_input() {
+        let slots = [
+            "fn f(s : Spare) : Card { return s.cards[0]; }",
+            "fn f(a : Card[]) : Card { return a[0]; }",
+            "fn f(s : Spare) : Card { let c = s.cards[0]; return c; }",
+            "fn f(s : Spare) : Card { let a = s.cards; return a[1]; }",
+            "fn f(s : Spare) : Card { for (c of s.cards) { return c; } return new Card(1); }",
+            "fn f(a : Spare[]) : Card { return a[0].card; }",
+            "fn f(a : Card[][]) : Card[] { return a[0]; }",
+            "fn f(a : Card[][]) : Card { let row = a[0]; return row[1]; }",
+            "fn f(a : Spare[]) : Card { return held(a[0]); }",
+            "fn all(s : Spare) : Card[] { return s.cards; } fn f(s : Spare) : Card { return all(s)[0]; }",
+            "fn at(a : Card[]) : Card { return a[0]; } fn f(s : Spare) : Card { return at(s.cards); }",
+            "fn at(a : Card[]) : Card { return a[0]; } fn g(s : Spare) : Card { return at(s.cards); } fn f(s : Spare) : Card { return g(s); }",
+        ];
+        for source in slots {
+            assert_eq!(slots_lent_by_f(source), [0], "{source}");
+            assert_eq!(lent_by_f(source), [0; 0], "{source}");
+        }
+    }
+
+    #[test]
+    fn test_lent_results_of_a_choice_may_be_both_parts() {
+        let both = "fn f(s : Spare, c : bool) : Card { return c ? s.card : s.cards[0]; }";
+        assert_eq!(lent_by_f(both), [0]);
+        assert_eq!(slots_lent_by_f(both), [0]);
+        let one_each =
+            "fn f(a : Spare, b : Spare, c : bool) : Card { return c ? a.card : b.cards[0]; }";
+        assert_eq!(lent_by_f(one_each), [0]);
+        assert_eq!(slots_lent_by_f(one_each), [1]);
+    }
+
+    /// The array is the function's, or what it hands back was made.
+    #[test]
+    fn test_lent_results_a_slot_of_an_array_of_the_function_is_lent_by_none() {
+        let given = [
+            "fn f(s : Spare) : Card { let a = [new Card(s.card.v)]; return a[0]; }",
+            "fn f(own s : Spare) : Card { return s.cards[0]; }",
+            "fn f(s : Spare) : Card { return new Card(s.cards[0].v); }",
+            "fn f(s : Spare) : i32 { return s.cards[0].v; }",
+            "fn f(a : i32[]) : i32 { return a[0]; }",
+        ];
+        for source in given {
+            assert_eq!(slots_lent_by_f(source), [0; 0], "{source}");
+            assert_eq!(lent_by_f(source), [0; 0], "{source}");
+        }
+    }
+
+    #[test]
     fn test_lent_results_name_the_right_input() {
         let second = "fn f(a : i32, s : Spare) : Card { return held(s); }";
         assert_eq!(lent_by_f(second), [1]);
@@ -372,10 +493,10 @@ fn held(s : Spare) : Card { return s.card; }
             "fn copied(c : Card) : Card { return new Card(c.v); } fn f(s : Spare) : Card { return copied(held(s)); }",
             "fn f(own s : Spare) : Card { return s.card; }",
             "fn f(s : Spare) : i32 { return s.card.v; }",
-            "fn f(s : Spare) : Card { return s.cards[0]; }",
         ];
         for source in given {
             assert_eq!(lent_by_f(source), [0; 0], "{source}");
+            assert_eq!(slots_lent_by_f(source), [0; 0], "{source}");
         }
     }
 

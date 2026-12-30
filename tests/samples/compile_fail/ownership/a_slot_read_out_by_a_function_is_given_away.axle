@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0513
+// `at` hands back what a slot of `s` holds. `eat` would release it while the slot still
+// names it, which `eat(own s.cards[0])` is refused for.
+class Card {
+    pub v : i32;
+    Card(v : i32) { self.v = v; }
+}
+
+class Spare {
+    pub cards : Card[];
+    Spare() { self.cards = [new Card(1)]; }
+    pub fn at(self, i : i64) : Card { return self.cards[i]; }
+}
+
+fn eat(own c : Card) : i32 { return c.v; }
+
+fn job(s : Spare) : i32 { return eat(s.at(0 as i64)); }
+
+fn main() : i32 {
+    let s = new Spare();
+    return job(s) + s.cards[0].v;
+}

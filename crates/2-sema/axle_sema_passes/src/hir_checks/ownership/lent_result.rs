@@ -18,6 +18,10 @@
 //! [`OwnershipFacts::values_given_by`]. A local carries what it is bound to
 //! ([`PlaceAliases`]), so `let c = held(s); h.one = c;` is refused at the store.
 //!
+//! What a slot of a borrowed array holds may be stored elsewhere, as `h.one = s.cards[0]`
+//! may. It is refused to a callee and to a constructor, which `eat(own s.cards[0])` is by
+//! the ownership flow: `eat(first(s))` releases what the slot still names.
+//!
 //! A part of the value a store replaces is not refused either: after
 //! `let first = self.head;`, `self.head = first.after();` leaves the list one owner.
 //!
@@ -38,7 +42,7 @@ use axle_hir::visitor::HirVisit;
 use axle_sema_facts::ownership::retention::lent_results::LentResults;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
-use self::borrowed::{Borrowed, Place};
+use self::borrowed::{Borrowed, NewOwner, Place};
 use super::place_aliases::{AliasWalk, PlaceAliases};
 use crate::error::SemanticError;
 
@@ -109,7 +113,7 @@ impl LentResult<'_> {
         }
         if let HirExprKind::Index(read) = &value.kind {
             let held = self.borrowed_by(&read.receiver).into_iter();
-            return held.filter_map(Borrowed::read_from_a_slot).collect();
+            return held.map(Borrowed::read_from_a_slot).collect();
         }
         let binding = match matches!(value.kind, HirExprKind::SelfExpr) {
             true => self.function.receiver_param().map(Binding::Param),
@@ -138,8 +142,10 @@ impl LentResult<'_> {
     fn lent_by_call(&self, call: &HirCallExpr) -> Vec<Borrowed> {
         let lenders = self.lent_results.lenders_of(call, self.facts).into_iter();
         lenders
-            .flat_map(|lender| self.borrowed_by(lender))
-            .map(Borrowed::handed_back)
+            .flat_map(|lender| {
+                let borrowed = self.borrowed_by(lender.argument).into_iter();
+                borrowed.map(move |borrowed| borrowed.handed_back(lender.part))
+            })
             .collect()
     }
 
@@ -186,14 +192,21 @@ impl LentResult<'_> {
         (is_alone && is_made_here).then_some(row)
     }
 
-    /// One refusal per value given, naming the first object it belongs to. A part of the
-    /// value a store replaces gains no second owner: `self.head = first.after();`.
-    fn refuse_if_lent(&mut self, given: &HirExpr, replaced: Option<&Place>) {
-        let is_put_back =
-            |lender: &Place| replaced.is_some_and(|replaced| lender.is_inside(replaced));
+    /// Who receives the values `expr` gives away.
+    fn new_owner(&self, expr: &HirExpr) -> NewOwner {
+        let HirExprKind::Assign(_) = &expr.kind else {
+            return NewOwner::Callee;
+        };
+        let field = expr.field_write();
+        let replaced = field.and_then(|field| self.place_replaced_by(field));
+        NewOwner::Place { replaced }
+    }
+
+    /// One refusal per value given, naming the first object it belongs to.
+    fn refuse_if_lent(&mut self, given: &HirExpr, receiver: &NewOwner) {
         let borrowed = self.borrowed_by(given).into_iter();
-        let mut lenders = borrowed.filter_map(Borrowed::lender);
-        if let Some(lender) = lenders.find(|lender| !is_put_back(lender)) {
+        let mut lenders = borrowed.filter_map(|borrowed| borrowed.lender_against(receiver));
+        if let Some(lender) = lenders.next() {
             let refusal = SemanticError::lent_result_given_away(&lender.owner, given.span);
             self.errors.push(refusal);
         }
@@ -229,7 +242,7 @@ impl HirVisit for LentResult<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::SuperCall(call) = &stmt.kind {
             for given in self.facts.values_given_by_super(call) {
-                self.refuse_if_lent(given, None);
+                self.refuse_if_lent(given, &NewOwner::Callee);
             }
         }
         self.walk_tracked_stmt(stmt);
@@ -253,10 +266,9 @@ impl HirVisit for LentResult<'_> {
                 return;
             }
         }
-        let field = expr.field_write();
-        let replaced = field.and_then(|field| self.place_replaced_by(field));
+        let receiver = self.new_owner(expr);
         for given in self.facts.values_given_by(expr) {
-            self.refuse_if_lent(given, replaced.as_ref());
+            self.refuse_if_lent(given, &receiver);
         }
     }
 }

@@ -174,8 +174,18 @@ Each `return` is followed back to where its value was read from, and the functio
  return c ? s.card : new Card(1) ─────► input 0, or nothing
  let c = s.card; return c ────────────► c ──► input 0
  return held(s) ──────────────────────► held, input 0 ──► s ──► input 0
- return s.cards[0] ───────────────────► nothing: an element is not followed
+ return s.cards[0] ───────────────────► input 0, a slot
 ```
+
+**An object or a slot.** `LentPart` says which one the result is, and each may go to different places. A slot whose
+object is stored elsewhere is left out of its array's releases. A callee releases the object while the slot still
+names it:
+
+| `s` is borrowed | Stored: `h.one = x` | Taken: `eat(x)`, `new Box(x)`, `super(x)` |
+|---|---|---|
+| `held(s)`, which returns `s.card` | E0513 | E0513 |
+| `first(s)`, which returns `s.cards[0]` | accepted, as `h.one = s.cards[0]` is | E0513 |
+| `s.cards[0]` itself | accepted | E0504, by the ownership flow |
 
 | Question | Answer |
 |---|---|
