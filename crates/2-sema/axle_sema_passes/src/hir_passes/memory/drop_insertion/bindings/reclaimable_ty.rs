@@ -101,6 +101,17 @@ impl ReclaimableTypes<'_> {
             | HirType::Error => false,
         }
     }
+
+    /// `true` for a type of [`Self::admits`] whose binding is one pointer, so it
+    /// can hold a null that a release skips. A struct or an enum is its own
+    /// storage: it has no null to start at.
+    pub(in super::super) fn admits_null(&self, ty: &HirType) -> bool {
+        let is_inline_value = match ty.peel_nullable() {
+            HirType::User(tid) => !self.traits.contains(tid),
+            _ => false,
+        };
+        self.admits(ty) && !is_inline_value
+    }
 }
 
 #[cfg(test)]

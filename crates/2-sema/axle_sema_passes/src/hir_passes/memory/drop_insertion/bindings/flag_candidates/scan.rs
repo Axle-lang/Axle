@@ -24,6 +24,7 @@ use super::joins::{CopyStore, StatementCopy};
 use super::parted::{PartingFacts, ReleaseSlot};
 use crate::hir_passes::memory::drop_insertion::bindings::departure_doors::DepartureDoors;
 use crate::hir_passes::memory::drop_insertion::bindings::fresh_storage::FreshStorage;
+use crate::hir_passes::memory::drop_insertion::bindings::null_start::NullStarts;
 use crate::hir_passes::memory::drop_insertion::bindings::owner_set::OwnerSet;
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
@@ -58,12 +59,14 @@ pub(in crate::hir_passes::memory::drop_insertion) fn flag_candidates(
     doors: DepartureDoors<'_>,
     results: CalleeReturns<'_>,
     types: ReclaimableTypes<'_>,
+    null_starts: &NullStarts,
     departures: Departures<'_>,
 ) -> FlagCandidates {
     let mut scan = Scan {
         doors,
         results,
         types,
+        null_starts,
         transferred: f.locals_in_role(LocalRole::TransferredParam),
         release_slot: match f.is_machine() {
             true => ReleaseSlot::StaysPut,
@@ -107,6 +110,8 @@ pub(super) struct Scan<'a> {
     pub(super) results: CalleeReturns<'a>,
     /// The types a release of a local frees outright.
     pub(super) types: ReclaimableTypes<'a>,
+    /// The bindings that start at null and own what a store gives them.
+    pub(super) null_starts: &'a NullStarts,
     /// The bindings of `own` parameters handed on along some paths only
     /// (`bindings::own_param_binding`): storage the caller transferred, which
     /// the binding releases as it would an allocation of its own.
@@ -119,8 +124,8 @@ pub(super) struct Scan<'a> {
     pub(super) depth: usize,
     /// The block depth each `let` was written at.
     pub(super) declared_at: HashMap<LocalId, usize>,
-    /// The locals whose initialiser delivers storage the body solely owns: a
-    /// bare heap allocation, or a call that hands its result over.
+    /// The locals the body solely owns the storage of: their initialiser
+    /// delivers it, or they start at null and a store does.
     pub(super) acquired: Vec<LocalId>,
     /// Each `let` whose initialiser is another local, with that local.
     pub(super) copies: HashMap<LocalId, LocalId>,
@@ -238,6 +243,10 @@ impl Scan<'_> {
     fn note_declaration(&mut self, decl: &HirVariableDecl) {
         self.declared_at.insert(decl.local, self.depth);
         self.parting.note_declaration(decl.local, &decl.ty);
+        if self.null_starts.contains(decl.local) {
+            self.acquired.push(decl.local);
+            return;
+        }
         let Some(init) = &decl.init else {
             return;
         };

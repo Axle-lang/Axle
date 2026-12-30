@@ -56,6 +56,7 @@ use axle_sema_ownership::ledger::ReleaseLedger;
 use super::departure_doors::{DepartureDoors, Door};
 use super::door_marks::DoorMarks;
 use super::flag_candidates::{flag_candidates, Departures, FlagRefusal, RefusedSet};
+use super::null_start::NullStarts;
 use super::owner_set::OwnerSet;
 use super::reclaimable_ty::ReclaimableTypes;
 use super::split_store::{DepartureMark, PartedMembers};
@@ -77,6 +78,8 @@ pub(in super::super) struct FlagInputs<'a> {
     pub(in super::super) results: CalleeReturns<'a>,
     /// The types a release of a local frees outright.
     pub(in super::super) types: ReclaimableTypes<'a>,
+    /// The bindings that start at null and own what a store gives them.
+    pub(in super::super) null_starts: &'a NullStarts,
     /// How the body's locals leave it.
     pub(in super::super) departures: Departures<'a>,
     /// Every withholding the body's own text implies, with its reason.
@@ -161,6 +164,7 @@ impl DropFlags {
             inputs.doors,
             inputs.results,
             inputs.types,
+            inputs.null_starts,
             inputs.departures,
         );
         for refused in &found.refused {

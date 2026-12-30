@@ -231,7 +231,6 @@ impl Walker<'_> {
     /// ```text
     ///  the names it gives a callee      marked, then off their release: a raise in the
     ///                                   call never releases what the callee took
-    ///  the buffer a store acquires      filed, so an unwind edge sees the slot it releases
     ///  its raising sites                stamped with what is owned after that
     ///  the store                        what it displaces is planned
     ///  ─────────── the statement ───────────
@@ -241,7 +240,6 @@ impl Walker<'_> {
     fn handle_expression(&mut self, mut expr: HirExpr, span: Span, out: &mut Vec<HirStmt>) {
         out.extend(self.flag_moves_before(&expr, span));
         self.note_own_moves(&expr);
-        self.claim_store_release(&expr);
         self.stamp_throwing_calls(&expr, span);
 
         self.defuse_realiased_assigns(&expr);

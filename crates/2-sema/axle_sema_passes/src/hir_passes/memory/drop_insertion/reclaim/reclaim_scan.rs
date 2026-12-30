@@ -14,12 +14,11 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::huge_tier::is_huge_tier_alloc;
-use axle_sema_facts::ownership::provenance::Premises;
 
 use super::aliasing::aliased_operands;
 use super::local_cfg::HandOvers;
 use super::store_transfer::TransferCandidate;
-use crate::hir_passes::memory::drop_insertion::bindings::fresh_storage::FreshStorage;
+use crate::hir_passes::memory::drop_insertion::bindings::null_start::NullStarts;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 /// One walk gathering, per local: whether it has a fresh-alloc initialiser
@@ -30,6 +29,8 @@ pub(super) struct Scan<'a> {
     /// What a call leaves its caller holding: the answer the teardown of a
     /// binding a call initialises is registered on.
     pub(super) callees: CalleeReturns<'a>,
+    /// The bindings that start at null and own what a store gives them.
+    pub(super) null_starts: &'a NullStarts,
     /// Entry bindings of a solely-owned `own` parameter: their `Param`
     /// initialiser is the transfer, and counts as the fresh value it is.
     pub(super) transferred: HashSet<LocalId>,
@@ -81,8 +82,7 @@ impl Scan<'_> {
     /// binding's scope-exit release on, so the release the reclaim performs
     /// and the one it anticipates are the same claim about the same value.
     fn owns_result(&self, value: &HirExpr) -> bool {
-        self.callees.provenance_of(value).owes_a_release()
-            || FreshStorage::of(value, self.callees).is_released_by_the_binding()
+        self.callees.makes_a_sole_owner(value)
     }
 
     fn note_assigned(&mut self, local: LocalId, value: &HirExpr) {
@@ -133,6 +133,7 @@ impl Scan<'_> {
     /// every transfer into a longer-lived local.
     pub(super) fn hand_overs(&self) -> HandOvers {
         HandOvers {
+            null_starts: self.null_starts.clone(),
             fresh_values: self.fresh_values.clone(),
             transfers: self
                 .transfer_candidates
@@ -159,6 +160,9 @@ impl HirVisit for Scan<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
             HirStmtKind::VariableDecl(decl) => {
+                if self.null_starts.contains(decl.local) {
+                    self.fresh_init.insert(decl.local);
+                }
                 if let Some(init) = decl.init.as_ref() {
                     let local = decl.local;
                     // A transferred binding's `Param` initialiser is the fresh

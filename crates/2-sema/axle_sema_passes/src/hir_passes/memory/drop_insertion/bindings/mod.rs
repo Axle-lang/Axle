@@ -27,6 +27,7 @@ pub(super) mod fresh_storage;
 pub(super) mod hand_release;
 pub(super) mod moved_out;
 pub(super) mod net_zero_alias;
+pub(super) mod null_start;
 pub(super) mod own_param_binding;
 pub(super) mod own_params;
 pub(super) mod owner_set;

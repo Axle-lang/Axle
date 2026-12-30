@@ -53,6 +53,7 @@ impl Walker<'_> {
             return FlagIntent::NoFlag;
         }
         let fresh = self.adopted_params.contains(&local)
+            || self.null_starts.contains(local)
             || decl
                 .init
                 .as_ref()

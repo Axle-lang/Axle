@@ -183,16 +183,35 @@ The filing door `Walker::rearm` takes only the `RearmSite` the guard mints. It m
 the stored name to fresh storage and files it, or files the snapshot the walker
 declared.
 
-### A value-less declaration
+### A binding that starts at null
 
-`let a : T[];` has no initialiser, so no provenance question has an answer where
-the declaration sits. `stores/first_store.rs` folds the value into the declaration
-when the binding's first mention is a plain store in the same statement list.
+`var a : T[];` and `var a : T | null = null;` hold nothing where they are declared, so
+the declaration has no provenance to state. What decides is what the body stores later:
 
-A store inside a branch is not folded: `walk/decl.rs` starts the declaration at
-null, and the store itself files the release (`Walker::claim_store_release`) in the
-block that owns the binding. Every path that exits before the store releases the
-null, which frees nothing; the path that stored releases what it acquired.
+| The body | The declaration |
+|---|---|
+| stores the value in the same statement list, before any other mention | the value moves up into it (`stores/first_store.rs`), and it is an ordinary `let` |
+| stores, somewhere, a value the binding becomes the one owner of | starts at null **and files the release** (`bindings/null_start.rs`) |
+| stores only borrowed values | starts at null, files nothing |
+
+**A null is owned by nobody, so releasing one is always right.** That is what lets the
+release be filed at the declaration, in the block that owns the name, and lets every
+store be judged like a store over an ordinary owned value:
+
+```text
+ var a : Node | null = null;     release filed here, a holds null
+      │
+      ├─ a = make();  ─────────► releases what a held: null the first time,
+      │                          the previous node on the next turn
+      ├─ a = other;   ─────────► a borrow: the owner goes behind a drop flag
+      │                          (drop-flags.md)
+      ├─ keep(own a); ─────────► the name leaves: moved_out withholds it
+      ▼
+ end of the block ─────────────► releases what a holds: a node, or nothing
+```
+
+A struct or an enum held in place is excluded: its null is a tag beside its bytes, not a
+pointer a release may skip.
 
 ### A store written as a value
 

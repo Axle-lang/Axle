@@ -13,8 +13,8 @@
 //! that store the slot holds no value, and no statement between the two
 //! mentions the binding.
 //!
-//! A store inside a branch is not folded: the declaration starts at null and
-//! the store itself files the release (`Walker::claim_store_release`).
+//! A store inside a branch is not folded: the declaration starts at null, which
+//! is where its release is filed (`bindings::null_start`).
 //!
 //! Entry: a body as lowering and the earlier passes left it. Exit: the same
 //! body, where each declaration folded here carries its first store's value as

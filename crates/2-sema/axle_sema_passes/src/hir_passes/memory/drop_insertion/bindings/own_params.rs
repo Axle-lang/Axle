@@ -413,6 +413,7 @@ impl Walker<'_> {
                 traits: self.tables.trait_ids,
                 owning_enums: self.tables.owning_enums,
             },
+            null_starts: &self.null_starts,
         };
         self.reclaim_locals
             .extend(reclaim.eligible_retargeted_params(f, retargeted));

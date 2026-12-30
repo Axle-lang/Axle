@@ -8,6 +8,7 @@ use axle_hir_core::naming;
 use axle_hir::stmt::HirStmtKind;
 
 use super::{flag_candidates, Departures};
+use crate::hir_passes::memory::drop_insertion::bindings::null_start::NullStarts;
 use crate::hir_passes::memory::drop_insertion::bindings::owner_set::OwnerSet;
 use crate::hir_passes::memory::drop_insertion::test_support::{flagged_names, with_program_tables};
 use crate::tests;
@@ -33,11 +34,14 @@ fn candidate_names(source: &str) -> Vec<String> {
             all: &moved.all,
             flaggable: &moved.flaggable,
         };
+        let results = tables.callee_returns();
+        let types = tables.reclaimable_types();
         flag_candidates(
             f,
             tables.departure_doors(),
-            tables.callee_returns(),
-            tables.reclaimable_types(),
+            results,
+            types,
+            &NullStarts::of(f, results, types),
             departures,
         )
     });

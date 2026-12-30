@@ -282,7 +282,6 @@ order, and a case nobody can prove keeps leaking and never releases a value twic
   │
   ├─► flag_moves_before          mark the flagged names V gives away
   ├─► note_own_moves             a name handed to a callee stops owing its release
-  ├─► claim_store_release        a name that held nothing files its first release
   ├─► stamp_throwing_calls       snapshot what a raise inside V must release
   │
   ├─► defuse_realiased_assigns   the stores nested in V, and the names lent to one

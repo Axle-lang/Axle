@@ -57,6 +57,7 @@ use axle_sema_facts::ownership::param::capture::MatchOverParam;
 
 use super::departure_doors::DepartureDoors;
 use super::flag_candidates::{flag_candidates, Departures};
+use super::null_start::NullStarts;
 use super::own_params;
 use crate::hir_passes::memory::drop_insertion::program::owned_object::is_drop_owned_object;
 use crate::hir_passes::memory::drop_insertion::program::program_tables::ProgramTables;
@@ -206,11 +207,14 @@ impl PartialHandOffBinder<'_> {
             all: &moved.all,
             flaggable: &moved.flaggable,
         };
+        let results = self.tables.callee_returns();
+        let types = self.tables.reclaimable_types();
         let found = flag_candidates(
             &trial,
             self.tables.departure_doors(),
-            self.tables.callee_returns(),
-            self.tables.reclaimable_types(),
+            results,
+            types,
+            &NullStarts::of(&trial, results, types),
             departures,
         );
         if !found

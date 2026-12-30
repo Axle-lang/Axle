@@ -14,10 +14,13 @@
 //! reason named; the cost is a leak, never a double release.
 //!
 //! Entry: the bare node a declaration or a store carries, and the callee
-//! verdicts. Exit: a [`FreshStorage`]; no wrapper is looked through, because the
-//! readers file their release for the shape the declaration has.
+//! verdicts. Exit: a [`FreshStorage`]. A cast is looked through, since it changes
+//! the type and not the storage; a block is not, since what it releases runs
+//! before its value is received.
 
 use axle_hir::expr::{HirAllocation, HirExpr, HirExprKind, StorageOrigin};
+
+use axle_sema_facts::ownership::provenance::Premises;
 
 use crate::hir_analyses::alloc_routing::reclaimed_with_frame;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
@@ -61,8 +64,8 @@ pub(in crate::hir_passes::memory) enum NotFreshReason {
     NoStorage,
     /// A read of storage that already existed: a name, a field, a slot.
     ExistingStorage,
-    /// A cast, a block or a branch around a value: only a reader that looks
-    /// through the wrapper can judge the value inside.
+    /// A block, or a choice no branch of which is fresh: only a reader that
+    /// looks through the wrapper can judge the value inside.
     Wrapper,
     /// A value with no header of its own (a struct or enum literal, a tuple):
     /// fresh only when every pointer inside it was obtained here.
@@ -84,8 +87,10 @@ pub(in crate::hir_passes::memory) enum NotFreshReason {
 }
 
 impl<'e> FreshStorage<'e> {
-    /// What `expr` delivers, given what callees hand over.
+    /// What `expr` delivers, given what callees hand over. Read through the
+    /// casts around it: `make()` received as a `T | null` is the same storage.
     pub(in crate::hir_passes::memory) fn of(expr: &'e HirExpr, results: CalleeReturns<'_>) -> Self {
+        let expr = expr.peel_casts();
         match expr.storage_origin() {
             StorageOrigin::Object(alloc) => Self::Allocation {
                 kind: AllocationKind::Object { alloc },
@@ -215,6 +220,16 @@ impl<'e> FreshStorage<'e> {
     /// this storage (`bindings::partly_owned_choice`).
     pub(in super::super) fn is_partly_owned(&self) -> bool {
         matches!(self, Self::PartlyOwnedChoice)
+    }
+}
+
+impl CalleeReturns<'_> {
+    /// `true` when the binding given `value` becomes its one owner: `value` is
+    /// made here, handed over by the call that yields it, or a choice between
+    /// such values.
+    pub(in crate::hir_passes::memory) fn makes_a_sole_owner(&self, value: &HirExpr) -> bool {
+        self.provenance_of(value).owes_a_release()
+            || FreshStorage::of(value, *self).is_released_by_the_binding()
     }
 }
 

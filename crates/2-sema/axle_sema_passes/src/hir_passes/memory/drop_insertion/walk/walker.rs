@@ -47,6 +47,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::DropFlags;
 use crate::hir_passes::memory::drop_insertion::bindings::hand_release::{
     DroppedLocals, HandRelease,
 };
+use crate::hir_passes::memory::drop_insertion::bindings::null_start::NullStarts;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps;
 use crate::hir_passes::memory::drop_insertion::decision::table::SiteDecisions;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::LocalElementOwners;
@@ -187,11 +188,9 @@ pub(in super::super) struct Walker<'a> {
     /// release is owed at the block of the name that emits it, so the block has
     /// to be known before anyone knows the name will emit anything.
     pub(in super::super) decl_scope: HashMap<LocalId, ScopeSerial>,
-    /// Value-less declarations of an owning buffer this walk started at null.
-    /// A store is then the acquisition, and files the release into
-    /// [`Self::decl_scope`]; until one runs, the null is what an early exit
-    /// releases.
-    pub(in super::super) awaiting_store_release: HashSet<LocalId>,
+    /// The bindings that start at null and own what a store gives them: their
+    /// release is filed at the declaration (`bindings::null_start`).
+    pub(in super::super) null_starts: NullStarts,
     /// The locals whose value was released elsewhere — by a hand-written `drop`
     /// or by the callee an `own` argument went to — and no store has answered
     /// yet (`bindings::hand_release`): the evidence a later store of an owned

@@ -39,6 +39,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::flag_candidates::Depart
 use crate::hir_passes::memory::drop_insertion::bindings::hand_release::DroppedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::moved_out::MovedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::net_zero_alias;
+use crate::hir_passes::memory::drop_insertion::bindings::null_start::NullStarts;
 use crate::hir_passes::memory::drop_insertion::bindings::result_names::withheld_through_results;
 use crate::hir_passes::memory::drop_insertion::elements::appearance_modes::OwnArgs;
 use crate::hir_passes::memory::drop_insertion::elements::array_aliases::ArrayAliases;
@@ -140,6 +141,8 @@ impl LeavingNames {
 
 /// What a store into a local releases of the value it displaces.
 pub(super) struct StoreReleases {
+    /// The names that start at null and own what a store gives them.
+    pub(super) null_starts: NullStarts,
     /// The names whose every store releases what it displaces.
     pub(super) at_every_store: HashSet<LocalId>,
     /// The single stores that release what they displace, for a name some other
@@ -159,17 +162,20 @@ impl StoreReleases {
     ) -> Self {
         let callees = tables.callee_returns();
         let types = tables.reclaimable_types();
+        let null_starts = NullStarts::of(f, callees, types);
         let lent_to_joined_tasks = f.locals_lent_to_joined_tasks();
 
         let reclaim = ReclaimInputs {
             callees,
             moved_out,
             types,
+            null_starts: &null_starts,
         };
         Self {
             at_every_store: reclaim.eligible_reassigned_locals(f),
             at_these_stores: reclaim.flow_extra_sites(f),
             after_the_tasks: reclaim.eligible_after_tasks(f, &lent_to_joined_tasks),
+            null_starts,
             lent_to_joined_tasks,
         }
     }
@@ -190,7 +196,12 @@ pub(super) struct ExitReleases {
 }
 
 impl ExitReleases {
-    pub(super) fn of(f: &HirFunction, tables: &ProgramTables<'_>, leaving: &LeavingNames) -> Self {
+    pub(super) fn of(
+        f: &HirFunction,
+        tables: &ProgramTables<'_>,
+        leaving: &LeavingNames,
+        null_starts: &NullStarts,
+    ) -> Self {
         let results = tables.callee_returns();
         let retention = tables.exit_retention;
         let moved_out = &leaving.moved.all;
@@ -204,6 +215,7 @@ impl ExitReleases {
                 door_counts: &leaving.moved.doors,
                 results,
                 types: tables.reclaimable_types(),
+                null_starts,
                 departures: Departures {
                     all: moved_out,
                     flaggable: &leaving.moved.flaggable,

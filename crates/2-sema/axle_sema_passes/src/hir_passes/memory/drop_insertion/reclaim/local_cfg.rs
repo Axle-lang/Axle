@@ -27,7 +27,7 @@ use axle_hir_core::ids::{HirNodeId, LocalId};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirFunction;
-use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::HirVisit;
 
 use axle_sema_facts::cfg::descent::{descend, Descend, Part};
@@ -36,12 +36,15 @@ use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::graph::build::BuiltCfg;
 
 use super::flow_escapes::{candidate_in_complex_expr, EscapeWalk};
+use crate::hir_passes::memory::drop_insertion::bindings::null_start::NullStarts;
 
 /// The values and stores that leave a slot uniquely owned although they are not
 /// an allocation expression: a call whose callee hands its result over, and an
 /// `x = c` that is the last word on a block-local `c`.
 #[derive(Default)]
 pub(super) struct HandOvers {
+    /// The bindings whose declaration holds a null that is theirs to release.
+    pub(super) null_starts: NullStarts,
     /// The ids of the owning calls, as an initialiser or a stored value.
     pub(super) fresh_values: HashSet<HirNodeId>,
     /// The ids of the stores that move a block-local's value into their target.
@@ -52,6 +55,13 @@ impl HandOvers {
     /// `true` when `value` leaves the slot it lands in the sole owner.
     fn is_fresh(&self, value: &HirExpr) -> bool {
         NoPremises.provenance_of(value).made_here() || self.fresh_values.contains(&value.id)
+    }
+
+    /// `true` when the declaration leaves its binding the sole owner of what it
+    /// holds, a null included: displacing that null releases nothing.
+    fn starts_owned(&self, decl: &HirVariableDecl) -> bool {
+        self.null_starts.contains(decl.local)
+            || decl.init.as_ref().is_some_and(|init| self.is_fresh(init))
     }
 }
 
@@ -209,12 +219,10 @@ impl Effects<'_> {
         let store = None;
         match &stmt.kind {
             HirStmtKind::VariableDecl(decl) => {
+                if self.hand_overs.starts_owned(decl) {
+                    defs.extend(self.cand_index.get(&decl.local));
+                }
                 if let Some(init) = decl.init.as_ref() {
-                    if let Some(&c) = self.cand_index.get(&decl.local) {
-                        if self.hand_overs.is_fresh(init) {
-                            defs.push(c);
-                        }
-                    }
                     // `let a = s` — the new binding aliases s's value; s
                     // escapes. A top-level bare local is not caught by the
                     // nested-position `EscapeWalk`, so note it here.

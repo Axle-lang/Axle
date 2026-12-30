@@ -9,7 +9,7 @@
 //! Entry: the untouched source of the cleanup. Exit: a walked copy with fresh
 //! node ids, the cleanups of its raising sites filed under those ids.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::mem;
 
 use axle_hir_core::ids::LocalId;
@@ -36,7 +36,6 @@ pub(super) struct WalkPoint {
     exits: ExitFrames<CleanupEntry, TryFrame>,
     releases: ReleaseLedger<Backed, ReleasePlan, Withheld>,
     hand_released: HashMap<LocalId, HandRelease>,
-    awaiting_store_release: HashSet<LocalId>,
     departure_watch: DepartureWatch,
     written_fields: WrittenFields,
     decisions: SiteDecisions,
@@ -50,7 +49,6 @@ impl Walker<'_> {
             exits: self.exits.clone(),
             releases: self.releases.clone(),
             hand_released: self.hand_released.clone(),
-            awaiting_store_release: self.awaiting_store_release.clone(),
             departure_watch: self.departure_watch.clone(),
             written_fields: self.written_fields.clone(),
             decisions: mem::take(&mut self.decisions),
@@ -66,7 +64,6 @@ impl Walker<'_> {
         self.exits = point.exits;
         self.releases = point.releases;
         self.hand_released = point.hand_released;
-        self.awaiting_store_release = point.awaiting_store_release;
         self.departure_watch = point.departure_watch;
         self.written_fields = point.written_fields;
     }

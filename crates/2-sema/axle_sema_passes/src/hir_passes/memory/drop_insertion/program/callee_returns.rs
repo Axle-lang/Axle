@@ -178,10 +178,13 @@ impl CalleeReturns<'_> {
     }
 
     /// `true` when `value` is the result of a call, awaited or not, that leaves
-    /// whoever receives it the only owner. The node is read bare: a reader that
-    /// looks through casts or blocks peels first.
+    /// whoever receives it the only owner.
+    ///
+    /// Read through the casts around the call: `let t : T | null = make();`
+    /// receives the same storage under a wider type. A block is not looked
+    /// through, since its own releases run before its value is received.
     pub(crate) fn hands_over_value(&self, value: &HirExpr) -> bool {
-        let StorageOrigin::Call(call) = value.storage_origin() else {
+        let StorageOrigin::Call(call) = value.peel_casts().storage_origin() else {
             return false;
         };
         self.hands_over(&call.target)

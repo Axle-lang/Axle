@@ -85,7 +85,7 @@ impl<'a> Walker<'a> {
         let elements = ElementOwners::of(f, &tables);
         let leaving = LeavingNames::of(f, &tables);
         let stores = StoreReleases::of(f, &tables, &leaving.moved.all);
-        let exits = ExitReleases::of(f, &tables, &leaving);
+        let exits = ExitReleases::of(f, &tables, &leaving, &stores.null_starts);
         let shared = SharedNames::of(f, &local_tys, leaving.index_only.rebound());
 
         let handle_stores = HandleStores::of(f);
@@ -119,7 +119,7 @@ impl<'a> Walker<'a> {
             ruled_out: HashSet::new(),
             unwind_sets: HashMap::new(),
             decl_scope: HashMap::new(),
-            awaiting_store_release: HashSet::new(),
+            null_starts: stores.null_starts,
             hand_released: HashMap::new(),
             dropped_by_hand: exits.dropped_by_hand,
             rebindable_moves: leaving.moved.rebindable,

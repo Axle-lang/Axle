@@ -26,6 +26,8 @@ use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvD
 
 /// What one declaration holds.
 pub(super) enum BoundStorage {
+    /// What a later store gives it: the name starts at null.
+    LaterStore,
     /// A task handle no join consumes on some path.
     TaskHandle,
     /// A class object the escape passes left in the frame, whose class has a
@@ -62,6 +64,9 @@ impl Walker<'_> {
     /// what its initialiser made in the frame, then what its type alone can say.
     pub(super) fn storage_bound_by(&self, decl: &HirVariableDecl) -> BoundStorage {
         let local = decl.local;
+        if self.null_starts.contains(local) {
+            return BoundStorage::LaterStore;
+        }
         if self.abandoned_futures.contains(&local) {
             return BoundStorage::TaskHandle;
         }

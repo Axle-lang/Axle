@@ -183,9 +183,12 @@ impl Walker<'_> {
     /// the scrutinee's union field. The binder has no initialiser to derive a
     /// provenance from, so the move itself is the acquisition.
     ///
-    /// A struct literal that takes some fields over and carries others is the
-    /// other case: the whole value states no origin, and the fields it took are
-    /// the acquisition its `StackDtorClearing` plan releases.
+    /// Two other bindings have no initialiser that states an origin:
+    ///
+    /// - a struct literal that takes some fields over and carries others: the
+    ///   fields it took are the acquisition its `StackDtorClearing` plan releases;
+    /// - a binding that starts at null (`bindings::null_start`): the null is
+    ///   nobody's, and what a later store gives it is its own.
     ///
     /// The origin is still stated in this module and nowhere else; this is the
     /// second way in through the same door, not a second door.

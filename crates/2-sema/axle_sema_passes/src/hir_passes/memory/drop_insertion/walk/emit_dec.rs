@@ -252,9 +252,12 @@ impl Walker<'_> {
 
     /// Release one object. A trait value has no single destructor to name: its release is
     /// a dispatch at run time.
+    ///
+    /// A name declared without a value holds a null until its first store, whatever its
+    /// type says, and a destructor may not run over that null.
     fn release_of_object(&mut self, name: &ReleasedName, object: &OwnedObjectDrop) -> HirStmtKind {
         let ptr = self.read_released(name);
-        let nullable = object.nullable;
+        let nullable = object.nullable || self.null_starts.contains(name.shaped_by);
         match object.kind {
             // The class of the object, whether or not it has a destructor: codegen picks
             // the free that matches the allocation by it.

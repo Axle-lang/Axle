@@ -75,7 +75,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 - **Files.** `borrow_alias`, `net_zero_alias`, `moved_out`, `call_moves`,
   `value_positions`, `call_positions`, `departure_kinds`, `departing`, `beyond_use`, `transferred`,
   `own_params`, `caller_owned_params`, `surrendered_scrutinees`,
-  `parked_locals`, `explicit_free`, `hand_release`, `sole_use_temps`,
+  `parked_locals`, `explicit_free`, `hand_release`, `null_start`, `sole_use_temps`,
   `fresh_storage`, `classify`, `reclaimable_ty`, `result_names`, `drop_flags`,
   `flag_candidates/`, `flag_in_place`, `flag_minting`, `flag_statements`, `flagged_stores`,
   `split_store`, `owner_set`

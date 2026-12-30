@@ -24,7 +24,7 @@ use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ArrayElementCleanup, PointerNullability};
 
 use axle_hir::build::NodeBuilder;
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 
 use axle_sema_facts::ownership::rc::scope_exit_dec_due;
@@ -50,7 +50,13 @@ impl Walker<'_> {
         out: &mut Vec<HirStmt>,
     ) {
         self.note_declaration(&decl, span, flag);
-        self.make_ready_for_later_stores(&mut decl, span);
+        if self.awaits_its_first_value(&decl) {
+            self.start_at_null(&mut decl, span);
+        }
+        if self.handle_stores.tracks(decl.local) {
+            // The handle is cleared after the store that hands it over.
+            decl.mutability = Mutability::Mutable;
+        }
         let flags = self.file_release_of_declaration(&decl, span);
 
         out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
@@ -70,23 +76,19 @@ impl Walker<'_> {
         }
     }
 
-    /// Shape a declaration some later statement writes again.
-    ///
-    /// - A buffer declared with no value is given the null: a path that leaves before the
-    ///   store runs the release too, over a slot that must be written. The store files
-    ///   that release ([`Self::claim_store_release`]).
-    /// - A task handle a store hands over is cleared after that store.
-    fn make_ready_for_later_stores(&mut self, decl: &mut HirVariableDecl, span: Span) {
-        if decl.init.is_none() && decl.ty.is_dynamic_array() {
-            self.awaiting_store_release.insert(decl.local);
-            self.local_nullability
-                .insert(decl.local, PointerNullability::MaybeNull);
-            let null = self.build_expr(span, decl.ty.clone(), HirExprKind::NullLiteral);
-            decl.init = Some(null);
-        }
-        if self.handle_stores.tracks(decl.local) {
-            decl.mutability = Mutability::Mutable;
-        }
+    /// `true` for `let x : T;` when a release reads `x` before its first value is known
+    /// to be there: an owner is released at every exit, the ones ahead of its first store
+    /// included.
+    fn awaits_its_first_value(&self, decl: &HirVariableDecl) -> bool {
+        decl.init.is_none() && self.null_starts.contains(decl.local)
+    }
+
+    /// Give `decl` a null to hold until its first store: a release skips a null.
+    fn start_at_null(&mut self, decl: &mut HirVariableDecl, span: Span) {
+        let null = self.build_expr(span, decl.ty.clone(), HirExprKind::NullLiteral);
+        decl.init = Some(null);
+        self.local_nullability
+            .insert(decl.local, PointerNullability::MaybeNull);
     }
 
     /// File the release of what `decl` holds. The answer is the flags that release
@@ -96,6 +98,7 @@ impl Walker<'_> {
         let init = decl.init.as_ref();
         let mut flags = Vec::new();
         match self.storage_bound_by(decl) {
+            BoundStorage::LaterStore => self.file_release_acquired(local, ReleasePlan::ByType),
             BoundStorage::TaskHandle => self.register_cleanup(local),
             BoundStorage::FrameObject(class) => {
                 self.file_frame_site(init, span);
@@ -235,26 +238,6 @@ impl Walker<'_> {
             ));
         }
         self.exits_owed_at(init.id)
-    }
-
-    /// A store into a value-less owning buffer is where that binding
-    /// **acquires** its value: file the release the declaration could not, in
-    /// the block that owns the binding. Every path that exits before the store
-    /// releases the null the declaration wrote, so one cleanup serves them all.
-    pub(super) fn claim_store_release(&mut self, e: &HirExpr) {
-        let HirExprKind::Assign(a) = &e.kind else {
-            return;
-        };
-        let HirLValue::Local(local) = &a.target else {
-            return;
-        };
-        if !self.awaiting_store_release.remove(local) {
-            return;
-        }
-        let Some(scope) = self.decl_scope.get(local).copied() else {
-            return;
-        };
-        self.file_release_in(*local, Some(&a.value), ReleasePlan::ByType, scope);
     }
 
     /// Record what a `let`'s initialiser may hand storage back from, so an
