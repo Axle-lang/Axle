@@ -14,6 +14,14 @@
 // EXPECTED_STDOUT: 4
 // EXPECTED_STDOUT: drop 3
 // EXPECTED_STDOUT: raised
+// EXPECTED_STDOUT: array
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: drop 6
+// EXPECTED_STDOUT: drop 4
+// EXPECTED_STDOUT: 4
+// EXPECTED_STDOUT: drop 6
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: raised
 // EXPECTED_STDOUT: returned
 // EXPECTED_STDOUT: drop 4
 // EXPECTED_STDOUT: 4
@@ -21,7 +29,7 @@
 // EXPECTED_STDOUT: raised
 // ALLOC_BALANCED
 //
-// A new object is put in an enum, a struct or a tuple, and the next value raises. Nothing was
+// A new object is put in an enum, a struct, a tuple or an array, and the next value raises. Nothing was
 // built to hold the object, so it is released on the way out.
 
 class Node {
@@ -62,6 +70,12 @@ fn in_a_tuple(fails : bool) : i32 !Exception {
 }
 
 @inline(never)
+fn in_an_array(fails : bool) : i32 !Exception {
+    let nodes = [made(5), made(6), new Node(number(fails))];
+    return nodes[2].v;
+}
+
+@inline(never)
 fn packed(fails : bool) : Pack !Exception { return Pack { node: made(4), k: number(fails) }; }
 
 @inline(never)
@@ -82,6 +96,10 @@ fn main() : i32 {
     println("tuple");
     for fails of [false, true] {
         try { println("${in_a_tuple(fails)}"); } catch _ : Exception { println("raised"); }
+    }
+    println("array");
+    for fails of [false, true] {
+        try { println("${in_an_array(fails)}"); } catch _ : Exception { println("raised"); }
     }
     println("returned");
     for fails of [false, true] {

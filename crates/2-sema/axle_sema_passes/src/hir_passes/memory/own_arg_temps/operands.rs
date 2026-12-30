@@ -181,7 +181,9 @@ impl Binder<'_> {
 
             HirExprKind::EnumCtor { .. }
             | HirExprKind::StructInit(_)
-            | HirExprKind::TupleInit(_) => self.lift_parts(expr),
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. } => self.lift_parts(expr),
 
             // Shapes whose operand order this walk does not model.
             HirExprKind::TupleAccess { .. }
@@ -189,8 +191,6 @@ impl Binder<'_> {
             | HirExprKind::StringConcat { .. }
             | HirExprKind::ArenaAlloc(_)
             | HirExprKind::NewArray(_)
-            | HirExprKind::ArrayInit(_)
-            | HirExprKind::HeapArrayInit { .. }
             | HirExprKind::ArrayConcat { .. }
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::MatchType(_)

@@ -87,11 +87,18 @@ and then it never runs: the new object is nobody's
 | one may raise (`callee_may_raise`) | is named, and given by its name |
 | none can | goes straight to the constructor |
 
-A part of an enum, a struct or a tuple literal waits the same way: `Slot::Full(made(1),
-number())`, `Pack { node: made(1), k: number() }`, `(made(1), number())`.
+A part of a literal waits the same way:
+
+| Literal | Waits under a name |
+|---|---|
+| enum | `Slot::Full(made(1), number())` |
+| struct | `Pack { node: made(1), k: number() }` |
+| tuple | `(made(1), number())` |
+| array | `[made(1), made(2), new Node(number())]`, both of them |
 
 Two shapes leak when the later operand raises: an object behind a pinned operand, which keeps no
-name, and an object already stored in a slot of an array literal.
+name, and a new row of an array of arrays (`[[made(1)], [new Node(number())]]`), since only an
+object of the heap waits.
 
 ## Where it lifts
 
@@ -156,7 +163,8 @@ One walk decides between the two, operand by operand:
 | the right side of `&&`, `||` and `??`, an arm of `?:`, a guard or an arm of `match` | it runs on some paths only |
 | the condition of a `while`, a `do … while` or a `for` | it runs on every turn, a declaration ahead of the loop runs once |
 | what an operand is made from, behind an acting one that cannot be copied ([below](#the-order-rule)) | it would run ahead of that operand |
-| an operand of string interpolation, of an array, struct, tuple or enum literal | the walk does not model their operand order |
+| an operand of string interpolation | the walk does not model their order |
+| a part of a literal none of whose objects waits | the literal stays whole |
 | the value of a store whose place must be found first ([below](#the-value-of-a-store)) | the place is evaluated first |
 
 A block yields its value after its statements and before its releases:

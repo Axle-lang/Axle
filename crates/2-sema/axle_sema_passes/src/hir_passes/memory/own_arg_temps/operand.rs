@@ -45,7 +45,7 @@ impl<'e> Operand<'e> {
         }
     }
 
-    /// A part of an enum, a struct or a tuple literal, which holds it from then on.
+    /// A part of a literal, which holds it from then on.
     pub(super) fn part(expr: &'e mut HirExpr) -> Self {
         Operand {
             expr,

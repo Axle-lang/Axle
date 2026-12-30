@@ -193,6 +193,30 @@ fn test_still_owned_an_argument_of_super_waits_for_the_ones_beside_it() {
     assert_eq!(edges_of_constructor("boom", made_after), [Edge::NOTHING]);
 }
 
+/// An array literal holds its elements once they are all there. The statement marks each
+/// as given before the first runs, so the edge clears the mark of the ones that wait. An
+/// element written after the last raise needs no edge.
+#[test]
+fn test_still_owned_the_elements_of_an_array_wait_for_the_ones_beside_them() {
+    let elements = [
+        ("[made(1), new Node(boom())]", 1),
+        ("[made(1), made(2), new Node(boom())]", 2),
+        ("[made(1), new Node(boom()), made(2)]", 1),
+        ("[new Node(1), new Node(c ? boom() : 3)]", 1),
+    ];
+    for (literal, waiting) in elements {
+        let body = format!("let a = {literal}; return a[0].v;");
+        let released = Edge {
+            released: 0,
+            released_behind_a_flag: waiting,
+            flags_cleared: waiting,
+        };
+        assert_eq!(edges_of("boom", &body), [released], "{body}");
+    }
+    let made_after = "let a = [new Node(boom()), made(1)]; return a[0].v;";
+    assert_eq!(edges_of("boom", made_after), [Edge::NOTHING]);
+}
+
 /// The node that takes the name raises after it took it: the callee's to release.
 #[test]
 fn test_still_owned_the_taker_itself_releases_nothing() {

@@ -11,10 +11,10 @@
 //! new Pair(arg, number())      the edge of `number()` releases `arg`
 //! ```
 //!
-//! The constructor takes the object over when it runs, and an enum, a struct or a tuple
-//! literal when it is built: `Slot::Full(made(1), number())`. Until then it is the frame's,
-//! like the argument of a function, and it takes a name to be released by. When nothing
-//! after it can raise, the object goes straight from its maker to its holder.
+//! The constructor takes the object over when it runs, and a literal (an enum, a struct, a
+//! tuple, an array) when it is built: `Slot::Full(made(1), number())`. Until then it is the
+//! frame's, like the argument of a function, and it takes a name to be released by. When
+//! nothing after it can raise, the object goes straight from its maker to its holder.
 //!
 //! Entry: the operands of one call, allocation, literal or `super(…)`. Exit: which of them
 //! wait.
@@ -45,8 +45,8 @@ pub(super) fn quiet_functions(program: &HirProgram) -> HashSet<FunctionId> {
 }
 
 impl Binder<'_> {
-    /// Name the parts of an enum, a struct or a tuple literal that wait, with the
-    /// declarations that keep the order. A literal none of whose parts waits stays whole.
+    /// Name the parts of `literal` that wait, with the declarations that keep the order. A
+    /// literal none of whose parts waits stays whole.
     pub(super) fn lift_parts(&mut self, literal: &mut HirExpr) -> Vec<HirStmt> {
         let parts = Self::parts_of(literal);
         let last_raise = self.last_that_may_raise(&parts);
@@ -64,7 +64,11 @@ impl Binder<'_> {
     fn parts_of(literal: &mut HirExpr) -> Vec<Operand<'_>> {
         let values: Vec<&mut HirExpr> = match &mut literal.kind {
             HirExprKind::EnumCtor { payload, .. } => payload.iter_mut().collect(),
-            HirExprKind::TupleInit(values) => values.iter_mut().collect(),
+            HirExprKind::TupleInit(values)
+            | HirExprKind::ArrayInit(values)
+            | HirExprKind::HeapArrayInit {
+                elements: values, ..
+            } => values.iter_mut().collect(),
             HirExprKind::StructInit(init) => init
                 .fields
                 .iter_mut()
