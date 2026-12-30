@@ -83,7 +83,8 @@ the path, and a second owner holds it: the receiver's field. The verdict stays
   copy loop `array_idioms` folded indexed it, so folding must not change the verdict
   (`HirStmtKind::bulk_array_operands`);
 - a rename, by a `let` or by a store on a line of its own (`out = doc;`), a
-  nullable widening included;
+  nullable widening included, and a call proven to hand its argument back
+  (`let b = a.me();`, `ResultAlias::Input`);
 - an argument whose callee provably does not keep it;
 - an argument of a new object stored back under the same name
   (`head = new Cell(t, head)`): the old value goes into the object the name
@@ -162,7 +163,17 @@ weakest owning payload is worth (`PathCtx::payload_storage`):
 |---|---|
 | `new T(..)`, a fresh local, a string literal, a counted `Shared<T>` | a fresh allocation |
 | an `own` parameter | solely owned |
-| a borrowed parameter, a field, an element, one name in two payloads | unproven: the caller releases nothing |
+| a borrowed parameter, a field, an element, one object in two payloads | unproven: the caller releases nothing |
+
+One object can be in two payloads under two names, and releasing the enum would
+release it twice. `ParkedLocals` reads every payload down to the binding it holds:
+
+```text
+ return Two::Both(a, a.me());          return Two::Both(a, b);   let b = a.me();
+                  │  └─ hands back a                    │  └─ a second name of a
+                  └─ a                                  └─ a
+        one binding, twice ─► parked          one block, two names ─► parked
+```
 
 Guards: `test_returns_fresh_an_enum_over_*`,
 `compile_pass/memory/an_enum_over_a_lent_object_does_not_release_it.axle`.

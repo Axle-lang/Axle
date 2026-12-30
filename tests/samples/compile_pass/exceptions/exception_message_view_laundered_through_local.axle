@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
 // A read of an exception's `message` is a view of a buffer the exception frees
 // with itself. Binding the read to a local does not detach it: the local is the
 // same view under another name, so returning it, storing it in a name that
@@ -7,9 +6,6 @@
 // each hand the caller a copy. Without the copy the caller reads a freed buffer,
 // which a loop long enough for the allocator to reuse it turns into a corrupted
 // comparison.
-//
-// The release happens inside the runtime and is invisible to `--alloc-stats`,
-// so this sample is a correctness guard, not a tally.
 //
 // exit codes:
 //  1 — a message returned through a local changed after the handler ended

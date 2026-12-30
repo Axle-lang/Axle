@@ -1,0 +1,66 @@
+//! `Two::Both(a, a.me())` holds one object under two payloads. Nobody releases
+//! it: one release per payload would free it twice.
+// EXPECTED_STDOUT: 1 1 | 2 2 | 3 3 | 4 5 -4 -5
+// EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: one object under two payloads has no single owner
+
+class Node {
+    pub value : i32;
+
+    Node(value : i32) {
+        self.value = value;
+    }
+
+    drop() {
+        Console::print(" -${self.value}");
+    }
+
+    pub fn me(self) : Node {
+        return self;
+    }
+}
+
+enum Two {
+    Both(Node, Node),
+    Neither,
+}
+
+fn direct() : Two {
+    let a = new Node(1);
+    return Two::Both(a, a.me());
+}
+
+fn renamed() : Two {
+    let a = new Node(2);
+    let b = a.me();
+    return Two::Both(a, b);
+}
+
+fn throughCalls() : Two {
+    let a = new Node(3);
+    return Two::Both(a.me(), a.me().me());
+}
+
+fn apart() : Two {
+    let a = new Node(4);
+    let b = new Node(5);
+    return Two::Both(a, b);
+}
+
+fn show(two : Two) {
+    match two {
+        Two::Both(left, right) => { Console::print("${left.value} ${right.value}"); },
+        Two::Neither => { Console::print("none"); },
+    }
+}
+
+fn main() : i32 {
+    { let two = direct(); show(two); }
+    Console::print(" | ");
+    { let two = renamed(); show(two); }
+    Console::print(" | ");
+    { let two = throughCalls(); show(two); }
+    Console::print(" | ");
+    { let two = apart(); show(two); }
+    return 0;
+}

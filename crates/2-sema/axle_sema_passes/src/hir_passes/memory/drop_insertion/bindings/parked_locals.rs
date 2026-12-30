@@ -18,8 +18,10 @@
 //! for (it reads the result, and keeps no handle), an argument the
 //! callee provably does not keep, or an argument a constructor takes when its
 //! new object is stored back under the same name (`head = new Cell(t, head)`).
-//! A rename joins its two
-//! names to one verdict, so a buffer parked through a second name is parked.
+//!
+//! A rename joins its two names to one verdict, so a buffer parked through a second
+//! name is parked. A call proven to hand one of its arguments back (`a.me()`) is
+//! that argument, so `let b = a.me();` is a rename too.
 //!
 //! Which way it errs: every shape not listed counts as parking, which withholds
 //! the caller's release of the result — a leak, never a double free. A value read
@@ -29,6 +31,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::verdict::ResultAlias;
 
 use axle_hir::expr::{Binding, CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
@@ -89,22 +92,16 @@ struct Rename {
 }
 
 impl Rename {
-    /// The rename `stmt` is: `let a = b;`, or `a = b;` on a line of its own. A
-    /// store written inside an expression also hands its value to whatever reads
-    /// it, so it renames nothing.
-    ///
-    /// A nullable widening keeps the object, so `b` is read through it.
-    fn of(stmt: &HirStmt) -> Option<Self> {
-        let (alias, value) = match &stmt.kind {
-            HirStmtKind::VariableDecl(decl) => (decl.local, decl.init.as_ref()?),
-            HirStmtKind::Expression(store) => match &store.kind {
-                HirExprKind::Assign(assign) => (assign.target.as_local()?, &*assign.value),
-                _ => return None,
-            },
-            _ => return None,
-        };
-        let origin = Binding::named_by(value.peel_object_casts())?;
-        Some(Self { alias, origin })
+    /// The local `stmt` fills and the value it fills it with, when `stmt` does
+    /// nothing else: `let a = b;`, or `a = b;` on a line of its own. A store
+    /// written inside an expression also hands its value to whatever reads it, so
+    /// it renames nothing.
+    fn filled_by(stmt: &HirStmt) -> Option<(LocalId, &HirExpr)> {
+        match &stmt.kind {
+            HirStmtKind::VariableDecl(decl) => Some((decl.local, decl.init.as_ref()?)),
+            HirStmtKind::Expression(store) => store.stored_into_local(),
+            _ => None,
+        }
     }
 }
 
@@ -119,6 +116,19 @@ struct Scan<'a> {
 }
 
 impl Scan<'_> {
+    /// The name whose value `value` is: a bare one, through the casts that keep
+    /// its object, or the argument a call is proven to hand back.
+    fn name_behind(&self, value: &HirExpr) -> Option<Binding> {
+        let value = value.peel_object_casts();
+        let Some(result) = value.produced_by_call() else {
+            return Binding::named_by(value);
+        };
+        match self.facts.result_alias(&result.call.target) {
+            ResultAlias::Input { index } => self.name_behind(result.call.args.get(index)?),
+            ResultAlias::Unread | ResultAlias::AnyInput | ResultAlias::NoInput => None,
+        }
+    }
+
     /// An operand the function hands to its caller: a bare name, or a value
     /// block whose tail is one, is returned rather than parked. The block's
     /// statements still run through the scan.
@@ -148,20 +158,45 @@ impl Scan<'_> {
     ///
     /// An object written in two payloads has two owners inside the enum: a name
     /// repeated is parked, and so is one of several that has a second name.
+    /// `E::V(a, a.me())` repeats `a`.
     fn visit_returned_payload(&mut self, payload: &[HirExpr]) {
         let mut handed = Vec::new();
         for operand in payload {
-            match Binding::named_by(operand.peel_object_casts()) {
+            self.visit_unless_a_name(operand);
+            match self.name_behind(operand) {
                 Some(name) if handed.contains(&name) => {
                     self.parked.insert(name);
                 }
                 Some(name) => handed.push(name),
-                None => self.visit_expr(operand),
+                None => {}
             }
         }
         if handed.len() > 1 {
             self.sole_names.extend(handed);
         }
+    }
+
+    /// Read a value that hands a name on. The bare name is no use beyond that; a
+    /// call that hands it back still runs, and may keep its other arguments.
+    fn visit_unless_a_name(&mut self, value: &HirExpr) {
+        match Binding::named_by(value.peel_object_casts()) {
+            Some(_) => {}
+            None => self.visit_expr(value),
+        }
+    }
+
+    /// Records the rename `stmt` is, `false` when it is none: the value it fills
+    /// a local with is no other binding's.
+    fn note_rename(&mut self, stmt: &HirStmt) -> bool {
+        let Some((alias, value)) = Rename::filled_by(stmt) else {
+            return false;
+        };
+        let Some(origin) = self.name_behind(value) else {
+            return false;
+        };
+        self.renames.push(Rename { alias, origin });
+        self.visit_unless_a_name(value);
+        true
     }
 
     /// `name = new C(.., name, ..)` with a constructor that takes the argument:
@@ -242,8 +277,7 @@ impl Scan<'_> {
 
 impl HirVisit for Scan<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let Some(rename) = Rename::of(stmt) {
-            self.renames.push(rename);
+        if self.note_rename(stmt) {
             return;
         }
         match &stmt.kind {
@@ -758,10 +792,62 @@ fn widened(v : i64) : Cell | null {
 fn main() : i32 { return 0; }
 ";
 
+    /// The ways two names of a returned value can be one object.
+    const TWINS: &str = "class Node {
+    pub v : i32;
+    Node(v : i32) { self.v = v; }
+    pub fn me(self) : Node { return self; }
+}
+enum Two { Both(Node, Node), Neither }
+fn apart() : Two { let a = new Node(1); let b = new Node(2); return Two::Both(a, b); }
+fn direct() : Two { let a = new Node(1); return Two::Both(a, a.me()); }
+fn bothCalls() : Two { let a = new Node(1); return Two::Both(a.me(), a.me()); }
+fn renamed() : Two { let a = new Node(1); let b = a.me(); return Two::Both(a, b); }
+fn twiceRemoved() : Two { let a = new Node(1); let b = a.me().me(); return Two::Both(a, b); }
+fn stored() : Two {
+    let a = new Node(1); var b = new Node(2); b = a.me(); return Two::Both(a, b);
+}
+fn alone() : Node { let a = new Node(1); let b = a.me(); return b; }
+fn main() : i32 { return 0; }
+";
+
+    /// A call that hands its argument back gives the object a second name, and
+    /// an enum holding both names would release it twice.
+    #[test]
+    fn test_parked_locals_an_object_a_returned_enum_holds_twice_through_a_call_is_parked() {
+        for function in ["direct", "bothCalls", "renamed", "twiceRemoved", "stored"] {
+            assert!(
+                parks_in(TWINS, function, "a", Keeps::Nothing),
+                "`{function}`"
+            );
+        }
+    }
+
+    /// Two objects under two names are two releases, and a second name returned
+    /// alone hands out one object once.
+    #[test]
+    fn test_parked_locals_distinct_objects_of_a_returned_enum_are_not_parked() {
+        assert!(!parks_in(TWINS, "apart", "a", Keeps::Nothing));
+        assert!(!parks_in(TWINS, "apart", "b", Keeps::Nothing));
+        assert!(!parks_in(TWINS, "alone", "a", Keeps::Nothing));
+    }
+
+    /// What every callee of a fixture does with its arguments.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Keeps {
+        Everything,
+        Nothing,
+    }
+
     /// Whether `function` of `LISTS` parks its local `name`, every argument
     /// read as kept.
     fn parks(function: &str, name: &str) -> bool {
-        let program = crate::tests::analyze_code_uninlined(LISTS);
+        parks_in(LISTS, function, name, Keeps::Everything)
+    }
+
+    /// Whether `function` of `source` parks its local `name`.
+    fn parks_in(source: &str, function: &str, name: &str, keeps: Keeps) -> bool {
+        let program = crate::tests::analyze_code_uninlined(source);
         let f = program
             .functions
             .iter()
@@ -774,7 +860,7 @@ fn main() : i32 { return 0; }
             .unwrap_or_else(|| panic!("`{function}` declares `{name}`"))
             .id;
         let facts = OwnershipFacts::build(&program);
-        ParkedLocals::of(&f.body, &facts, &|_, _| true).contains(local)
+        ParkedLocals::of(&f.body, &facts, &|_, _| keeps == Keeps::Everything).contains(local)
     }
 
     /// `head = new Cell(i, head)` puts the old list in the new cell and the
