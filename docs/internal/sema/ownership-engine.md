@@ -20,6 +20,7 @@ release and drops the answer may still emit it.
 | `ownership::sharing` | **multiplicity** — which families of objects may be held by several owning places and so must be counted (`SharingLedger`, `Arity`), one level above a single backing |
 | `ownership::reach` | **pointing into** — which names a value read through a name may reach (`Reach`), and the closure of a set of names under it |
 | `ownership::exits` | **where** — the frames a walk is inside, the loops and handlers it is under, and the entries each way out of them runs (`ExitFrames`, `FrameSerial`, `Raise`, `ExitFault`) |
+| `ownership::final_release` | **after everything** — what each storage a finished body makes has become at each of its points (`FinalReleases`, `Standing`), and so whether a release is a second one (`ReleaseCheck`) or a storage is never released (`EndCheck`) |
 | `ownership::decide` | **who owes** — one verdict per allocation site from property facts: `Retention` and the greatest-fixpoint `RetentionTable` (the caller supplies the body walk as `CaptureWalk`), `ReleaseOwner` and `UnwindOwner`, `SiteFacts` and the pure total `decide` (its raising half `decide_unwind`), `DecisionTable` (a second filing is `Filed::Held`; `close` returns a `Closed`), `FieldClaims::verify` (both directions), `FieldDecisions` (one `FieldOwner` per `FieldSite`, a holder's field in a constructor or at teardown), `ResultAlias` and the solved `ResultAliasTable` (which input a function's result may name, over a call graph) |
 
 The ledger answers *whether* a storage is released and *with what plan*; it
@@ -471,6 +472,35 @@ slicing away from the consumer.
   stack is left unchanged.
   A region's floor therefore never exceeds the depth, which is why no exit can
   be asked about a slice that does not exist.
+
+## Reading the finished body
+
+The ledger bounds what one walk *files*. The body is rewritten after that walk
+closed it: a callee is inlined with its releases, a release is upgraded, a
+machine is cut. `FinalReleases` reads the result, with no knowledge of what
+anybody decided.
+
+It is told what the body does, one point at a time:
+
+| Told | Means |
+|---|---|
+| `make(name, site)` | the name holds what this place of the body makes |
+| `copy(name, of)`, `clear(name)` | the name holds what the other one does, or nothing followed |
+| `release(name)` | what it holds is released |
+| `hand_over(name)` | what it holds is somebody else's from here on |
+
+A storage's `Standing` is the **set** of what may have become of it, over every
+path that reaches the point: unmade, owed, released, handed over. Two paths join
+by keeping both sides, and a question is answered only when the whole set agrees.
+
+| Asked | Certain | Otherwise |
+|---|---|---|
+| a release | `First`, or `Second` when every path has released it already | `Unproven` |
+| the end of the body | `Settled`, or `Leaked` when a path made it and none settled it | `Unproven` |
+
+A name that may hold several storages settles none of them for certain. A drop
+flag is not read, so a release under one is `Unproven`: the engine never accuses
+a program it cannot follow.
 
 ## What rides it
 

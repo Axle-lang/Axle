@@ -39,6 +39,10 @@
 //!   of a block, a `return`, a jump out of a loop, a raise. The ledger answers
 //!   whether and what; this answers on which exits, in which order.
 //!
+//! * [`final_release`] — **after everything**. What each storage a finished body
+//!   makes has become at each point of it ([`FinalReleases`]). The ledger bounds
+//!   what a walk files; this reads what the body does once nothing rewrites it.
+//!
 //! * [`handover`] — **from whom**. Whether every caller hands a parameter a
 //!   value it owned alone ([`CallerHandovers`]), solved over the call graph: a
 //!   callee's body cannot know what its callers still hold.
@@ -52,6 +56,7 @@ pub mod backing;
 pub mod close;
 pub mod decide;
 pub mod exits;
+pub mod final_release;
 pub mod handover;
 pub mod ledger;
 pub mod provenance;
@@ -62,6 +67,7 @@ pub mod sharing;
 pub use backing::{BackingId, Backings, Merge, Moved};
 pub use close::Closed;
 pub use exits::{ExitFault, ExitFrames, FrameSerial, Raise, Region};
+pub use final_release::{EndCheck, FinalReleases, ReleaseCheck, Standing};
 pub use handover::{CallerHandovers, Handed, HandoverRefusal, HandoverVerdict, UniqueHandovers};
 pub use ledger::{Claim, Displaced, Origin, ReleaseLedger, Repointed};
 pub use provenance::{MadeShape, StorageProvenance, UnprovenStorage};
