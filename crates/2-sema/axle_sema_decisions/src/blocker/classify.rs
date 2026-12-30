@@ -95,6 +95,7 @@ impl Blocker {
             | Blocker::DeclaredNeverInline
             | Blocker::CalleeIsNotAFactory
             | Blocker::ArgumentNotDuplicable
+            | Blocker::FloatModesDiffer
             | Blocker::EscapesFrame
             | Blocker::OutlivesItsSlot
             | Blocker::SharesAHeapSlot

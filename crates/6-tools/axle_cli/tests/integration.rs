@@ -330,6 +330,9 @@ mod thread_local_shared_rc;
 #[path = "integration/fast_float_reduction.rs"]
 mod fast_float_reduction;
 
+#[path = "integration/float_mode_inline_ir.rs"]
+mod float_mode_inline_ir;
+
 #[path = "integration/bounds_redundancy_ir.rs"]
 mod bounds_redundancy_ir;
 

@@ -104,6 +104,9 @@ impl Blocker {
             Blocker::ArgumentNotDuplicable => {
                 "bind the argument to a local first, and pass the local"
             }
+            Blocker::FloatModesDiffer => {
+                "give the caller and the callee the same `@float` mode"
+            }
             Blocker::BodyNotAnalysable => {
                 "nothing — a native body or a state machine has no shape to measure"
             }

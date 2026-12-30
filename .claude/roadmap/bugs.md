@@ -100,7 +100,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1061` | `std::sys`: a long argument reads as empty, a long path reads as empty, `Process` loses its child | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1062` | `std::time` and `std::net`: a recursion on `i64::MIN`, probes that multiply a deadline, closes that declare what they never raise | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1063` | The stdlib build script checks less than it claims, and folds an enum discriminant with a wrapping shift | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
-| `§1153` | `@float(strict)` is lost when a small function is inlined into a caller of another mode | 🟡 | Requested by a server program |
 | `§1166` | A generic class built inside a generic `Thread::run` entry fails LLVM verification | 🟠 | Requested by a server program |
 | `§1167` | `ArrayList<Shared<Slot<K>>>` in a generic method, with a `spawn` on its elements, breaks codegen (`store_at`) | 🟡 | Requested by a server program |
 | `§1168` | A class with a base class never frees the array a field assignment replaces | 🟠 | Requested by a server program |
@@ -2105,32 +2104,6 @@ Same queue as §139, a different symptom: here the queue grows.
 **Source**: found while writing the target program of the colorless concurrency work.
 
 ## Requested by a server program
-
-### §1153 — `@float(strict)` is lost when a small function is inlined into a caller of another mode 🟡
-
-The mode lives on the function (`HirFunction::fp_mode`) and codegen reads the mode of the function it is emitting (`current_fp_mode`). `inline_trivial` splices the callee's expression into the caller and compares no mode, so a strict body emitted inside a default caller carries `contract`. The annotation then promises something the binary does not hold, with no diagnostic. The same reading makes a strict body `fast` inside a `@float(fast)` caller.
-
-**Repro**:
-
-```axle
-@float(strict) fn s(a : f64, b : f64, c : f64) : f64 { return a * b + c; }
-fn main() : void {
-    let xs = new f64[3]; xs[0] = 0.1; xs[1] = 10.0;
-    let a = xs[0]; let b = xs[1]; let c = xs[2];
-    println(s(a, b, c));
-}
-```
-
-`axle build x.axle -O0 --emit llvm-raw` keeps `@s` with a plain `fmul double` / `fadd double`. At `-O1` and `-O3` the call is gone and the arithmetic in `@main` is `fmul contract` / `fadd contract`. With `@float(fast)` on `main`, it is `fmul fast` / `fadd fast`. The locals matter: `s(xs[0], xs[1], xs[2])` is not spliced and stays strict.
-
-> **To reconfirm:** a wrong *value*. Loops compared against a strict reference at `-O1`, `-O3`, `-O3 +fma` and `-O3 --target-cpu=x86-64-v3` gave 0 differences, and the assembly held no fused instruction. What is proved is the lost guarantee, not a miscompiled result.
-
-**What blocks**: choose between refusing the splice when the modes differ (small, loses the inlining of strict leaves) and carrying the mode on the expression. LLVM's own inliner does not have the problem: it moves instructions with their flags. The other passes that move an expression between functions (`ctor_inline`, `factory_inline`) are to be read for the same gap.
-**Guard**: an IR test at `-O1`: the operations of a strict callee inlined into a default caller carry no `contract`, and into a `@float(fast)` caller no `reassoc`. Red today.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/dispatch/inline_trivial/mod.rs` (`trivial_body_table`, `try_inline_call`), `crates/3-codegen/axle_codegen_lowering/src/ctx/resolve.rs` (`current_fp_mode`).
-**Docs**: `docs/internal/codegen/optimization/metadata.md`.
-**Size**: S
-**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
 ### §1166 — A generic class built inside a generic `Thread::run` entry fails LLVM verification 🟠
 

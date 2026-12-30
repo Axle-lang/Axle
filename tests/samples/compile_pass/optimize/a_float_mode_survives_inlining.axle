@@ -1,0 +1,56 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 9.25 9.25 9.25 9.25 11.5 9.25
+// `@float(strict)` is a promise about a function's own arithmetic, so opening the
+// function in a caller of another mode would emit it under the caller's.
+@float(strict) fn strict_axpy(a : f64, x : f64, y : f64) : f64 { return a * x + y; }
+
+fn default_axpy(a : f64, x : f64, y : f64) : f64 { return a * x + y; }
+
+class Leaf {
+    pub v : f64;
+    Leaf(v : f64) { self.v = v; }
+}
+
+// A constructor is opened by a pass of its own.
+class Axpy {
+    pub v : f64;
+    Axpy(a : f64, x : f64, y : f64) { self.v = a * x + y; }
+}
+
+@float(strict) fn built_from_strict(a : f64, x : f64, y : f64) : f64 {
+    let axpy = new Axpy(a, x, y);
+    return axpy.v;
+}
+
+// So is a factory.
+@float(strict) fn strict_double(v : f64) : Leaf { return new Leaf(v + v); }
+
+fn strict_from_default(a : f64, x : f64, y : f64) : f64 { return 0.0 + strict_axpy(a, x, y); }
+
+@float(fast) fn strict_from_fast(a : f64, x : f64, y : f64) : f64 {
+    let r = strict_axpy(a, x, y);
+    return r;
+}
+
+@float(strict) fn strict_from_strict(a : f64, x : f64, y : f64) : f64 {
+    let r = strict_axpy(a, x, y);
+    return r;
+}
+
+fn default_from_default(a : f64, x : f64, y : f64) : f64 {
+    let r = default_axpy(a, x, y);
+    return r;
+}
+
+fn main() : i32 {
+    let xs = new f64[3];
+    xs[0] = 2.5;
+    xs[1] = 3.5;
+    xs[2] = 0.5;
+    let a = xs[0];
+    let x = xs[1];
+    let y = xs[2];
+    let doubled = strict_double(a + x);
+    println("${strict_from_default(a, x, y)} ${strict_from_fast(a, x, y)} ${strict_from_strict(a, x, y)} ${default_from_default(a, x, y)} ${doubled.v - y} ${built_from_strict(a, x, y)}");
+    return 0;
+}

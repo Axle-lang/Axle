@@ -675,7 +675,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1134` | The low-level surface stops at `ptr<T>`: no layout annotation, no alignment annotation, no masked value type | [`features.md`](features.md) |
 | `§1130` | A `while (i <= n)` whose `n` the call sites bound is runtime-unrolled with a remainder: the ceiling `short_trip` proves arrives after `loop_unroll` decided | [`perf.md`](perf.md) |
 | `§1135` | An `await` drops every length guard, including those over a local array no other task can reach | [`perf.md`](perf.md) |
-| `§1153` | `@float(strict)` is lost when a small function is inlined into a caller of another mode | [`bugs.md`](bugs.md) |
 | `§1154` | No float mode for a whole package: `strict` is written function by function | [`features.md`](features.md) |
 | `§1155` | A panic in one task ends the whole process: nothing contains it | [`features.md`](features.md) |
 | `§1156` | `ServerSocket` listens on loopback only: no Axle program can serve another machine | [`features.md`](features.md) |

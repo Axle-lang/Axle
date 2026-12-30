@@ -91,6 +91,7 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
         Splicer {
             factories: &factories,
             slots: &slots,
+            caller_mode: f.fp_mode,
             ids: &mut ids,
             minter: &mut minter,
         }

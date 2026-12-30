@@ -147,6 +147,9 @@ pub enum Blocker {
     /// An argument would be duplicated once per parameter read, so it has to
     /// be safe both to evaluate twice and to drop — and this one is not.
     ArgumentNotDuplicable,
+    /// The callee computes floats under another `@float` mode than its caller,
+    /// and an opened body is emitted under the caller's.
+    FloatModesDiffer,
 
     // ── the allocation family ─────────────────────────────────────────────
     /// The value outlives the frame, so no stack or arena tier can hold it.

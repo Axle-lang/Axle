@@ -4,6 +4,7 @@
 pub mod bound_dispatch;
 pub mod ctor_inline;
 pub mod factory_inline;
+mod float_mode;
 pub mod inline_trivial;
 pub mod param_passing;
 pub mod shared_trait_call;

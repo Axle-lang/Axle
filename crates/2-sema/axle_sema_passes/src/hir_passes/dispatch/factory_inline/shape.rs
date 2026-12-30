@@ -29,6 +29,7 @@ use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+use axle_hir::query::CarriedFloatMode;
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
@@ -42,6 +43,8 @@ pub(super) struct Factory {
     /// The position among the arguments that `self` reads, for an instance
     /// method; `None` for a free function and a static method.
     pub receiver_at: Option<usize>,
+    /// The float mode the body has to be emitted under.
+    pub float_mode: CarriedFloatMode,
     /// What the body does.
     pub shape: FactoryShape,
 }
@@ -130,6 +133,7 @@ impl Factory {
         Some(Factory {
             arity: f.params.len(),
             receiver_at,
+            float_mode: f.carried_float_mode(),
             shape,
         })
     }

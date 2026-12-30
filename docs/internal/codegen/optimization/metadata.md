@@ -259,6 +259,10 @@ E0001 conflict (`SemanticError::conflicting_axis_annotation`,
 `hir_builder/annotation/report.rs`). Sema refuses the program, so codegen never
 sees two modes.
 
+One function is one mode, so a sema pass never opens a float-computing body in a
+caller of another mode
+([`structural.md`](../../sema/transforms/structural.md#an-opened-body-keeps-its-float-mode)).
+
 `apply_to_float` stamps `flags_for(mode)` on the instruction backing a float
 value, and does nothing when the value is not an instruction (a constant).
 `Strict` yields an empty bundle, and `Instruction::stamp_fast_math` returns before

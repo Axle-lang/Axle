@@ -44,15 +44,17 @@ use std::mem;
 use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
 use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{CtorDisposition, DtorOrigin, HirFunctionKind};
+use axle_hir_core::verdict::{CtorDisposition, DtorOrigin, FpMode, HirFunctionKind};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef, NodeIdAllocator};
+use axle_hir::query::CarriedFloatMode;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 
 use substitute::CtorSubst;
 
+use super::float_mode::OpenedSite;
 use crate::hir_passes::escape;
 
 /// Whether a constructor declares what it throws.
@@ -76,6 +78,8 @@ struct EligibleCtor {
     /// Number of value parameters (ctor arity minus `self`) — the site's
     /// allocation must supply exactly this many arguments.
     value_param_count: usize,
+    /// The float mode the spliced stores have to be emitted under.
+    float_mode: CarriedFloatMode,
     /// Clone of the ctor body's statements (the straight-line field inits).
     body: Vec<HirStmt>,
 }
@@ -95,6 +99,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         let mut splicer = Splicer {
             eligible: &eligible,
             escaping: &escaping,
+            caller_mode: f.fp_mode,
             ids: &mut ids,
         };
         splicer.visit_block(&mut f.body);
@@ -168,6 +173,7 @@ fn compute_eligible(program: &HirProgram) -> HashMap<FunctionId, EligibleCtor> {
                 },
                 self_param,
                 value_param_count: ctor.params.len().saturating_sub(1),
+                float_mode: ctor.carried_float_mode(),
                 body: ctor_body_as_statements(ctor),
             },
         );
@@ -344,6 +350,8 @@ struct Splicer<'a> {
     /// The allocations that escape, which a raising constructor's container must
     /// not be among.
     escaping: &'a HashSet<HirNodeId>,
+    /// The float mode of the function being walked.
+    caller_mode: FpMode,
     ids: &'a mut NodeIdAllocator,
 }
 
@@ -392,7 +400,7 @@ impl Splicer<'_> {
         // before `self.ids` is used by substitution. The site runs the
         // constructor sema resolved and stamped on it — a class may declare
         // several, so the map is keyed by that `FunctionId`, not the class.
-        let (self_param, body) = {
+        let (self_param, float_mode, body) = {
             let ec = alloc.ctor_fid.and_then(|fid| self.eligible.get(&fid))?;
             if alloc.args.len() != ec.value_param_count {
                 return None;
@@ -400,12 +408,16 @@ impl Splicer<'_> {
             if ec.throws == CtorThrows::Declared && self.keeps_the_call(site_id) {
                 return None;
             }
-            (ec.self_param, ec.body.clone())
+            (ec.self_param, ec.float_mode, ec.body.clone())
         };
 
-        // Pure args only: a param used ≠1 times would duplicate or drop a
-        // side effect on substitution.
-        if !alloc.args.iter().all(HirExpr::is_pure_arith_leaf) {
+        let site = OpenedSite {
+            pass: "ctor_inline",
+            node: site_id,
+            caller_mode: self.caller_mode,
+        };
+        if let Err(refusal) = site.admits(&alloc.args, float_mode) {
+            refusal.file();
             return None;
         }
         let spliced = CtorSubst {

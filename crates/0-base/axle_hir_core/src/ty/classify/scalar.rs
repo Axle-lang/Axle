@@ -150,6 +150,14 @@ impl HirType {
         }
     }
 
+    /// `true` for `f32`, `f64`, or a vector of them.
+    pub fn is_float_or_float_vector(&self) -> bool {
+        if let HirType::Vec { elem, .. } = self {
+            return elem.is_float();
+        }
+        self.is_float()
+    }
+
     /// `true` when a value of this type would fill the integer slot `slot` only
     /// by an implicit float-to-int conversion, which loses the fraction and
     /// leaves the rounding unnamed. The one place the rule is stated: every

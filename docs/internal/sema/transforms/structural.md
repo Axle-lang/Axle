@@ -56,8 +56,28 @@ all of the following hold:
     same point. A value with no teardown needs none of the releases a call result
     would get.
 - Every argument is a pure arithmetic leaf, so duplicating it changes nothing.
+- Caller and callee have the same `@float` mode, or the body computes no float
+  (see [below](#an-opened-body-keeps-its-float-mode)).
 - The target is a `Function`, or a `Method` whose body the class's method table
   names (`HirProgram::resolve_call_fid`). `self` reads the receiver argument.
+
+### An opened body keeps its float mode
+
+`@float` belongs to a function, and codegen stamps each float instruction from the
+mode of the function it is emitting. A strict body copied into a default caller
+would be emitted with `contract`.
+
+| The body | Caller of the same mode | Caller of another mode |
+|---|---|---|
+| computes a float | opened | stays a call |
+| computes none (an accessor, an integer sum) | opened | opened |
+
+`HirFunction::carried_float_mode` says which row a body is on, and
+`dispatch/float_mode.rs` asks it for the three passes that open a body:
+`inline_trivial`, `ctor_inline` and `factory_inline`. A refusal is journalled as
+`Blocker::FloatModesDiffer`, once per site however many rounds the pass
+runs. LLVM's own inliner still opens the call later, and
+moves each instruction with its flags.
 
 Some accessors keep their call:
 

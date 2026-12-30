@@ -8,7 +8,7 @@ use super::Blocker;
 
 impl Blocker {
     /// Every refusal, in declaration order.
-    pub const ALL: [Blocker; 178] = [
+    pub const ALL: [Blocker; 179] = [
         Blocker::NoUpperRelation,
         Blocker::IndexNotProvenNonNegative,
         Blocker::ObligationNeverPosed,
@@ -46,6 +46,7 @@ impl Blocker {
         Blocker::DeclaredNeverInline,
         Blocker::CalleeIsNotAFactory,
         Blocker::ArgumentNotDuplicable,
+        Blocker::FloatModesDiffer,
         Blocker::EscapesFrame,
         Blocker::OutlivesItsSlot,
         Blocker::SharesAHeapSlot,
@@ -239,7 +240,8 @@ mod tests {
             Blocker::DeclaredCold => Some(Blocker::DeclaredNeverInline),
             Blocker::DeclaredNeverInline => Some(Blocker::CalleeIsNotAFactory),
             Blocker::CalleeIsNotAFactory => Some(Blocker::ArgumentNotDuplicable),
-            Blocker::ArgumentNotDuplicable => Some(Blocker::EscapesFrame),
+            Blocker::ArgumentNotDuplicable => Some(Blocker::FloatModesDiffer),
+            Blocker::FloatModesDiffer => Some(Blocker::EscapesFrame),
             Blocker::EscapesFrame => Some(Blocker::OutlivesItsSlot),
             Blocker::OutlivesItsSlot => Some(Blocker::SharesAHeapSlot),
             Blocker::SharesAHeapSlot => Some(Blocker::ChoiceMixesOwners),
