@@ -47,6 +47,7 @@ use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_function, walk_hir_stmt, HirVisit};
 
+use axle_sema_facts::ownership::literal_block;
 use axle_sema_facts::ownership::reclaim::{is_fresh_owned_alloc_with, CleanMoveIns, FreshTemps};
 
 use crate::hir_analyses::memory::launch_result::{AwaitedValues, ResultProofs};
@@ -244,25 +245,30 @@ impl ElementFacts<'_, '_> {
     }
 
     /// The shape half of condition 1, for a value no callee verdict is needed
-    /// to judge: an allocation made right here — an object, or the `new T[n]`
-    /// a `T[][]` slot takes — the null a zeroed slot already holds, or a struct
-    /// literal whose fields hold only storage obtained at that expression.
+    /// to judge: an allocation made right here — an object, the `new T[n]`
+    /// or the array literal a `T[][]` slot takes — the null a zeroed slot already
+    /// holds, or a struct literal whose fields hold only storage obtained at that
+    /// expression.
     ///
-    /// A `new T[n]` is fresh only as the buffer itself: its own slots are null
-    /// until written, and a slot of an array of arrays is the one type a buffer
-    /// can be stored into.
+    /// An inner array is fresh only as the buffer itself, whatever its own slots
+    /// hold: the walk frees a slot's buffer and visits nothing inside it.
     ///
     /// A `Call` is deliberately absent — it is accepted only in the appearance
     /// walk ([`super::elem_disqualifier`]), which holds the per-callee
     /// verdicts.
     pub(super) fn stores_fresh_object_shape(&self, value: &HirExpr) -> bool {
+        // Asked first: `slot_fill` steps through a block to the temp it yields.
+        if literal_block::fills_a_buffer_it_allocated(value.peel_casts()) {
+            return true;
+        }
         match value.slot_fill() {
             SlotFill::NewObject | SlotFill::Null | SlotFill::ZeroedBuffer => true,
+            // A `T[N]` lies in the frame, and is no buffer to free.
+            SlotFill::ArrayLiteral(_) => !value.ty.is_static_array(),
             SlotFill::StructLiteral(literal) => is_fresh_owned_alloc_with(literal, self),
             SlotFill::Call(_)
             | SlotFill::LocalRead(_)
             | SlotFill::ParamRead(_)
-            | SlotFill::ArrayLiteral(_)
             | SlotFill::Awaited
             | SlotFill::Other => false,
         }
