@@ -62,7 +62,7 @@ pub use temporaries::{
     owned_param_binding_name, return_temp_name, shared_read_temp_name, store_target_name,
     string_temp_name, synthetic_arg_name, ADDRESS_EXPRESSION_LABEL, MACHINE_FRAME_PARAM_ID,
     MACHINE_FRAME_PARAM_NAME, MACHINE_STATE_FIELD, MACHINE_STATE_FIELD_INDEX,
-    OWN_OPERAND_TEMP_PREFIX, OWN_TEMP_PREFIX,
+    OWN_ARGUMENT_TEMP_PREFIX, OWN_OPERAND_TEMP_PREFIX, OWN_TEMP_PREFIX,
 };
 pub use visibility::Visibility;
 

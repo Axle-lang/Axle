@@ -37,6 +37,8 @@ impl Binder<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::naming;
+
     use crate::tests;
 
     const BASES: &str =
@@ -57,7 +59,7 @@ class Reader { pub n : i32; Reader(tag : Tag) { self.n = tag.n; } }
         constructor
             .locals
             .iter()
-            .filter(|local| local.name.starts_with("own$arg"))
+            .filter(|local| local.name.starts_with(naming::OWN_ARGUMENT_TEMP_PREFIX))
             .count()
     }
 

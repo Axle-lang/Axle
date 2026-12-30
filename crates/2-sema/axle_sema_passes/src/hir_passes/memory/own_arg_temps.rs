@@ -1085,9 +1085,6 @@ fn main() : i32 { return chain() - 3; }
 
     // ── constructor arguments, read from the front end ──────────────────
 
-    /// The prefix of every local this pass mints for an owned argument.
-    const TEMP_PREFIX: &str = "own$arg$";
-
     const TAG: &str = "class Tag {
     pub v : i32;
     Tag(v : i32) { self.v = v; }
@@ -1108,7 +1105,7 @@ fn make(v : i32) : Tag { return new Tag(v); }
             .expect("the fixture declares the function");
         f.locals
             .iter()
-            .filter(|local| local.name.starts_with(TEMP_PREFIX))
+            .filter(|local| local.name.starts_with(naming::OWN_ARGUMENT_TEMP_PREFIX))
             .count()
     }
 

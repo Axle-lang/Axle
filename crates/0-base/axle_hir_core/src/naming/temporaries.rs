@@ -17,6 +17,10 @@ use super::member_keys::is_internal;
 /// never wrote.
 pub const OWN_TEMP_PREFIX: &str = "own$";
 
+/// What [`own_argument_temp`] names start with: [`OWN_TEMP_PREFIX`] and the
+/// argument marker.
+pub const OWN_ARGUMENT_TEMP_PREFIX: &str = "own$arg$";
+
 /// What [`own_operand_temp`] names start with: [`OWN_TEMP_PREFIX`] and the
 /// operand marker.
 pub const OWN_OPERAND_TEMP_PREFIX: &str = "own$operand$";
@@ -37,7 +41,7 @@ pub fn is_compiler_temporary(name: &str) -> bool {
 ///
 /// Example: `own_argument_temp(LocalId::new(4))` → `"own$arg$4"`.
 pub fn own_argument_temp(local: LocalId) -> String {
-    format!("{OWN_TEMP_PREFIX}arg${local}")
+    format!("{OWN_ARGUMENT_TEMP_PREFIX}{local}")
 }
 
 /// Name of the local that carries a plain scalar operand evaluated ahead of a
