@@ -1,0 +1,26 @@
+// EXPECT_ERROR: E0501
+//
+// `super(own tag)` gives the object to the one being built, so nothing is left to drop.
+
+class Tag {
+    pub n : i32;
+    Tag(n : i32) { self.n = n; }
+}
+
+class Keeper {
+    pub tag : Tag;
+    Keeper(own tag : Tag) { self.tag = tag; }
+}
+
+class Named extends Keeper {
+    Named(n : i32) {
+        let tag = new Tag(n);
+        super(own tag);
+        drop tag;
+    }
+}
+
+fn main() : i32 {
+    let k = new Named(1);
+    return k.tag.n;
+}

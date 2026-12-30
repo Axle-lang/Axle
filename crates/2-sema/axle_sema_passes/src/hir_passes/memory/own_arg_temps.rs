@@ -17,12 +17,13 @@ mod in_place;
 mod opened_block;
 mod operand;
 mod operands;
+mod super_args;
 mod unnamed;
 
 use std::mem;
 
 use axle_common::lang::Mutability;
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{FunctionId, LocalId};
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 
@@ -223,17 +224,27 @@ impl Binder<'_> {
             Some((args, receiver @ (ArgsOwner::Call | ArgsOwner::Method))) => {
                 vec![receiver; args.len()]
             }
-            Some((_, ArgsOwner::Constructor)) => self
-                .known
-                .facts
-                .allocation_ctor_args(call)
-                .iter()
-                .map(|argument| match argument.retains() {
-                    true => ArgsOwner::Constructor,
-                    false => ArgsOwner::Call,
-                })
-                .collect(),
+            Some((args, ArgsOwner::Constructor)) => {
+                self.receivers_in_constructor(call.allocation_ctor_fid(), args)
+            }
         }
+    }
+
+    /// Who receives each of `args`, handed to `constructor`, in order.
+    fn receivers_in_constructor(
+        &self,
+        constructor: Option<FunctionId>,
+        args: &[HirExpr],
+    ) -> Vec<ArgsOwner> {
+        self.known
+            .facts
+            .constructor_args(constructor, args)
+            .iter()
+            .map(|argument| match argument.retains() {
+                true => ArgsOwner::Constructor,
+                false => ArgsOwner::Call,
+            })
+            .collect()
     }
 
     /// The handle under a payload cast, when `arg` is one.
@@ -344,6 +355,9 @@ impl HirStmtRewrite for Binder<'_> {
         if let Some(operand) = stmt.once_evaluated_operand_mut() {
             let decls = self.lift_operand(operand);
             out.extend(decls);
+        }
+        if let HirStmtKind::SuperCall(call) = &mut stmt.kind {
+            out.extend(self.bind_super_args(call));
         }
         out.extend(self.hold_viewed(&mut stmt));
         if let Some(index) = self.name_index_of_an_emptied_slot(&mut stmt) {

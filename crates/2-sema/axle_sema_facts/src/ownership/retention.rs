@@ -379,18 +379,25 @@ impl OwnershipFacts {
 
     /// Every value argument a `new Class(..)` site hands its constructor, with what
     /// the constructor **that site runs** does with it; empty for a non-allocation.
+    pub fn allocation_ctor_args<'a>(&self, alloc: &'a HirExpr) -> Vec<ConstructorArgument<'a>> {
+        let args = alloc.allocation_args().unwrap_or_default();
+        self.constructor_args(alloc.allocation_ctor_fid(), args)
+    }
+
+    /// `args`, handed to the constructor `fid` by a `new Class(..)` or a `super(..)`,
+    /// with what it does with each.
     ///
-    /// Materialised, so the result borrows the allocation, not the tables, and
+    /// Materialised, so the result borrows the arguments, not the tables, and
     /// a caller holding `&mut` to the program can mutate while walking.
     ///
     /// A site with no stamped constructor reads [`Keep::Retained`]: unresolved,
     /// and the leaking direction is the safe one, as in [`Self::retains_arg`].
-    pub fn allocation_ctor_args<'a>(&self, alloc: &'a HirExpr) -> Vec<ConstructorArgument<'a>> {
-        let fid = alloc.allocation_ctor_fid();
-        alloc
-            .allocation_args()
-            .unwrap_or_default()
-            .iter()
+    pub fn constructor_args<'a>(
+        &self,
+        fid: Option<FunctionId>,
+        args: &'a [HirExpr],
+    ) -> Vec<ConstructorArgument<'a>> {
+        args.iter()
             .enumerate()
             .map(|(position, value)| ConstructorArgument {
                 value,

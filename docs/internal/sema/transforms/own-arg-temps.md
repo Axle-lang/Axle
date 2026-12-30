@@ -7,6 +7,7 @@
 | Walk | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/operands.rs` (ahead of the statement) and `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/in_place.rs` (where the value stands) |
 | Name and value parted | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/filled_in_place.rs` (an owed argument behind a pin) |
 | Block opened | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/opened_block.rs`: an inline `catch` ([below](#the-value-of-an-inline-catch)) |
+| Arguments of `super(…)` | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/super_args.rs` ([below](#the-arguments-of-super)) |
 | Index of an emptied slot | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/emptied_slot.rs` ([below](#the-index-of-an-emptied-slot)) |
 | Handles held | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/held_handles.rs` for an operand, `held_views.rs` beside it for a name; both ask `crates/2-sema/axle_sema_passes/src/hir_passes/memory/caller_reach/` |
 | Row | a blocking-checks schedule row, after `ownership` and before `drop_insertion`, whose vocabulary it widens |
@@ -33,6 +34,23 @@ it decides the rest.
 | only reads it | lent, like a function's: named, the caller releases it | `new Holder(new Tag(5))` over a constructor that copies `t.v` |
 | parks it in a field | the object's from then on: not named, a name would release it twice | `new Holder(new Tag(5))` over a constructor that stores `t` |
 | parks a strong `Shared` | named: the field co-owns the count it raises; the caller's own end has no name | `new Holder(share new G())` leaks that end |
+
+### The arguments of `super(…)`
+
+A derived constructor hands them to the one of its base, and the table above decides each
+of them. The call is a statement that yields nothing, so the walk of expressions never
+meets it: `super_args.rs` hands its operands to the same ordered walk.
+
+```text
+ Derived(k) { super(share new Tag(k)); }
+
+ let t = share new Tag(k);      count 1, held by t
+ super(t);                      count 2, the base stores it in its field
+ release(t);                    count 1, held by the field alone
+```
+
+Without the name, the count the value was made with has no owner, and the object the field
+holds outlives the derived object.
 
 ## Where it lifts
 

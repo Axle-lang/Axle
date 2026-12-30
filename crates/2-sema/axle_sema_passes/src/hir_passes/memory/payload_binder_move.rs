@@ -306,6 +306,13 @@ impl HirVisit for LeavingLocals<'_> {
         match &stmt.kind {
             HirStmtKind::Return(Some(value)) => self.note(value),
             HirStmtKind::Throw(thrown) => self.note(&thrown.value),
+            HirStmtKind::SuperCall(call) => {
+                for arg in self.facts.constructor_args(call.base_ctor, &call.args) {
+                    if arg.consumes() {
+                        self.note(arg.value);
+                    }
+                }
+            }
             HirStmtKind::Free(target) => {
                 if let Some(PlaceRef::Local(id)) = target.as_place() {
                     self.locals.insert(*id);

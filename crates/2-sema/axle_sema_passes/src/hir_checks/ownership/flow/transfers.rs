@@ -23,6 +23,8 @@ use axle_hir_core::ty::HirType;
 use axle_hir::expr::{Binding, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, PlaceRef};
 use axle_hir::pattern::HirPattern;
 
+use axle_sema_facts::ownership::retention::ConstructorArgument;
+
 use super::diagnostics::{field_path_of, key_of, FieldPath};
 use super::gifts::{end_other_names, reject_second_gift, Gift, NewOwner};
 use super::state::{BindingKey, BindingState, State};
@@ -68,17 +70,17 @@ pub(super) fn apply_call_consume(
     }
 }
 
-/// `new Class(args)` — the constructor edge of an allocation, which is not a
+/// `new Class(args)` or `super(args)`: the edge into a constructor, which is not a
 /// `Call` and never reaches [`apply_call_consume`]. A constructor can take a
 /// buffer into a field, so the caller's binding is dead after the store.
-pub(super) fn apply_alloc_consume(
+pub(super) fn apply_constructor_consume(
     t: &mut Tracker<'_>,
-    alloc: &HirExpr,
+    args: Vec<ConstructorArgument<'_>>,
     span: Span,
     state: &mut State,
 ) {
     let mut charged = ChargedByThisSite::default();
-    for arg in t.facts.allocation_ctor_args(alloc) {
+    for arg in args {
         let Some(source) = transfer_source(arg.value) else {
             continue;
         };

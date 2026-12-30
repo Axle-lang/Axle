@@ -37,6 +37,9 @@ impl HirVisit for MovedOutCollector<'_> {
             self.unseen_depth += 1;
         }
         walk_hir_stmt(self, stmt);
+        if let HirStmtKind::SuperCall(call) = &stmt.kind {
+            self.note_super_args(call);
+        }
         if deferred {
             self.unseen_depth -= 1;
         }

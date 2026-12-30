@@ -30,14 +30,21 @@ pub(super) enum HolderDuringUse {
     MayBeReleased,
 }
 
+impl HolderDuringUse {
+    /// Read off what the program says of the call: whether it may release a holder.
+    pub(super) fn of_call(releases_a_holder: bool) -> Self {
+        match releases_a_holder {
+            true => Self::MayBeReleased,
+            false => Self::Stays,
+        }
+    }
+}
+
 impl Binder<'_> {
     /// What running `call` does to the objects its arguments are read from.
     pub(super) fn holders_during(&self, call: &HirExpr) -> HolderDuringUse {
         let ProgramFacts { reach, facts, .. } = self.known;
-        match reach.call_releases_a_holder(call, facts) {
-            true => HolderDuringUse::MayBeReleased,
-            false => HolderDuringUse::Stays,
-        }
+        HolderDuringUse::of_call(reach.call_releases_a_holder(call, facts))
     }
 
     /// Name the handle `lent` is read through, then lift what is left of it.

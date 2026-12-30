@@ -96,6 +96,8 @@ The walk records two things, and answers once it is over:
 | `stands_for` | for each local, the locals whose buffer it may be, or hold in a literal that stays in the frame |
 
 What is withdrawn is every candidate reached from `leaving` through `stands_for`.
+An argument of `super(…)` the base constructor keeps is in `leaving`: the object under
+construction outlives the frame.
 The order of the statements does not matter: `r` may leave long after it was
 bound, or through a second name. A callee whose result may be any argument, or
 one nobody can read, withdraws them all.

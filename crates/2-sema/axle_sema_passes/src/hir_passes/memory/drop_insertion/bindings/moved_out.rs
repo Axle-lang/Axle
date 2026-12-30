@@ -22,7 +22,7 @@ use std::collections::{HashMap, HashSet};
 use axle_hir_core::ids::{LocalId, TypeId};
 
 use axle_hir::expr::HirExpr;
-use axle_hir::stmt::HirBlock;
+use axle_hir::stmt::{HirBlock, HirSuperCall};
 use axle_hir::visitor::HirVisit;
 
 use super::call_moves::CallMoves;
@@ -325,6 +325,20 @@ impl MovedOutCollector<'_> {
             match released_by_the_object {
                 true => self.move_with(arg.value),
                 false => self.move_what_the_object_outlives(arg.value),
+            }
+        }
+    }
+
+    /// Note the arguments `super(args)` gives to the object being built. It outlives this
+    /// body whatever its class, so a name the base constructor keeps is never this
+    /// scope's to release.
+    fn note_super_args(&mut self, call: &HirSuperCall) {
+        // The table lists the doors of an expression, and this one is a statement's.
+        self.doors_here.clear();
+        let facts = self.calls.facts;
+        for arg in facts.constructor_args(call.base_ctor, &call.args) {
+            if arg.retains() && !arg.value.ty.is_strong_refcounted() {
+                self.move_with(arg.value);
             }
         }
     }
@@ -831,5 +845,36 @@ fn readPeeker() : i64 {
             "readPeeker",
         );
         assert!(names.is_empty(), "{names:?}");
+    }
+
+    /// `super(…)` runs a constructor: the array the base stores leaves, the one it only
+    /// reads does not, and a counted handle is shared rather than given.
+    #[test]
+    fn test_collect_moved_out_a_super_argument_leaves_when_the_base_keeps_it() {
+        let names = moved_out_names(
+            "class Tag { pub n : i64; Tag(n : i64) { self.n = n; } }
+class Base {
+    pub kept : i64[];
+    pub held : Shared<Tag>;
+    pub n : i64;
+    Base(own kept : i64[], read : i64[], held : Shared<Tag>) {
+        self.kept = kept;
+        self.held = held;
+        self.n = read[0];
+    }
+}
+class Derived extends Base {
+    Derived(n : i64) {
+        let given : i64[] = new i64[n];
+        let lent : i64[] = new i64[n];
+        let counted : Shared<Tag> = share new Tag(n);
+        super(own given, lent, counted);
+    }
+}
+fn main() : i64 { let d = new Derived(3); return d.n; }
+",
+            "Derived::__ctor",
+        );
+        assert_eq!(names, ["given"]);
     }
 }

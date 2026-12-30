@@ -16,8 +16,8 @@ use crate::hir_checks::ownership::flow::gifts::{
 use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
 use crate::hir_checks::ownership::flow::transfers::{
-    apply_alloc_consume, apply_call_consume, apply_store_consume, charge_scrutinee_owned_binder,
-    note_scrutinee_payload_move,
+    apply_call_consume, apply_constructor_consume, apply_store_consume,
+    charge_scrutinee_owned_binder, note_scrutinee_payload_move,
 };
 use crate::hir_checks::ownership::flow::transition_right::TransitionRight;
 
@@ -228,13 +228,15 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             for arg in &a.args {
                 walk_expr(t, arg, state);
             }
-            apply_alloc_consume(t, expr, expr.span, state);
+            let args = t.facts.allocation_ctor_args(expr);
+            apply_constructor_consume(t, args, expr.span, state);
         }
         HirExprKind::ArenaAlloc(a) => {
             for arg in &a.args {
                 walk_expr(t, arg, state);
             }
-            apply_alloc_consume(t, expr, expr.span, state);
+            let args = t.facts.allocation_ctor_args(expr);
+            apply_constructor_consume(t, args, expr.span, state);
         }
         HirExprKind::NewArray(m) => walk_expr(t, &m.count, state),
         HirExprKind::StructInit(s) => {

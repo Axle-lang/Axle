@@ -3,7 +3,7 @@
 //!
 //! Holds:
 //! - `facts` — the program's callee argument-ownership facts, read by
-//!   `apply_call_consume` / `apply_alloc_consume` to decide whether an
+//!   `apply_call_consume` / `apply_constructor_consume` to decide whether an
 //!   argument transfers ownership. Built once per program by the caller
 //!   rather than per function, because its tables cover every callee.
 //! - `program` — the type table, for the one name the id maps cannot

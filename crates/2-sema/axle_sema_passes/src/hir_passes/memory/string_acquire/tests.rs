@@ -181,6 +181,22 @@ fn main() : i32 { return 0; }
     );
 }
 
+/// An object built from `e.message` outlives `e`, so its base keeps a copy. A base that
+/// only reads the text needs none.
+#[test]
+fn test_acquire_copies_a_view_given_to_the_base_that_keeps_it() {
+    let program = analysed(
+        "class Kept { pub text : string; Kept(text : string) { self.text = text; } }
+class Read { pub size : i64; Read(text : string) { self.size = text.length; } }
+class KeptNote extends Kept { KeptNote(e : Exception) { super(e.message); } }
+class ReadNote extends Read { ReadNote(e : Exception) { super(e.message); } }
+fn main() : i32 { return 0; }
+",
+    );
+    assert_eq!(Copies::in_constructor(&program, "KeptNote"), ONE_COPY);
+    assert_eq!(Copies::in_constructor(&program, "ReadNote"), NO_COPY);
+}
+
 const VIEWS: &str = "exception Boom {
     pub(file) message : string;
 

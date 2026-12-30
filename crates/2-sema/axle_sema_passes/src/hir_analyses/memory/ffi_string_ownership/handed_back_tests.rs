@@ -43,17 +43,21 @@ fn freed(result: &str, body: &str, names: &[&'static str]) -> Vec<&'static str> 
 fn main() : i32 {{ probe(true); return 0; }}
 "
     ));
-    let probe = program
+    freed_in(&program, "probe", names)
+}
+
+/// The names among `names` that `function` frees at its exit.
+fn freed_in(program: &HirProgram, function: &str, names: &[&'static str]) -> Vec<&'static str> {
+    let body = program
         .functions
         .iter()
-        .find(|f| f.name == "probe")
-        .expect("the fixture declares `probe`");
+        .find(|f| f.name == function)
+        .expect("the fixture declares the function");
     names
         .iter()
         .copied()
         .filter(|name| {
-            probe
-                .locals
+            body.locals
                 .iter()
                 .any(|local| local.name == *name && local.owns_ffi_string)
         })
@@ -93,6 +97,41 @@ fn test_ffi_string_an_argument_leaves_with_the_name_its_call_gave_it() {
         "let l = Line { src: second(a, b) }; return l.src;",
     ] {
         assert_eq!(freed("string", body, &["a", "b"]), ["a"], "{body}");
+    }
+}
+
+/// `super(…)` gives a text to the object under construction when the base keeps it.
+#[test]
+fn test_ffi_string_a_super_argument_is_freed_only_when_the_base_just_reads_it() {
+    let cases = [
+        ("a, b", vec!["b"]),
+        ("first(a, b), b", vec!["b"]),
+        ("a + b, b", vec!["a", "b"]),
+        ("f ? a : b, b", vec![]),
+    ];
+    for (argument, kept_here) in cases {
+        let program = tests::analyze_code_uninlined(&format!(
+            "{CALLEES}class Base {{
+    pub text : string;
+    pub size : i32;
+    Base(text : string, read : string) {{ self.text = text; self.size = read.length as i32; }}
+}}
+class Derived extends Base {{
+    Derived(f : bool) {{
+        let a = made(1);
+        let b = made(2);
+        super({argument});
+    }}
+}}
+fn main() : i32 {{ let d = new Derived(true); return d.size; }}
+"
+        ));
+        let constructor = "Derived::__ctor";
+        assert_eq!(
+            freed_in(&program, constructor, &["a", "b"]),
+            kept_here,
+            "{argument}"
+        );
     }
 }
 

@@ -47,7 +47,7 @@ use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
-use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::{ConstructorArgument, OwnershipFacts};
 
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::{ResultFacts, ResultProofs};
@@ -262,8 +262,8 @@ impl LeavingHandles<'_> {
     }
 
     /// The arguments a constructor keeps; with no constructor to read, all.
-    fn kept_ctor_args(&mut self, alloc: &HirExpr) {
-        for arg in self.facts.ownership.allocation_ctor_args(alloc) {
+    fn kept_ctor_args(&mut self, args: Vec<ConstructorArgument<'_>>) {
+        for arg in args {
             if arg.retains() {
                 self.refuse_if_leaves(arg.value);
             }
@@ -276,6 +276,10 @@ impl HirVisit for LeavingHandles<'_> {
         if let HirStmtKind::Return(Some(value)) = &stmt.kind {
             self.refuse_if_leaves(value);
         }
+        if let HirStmtKind::SuperCall(call) = &stmt.kind {
+            let ownership = self.facts.ownership;
+            self.kept_ctor_args(ownership.constructor_args(call.base_ctor, &call.args));
+        }
         walk_hir_stmt(self, stmt);
     }
 
@@ -285,7 +289,10 @@ impl HirVisit for LeavingHandles<'_> {
             HirExprKind::HeapAlloc(_)
             | HirExprKind::StackAlloc(_)
             | HirExprKind::SharedAlloc(_)
-            | HirExprKind::ArenaAlloc(_) => self.kept_ctor_args(expr),
+            | HirExprKind::ArenaAlloc(_) => {
+                let ownership = self.facts.ownership;
+                self.kept_ctor_args(ownership.allocation_ctor_args(expr));
+            }
             HirExprKind::Assign(a) => {
                 if a.target.local_root().is_none() {
                     self.refuse_if_leaves(&a.value);

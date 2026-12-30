@@ -21,7 +21,7 @@
 //! the holder free a buffer someone else holds. The copy placed at a leaving
 //! position has no owner that frees it when the receiving binding is not one.
 
-use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ids::FunctionId;
 
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind};
 use axle_hir::stmt::HirSuperCall;
@@ -30,20 +30,21 @@ use crate::hir_passes::memory::exception_message::CtorPosition;
 
 use super::rewriter::Rewriter;
 
-/// A `new` site, whichever tier it allocates in.
-struct ConstructorSite<'a> {
-    class: TypeId,
-    ctor: Option<FunctionId>,
-    args: &'a mut Vec<HirExpr>,
+/// What a constructor site builds, which decides what it does with a text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Built {
+    /// It takes the buffer of its `message`.
+    Exception,
+    /// It keeps a view of a text it is given.
+    Object,
 }
 
-impl<'a> ConstructorSite<'a> {
-    /// The constructor site `expr` is, if it is one.
-    fn of(expr: &'a mut HirExpr) -> Option<Self> {
-        let class = expr.allocation_ctor_type()?;
-        let ctor = expr.allocation_ctor_fid();
-        let args = expr.allocation_args_mut()?;
-        Some(Self { class, ctor, args })
+impl Built {
+    fn exception_when(is_exception: bool) -> Self {
+        match is_exception {
+            true => Self::Exception,
+            false => Self::Object,
+        }
     }
 }
 
@@ -101,27 +102,46 @@ impl Rewriter<'_> {
         }
     }
 
-    /// A `new` site: an exception takes the buffer at the positions its
-    /// constructor binds to the message; any other class that keeps a view
-    /// keeps a copy of it.
+    /// The arguments of a `new`, at whichever tier it allocates.
     pub(super) fn acquire_constructor_args(&mut self, expr: &mut HirExpr) {
-        let Some(site) = ConstructorSite::of(expr) else {
+        let Some(class) = expr.allocation_ctor_type() else {
             return;
         };
-        let exception = self.facts.messages.is_exception(site.class);
-        for (index, arg) in site.args.iter_mut().enumerate() {
+        let built = Built::exception_when(self.facts.messages.is_exception(class));
+        let constructor = expr.allocation_ctor_fid();
+        if let Some(args) = expr.allocation_args_mut() {
+            self.acquire_args(built, constructor, args);
+        }
+    }
+
+    /// The arguments of `super(..)`, which builds what the enclosing constructor does.
+    pub(super) fn acquire_super_args(&mut self, call: &mut HirSuperCall) {
+        let messages = self.facts.messages;
+        let built = Built::exception_when(messages.is_exception_constructor(self.function));
+        self.acquire_args(built, call.base_ctor, &mut call.args);
+    }
+
+    /// An exception takes the buffer at the positions its constructor binds to the
+    /// message; at any other, a constructor that keeps a view keeps a copy of it.
+    fn acquire_args(
+        &mut self,
+        built: Built,
+        constructor: Option<FunctionId>,
+        args: &mut [HirExpr],
+    ) {
+        for (index, arg) in args.iter_mut().enumerate() {
             if !arg.ty.carries_string() {
                 continue;
             }
             let position = CtorPosition::of_argument(index);
-            if exception
+            let is_message = built == Built::Exception
                 && arg.ty.is_string()
-                && self.facts.messages.takes_message(site.ctor, position)
-            {
+                && self.facts.messages.takes_message(constructor, position);
+            if is_message {
                 if !self.is_message_owned(arg) {
                     self.copier.wrap(arg);
                 }
-            } else if self.views.holds_view(arg) && self.constructor_keeps(site.ctor, index) {
+            } else if self.views.holds_view(arg) && self.constructor_keeps(constructor, index) {
                 self.acquire_leaving(arg);
             }
         }
@@ -131,23 +151,5 @@ impl Rewriter<'_> {
     /// one being assumed to.
     fn constructor_keeps(&self, ctor: Option<FunctionId>, index: usize) -> bool {
         ctor.is_none_or(|fid| self.facts.ownership.ctor_keep_of_fid(fid, index).retains())
-    }
-
-    /// `super(..)` inside an exception constructor: the base constructor takes
-    /// the buffer at the positions it binds to the message.
-    pub(super) fn acquire_super_args(&mut self, call: &mut HirSuperCall) {
-        if !self.facts.messages.is_exception_constructor(self.function) {
-            return;
-        }
-        let base = call.base_ctor;
-        for (index, arg) in call.args.iter_mut().enumerate() {
-            if !arg.ty.is_string() {
-                continue;
-            }
-            let position = CtorPosition::of_argument(index);
-            if self.facts.messages.takes_message(base, position) && !self.is_message_owned(arg) {
-                self.copier.wrap(arg);
-            }
-        }
     }
 }

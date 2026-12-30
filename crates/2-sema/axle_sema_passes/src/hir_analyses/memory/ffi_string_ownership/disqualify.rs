@@ -21,7 +21,7 @@ use axle_hir_core::verdict::MachineForm;
 
 use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 use axle_hir::program::HirFunction;
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirSuperCall, HirVariableDecl};
 use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
@@ -144,6 +144,16 @@ impl Disqualifier<'_> {
         }
     }
 
+    /// The object being built outlives this frame, with what its base constructor keeps.
+    fn withdraw_kept_by_base(&mut self, call: &HirSuperCall) {
+        let ownership = self.facts.ownership();
+        for argument in ownership.constructor_args(call.base_ctor, &call.args) {
+            if argument.retains() {
+                self.withdraw_value(argument.value);
+            }
+        }
+    }
+
     /// Withdraw each candidate `expr` writes, or hands to something that may
     /// outlive this scope.
     // The arms are the hand-offs; `kept_operands` enumerates every variant.
@@ -191,6 +201,9 @@ impl HirVisit for Disqualifier<'_> {
         }
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
             self.visit_binding(decl);
+        }
+        if let HirStmtKind::SuperCall(call) = &stmt.kind {
+            self.withdraw_kept_by_base(call);
         }
         if let HirStmtKind::Throw(throw) = &stmt.kind {
             if self.machine.is_machine() && throw.value.allocation_args().is_some() {

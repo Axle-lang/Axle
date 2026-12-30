@@ -21,7 +21,7 @@ use axle_hir_core::verdict::LentArguments;
 
 use axle_hir::expr::{AggregateFlow, HirCallExpr, HirExpr, HirExprKind, HirSpawn};
 
-use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::{ConstructorArgument, OwnershipFacts};
 
 use super::seal::ReassignSource;
 use super::OriginMap;
@@ -263,7 +263,12 @@ impl<'a> EscapeCollector<'a> {
         if self.facts.allocation_may_park_receiver(alloc) {
             self.mark_reaching_allocs(alloc);
         }
-        for arg in self.facts.allocation_ctor_args(alloc) {
+        self.mark_kept_args(self.facts.allocation_ctor_args(alloc));
+    }
+
+    /// Mark what a constructor, run by a `new` or by a `super(…)`, keeps of `args`.
+    fn mark_kept_args(&mut self, args: Vec<ConstructorArgument<'_>>) {
+        for arg in args {
             if arg.retains() || matches!(arg.value.ty, HirType::Function(_)) {
                 self.mark_if_heap(arg.value);
             }

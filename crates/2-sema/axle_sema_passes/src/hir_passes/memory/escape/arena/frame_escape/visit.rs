@@ -78,9 +78,11 @@ impl HirVisit for FrameWalker<'_> {
         match &stmt.kind {
             HirStmtKind::Return(Some(e)) => self.mark_frame(e, EscapeRoute::Returned),
             HirStmtKind::Throw(t) => self.mark_frame(&t.value, EscapeRoute::Thrown),
-            HirStmtKind::SuperCall(sc) => {
-                for a in &sc.args {
-                    self.mark_frame(a, EscapeRoute::HandedToBaseConstructor);
+            HirStmtKind::SuperCall(call) => {
+                for arg in self.facts.constructor_args(call.base_ctor, &call.args) {
+                    if arg.retains() || matches!(arg.value.ty, HirType::Function(_)) {
+                        self.mark_frame(arg.value, EscapeRoute::HandedToBaseConstructor);
+                    }
                 }
             }
             // The allocator is handed the operand's address; an arena bump

@@ -321,6 +321,50 @@ fn test_binding_widened_into_two_owning_ctors_is_refused() {
     assert!(found.contains(&ErrorCode::E0501), "{found:?}");
 }
 
+/// A derived constructor over a base that keeps `kept` and only reads `read`.
+fn derived_constructor(body: &str) -> String {
+    program(&[
+        NODE,
+        &format!(
+            "class Base {{
+                pub kept : Node;
+                pub n : i64;
+                Base(own kept : Node, read : Node) {{ self.kept = kept; self.n = read.v; }}
+            }}
+            class Derived extends Base {{
+                Derived() {{
+                    let a : Node = new Node(1);
+                    let b : Node = new Node(2);
+                    {body}
+                }}
+            }}"
+        ),
+    ])
+}
+
+/// `super(own a, …)` takes `a` as `new Base(own a, …)` does: no later use of it stands.
+#[test]
+fn test_binding_used_after_super_took_it_is_refused() {
+    let bodies = [
+        "super(own a, b); drop a;",
+        "super(own a, b); self.n = a.v;",
+        "super(own a, b); self.kept = a;",
+    ];
+    for body in bodies {
+        let found = codes(&derived_constructor(body));
+        assert!(found.contains(&ErrorCode::E0501), "{body}: {found:?}");
+    }
+}
+
+/// Control: what the base only reads stays the derived constructor's.
+#[test]
+fn test_binding_super_only_read_is_accepted_afterwards() {
+    for body in ["super(own a, b); self.n = b.v;", "super(own a, b); drop b;"] {
+        let found = codes(&derived_constructor(body));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+}
+
 /// Control: a widened argument lent to a borrowing parameter stays live.
 #[test]
 fn test_binding_widened_into_a_borrowed_nullable_param_twice_is_accepted() {

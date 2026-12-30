@@ -8,6 +8,8 @@ use axle_hir_core::verdict::HirAllocStrategy;
 use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_pattern, HirVisit};
 
+use axle_sema_facts::ownership::retention::ConstructorArgument;
+
 use crate::hir_analyses::alloc_routing::array_buffer_strategy;
 
 use super::model::Effect;
@@ -81,13 +83,7 @@ impl EffectWalk<'_> {
             | HirExprKind::StackAlloc(_)
             | HirExprKind::ArenaAlloc(_)
             | HirExprKind::SharedAlloc(_) => {
-                for argument in self.returns.facts.allocation_ctor_args(expr) {
-                    let used = match argument.retains() {
-                        true => Use::GivenAway,
-                        false => Use::LookedAt,
-                    };
-                    self.value(argument.value, used);
-                }
+                self.constructor_arguments(self.returns.facts.allocation_ctor_args(expr));
                 self.result(expr, used);
             }
             // A body is written per instance: no `match type` outlives it.
@@ -142,6 +138,17 @@ impl EffectWalk<'_> {
                 walk_hir_expr(self, expr);
                 self.result(expr, used);
             }
+        }
+    }
+
+    /// What a constructor, run by a `new` or by a `super(…)`, does with `args`.
+    pub(super) fn constructor_arguments(&mut self, args: Vec<ConstructorArgument<'_>>) {
+        for argument in args {
+            let used = match argument.retains() {
+                true => Use::GivenAway,
+                false => Use::LookedAt,
+            };
+            self.value(argument.value, used);
         }
     }
 

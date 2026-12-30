@@ -35,6 +35,7 @@ use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::provenance::Premises;
+use axle_sema_facts::ownership::retention::ConstructorArgument;
 
 use super::call_moves::CallMoves;
 use super::sole_use_temps::{LiteralSources, SoleUseTemps};
@@ -167,11 +168,7 @@ impl PositionScan<'_> {
     /// built, for a place the frame does not reclaim.
     fn place_allocation(&mut self, alloc: &HirExpr, here: Option<&ValuePosition>) {
         let facts = self.facts.calls.facts;
-        for arg in facts.allocation_ctor_args(alloc) {
-            if arg.retains() {
-                self.place(arg.value, ValuePosition::Departs(DepartureKind::Field));
-            }
-        }
+        self.place_kept_args(facts.allocation_ctor_args(alloc));
         if !facts.allocation_may_park_receiver(alloc) {
             return;
         }
@@ -182,6 +179,15 @@ impl PositionScan<'_> {
             }
             None => self.place(alloc, parked),
             Some(ValuePosition::Departs(_)) => {}
+        }
+    }
+
+    /// What a constructor keeps of `args` goes into the object it fills.
+    fn place_kept_args(&mut self, args: Vec<ConstructorArgument<'_>>) {
+        for arg in args {
+            if arg.retains() {
+                self.place(arg.value, ValuePosition::Departs(DepartureKind::Field));
+            }
         }
     }
 
@@ -222,7 +228,10 @@ impl HirVisit for PositionScan<'_> {
             HirStmtKind::Free(operand) => {
                 self.place(operand, ValuePosition::Departs(DepartureKind::Dropped));
             }
-            HirStmtKind::SuperCall(call) => self.place_all(&call.args, DepartureKind::Field),
+            HirStmtKind::SuperCall(call) => {
+                let facts = self.facts.calls.facts;
+                self.place_kept_args(facts.constructor_args(call.base_ctor, &call.args));
+            }
             // No value written here leaves the frame by a door of its own:
             // control flow descends, and a cleanup acts on a value already placed.
             HirStmtKind::Expression(_)

@@ -21,7 +21,9 @@ use crate::hir_checks::ownership::flow::diagnostics::{
 };
 use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
-use crate::hir_checks::ownership::flow::transfers::charge_scrutinee_owned_binder;
+use crate::hir_checks::ownership::flow::transfers::{
+    apply_constructor_consume, charge_scrutinee_owned_binder,
+};
 
 /// Statement-level walker.
 ///
@@ -182,6 +184,8 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             for a in &sc.args {
                 walk_expr(t, a, state);
             }
+            let args = t.facts.constructor_args(sc.base_ctor, &sc.args);
+            apply_constructor_consume(t, args, stmt.span, state);
 
             // The base constructor is a call: it can raise, and a `try` around
             // this statement is entered from here.

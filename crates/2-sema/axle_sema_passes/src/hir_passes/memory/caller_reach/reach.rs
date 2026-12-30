@@ -101,6 +101,15 @@ impl<'a> CallerReach<'a> {
         self.may_do_anything(function) || self.releasing.of_anyone.contains(&function)
     }
 
+    /// Whether running `constructor` on the object being built may release an object a
+    /// place of its caller holds. One the site does not name may do anything.
+    pub(in crate::hir_passes::memory) fn construction_releases_a_holder(
+        &self,
+        constructor: Option<FunctionId>,
+    ) -> bool {
+        constructor.is_none_or(|constructor| self.may_build_and_release(constructor))
+    }
+
     /// Whether `call`, a call or a `new`, may release an object a place of its caller
     /// holds, once its arguments are evaluated.
     pub(in crate::hir_passes::memory) fn call_releases_a_holder(
@@ -114,7 +123,9 @@ impl<'a> CallerReach<'a> {
             BodyRun::OneOf(callees) => callees
                 .into_iter()
                 .any(|callee| self.may_release_a_holder(callee)),
-            BodyRun::Building(constructor) => self.may_build_and_release(constructor),
+            BodyRun::Building(constructor) => {
+                self.construction_releases_a_holder(Some(constructor))
+            }
             BodyRun::Unnamed => true,
         }
     }

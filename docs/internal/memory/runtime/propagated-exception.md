@@ -178,6 +178,13 @@ in `crates/6-tools/axle_cli/tests/integration/unwind_floor_reach.rs` makes the o
 visible: the buffer is a huge (mmap) one, so a release that ran before the `finally`
 faults rather than reading freed storage.
 
+## A message given to an object
+
+`new Note(e.message)` and `super(e.message)` hand a view to a constructor. When that
+constructor keeps it, `string_acquire` gives it a copy, since the object may outlive the
+exception. The two sites are read by one function (`string_acquire/exception.rs`,
+`acquire_args`).
+
 ## A handler's message kept in a nullable
 
 An exception's `message` is a view of a buffer the exception frees with itself, so a

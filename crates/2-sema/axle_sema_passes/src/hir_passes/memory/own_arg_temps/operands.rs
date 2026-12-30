@@ -268,7 +268,7 @@ impl Binder<'_> {
     /// Visit `operands` left to right, collecting the declarations of whatever
     /// they lift, with the spills that keep the order (see the module note).
     /// `at_use` is what the operation does to the objects its operands are read from.
-    fn lift_in_order<'e>(
+    pub(super) fn lift_in_order<'e>(
         &mut self,
         operands: Vec<Operand<'e>>,
         at_use: HolderDuringUse,
