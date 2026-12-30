@@ -140,7 +140,7 @@ both gathered by the field walk:
   length and iterating it (`for (x of raw)`) keep the view in place. Any other
   read (a `return`, a copy into another local, an argument, a store, an operand)
   lets the view leave, and the field is disqualified as for a kept call.
-- *What the function can store.* `fields/field_writers.rs` records, per function,
+- *What the function can store.* `caller_reach/field_writers.rs` records, per function,
   the fields it stores into and the functions it calls, and answers which
   functions may store a given field: a direct store, a store reached through a
   callee, or code the walk cannot follow, which counts as a store of every field

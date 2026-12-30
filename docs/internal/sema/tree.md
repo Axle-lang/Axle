@@ -1302,7 +1302,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              79230  (473 files)
+  hir_passes/                              79256  (474 files)
     config.rs                                295
     mod.rs                                    64
     temp_local.rs                            151
@@ -1482,12 +1482,12 @@ src/
         mod.rs                                73
         rewrite.rs                           284
         transform.rs                         226
-    memory/                                46008  (279 files)
+    memory/                                46034  (280 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                           127
       exception_message.rs                   325
       materialize_temps.rs                   342
-      mod.rs                                  30
+      mod.rs                                  31
       own_arg_temps.rs                       294
       param_rc_convention.rs                 376
       payload_binder_move.rs                 433
@@ -1497,7 +1497,11 @@ src/
       result_alias.rs                        144
       retention.rs                            58
       slot_tables.rs                          50
-      drop_insertion/                      30491  (183 files)
+      caller_reach/                          413  (3 files)
+        field_writers.rs                     240
+        mod.rs                                18
+        reach.rs                             155
+      drop_insertion/                      30103  (181 files)
         awaited_tests.rs                     375  [test]
         driver.rs                            149
         exit_paths_tests.rs                  934  [test]
@@ -1591,17 +1595,15 @@ src/
             named_slots.rs                   110
           unique_array_params/                 0  (1 files)
             tests.rs                         118  [test]
-        fields/                             2970  (19 files)
-          accessor_views.rs                  279
+        fields/                             2582  (17 files)
+          accessor_views.rs                  278
           array_view_tests.rs                122  [test]
-          caller_reach.rs                    148
           decline.rs                          35
           disqualifier.rs                    389
           enum_view_tests.rs                 142  [test]
-          field_plan.rs                      435
+          field_plan.rs                      434
           field_store.rs                     360
-          field_writers.rs                   236
-          mod.rs                              31
+          mod.rs                              29
           own_param_moves.rs                  56
           snapshot.rs                         63
           store_order_tests.rs               123  [test]

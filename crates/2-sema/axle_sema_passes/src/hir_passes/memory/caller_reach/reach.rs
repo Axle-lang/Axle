@@ -22,7 +22,7 @@ use axle_sema_kernel::dataflow::{propagate, propagate_bounded};
 use super::field_writers::{Doers, FieldWriters};
 
 /// What running each function of a program may do to the objects others hold.
-pub(super) struct CallerReach<'a> {
+pub(in crate::hir_passes::memory) struct CallerReach<'a> {
     writers: &'a FieldWriters,
     /// The functions that may do anything, by position, with every function that runs
     /// one.
@@ -34,7 +34,10 @@ pub(super) struct CallerReach<'a> {
 }
 
 impl<'a> CallerReach<'a> {
-    pub(super) fn of(writers: &'a FieldWriters, program: &HirProgram) -> Self {
+    pub(in crate::hir_passes::memory) fn of(
+        writers: &'a FieldWriters,
+        program: &HirProgram,
+    ) -> Self {
         let mut reach = Self {
             writers,
             doing_anything: propagate_bounded(
@@ -50,7 +53,11 @@ impl<'a> CallerReach<'a> {
     }
 
     /// Whether running `function` may store into the field `key`.
-    pub(super) fn may_rebind(&mut self, function: FunctionId, key: FieldSlot) -> bool {
+    pub(in crate::hir_passes::memory) fn may_rebind(
+        &mut self,
+        function: FunctionId,
+        key: FieldSlot,
+    ) -> bool {
         if self.may_do_anything(function) {
             return true;
         }
@@ -65,7 +72,7 @@ impl<'a> CallerReach<'a> {
     }
 
     /// Whether running `function` may release an object it did not allocate.
-    pub(super) fn may_release_a_holder(&self, function: FunctionId) -> bool {
+    pub(in crate::hir_passes::memory) fn may_release_a_holder(&self, function: FunctionId) -> bool {
         self.may_do_anything(function) || self.releasing.contains(&function.0)
     }
 

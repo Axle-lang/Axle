@@ -9,6 +9,7 @@
 
 mod alias_pair_journal;
 mod arg_owner;
+mod caller_reach;
 pub(crate) mod exception_message;
 pub mod materialize_temps;
 pub mod own_arg_temps;

@@ -20,7 +20,7 @@
 //! never a release under a live view.
 //!
 //! Entry: filled while each body is walked. Exit: read once, after the last body,
-//! through the [`CallerReach`](super::caller_reach::CallerReach) that closes it over
+//! through the [`CallerReach`](super::CallerReach) that closes it over
 //! the call graph.
 
 use std::collections::{HashMap, HashSet};
@@ -64,7 +64,7 @@ enum Target {
 
 /// What the walked bodies say about which functions store into which fields.
 #[derive(Default)]
-pub(super) struct FieldWriters {
+pub(in crate::hir_passes::memory) struct FieldWriters {
     /// The functions that store into each field themselves.
     pub(super) stores: HashMap<FieldSlot, Doers>,
     /// The functions that may store into any field: they run code the walk
@@ -89,7 +89,7 @@ pub(super) struct FieldWriters {
 impl FieldWriters {
     /// A walk that has recorded nothing yet, where a method call on one of
     /// `overridable_classes` may run an override it does not name.
-    pub(super) fn over(
+    pub(in crate::hir_passes::memory) fn over(
         overridable_classes: HashSet<TypeId>,
         constructors: HashSet<FunctionId>,
     ) -> Self {
@@ -101,12 +101,12 @@ impl FieldWriters {
     }
 
     /// The classes some class extends, handed back once the walk is over.
-    pub(super) fn into_overridable_classes(self) -> HashSet<TypeId> {
+    pub(in crate::hir_passes::memory) fn into_overridable_classes(self) -> HashSet<TypeId> {
         self.overridable_classes
     }
 
     /// `function` evaluates `expr`; record what that node alone lets it write.
-    pub(super) fn note_expr(
+    pub(in crate::hir_passes::memory) fn note_expr(
         &mut self,
         function: FunctionId,
         expr: &HirExpr,
@@ -153,7 +153,11 @@ impl FieldWriters {
     ///
     /// A monitor body runs beside other tasks, and a base constructor call runs a
     /// body the statement does not name.
-    pub(super) fn note_stmt(&mut self, function: FunctionId, stmt: &HirStmt) {
+    pub(in crate::hir_passes::memory) fn note_stmt(
+        &mut self,
+        function: FunctionId,
+        stmt: &HirStmt,
+    ) {
         if matches!(
             stmt.kind,
             HirStmtKind::Synchronized(_) | HirStmtKind::SuperCall(_)

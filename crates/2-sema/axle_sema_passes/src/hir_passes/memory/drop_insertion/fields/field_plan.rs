@@ -66,6 +66,7 @@ use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;
 use axle_sema_ownership::sharing::{Arity, Sharing};
 
+use crate::hir_passes::memory::caller_reach::{CallerReach, FieldWriters};
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::{
     LiteralSources, SoleUseTemps,
 };
@@ -80,9 +81,7 @@ use crate::hir_passes::memory::slot_tables::SlotTables;
 use crate::hir_passes::synth_destructors::field_cleanup::{owned_field_cleanup, FieldCleanup};
 
 use super::accessor_views::AccessorViews;
-use super::caller_reach::CallerReach;
 use super::disqualifier::FieldDisqualifier;
-use super::field_writers::FieldWriters;
 use super::own_param_moves::OwnParamMoves;
 use super::whole_values::{StructHolders, WholeValues};
 
