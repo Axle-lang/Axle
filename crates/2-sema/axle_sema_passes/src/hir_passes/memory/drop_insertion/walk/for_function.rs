@@ -169,6 +169,7 @@ impl<'a> Walker<'a> {
             slots_left: HashSet::new(),
             sole_closure_names: ClosureNames::of(f, tables.closure_returns()).kept_to_themselves(),
             sole_object_params: elements.params,
+            read_past_stores: stores.under_a_reader,
             element_reclaim_locals: elements.reclaimed_at_overwrite,
             awaited: elements.awaited,
             moved_out: leaving.moved.all,

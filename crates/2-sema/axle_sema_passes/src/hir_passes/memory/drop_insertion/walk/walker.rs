@@ -48,6 +48,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::hand_release::{
     DroppedLocals, HandRelease,
 };
 use crate::hir_passes::memory::drop_insertion::bindings::null_start::NullStarts;
+use crate::hir_passes::memory::drop_insertion::bindings::read_past_store::PartHolder;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps;
 use crate::hir_passes::memory::drop_insertion::decision::table::SiteDecisions;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::LocalElementOwners;
@@ -377,6 +378,8 @@ pub(in super::super) struct Walker<'a> {
     /// keeps alone (`elements::param_elements`): their entry bindings join
     /// [`Self::sole_object_owners`] when [`Self::enter_body`] mints them.
     pub(in super::super) sole_object_params: HashSet<ParamId>,
+    /// The stores into a local that displace a value somebody holds a part of.
+    pub(in super::super) read_past_stores: HashMap<HirNodeId, PartHolder>,
     /// The subset of [`Self::sole_object_owners`] whose slots are only ever
     /// written, never read — the stricter evidence an element store needs,
     /// because the release it emits runs mid-scope (`elements::element_reclaim`).

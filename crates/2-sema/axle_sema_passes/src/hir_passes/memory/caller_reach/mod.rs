@@ -9,6 +9,9 @@
 //!                    NameLives ──► ViewLife ──► may_rebind_under(function, name, field)
 //!                    when each name             may_release_a_holder_under(function, name)
 //!                    may be read
+//!                        │
+//!                        └─────► drop_insertion::bindings::read_past_store
+//!                                a name's own value, replaced under a reader
 //! ```
 //!
 //! Two passes ask. `drop_insertion` asks before it releases what a field held under a
@@ -23,5 +26,8 @@ mod reach;
 mod view_life;
 
 pub(in crate::hir_passes::memory) use field_writers::{FieldPart, FieldWriters};
+pub(in crate::hir_passes::memory) use name_lives::{
+    BodySteps, Life, NameLives, NamesLedInto, Step,
+};
 pub(in crate::hir_passes::memory) use reach::CallerReach;
 pub(in crate::hir_passes::memory) use view_life::ViewLife;

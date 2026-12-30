@@ -9,7 +9,10 @@
 //! exit must not release it and the flag is set instead, or a choice of the two,
 //! whose branch says which (`bindings::partly_owned_choice`). A `V` that may be the
 //! old value itself (it reads `a`) leaves the old value unreleased, since the
-//! release would free what the name now holds.
+//! release would free what the name now holds. A store under a name that is still read
+//! and lies inside the old value (`let n = p.node; p = V; n.v`) splits the value as one
+//! more name on it would (`bindings::split_store`), and leaves it unreleased where the
+//! split cannot follow, or where an owner took a part of it (`h.node = p.node; p = V;`).
 //!
 //! The old value is copied into a temp before the store and released from the
 //! copy after it, so a `V` that reads `a` sees the value it displaces and a `V`
@@ -41,6 +44,7 @@ use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::HirStmt;
 
 use super::drop_flags::FlagState;
+use super::read_past_store::PartHolder;
 use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{
     displaced_leaked_site, displaced_released_site,
@@ -77,8 +81,14 @@ impl Walker<'_> {
             self.part_from_the_value(*local, own, store, span, out);
             return;
         }
+        let part_held_by = self.read_past_stores.get(&store.id).copied();
         if self.value_is_shared(*local) {
-            self.split_shared_value(*local, store, span, out);
+            match part_held_by {
+                Some(PartHolder::AnOwner) => self.abandon_shared_value(*local, store),
+                Some(PartHolder::AName) | None => {
+                    self.split_shared_value(*local, store, span, out);
+                }
+            }
             return;
         }
         // A name that does not hold its release has nothing to guard or to
@@ -88,12 +98,15 @@ impl Walker<'_> {
             self.file_displaced_left_by(store, *local);
             return;
         }
+        if part_held_by == Some(PartHolder::AName) && self.can_split_the_value_of(*local) {
+            self.split_shared_value(*local, store, span, out);
+            return;
+        }
         if !self.stored_value_is_owned(&assign.value) {
             if self.new_value_is_distinct_from(&assign.value, *local) {
                 self.release_displaced_behind_the_flag(*local, store, span, out);
             } else {
-                let shared = displaced_leaked_site(LeakReason::DisplacedValueShared);
-                self.file_displaced_store(DisplacedStore::of(store), &shared);
+                self.file_left_to_its_other_names(store);
             }
             let state = match self.flag_follows_the_branch(flag, span) {
                 Some(follows) => follows,
@@ -109,7 +122,8 @@ impl Walker<'_> {
 
     /// File `store` as releasing the value `local` held, and owe that release
     /// right after the store, from a copy taken ahead of it and behind the flag
-    /// that says whether the value was still this scope's.
+    /// that says whether the value was still this scope's. A value somebody holds a
+    /// part of is left unreleased.
     fn release_displaced_behind_the_flag(
         &mut self,
         local: LocalId,
@@ -117,10 +131,35 @@ impl Walker<'_> {
         span: Span,
         out: &mut Vec<HirStmt>,
     ) {
+        if self.displaces_what_is_read_past(store) {
+            self.file_left_to_its_other_names(store);
+            return;
+        }
         self.file_displaced_store(DisplacedStore::of(store), &displaced_released_site());
         let release = self.release_over_snapshot(local, span, out);
         let release = self.guarded_by_drop_flag(local, release, span);
         self.store_epilogue.push(release);
+    }
+
+    /// Whether somebody holds a part of the value `store` displaces
+    /// (`bindings::read_past_store`), so nobody may release it here.
+    #[must_use = "a value still held must not be released"]
+    pub(super) fn displaces_what_is_read_past(&self, store: &HirExpr) -> bool {
+        self.read_past_stores.contains_key(&store.id)
+    }
+
+    /// `store` into `local` leaves a value other names reach and an owner took a part
+    /// of. No name may release it, and the new value shares its fate.
+    fn abandon_shared_value(&mut self, local: LocalId, store: &HirExpr) {
+        self.file_left_to_its_other_names(store);
+        self.withhold_moved(local);
+    }
+
+    /// File that nobody releases what `store` displaces: another name still reaches it,
+    /// or a part of it.
+    pub(super) fn file_left_to_its_other_names(&mut self, store: &HirExpr) {
+        let shared = displaced_leaked_site(LeakReason::DisplacedValueShared);
+        self.file_displaced_store(DisplacedStore::of(store), &shared);
     }
 }
 

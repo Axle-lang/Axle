@@ -183,6 +183,14 @@ impl Walker<'_> {
             .any(|other| *other != name)
     }
 
+    /// Whether a store into `target`, met here, may hand the old value to a snapshot:
+    /// it runs on every path to the exit that would release it, and no cancel tears
+    /// the frame down by its slots.
+    pub(in super::super) fn can_split_the_value_of(&self, target: LocalId) -> bool {
+        let site = self.rearm_site(target, StoreReach::DeclaringBlock);
+        site.is_some() && !self.machine.is_machine()
+    }
+
     /// Split the value the store `store` into `target` displaces, as the
     /// module documentation lays out.
     pub(in super::super) fn split_shared_value(
@@ -347,9 +355,18 @@ impl Walker<'_> {
             self.releases.rebind(name);
             return;
         };
-        self.file_displaced_store(DisplacedStore::of(store), &displaced_released_site());
-        let release = self.release_over_snapshot(target, span, out);
-        let release = self.guarded_by_flag(own, release, span);
+        let release = match self.displaces_what_is_read_past(store) {
+            true => {
+                self.file_left_to_its_other_names(store);
+                None
+            }
+            false => {
+                let released = displaced_released_site();
+                self.file_displaced_store(DisplacedStore::of(store), &released);
+                let release = self.release_over_snapshot(target, span, out);
+                Some(self.guarded_by_flag(own, release, span))
+            }
+        };
         let value = self.releases.rebind(name);
         self.drop_flags.enrol(value, own);
         if self.stored_value_is_owned(&assign.value) {
@@ -360,7 +377,7 @@ impl Walker<'_> {
             false => FlagState::Set,
         };
         let mark = self.flag_assignment(own, state, span);
-        self.store_epilogue.push(release);
+        self.store_epilogue.extend(release);
         self.store_epilogue.push(mark);
     }
 
@@ -368,6 +385,9 @@ impl Walker<'_> {
     /// in `out` ahead of the store and filed on the same backing in the block
     /// `site` proved. `target` still reaches the backing on return, holding
     /// nothing; the caller moves it off.
+    ///
+    /// An exit that hands out a name read inside the value spares the snapshot, as it
+    /// would have spared `target`.
     pub(in super::super) fn hand_release_to_snapshot(
         &mut self,
         target: LocalId,
@@ -384,6 +404,7 @@ impl Walker<'_> {
         let held = self.build_expr(span, ty.clone(), HirExprKind::Local(target));
         let snapshot = self.snapshot_into_temp(held, span, out);
         self.pass_slots_to(snapshot, target, &ty);
+        self.borrow_aliases.extend_readers(&target, &snapshot);
         let displaced = self.releases.alias(Backed::Local(snapshot), name);
         self.honour(displaced);
         self.releases.withdraw(&name);

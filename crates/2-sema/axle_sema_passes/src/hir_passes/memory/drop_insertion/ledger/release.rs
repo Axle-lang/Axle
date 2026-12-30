@@ -46,7 +46,7 @@ use axle_hir::expr::{HirExpr, HirExprKind};
 
 use axle_sema_ownership::ledger::{Claim, Displaced, Origin};
 
-use super::scope::{ExitPaths, ScopeSerial};
+use super::scope::{DecidedBy, ExitPaths, ScopeSerial};
 use crate::hir_passes::memory::drop_insertion::program::collectors::{
     init_reads_projection, peel_to_backed, RootedField,
 };
@@ -103,12 +103,13 @@ enum ReleaseOrigin {
     Acquired,
 }
 
-/// Where a filing registers its cleanup, how its origin is stated, and which
-/// exits run it — the three things the one filing needs besides the binding.
+/// Where a filing registers its cleanup, how its origin is stated, which exits run it
+/// and in what order — what the one filing needs besides the binding.
 struct Filing {
     scope: ScopeSerial,
     origin: ReleaseOrigin,
     paths: ExitPaths,
+    decided: DecidedBy,
 }
 
 impl Walker<'_> {
@@ -174,6 +175,7 @@ impl Walker<'_> {
             scope,
             origin: ReleaseOrigin::Derived,
             paths,
+            decided: DecidedBy::Declaration,
         };
         self.file_release_with(local, init, plan, filing);
     }
@@ -197,6 +199,7 @@ impl Walker<'_> {
             scope: self.current_scope(),
             origin: ReleaseOrigin::Acquired,
             paths: ExitPaths::EveryExit,
+            decided: DecidedBy::Declaration,
         };
         self.file_release_with(local, None, plan, filing);
     }
@@ -218,6 +221,7 @@ impl Walker<'_> {
             scope,
             origin: ReleaseOrigin::Acquired,
             paths,
+            decided: DecidedBy::Store,
         };
         self.file_release_with(local, None, plan, filing);
     }
@@ -236,6 +240,7 @@ impl Walker<'_> {
             scope,
             origin: ReleaseOrigin::Derived,
             paths: ExitPaths::EveryExit,
+            decided: DecidedBy::Store,
         };
         self.file_release_with(local, init, plan, filing);
     }
@@ -273,7 +278,7 @@ impl Walker<'_> {
         }
         let claim: Claim = self.releases.claim(Backed::Local(local), plan);
         if claim.is_granted() {
-            self.register_release_in(local, filing.scope, filing.paths);
+            self.register_release_in(local, filing.scope, filing.paths, filing.decided);
         }
     }
 

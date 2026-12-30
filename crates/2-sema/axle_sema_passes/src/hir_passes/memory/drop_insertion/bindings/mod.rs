@@ -32,6 +32,7 @@ pub(super) mod own_params;
 pub(super) mod owner_set;
 pub(super) mod parked_locals;
 pub(super) mod partly_owned_choice;
+pub(super) mod read_past_store;
 pub(super) mod reclaimable_ty;
 pub(super) mod release_by_name;
 pub(super) mod result_names;

@@ -172,6 +172,9 @@ impl HirVisit for RunUnderAName<'_, '_> {
         if !self.happens {
             walk_hir_stmt(self, stmt);
         }
+        if stmt.kind.as_loop().is_some() {
+            self.steps.leave_loop();
+        }
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {

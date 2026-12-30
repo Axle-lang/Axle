@@ -812,6 +812,8 @@ mod launch_ownership_matrix;
 mod array_part_owners;
 #[path = "integration/field_slot_departures.rs"]
 mod field_slot_departures;
+#[path = "integration/flagged_owner_reads.rs"]
+mod flagged_owner_reads;
 #[path = "integration/local_generation_matrix.rs"]
 mod local_generation_matrix;
 #[path = "integration/replaced_owner_reads.rs"]

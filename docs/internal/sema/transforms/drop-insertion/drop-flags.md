@@ -188,6 +188,7 @@ if (!__moved$a) { release(a); }                     // every exit that releases 
 | a door off the spine (a condition, `&&`, a branch of the operand), or any door in a `let` initialiser or a `return` value | the operand `a` becomes `{ flag = true; a }` (`bindings::flag_in_place`): the flag is set exactly when the door is reached |
 | scope exit, `return`, `break`, `continue`, every unwind edge | the one door that emits a release (`Walker::push_entry`) wraps it as `if (!flag) { release }` |
 | a store `a = V` of storage this body owns | the old value is copied into a temp, the store runs, the copy is released behind the flag, and the flag is cleared: the name then holds a value of its own. When another name still reaches the old value the store splits it instead, or the stored name parts from it (below) |
+| a store under a name still read inside the old value (`let n = p.node; p = V; n.v`) | the store splits the value, and the snapshot releases the old one at the end of the block; under a branch, in a loop or in a machine it is left unreleased (`Leaks { DisplacedValueShared }`) ([below](#a-name-that-reads-inside-the-old-value)) |
 | a store of any other value | the old value is released behind the flag the same way, then the flag is set, so the exit does not release a value another owner frees. A value that reads the name may be the old value itself, and leaves it unreleased (`Leaks { DisplacedValueShared }`) |
 | a door of a member that parts from its set's value (below) | the mark reads the member's own flag to choose which flag to set: `if (!own) { own = true; } else { shared = true; }` (`Walker::value_selected_mark`) |
 | a `drop` of the name (`Walker::free_stmt`) | the flag is set before the release the `drop` emits, and the scope-exit release is not retracted: it reads the flag |
@@ -401,6 +402,8 @@ What still leaks, never frees twice:
 - an `own` parameter also handed on by a position that is no marked door (a `return`, a
   `throw`, a capture, `&p`, a launch), written by the body, of a machine, or an array whose
   slots own storage: it keeps the body-wide withholding (below);
+- a store under a branch, in a loop or in a machine, when a name still reads inside the value it
+  displaces;
 - a store of a value this body does not own into a name no other name shares: the displaced
   value leaks;
 - a member stored into under a branch or in a loop that is dropped, that leaves inside a value
@@ -408,6 +411,36 @@ What still leaks, never frees twice:
   names, or whose slots own storage: the set keeps no flag;
 - the slots of an owning-element array a split hands to its snapshot: the snapshot is not the
   proven sole owner of the slots, so its release frees the buffer and leaves them.
+
+### A name that reads inside the old value
+
+`let n = p.node;` gives `n` no share of what `p` holds: releasing it at `p = V;` would free the
+object `n` still reads. `bindings::read_past_store` lists those stores before the walk, from the
+lives of the names ([views](reclaim.md)), and a flagged store asks it first.
+
+```text
+ p = V;     p carries a flag
+  │
+  ├─ no name read out of p is alive past the store ──► the old value is released here
+  │
+  ├─ an owner took a part of p (`h.node = p.node`) ──► left unreleased: `h` frees that part
+  │
+  └─ `n` is, and the store is ─┬─ a statement of p's own block ──► it splits the value:
+                               │                                   `old` releases it at the exit
+                               └─ under a branch, in a loop, ────► left unreleased, and the
+                                  in a machine                     journal says so
+```
+
+| `n` was given | Read out of `p` |
+|---|---|
+| `p.node`, `c ? p.node : x`, `[p.node]`, `q.leaf` where `q` was read out of `p` | yes |
+| `p.count`, a number | no, it is a copy |
+| `build(p)`, when the callee hands its result over | no |
+| `p` itself | no, the ledger follows both names (a split, above) |
+
+An exit that hands `n` out spares `old` as it would have spared `p` (`Reach::extend_readers`).
+
+Guard: `tests/samples/compile_pass/memory/a_part_read_past_a_store_outlives_what_the_store_replaces.axle`.
 
 ### An `own` parameter handed on along some paths
 

@@ -21,7 +21,7 @@ use super::walker::Walker;
 use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::{
-    CleanupEntry, ExitPaths, ScopeSerial,
+    CleanupEntry, DecidedBy, ExitPaths, ScopeSerial,
 };
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::TryFrame;
 
@@ -119,35 +119,32 @@ impl Walker<'_> {
 
     /// Register the cleanup a store hands to `local`, a name declared before it, in
     /// the block that serial names: the release is owed when *that* block exits.
-    ///
-    /// A `defer` written between the declaration and the store may read the name, so
-    /// the release waits for every deferred body of the block. One registered by the
-    /// declaration itself ([`Self::register_cleanup`]) already does.
     pub(in super::super) fn register_cleanup_in(&mut self, local: LocalId, serial: ScopeSerial) {
-        let filed = self.exits.register_in_behind(
-            serial,
-            CleanupEntry::Release(local),
-            CleanupEntry::is_deferred_body,
-        );
-        if filed.is_err() {
-            self.report_drift();
-        }
+        self.register_release_in(local, serial, ExitPaths::EveryExit, DecidedBy::Store);
     }
 
-    /// Register the release `local` owes, from its declaration, at the exits `paths`
-    /// names of the block that serial names.
+    /// Register the release `local` owes, as `decided` it, at the exits `paths` names of
+    /// the block that serial names.
     pub(in super::super) fn register_release_in(
         &mut self,
         local: LocalId,
         serial: ScopeSerial,
         paths: ExitPaths,
+        decided: DecidedBy,
     ) {
         let entry = match paths {
             ExitPaths::EveryExit => CleanupEntry::Release(local),
             ExitPaths::NormalExitsOnly => CleanupEntry::ReleaseAfterTasks(local),
             ExitPaths::RaisingExitsOnly => CleanupEntry::ReleaseOnRaise(local),
         };
-        if self.exits.register_in(serial, entry).is_err() {
+        let filed = match decided {
+            DecidedBy::Declaration => self.exits.register_in(serial, entry),
+            DecidedBy::Store => {
+                self.exits
+                    .register_in_behind(serial, entry, CleanupEntry::is_deferred_body)
+            }
+        };
+        if filed.is_err() {
             self.report_drift();
         }
     }

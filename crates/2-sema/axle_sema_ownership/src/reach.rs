@@ -92,6 +92,21 @@ impl<K: Eq + Hash + Clone> Reach<K> {
         self.record(name, sources);
     }
 
+    /// Record that what `source` held now lies under `kept` too: every name read out of
+    /// `source` may be reading `kept`.
+    ///
+    /// ```text
+    ///   n = p.node;            n ──► p
+    ///   kept = p;  p = v;      n ──► p, kept
+    /// ```
+    pub fn extend_readers(&mut self, source: &K, kept: &K) {
+        for (reader, read) in &mut self.sources {
+            if read.contains(source) && reader != kept {
+                read.insert(kept.clone());
+            }
+        }
+    }
+
     /// Drop from `name`'s sources every one `unreachable` accepts — a source
     /// no value computed from it can name.
     pub fn withdraw(&mut self, name: &K, mut unreachable: impl FnMut(&K) -> bool) {
@@ -213,6 +228,27 @@ mod tests {
         reach.rebind(1, [2]);
         assert!(reach.sources_of(&2).all(|source| *source != 2));
         assert_eq!(reach.closure_of([2]), set(&[0, 1, 2]));
+    }
+
+    #[test]
+    fn test_extend_readers_reaches_the_value_under_its_other_name() {
+        let mut reach = relation(&[(1, &[0]), (2, &[1]), (3, &[9])]);
+        reach.extend_readers(&0, &7);
+        assert_eq!(reach.closure_of([2]), set(&[0, 1, 2, 7]));
+        assert_eq!(
+            reach.closure_of([3]),
+            set(&[3, 9]),
+            "another owner's reader"
+        );
+    }
+
+    #[test]
+    fn test_extend_readers_leaves_no_name_reaching_itself() {
+        let mut reach = relation(&[(7, &[0])]);
+        reach.extend_readers(&0, &7);
+        assert_eq!(reach.closure_of([7]), set(&[0, 7]));
+        reach.extend_readers(&5, &7);
+        assert_eq!(reach.closure_of([5]), set(&[5]), "nobody read it");
     }
 
     #[test]

@@ -16,7 +16,7 @@
 //!
 //! | The name is read | It is alive until |
 //! |---|---|
-//! | in a loop that does not declare it | the end of that loop: the next turn reads it again |
+//! | in a loop that does not declare it | the step that ends that loop: the next turn reads it again |
 //! | in a `defer` | the end of the body |
 //! | in a statement held by an expression (a `match` arm, a block) | the end of the outer statement |
 //! | through another name (`let next = p.next`) | that name dies |
@@ -32,7 +32,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{HirNodeId, LocalId};
 
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirMatch};
 use axle_hir::program::HirFunction;
@@ -41,7 +41,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisi
 
 /// The position of a statement in its body, in source order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct Step {
+pub(in crate::hir_passes::memory) struct Step {
     index: u32,
 }
 
@@ -53,46 +53,62 @@ impl Step {
 /// The steps a walk has passed. Statements an expression holds share the step of the
 /// statement that holds the expression.
 #[derive(Default)]
-pub(super) struct BodySteps {
+pub(in crate::hir_passes::memory) struct BodySteps {
     current: Step,
     expressions_entered: u32,
 }
 
 impl BodySteps {
     /// The step the walk is in.
-    pub(super) fn current(&self) -> Step {
+    pub(in crate::hir_passes::memory) fn current(&self) -> Step {
         self.current
     }
 
     /// The walk reaches a statement.
-    pub(super) fn enter_stmt(&mut self) {
+    pub(in crate::hir_passes::memory) fn enter_stmt(&mut self) {
         if self.expressions_entered == 0 {
             self.current.index += 1;
         }
     }
 
+    /// The walk leaves a loop. Its end is a step of its own, so that a name the next turn
+    /// reads outlives the last statement of the body.
+    pub(in crate::hir_passes::memory) fn leave_loop(&mut self) {
+        self.enter_stmt();
+    }
+
+    /// Whether the statement being walked is held by an expression, and shares its step.
+    pub(in crate::hir_passes::memory) fn is_held_by_an_expression(&self) -> bool {
+        self.expressions_entered > 0
+    }
+
     /// The walk goes down into an expression.
-    pub(super) fn enter_expr(&mut self) {
+    pub(in crate::hir_passes::memory) fn enter_expr(&mut self) {
         self.expressions_entered += 1;
     }
 
     /// The walk comes back out of it.
-    pub(super) fn leave_expr(&mut self) {
+    pub(in crate::hir_passes::memory) fn leave_expr(&mut self) {
         self.expressions_entered -= 1;
     }
 }
 
 /// The steps during which one local may be read, both ends included.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Life {
+pub(in crate::hir_passes::memory) struct Life {
     from: Step,
     until: Step,
 }
 
 impl Life {
     /// Whether what runs at `step` runs while the local is alive.
-    pub(super) fn covers(self, step: Step) -> bool {
+    pub(in crate::hir_passes::memory) fn covers(self, step: Step) -> bool {
         self.from <= step && step <= self.until
+    }
+
+    /// Whether the local may be read once what runs at `step` is over.
+    pub(in crate::hir_passes::memory) fn goes_past(self, step: Step) -> bool {
+        self.from <= step && step < self.until
     }
 
     /// The shortest life that holds both.
@@ -106,23 +122,30 @@ impl Life {
 
 /// The lives of the locals of one body.
 #[derive(Default)]
-pub(super) struct NameLives {
+pub(in crate::hir_passes::memory) struct NameLives {
     lives: HashMap<LocalId, Life>,
+    relays: Vec<Relay>,
 }
 
 impl NameLives {
-    pub(super) fn of(function: &HirFunction) -> Self {
+    pub(in crate::hir_passes::memory) fn of(function: &HirFunction) -> Self {
         let mut reading = Reading::default();
         walk_hir_function(&mut reading, function);
         reading.outlive_what_is_read_out_of_names();
         Self {
             lives: reading.lives,
+            relays: reading.relays,
         }
     }
 
     /// The life of `local`. One the body never mentions is never alive past its start.
-    pub(super) fn of_name(&self, local: LocalId) -> Life {
+    pub(in crate::hir_passes::memory) fn of_name(&self, local: LocalId) -> Life {
         self.lives.get(&local).copied().unwrap_or_default()
+    }
+
+    /// Every time a name was given something read out of another one.
+    pub(in crate::hir_passes::memory) fn relays(&self) -> &[Relay] {
+        &self.relays
     }
 }
 
@@ -147,19 +170,21 @@ struct Reading {
 
 /// `holder` was given something read out of `source`, which must live as long.
 #[derive(Clone, Copy)]
-struct Relay {
-    source: LocalId,
-    holder: LocalId,
+pub(in crate::hir_passes::memory) struct Relay {
+    pub(in crate::hir_passes::memory) source: LocalId,
+    pub(in crate::hir_passes::memory) holder: LocalId,
+    /// The expression `holder` was given.
+    pub(in crate::hir_passes::memory) value: HirNodeId,
 }
 
 /// The names a value may still lead into. What a number was read out of is behind it.
 #[derive(Default)]
-struct NamesLedInto {
+pub(in crate::hir_passes::memory) struct NamesLedInto {
     names: Vec<LocalId>,
 }
 
 impl NamesLedInto {
-    fn of(value: &HirExpr) -> Vec<LocalId> {
+    pub(in crate::hir_passes::memory) fn of(value: &HirExpr) -> Vec<LocalId> {
         let mut led_into = Self::default();
         led_into.visit_expr(value);
         led_into.names
@@ -209,11 +234,13 @@ impl Reading {
     /// Each of `holders` was given `value`.
     fn relay(&mut self, value: &HirExpr, holders: &[LocalId]) {
         let sources = NamesLedInto::of(value);
-        self.relays.extend(
-            sources
-                .iter()
-                .flat_map(|&source| holders.iter().map(move |&holder| Relay { source, holder })),
-        );
+        self.relays.extend(sources.iter().flat_map(|&source| {
+            holders.iter().map(move |&holder| Relay {
+                source,
+                holder,
+                value: value.id,
+            })
+        }));
     }
 
     /// `store` gives its value to the name it assigns, or to the one whose field or slot
@@ -240,7 +267,7 @@ impl Reading {
         let mut changed = true;
         while changed {
             changed = false;
-            for Relay { source, holder } in &self.relays {
+            for Relay { source, holder, .. } in &self.relays {
                 let Some(held) = self.lives.get(holder).copied() else {
                     continue;
                 };
@@ -253,6 +280,7 @@ impl Reading {
     }
 
     fn close_loop(&mut self) {
+        self.steps.leave_loop();
         let end = self.steps.current();
         for local in self.loops.pop().unwrap_or_default().read_again {
             self.extend_to(local, end);
