@@ -719,7 +719,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            51964  (398 files)
+  hir_analyses/                            51962  (398 files)
     mod.rs                                   150
     schedule.rs                              425
     schedule_bounds.rs                       132
@@ -784,7 +784,7 @@ src/
         plan.rs                              118
         tests.rs                             270  [test]
         tours.rs                             171
-    bounds/                                22800  (153 files)
+    bounds/                                22798  (153 files)
       adversarial_tests.rs                   776  [test]
       affine.rs                              112
       bounds_dom.rs                          404
@@ -838,7 +838,7 @@ src/
           tests.rs                           977  [test]
           unbound.rs                          29
           uses.rs                            342
-      relational/                          15795  (106 files)
+      relational/                          15793  (106 files)
         constructor_solves_tests.rs          162  [test]
         interproc_tests.rs                   197  [test]
         invariant_tests.rs                   582  [test]
@@ -873,11 +873,11 @@ src/
           width_stamp.rs                     130
           nonneg/                            225  (1 files)
             def_scan.rs                      225
-        domain/                             1001  (7 files)
+        domain/                             1018  (7 files)
           decompose.rs                        27
           field_classes.rs                    90
           mod.rs                              12
-          terms.rs                           368
+          terms.rs                           385
           decompose/                         504  (3 files)
             conditions.rs                    133
             extremum.rs                       56
@@ -901,7 +901,7 @@ src/
             entry.rs                         136
             mod.rs                            43
             receiver.rs                       53
-        graph/                              3281  (19 files)
+        graph/                              3270  (19 files)
           cfg.rs                             285
           cfg_types.rs                       283
           extract.rs                         327
@@ -910,14 +910,14 @@ src/
           parking_callees.rs                  67
           record.rs                          258
           seed.rs                            134
-          cfg/                              1672  (11 files)
+          cfg/                              1661  (11 files)
             access_fact.rs                    55
             assign_facts.rs                  190
             expr.rs                          286
             extremum.rs                      167
             loops.rs                         339
             queries.rs                       134
-            shape.rs                         114
+            shape.rs                         103
             stmt.rs                          181
             tests.rs                         549  [test]
             window_scan.rs                    85
@@ -943,7 +943,7 @@ src/
             propose.rs                       329
             sites.rs                         195
             unit.rs                          149
-        invariant/                          1746  (15 files)
+        invariant/                          1738  (15 files)
           class_derivation.rs                179
           class_invariant.rs                  76
           consume.rs                         155
@@ -955,7 +955,7 @@ src/
           invariant_solve_tests.rs            69
           literal_writes.rs                  196
           mod.rs                              38
-          place_inv.rs                        28
+          place_inv.rs                        20
           static_lengths.rs                   51
           template_instances.rs               80
           verify.rs                          204

@@ -104,6 +104,23 @@ impl Term {
         Binding::named_by(expr).map(Term::from)
     }
 
+    /// A term of a class invariant, told of `self`, told of the object at `place`:
+    /// `self.count` is read as `place.count`. A term `self` does not root says the same
+    /// of both.
+    pub(crate) fn rooted_at(self, place: Place) -> Term {
+        match self {
+            Term::Field(field) => Term::PlaceField(place, field),
+            Term::FieldLen(field) => Term::PlaceFieldLen(place, field),
+            Term::Zero
+            | Term::Local(_)
+            | Term::Param(_)
+            | Term::Len(_)
+            | Term::PlaceField(..)
+            | Term::PlaceFieldLen(..)
+            | Term::ContainerSize(_) => self,
+        }
+    }
+
     /// The bare-binding terms (`Local` / `Param`) that appear as a mutation target
     /// (`=`, `op=`, `++` / `--`) **or whose address is taken** (`&q`) anywhere in
     /// `body`. A guard `q > self.f` is only trustworthy at a *later* call `M(q)`
