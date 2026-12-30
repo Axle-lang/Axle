@@ -30,8 +30,9 @@ so the exit releases `words` once the string is built. A part that runs a call i
 walked, for what that call may have kept.
 
 - **Plain data.** A number, a `bool`, a `char`, an `enum` without a payload, a
-  `struct` or a tuple of those: the caller receives a copy of its bits
-  (`HirProgram::names_no_storage`, read through `OwnershipFacts`). `Unit` is not
+  `struct`, a tuple or a `T[N]` of those: the caller receives a copy of its bits
+  (`HirProgram::names_no_storage`, read through `OwnershipFacts`; both walk the type
+  with `HirType::addressed`). `Unit` is not
   even that. A struct holding a raw pointer is not plain data: it owns nothing,
   and still names what the pointer was taken from. Nothing is reachable
   through plain data, so the operands are pruned — bar the ones the callee's own

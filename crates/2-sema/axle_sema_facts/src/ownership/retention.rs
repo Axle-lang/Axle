@@ -420,7 +420,7 @@ impl OwnershipFacts {
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ids::{FunctionId, TypeId};
-    use axle_hir_core::ty::{ArraySize, HirType};
+    use axle_hir_core::ty::{ArraySize, HirType, TupleShape};
     use axle_hir_core::verdict::HirFunctionKind;
 
     use axle_hir::expr::HirCallTarget;
@@ -464,6 +464,52 @@ mod tests {
             )
             .unwrap_or_else(|| panic!("`{class_name}` declares no constructor"));
         FunctionId::new(u32::try_from(at).expect("a function table smaller than u32::MAX"))
+    }
+
+    /// The facts and the program answer one question, whichever a reader holds: every
+    /// type a value laid out in place can have, and one that names a buffer.
+    #[test]
+    fn test_names_no_storage_answers_as_the_program_does() {
+        let program = analyze_code(
+            "enum Tag { A, B }
+struct Size { pub w : i32; pub tag : Tag; }
+struct Text { pub s : string; }
+class Node { pub v : i32; Node(v : i32) { self.v = v; } }
+fn main() : i32 { return 0; }",
+        )
+        .expect("the fixture compiles");
+        let facts = OwnershipFacts::build(&program);
+        let declared = program.types.iter().map(|(id, _)| HirType::User(*id));
+        let bare: Vec<HirType> = declared
+            .chain([HirType::I32, HirType::String, HirType::Ptr(None)])
+            .collect();
+
+        let fixed = |elem: &HirType| HirType::Array {
+            elem: Box::new(elem.clone()),
+            size: ArraySize::Static(2),
+        };
+        let pair = |elem: &HirType| {
+            HirType::Tuple(TupleShape::unlabelled(vec![HirType::I32, elem.clone()]))
+        };
+        let nullable = |elem: &HirType| HirType::Nullable(Box::new(elem.clone()));
+        for ty in &bare {
+            let held_types = [
+                ty.clone(),
+                fixed(ty),
+                pair(ty),
+                nullable(ty),
+                fixed(&pair(ty)),
+            ];
+            for held in held_types {
+                assert_eq!(
+                    facts.names_no_storage(&held),
+                    program.names_no_storage(&held),
+                    "{held:?}"
+                );
+            }
+        }
+        assert!(facts.names_no_storage(&pair(&HirType::I32)));
+        assert!(facts.names_no_storage(&fixed(&HirType::I32)));
     }
 
     /// The fixture `lends_arg` is asked of: a callee that only reads its
