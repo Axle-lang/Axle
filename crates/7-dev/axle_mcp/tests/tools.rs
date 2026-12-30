@@ -1977,6 +1977,56 @@ fn test_own_unreleased_binding_says_why_it_is_not_released() {
     );
 }
 
+/// A value computed on one path only gets no name, so no binding can show that
+/// it leaks.
+const OWN_UNNAMED: &str = "\
+class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() {} }\n\
+fn made(v : i32) : Node { return new Node(v); }\n\
+fn read(n : Node) : i32 { return n.v; }\n\
+fn f(c : i32) : i32 { return c > 0 ? read(made(1)) : 0; }\n\
+fn main() : i32 { return f(0); }\n";
+
+#[test]
+fn test_own_unreleased_lists_a_value_no_name_holds() {
+    let r = axle_mcp::call_tool(
+        "axle_own",
+        &json!({ "inline": OWN_UNNAMED, "fn": "f", "unreleased": true }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    assert_eq!(
+        r.pointer("/data/functions/0/unnamed/0/why")
+            .and_then(Value::as_str),
+        Some("TemporaryHasNoName"),
+        "{r}"
+    );
+}
+
+/// `n` is a field of `h`, and only `view` can say so.
+const OWN_VIEWED: &str = "\
+class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() {} }\n\
+class Holder { item : Node; Holder() { self.item = new Node(1); }\n\
+    pub fn view(self) : Node { return self.item; } }\n\
+fn f(h : Holder) : i32 { let n = h.view(); return n.v; }\n\
+fn main() : i32 { return f(new Holder()) - 1; }\n";
+
+#[test]
+fn test_own_unreleased_binding_names_what_its_maker_could_not_say() {
+    let r = axle_mcp::call_tool(
+        "axle_own",
+        &json!({ "inline": OWN_VIEWED, "fn": "f", "local": "n", "unreleased": true }),
+    );
+    let why = r
+        .pointer("/data/functions/0/locals/0/why_not_released")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        why.iter()
+            .any(|line| line.get("why").and_then(Value::as_str) == Some("ResultMayNameAnInput")),
+        "{r}"
+    );
+}
+
 /// A constant element count says nothing about where the buffer lives: one too
 /// large for a frame slot is the heap's, and the view says it owns storage. A
 /// small plain-scalar buffer routed to a frame slot owns none.

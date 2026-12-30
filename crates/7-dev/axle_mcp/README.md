@@ -47,11 +47,11 @@ and where it dies*. The two are kept apart on purpose — one fact, one place.
 
 ```jsonc
 { "inline": "…", "unreleased": true }
-// → { "verdict": "pass", "summary": "1 owning binding(s) with no release, across 1 function(s)",
+// → { "verdict": "pass", "summary": "1 owning binding(s) with no release and 0 value(s) no name holds, across 1 function(s)",
 //     "data": { "functions": [ { "function": "main", "locals": [
 //       { "name":"s", "type":"string", "owns_storage":true,
 //         "aliases":[], "aliased_by":[], "handed_to":[],
-//         "released":false, "released_by":[], "why_not_released":[] } ] } ] } }
+//         "released":false, "released_by":[], "why_not_released":[] } ], "unnamed":[] } ] } }
 ```
 
 `released_by` names the statement the compiler inserted —
@@ -77,8 +77,14 @@ it. The list is *where the compiler declined to prove ownership*, which is the
 list worth reading.
 
 `why_not_released` on a binding that owns storage and has no release lists the
-refusals the decision journal filed about it (`why`, `unblock`, `detail`). It is
-empty when none was filed, as for a value handed to a new holder.
+refusals the decision journal filed about it (`why`, `unblock`, `detail`), and
+those filed about the function its value came from: `holder.view()` may
+hand back a field, so a name given to its result may not free it. It is empty when none was filed,
+as for a value handed to a new holder.
+
+`unnamed` lists what the function computes, owns and never releases because no
+name holds it (`c ? read(make()) : 0`). It belongs to no binding, so a `local`
+filter leaves it out.
 
 The opposite failure is not reported because it cannot occur: `axle_sema_kernel`'s
 `ReleaseLedger` files one release per backing and refuses a second, so this
