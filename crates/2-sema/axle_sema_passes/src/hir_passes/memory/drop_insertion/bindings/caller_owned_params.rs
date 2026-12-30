@@ -14,11 +14,13 @@
 //! A store gives the binding its own release only when it provably runs on every
 //! path that reaches the exit the release is emitted at: a statement of the
 //! block that declares the binding, storing a fresh allocation or a call's
-//! handed-over result. A store under a branch or a loop leaves the binding on
-//! the caller's backing — a release at the exit would free the caller's value
-//! on the path that skipped the store — so its value leaks, which is the side
-//! to be wrong on, and an allocation stored there is filed as that declared
-//! leak.
+//! handed-over result. A copy given its value under a branch or a loop holds
+//! one owner's value or the other's at the exit, which only a drop flag tells
+//! apart: a name the flag planner took is left to it
+//! (`flag_candidates::scan::lent_start`). One the planner refused stays on the
+//! caller's backing. A release at the exit would free the caller's value on the
+//! path that skipped the store, so the stored value leaks, and an allocation is
+//! filed as that declared leak.
 //!
 //! A parameter the body hands on in any form (returns it, parks it, passes it
 //! to a retaining callee, drops it) gets no entry binding: the receiver of that
@@ -85,6 +87,7 @@ impl Walker<'_> {
                 continue;
             };
             let overwritten_copy = written.locals.contains(&copy.local)
+                && !self.drop_flags.is_candidate(copy.local)
                 && !written.params.contains(&p.id)
                 && kept_in_this_body(p);
             if self.lends_releasable_storage(p) && overwritten_copy {

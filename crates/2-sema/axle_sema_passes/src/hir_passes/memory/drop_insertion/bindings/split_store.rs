@@ -209,7 +209,11 @@ impl Walker<'_> {
             value: &assign.value,
         };
         self.rearm(site, stored, ReleasePlan::ByType);
-        if self.releases.holds_release(&name) && self.declare_flag_of(target, span, out).is_none() {
+        if self.releases.holds_release(&name)
+            && self
+                .declare_flag_of(target, FlagState::Clear, span, out)
+                .is_none()
+        {
             self.withhold_moved(target);
         }
     }

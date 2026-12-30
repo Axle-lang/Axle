@@ -465,3 +465,47 @@ fn test_flag_a_loan_no_flag_can_follow_releases_nothing() {
     });
     assert!(!released, "the exit frees what the caller still holds");
 }
+
+/// The declarations the lent-start cases share.
+const NODE: &str = "class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() {} }
+fn step(n : Node) : Node { return new Node(n.v + 1); }
+fn eat(own n : Node) : i32 { return n.v; }
+";
+
+/// The flagged names of `fn caller(p : Node, c : bool) : i32 { <body> }`.
+fn flagged_over_a_lent_node(body: &str) -> Vec<String> {
+    flagged_caller_names(&format!(
+        "{NODE}fn caller(p : Node, c : bool) : i32 {{ {body} }}"
+    ))
+}
+
+/// A name that starts on the caller's object and is given one of this body's on
+/// some paths only: the flag says which of the two the exit finds.
+#[test]
+fn test_flag_candidates_lent_start_given_a_value_on_some_paths_is_flagged() {
+    let bodies = [
+        "var b = p; if (c) { b = new Node(3); } return b.v;",
+        "var b = p; for i of 0..3 { b = step(b); } return b.v;",
+        "var b = p; if (c) { return b.v; } b = new Node(3); if (c) { return eat(own b); } return b.v;",
+        "var b = p; if (c) { b = new Node(3); } b = p; return b.v;",
+        "var s = 0; for i of 0..3 { var b = p; if (i == 1) { b = new Node(i); } s += b.v; } return s;",
+    ];
+    for body in bodies {
+        assert_eq!(flagged_over_a_lent_node(body), ["b"], "{body}");
+    }
+}
+
+/// Nothing to tell apart: the name only ever holds what callers own, or its one
+/// store runs on every path and nothing takes the value away.
+#[test]
+fn test_flag_candidates_lent_start_without_a_choice_of_owner_has_no_flag() {
+    let bodies = [
+        "var b = p; return b.v;",
+        "var b = p; if (c) { b = p; } return b.v;",
+        "var b = p; b = new Node(3); return b.v;",
+        "let b = p; return b.v;",
+    ];
+    for body in bodies {
+        assert!(flagged_over_a_lent_node(body).is_empty(), "{body}");
+    }
+}

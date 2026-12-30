@@ -1,0 +1,104 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: 90 3
+// EXPECTED_STDOUT: drop 91
+// EXPECTED_STDOUT: drop 92
+// EXPECTED_STDOUT: 90 92
+// EXPECTED_STDOUT: drop 4
+// EXPECTED_STDOUT: drop 4
+// EXPECTED_STDOUT: 4 4
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: 180 95
+// EXPECTED_STDOUT: drop 6
+// EXPECTED_STDOUT: 90 6
+// EXPECTED_STDOUT: drop 90
+// ALLOC_BALANCED
+// A `var` that starts on a parameter holds the caller's object until a store gives
+// it one of its own. Which of the two it holds at the exit depends on the path: its
+// own is released there, once, and the caller's never is.
+
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+
+    drop() {
+        println("drop ${self.v}");
+    }
+}
+
+fn step(n : Node) : Node {
+    return new Node(n.v + 1);
+}
+
+fn eat(own n : Node) : i32 {
+    return n.v;
+}
+
+fn risky(n : i32) : i32 ! Exception {
+    if (n == 1) {
+        throw Exception("stop");
+    }
+    return n;
+}
+
+fn chosen(p : Node, c : bool) : i32 {
+    var b = p;
+    if (c) {
+        b = new Node(3);
+    }
+    return b.v;
+}
+
+// Each turn releases the object the one before it made.
+fn walked(p : Node, turns : i32) : i32 {
+    var b = p;
+    for (i of 0..turns) {
+        b = step(b);
+    }
+    return b.v;
+}
+
+fn given_on_one_path(p : Node, c : bool) : i32 {
+    var b = p;
+    b = new Node(4);
+    if (c) {
+        return eat(own b);
+    }
+    return b.v;
+}
+
+fn back_on_the_parameter(p : Node, c : bool) : i32 {
+    var b = p;
+    if (c) {
+        b = new Node(5);
+    }
+    let before = b.v;
+    b = p;
+    return before + b.v;
+}
+
+fn left_by_a_raise(p : Node, c : bool) : i32 {
+    var b = p;
+    try {
+        if (c) {
+            b = new Node(6);
+        }
+        risky(1);
+    } catch e : Exception {
+        return b.v;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let q = new Node(90);
+    println("${chosen(q, false)} ${chosen(q, true)}");
+    println("${walked(q, 0)} ${walked(q, 2)}");
+    println("${given_on_one_path(q, false)} ${given_on_one_path(q, true)}");
+    println("${back_on_the_parameter(q, false)} ${back_on_the_parameter(q, true)}");
+    println("${left_by_a_raise(q, false)} ${left_by_a_raise(q, true)}");
+    return 0;
+}

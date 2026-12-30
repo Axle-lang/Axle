@@ -111,6 +111,8 @@ pub(in super::super) struct DropFlags {
     /// Each owner that a statement `owner = source;` joins to the set of
     /// `source`, with that source.
     joins: HashMap<LocalId, LocalId>,
+    /// The candidates that start on a value the caller lent: their flag starts set.
+    lent_starts: HashSet<LocalId>,
     /// The locals that hold a loan on some paths only, with no flag to say
     /// which: their exit releases nothing.
     lent_without_a_flag: Vec<LocalId>,
@@ -203,6 +205,7 @@ impl DropFlags {
             candidates,
             aliases,
             joins,
+            lent_starts: found.lent_starts,
             lent_without_a_flag,
             minted: BTreeMap::new(),
             door_marks: DoorMarks::planned(&sets, inputs.door_counts),
@@ -250,6 +253,11 @@ impl DropFlags {
     /// `true` when the pre-walk named `local` the owner of a planned set.
     pub(in super::super) fn is_candidate(&self, local: LocalId) -> bool {
         self.candidates.contains(&local)
+    }
+
+    /// `true` when `local` is a candidate that starts on a value the caller lent.
+    pub(in super::super) fn starts_lent(&self, local: LocalId) -> bool {
+        self.is_candidate(local) && self.lent_starts.contains(&local)
     }
 
     /// `true` when `local` copies the owner of a planned set.

@@ -54,6 +54,7 @@ impl Walker<'_> {
         }
         let fresh = self.adopted_params.contains(&local)
             || self.null_starts.contains(local)
+            || self.drop_flags.starts_lent(local)
             || decl
                 .init
                 .as_ref()
@@ -140,12 +141,16 @@ impl Walker<'_> {
             self.withhold_moved(local);
             return;
         }
-        if self.declare_flag_of(local, span, out).is_none() {
+        let state = match self.drop_flags.starts_lent(local) {
+            true => FlagState::Set,
+            false => FlagState::Clear,
+        };
+        if self.declare_flag_of(local, state, span, out).is_none() {
             self.withhold_moved(local);
         }
     }
 
-    /// Mint a flag, clear, for the value `local` reaches now and push its
+    /// Mint a flag, in `state`, for the value `local` reaches now and push its
     /// declaration to `out`. `None`, with nothing declared, when `local`
     /// reaches no backing: the caller then withholds the release the flag
     /// would have guarded, or that release runs unguarded.
@@ -153,11 +158,12 @@ impl Walker<'_> {
     pub(in super::super) fn declare_flag_of(
         &mut self,
         local: LocalId,
+        state: FlagState,
         span: Span,
         out: &mut Vec<HirStmt>,
     ) -> Option<LocalId> {
         let value = self.releases.backing_of(&Backed::Local(local))?;
-        let flag = self.declare_flag(local, FlagState::Clear, span, out);
+        let flag = self.declare_flag(local, state, span, out);
         self.drop_flags.enrol(value, flag);
         Some(flag)
     }

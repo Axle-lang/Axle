@@ -87,6 +87,9 @@ moves it off:
    (withheld)             (filed at the store)
 ```
 
+The diagram holds when the store runs on every path. One under a branch or in a loop leaves two
+possible owners at the exit, and a [drop flag](drop-flags.md) says which.
+
 | The store | What it files |
 |---|---|
 | a value the body owns, `b` kept or handed on by a statement the walk reads (`eat(own b);`) | the release, taken off again by the hand-off |
