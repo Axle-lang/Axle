@@ -61,14 +61,17 @@ fn maybeUpdate(mut x : MyClass) {
 }
 ```
 
-The write counter tallies assignments / compound-assigns / inc-dec whose root
-binding is the parameter — a whole-binding write (`x = ...`), a field write
-(`x.field = ...`), or an element write (`x.0 = ...`). A call that lends the
-parameter on to a callee taking it `mut` (`x.inc()` with `mut self`, `bump(x)`
-with `mut p`) counts too, through `HirProgram::lent_arguments`.
+The parameter must be written at least once, or handed to something that may
+write it. Each row below is one write:
 
-A call to a method that does not take `mut self` does not. If the write counter
-is 0, warn.
+| Gesture | Example | Asked of |
+|---|---|---|
+| assignment, compound assignment, `++` / `--` | `x = …`, `x.field += 1`, `x.0 = …` | `HirExpr::lvalue_write_target` |
+| a call whose callee takes it `mut` | `x.inc()`, `bump(mut x)` | `HirProgram::lent_arguments` |
+| a construction whose constructor takes it `mut` | `new Tables(mut x)`, `super(mut x)` | `HirProgram::arguments_lent_to_constructor` |
+| a store with no body | `v.store(x, i)` | `HirCallTarget::written_argument` |
+
+A callee that takes it without `mut` is no write.
 
 A call with no body counts when it stores into the parameter's buffer: a vector
 `v.store(x, i)` / `v.storeCompressed(x, i, m)` and a word store

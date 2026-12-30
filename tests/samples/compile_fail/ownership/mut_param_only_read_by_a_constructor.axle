@@ -1,0 +1,25 @@
+// EXPECT_ERROR: E0281
+// A constructor that takes the value without `mut` only reads it, so handing
+// the parameter to it is not a write: the `mut` promise is unkept.
+
+class Store {
+    pub count : i32 = 0;
+
+    Store() {}
+}
+
+class Copy {
+    pub seen : i32;
+
+    Copy(store : Store) {
+        self.seen = store.count;
+    }
+}
+
+fn load(mut store : Store) : Copy {
+    return new Copy(store);
+}
+
+fn main() : i32 {
+    return 0;
+}

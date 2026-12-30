@@ -1,0 +1,85 @@
+//! A `mut` parameter handed on to a constructor that takes it `mut` is written:
+//! the constructor may write it, as any callee may write what it is lent.
+//!
+//! Each function below writes its parameter through a construction alone.
+// ALLOC_BALANCED
+// EXPECTED_EXIT: 0
+
+class Store {
+    pub count : i32 = 0;
+
+    Store() {}
+
+    pub fn read(mut self) : void {
+        self.count += 1;
+    }
+}
+
+class Tables {
+    pub seen : i32;
+
+    Tables(mut store : Store) {
+        store.read();
+        self.seen = store.count;
+    }
+}
+
+/// The written argument comes second, and its neighbour is only read.
+class Labelled {
+    pub seen : i32;
+
+    Labelled(base : Store, mut store : Store) {
+        store.read();
+        self.seen = base.count + store.count;
+    }
+}
+
+/// The base constructor writes what this one is lent.
+class Wide extends Tables {
+    Wide(mut store : Store) {
+        super(mut store);
+    }
+}
+
+fn load(mut store : Store) : Tables {
+    return new Tables(mut store);
+}
+
+/// Built inside another expression.
+fn count(mut store : Store) : i32 {
+    return (new Tables(mut store)).seen + 1;
+}
+
+/// Built on one path only: it may still be written.
+fn maybe(mut store : Store, wanted : bool) : i32 {
+    if (wanted) {
+        return (new Tables(mut store)).seen;
+    }
+    return 0;
+}
+
+fn second(base : Store, mut store : Store) : Labelled {
+    return new Labelled(base, mut store);
+}
+
+fn wide(mut store : Store) : Wide {
+    return new Wide(mut store);
+}
+
+fn shared(mut store : Store) : Shared<Tables> {
+    return share new Tables(mut store);
+}
+
+fn main() : i32 {
+    let store : Store = new Store();
+    let other : Store = new Store();
+
+    if (load(mut store).seen != 1) { return 1; }
+    if (count(mut store) != 3) { return 2; }
+    if (maybe(mut store, false) != 0) { return 3; }
+    if (maybe(mut store, true) != 3) { return 4; }
+    if (second(store, mut other).seen != 4) { return 5; }
+    if (wide(mut store).seen != 4) { return 6; }
+    if (shared(mut store).seen != 5) { return 7; }
+    return store.count - 5;
+}

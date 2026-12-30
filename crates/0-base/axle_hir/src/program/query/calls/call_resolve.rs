@@ -163,6 +163,28 @@ impl HirProgram {
             .chain(call.written_argument())
             .collect()
     }
+
+    /// The values handed to the constructor `ctor` that it may write, by a `new`
+    /// or by a `super(…)`.
+    ///
+    /// Neither lists the receiver: the object is being made, so `arguments` start
+    /// at the constructor's first value parameter.
+    pub fn arguments_lent_to_constructor<'a>(
+        &'a self,
+        ctor: FunctionId,
+        arguments: &'a [HirExpr],
+    ) -> Vec<&'a HirExpr> {
+        let ctor = self.function(ctor);
+        let receiver = ctor.receiver_param();
+
+        ctor.params
+            .iter()
+            .filter(|param| Some(param.id) != receiver)
+            .zip(arguments)
+            .filter(|(param, _)| param.ownership == OwnershipKind::Mutable)
+            .map(|(_, argument)| argument)
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -482,6 +504,52 @@ mod tests {
         let f = Fixture::new();
         assert_eq!(f.lent(vector(VectorOp::Store), 3), [0]);
         assert!(f.lent(vector(VectorOp::Load), 2).is_empty());
+    }
+
+    /// The numbers of the two arguments lent by a construction of `ctor`.
+    fn lent_to_constructor(ctor: HirFunction) -> Vec<u32> {
+        let mut program = HirProgram::new();
+        let ctor = program.push_function(ctor);
+        let HirCallExpr { args, .. } = call(HirCallTarget::Function(ctor), 2);
+
+        program
+            .arguments_lent_to_constructor(ctor, &args)
+            .into_iter()
+            .map(|argument| u32::from(argument.id))
+            .collect()
+    }
+
+    /// The receiver is listed first and handed by nobody: read as the first
+    /// argument, it would shift every other one.
+    #[test]
+    fn test_arguments_lent_to_constructor_start_after_its_receiver() {
+        let ctor = HirFunction {
+            kind: HirFunctionKind::Constructor {
+                class: TypeId::new(1),
+                self_param: ParamId::new(0),
+            },
+            params: vec![
+                param(0, naming::SELF_PARAM_NAME, OwnershipKind::Mutable),
+                param(1, "read", OwnershipKind::Borrowed),
+                param(2, "written", OwnershipKind::Mutable),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(lent_to_constructor(ctor), [1]);
+    }
+
+    /// An `own` argument is given away: whatever the constructor does to it, the
+    /// caller has nothing left to see written.
+    #[test]
+    fn test_arguments_lent_to_constructor_leave_out_what_it_takes() {
+        let ctor = HirFunction {
+            params: vec![
+                param(0, "taken", OwnershipKind::Owned),
+                param(1, "read", OwnershipKind::Borrowed),
+            ],
+            ..Default::default()
+        };
+        assert!(lent_to_constructor(ctor).is_empty());
     }
 
     /// A body and a contract list the receiver differently, and both bind the
