@@ -1,66 +1,49 @@
-//! Which candidate arrays must keep their bare free — conditions 1, 2 and 3 of
+//! Which candidate arrays must keep their bare free: conditions 1, 2 and 3 of
 //! [`super`].
 //!
-//! Entry: the candidate set [`super`] built from condition 0 and the release
-//! statements. Exit: the subset that is **not** the sole owner of its payloads.
-//!
-//! # Deny by default, and why that is the whole design
-//!
-//! Every appearance of a candidate local disqualifies it **unless** it is one of
-//! exactly three things:
+//! ```text
+//!  an appearance of `arr`, or of a payload (`arr[i]`, a name bound to one)
+//!       │
+//!       ├── used where it lies and dropped ──► look_at     cleared
+//!       ├── given a second name             ──► followed   judged at each use of the name
+//!       └── anywhere else                   ──► visit_expr disqualified
+//! ```
 //!
 //! | Appearance | Verdict |
 //! |---|---|
-//! | receiver of an `arr[i]` **write in statement position** | fine — the store, whose value condition 1 checks and whose own value is discarded |
-//! | receiver of `arr.length` | fine — exposes neither the buffer nor a payload |
-//! | `arr[i]` **read** as a direct argument of a parameter proven non-retaining | fine — the callee borrows the payload for the call |
-//! | `let k = arr[i]`, then `k` in one of those positions | fine — a second *name*, not a second owner |
-//! | anything else | **disqualified** |
+//! | `arr[i] = v;` as a statement | the store: `v` must be a fresh owner |
+//! | `arr.length` | cleared, it exposes neither the buffer nor a payload |
+//! | `f(arr[i])`, the parameter proven not to keep it | cleared, lent for the call |
+//! | `"x" + arr[i]`, `"${arr[i]}"` | cleared, the bytes are copied into a new string |
+//! | `arr[i] == s`, `match arr[i] { "a" => … }` | cleared, compared and dropped |
+//! | `let k = arr[i]`, or a pattern that binds the payload | a second name, never a second owner |
+//! | anything else | disqualified |
 //!
-//! The statement-position qualifier is load-bearing: an assignment is an expression
-//! whose value is the pointer just parked in the slot, so `arr[i] = <producer>` as
-//! a block's tail hands that payload to whatever consumes the block while the slot
-//! keeps it too. `fn f() : string { let pool = new string[4];
-//! pool[0] = I64::toString(n) }` is the shape: the scope-exit walk frees the payload
-//! the caller was just handed. Only a store whose value goes nowhere clears it.
+//! The store must be a statement: an assignment is an expression whose value is the
+//! pointer just put in the slot. As a block's tail, `pool[0] = I64::toString(n)` hands
+//! the caller the payload the scope-exit walk then frees.
 //!
-//! # The laundering row, and why it is not a fourth special case
+//! # Deny by default
 //!
-//! `let k : string = arr[i]; f(k)` gives the payload a second name, not a second
-//! owner: `k`'s initialiser is an element read, not an owned producer, so the
-//! scalar half never makes `k` a candidate and no release is emitted for it. `k` is
-//! tracked as an **alias** of the payload and every appearance goes through the
-//! same three rows — the alias does not widen what is allowed, it only stops the
-//! indirection from hiding it. An assignment to `k` disqualifies outright, the name
-//! then standing for a payload this walk never examined.
+//! A list of the positions that leak (a return, an escaping store, a moved argument)
+//! fails open at each one nobody thought about. Here they are all refused without being
+//! named: `return arr[i]`, `obj.f = arr[i]`, `Struct { s: arr[i] }`, `spawn take(arr)`.
 //!
-//! The polarity is the correctness argument, not a detail: an allow-list — enumerate
-//! the leaking positions (a return, a block tail, an escaping store, an aggregate
-//! initialiser, a moved call argument) and let the rest through — fails open at
-//! every position nobody thought about. `arr.length` in a loop condition keeps its
-//! element walk not because a length read was shown harmless, but because no rule
-//! looked, and a new HIR variant holding a local would slip through in silence.
-//! Asking it this way round also removes the special cases: `return arr[i]`,
-//! `obj.f = arr[i]`, `other[j] = arr[i]`, `Struct { s: arr[i] }`,
-//! `let v : string = arr[i]`, `spawn take(arr)`, `arr as ptr` all disqualify by
-//! default, none handled by name.
+//! It errs towards leaking: a disqualified array frees its buffer and abandons the
+//! payloads. The failure it guards against is freeing one a `HashMap` owns.
 //!
-//! # Which way conservative runs
-//!
-//! Towards **leaking**: a disqualified array keeps the release `drop_insertion`
-//! emitted, which frees the pointer buffer and abandons the payloads — memory-safe.
-//! The failure protected against is the other one: freeing a payload a `HashMap`
-//! owns, or that the caller's pool still points at.
+//! Entry: the candidates [`super`] built from condition 0 and the release statements.
+//! Exit: the ones that are not the sole owner of their payloads.
 
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::LocalId;
 
-use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirAssignExpr, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{
-    walk_hir_expr, walk_hir_function, walk_hir_lvalue, walk_hir_stmt, HirVisit,
+    walk_hir_expr, walk_hir_function, walk_hir_lvalue, walk_hir_match_arm, walk_hir_stmt, HirVisit,
 };
 
 use crate::hir_analyses::ffi_string_ownership::{produces_owned_string, OwnedStringFacts};
@@ -71,134 +54,134 @@ pub(super) fn disqualified_arrays(
     candidates: &HashSet<LocalId>,
     facts: &OwnedStringFacts,
 ) -> HashSet<LocalId> {
-    let mut d = Disqualifier {
+    let mut walk = Disqualifier {
         candidates,
         facts,
-        out: HashSet::new(),
-        elem_alias: HashMap::new(),
+        disqualified: HashSet::new(),
+        payload_names: HashMap::new(),
     };
-    walk_hir_function(&mut d, f);
-    d.out
+    walk_hir_function(&mut walk, f);
+    walk.disqualified
 }
 
 struct Disqualifier<'a> {
     candidates: &'a HashSet<LocalId>,
     facts: &'a OwnedStringFacts,
-    out: HashSet<LocalId>,
-    /// Locals bound to a candidate's element read (`let k = arr[i]`) → the
-    /// array they name a payload of. A second name, never a second owner: see
-    /// the laundering section of the module doc for why every appearance of the
-    /// alias is then judged by the same rows as `arr[i]` itself.
-    elem_alias: HashMap<LocalId, LocalId>,
+    disqualified: HashSet<LocalId>,
+    /// The locals bound to a payload (`let k = arr[i]`), with the array it lies in.
+    /// Each use of `k` is judged as the same use of `arr[i]` is.
+    payload_names: HashMap<LocalId, LocalId>,
 }
 
 impl Disqualifier<'_> {
-    fn is_candidate(&self, id: LocalId) -> bool {
-        self.candidates.contains(&id)
-    }
-
-    /// `Some(index expression)` when `e` reads one element of a candidate.
-    fn element_read<'e>(&self, e: &'e HirExpr) -> Option<&'e HirExpr> {
-        let HirExprKind::Index(i) = &e.kind else {
-            return None;
-        };
-        let HirExprKind::Local(id) = i.receiver.kind else {
-            return None;
-        };
-        self.is_candidate(id).then_some(&i.idx)
-    }
-
-    /// The candidate a bare `Local` names, if any.
+    /// The candidate `e` names whole, if any.
     fn bare_candidate(&self, e: &HirExpr) -> Option<LocalId> {
-        let HirExprKind::Local(id) = e.kind else {
-            return None;
-        };
-        self.is_candidate(id).then_some(id)
+        let named = e.reads_local()?;
+        self.candidates.contains(&named).then_some(named)
     }
 
-    /// The candidate whose element `e` reads, if any — the receiver of an
-    /// `arr[i]` read rather than its index.
-    fn element_read_array(&self, e: &HirExpr) -> Option<LocalId> {
-        let HirExprKind::Index(i) = &e.kind else {
-            return None;
-        };
-        self.bare_candidate(&i.receiver)
-    }
-
-    /// The candidate a bare `Local` names a *payload* of, through a laundering
-    /// binding registered by [`HirVisit::visit_stmt`].
-    fn alias_array(&self, e: &HirExpr) -> Option<LocalId> {
-        let HirExprKind::Local(id) = e.kind else {
-            return None;
-        };
-        self.elem_alias.get(&id).copied()
-    }
-
-    /// Walk an element-read argument the callee only borrows: the payload
-    /// stays this array's, so only the index expression is examined (it may
-    /// itself read another candidate — `a[b[0]]`).
-    fn accept_borrowed_element(&mut self, idx: &HirExpr) {
-        self.visit_expr(idx);
-    }
-
-    /// `Some((candidate, assign))` when `e` is a store into one of this
-    /// array's slots.
-    fn element_store<'e>(&self, e: &'e HirExpr) -> Option<(LocalId, &'e HirAssignExpr)> {
-        let HirExprKind::Assign(a) = &e.kind else {
-            return None;
-        };
-        let HirLValue::Index { receiver, .. } = &a.target else {
-            return None;
-        };
-        self.bare_candidate(receiver).map(|id| (id, a))
-    }
-
-    /// Condition 1, on a store whose value goes nowhere else: the payload
-    /// moved into the slot must be a fresh owner. The index and the value are
-    /// still walked, so a candidate read inside either is still seen.
-    fn note_discarded_store(&mut self, id: LocalId, a: &HirAssignExpr) {
-        if !stores_fresh_owner(&a.value, self.facts) {
-            self.out.insert(id);
+    /// The candidate one of whose payloads `e` names: `arr[i]`, or a local bound to it.
+    fn array_of_payload(&self, e: &HirExpr) -> Option<LocalId> {
+        if let HirExprKind::Index(read) = &e.kind {
+            return self.bare_candidate(&read.receiver);
         }
-        if let HirLValue::Index { idx, .. } = &a.target {
-            self.visit_expr(idx);
+        self.payload_names.get(&e.reads_local()?).copied()
+    }
+
+    /// Visit `value` where it is used and dropped. A payload stays its array's, so only
+    /// the index that reaches it is examined: it may read another one (`a[at[b[0]]]`).
+    fn look_at(&mut self, value: &HirExpr) {
+        if self.array_of_payload(value).is_none() {
+            self.visit_expr(value);
+            return;
         }
-        self.visit_expr(&a.value);
+        if let HirExprKind::Index(read) = &value.kind {
+            self.visit_expr(&read.idx);
+        }
+    }
+
+    /// `let name = init`: a payload gets a second name, and what it is used for decides.
+    fn visit_binding(&mut self, name: LocalId, init: &HirExpr) {
+        match self.array_of_payload(init) {
+            Some(array) => {
+                self.payload_names.insert(name, array);
+                self.look_at(init);
+            }
+            None => self.visit_expr(init),
+        }
+    }
+
+    /// The parameter proven not to keep its argument borrows it for the call. The policy
+    /// is the one a lone `string` local is judged by.
+    fn visit_call(&mut self, call: &HirCallExpr) {
+        for (position, arg) in call.args.iter().enumerate() {
+            match self.facts.moves_string_into_callee(&call.target, position) {
+                true => self.visit_expr(arg),
+                false => self.look_at(arg),
+            }
+        }
+    }
+
+    /// `match arr[i] { "a" => …, other => … }` compares the payload; `other` names it.
+    fn visit_match(&mut self, asked: &HirMatch) {
+        if let Some(array) = self.array_of_payload(&asked.scrutinee) {
+            let binders = asked.arms.iter().flat_map(|arm| arm.pattern.bound_locals());
+            self.payload_names.extend(binders.map(|name| (name, array)));
+        }
+        self.look_at(&asked.scrutinee);
+        for arm in &asked.arms {
+            walk_hir_match_arm(self, arm);
+        }
+    }
+
+    /// The array a store into one of its slots writes, when `target` is one.
+    fn array_written(&self, target: &HirLValue) -> Option<LocalId> {
+        match target {
+            HirLValue::Index { receiver, .. } => self.bare_candidate(receiver),
+            HirLValue::Local(_)
+            | HirLValue::Param(_)
+            | HirLValue::Field { .. }
+            | HirLValue::Deref(_)
+            | HirLValue::Error => None,
+        }
+    }
+
+    /// The store `e` is into a slot of a candidate, with that candidate.
+    fn slot_store<'e>(&self, e: &'e HirExpr) -> Option<(LocalId, &'e HirAssignExpr)> {
+        let HirExprKind::Assign(store) = &e.kind else {
+            return None;
+        };
+        let array = self.array_written(&store.target)?;
+        Some((array, store))
+    }
+
+    /// Condition 1, on a store whose own value goes nowhere: the payload moved into the
+    /// slot must be a fresh owner.
+    fn visit_store_statement(&mut self, array: LocalId, store: &HirAssignExpr) {
+        if !stores_fresh_owner(&store.value, self.facts) {
+            self.disqualified.insert(array);
+        }
+        self.visit_lvalue(&store.target);
+        self.visit_expr(&store.value);
     }
 }
 
 impl HirVisit for Disqualifier<'_> {
-    /// The release statement names the array, and that is not an exposure —
-    /// it is the statement this pass exists to rewrite, so deny-by-default
-    /// needs an explicit clearing here. The cost of forgetting it is the whole
-    /// pass: every array disqualifies itself at once, which is how the polarity
-    /// makes an omission loud rather than leaving a hole for the right program.
+    /// The release statement names its array and exposes nothing: it is the one this
+    /// pass rewrites.
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
             HirStmtKind::DropArray { ptr, .. } | HirStmtKind::FreeArray { ptr, .. }
                 if self.bare_candidate(ptr).is_some() => {}
-            // A statement-position store discards its own value, so the payload
-            // reaches nothing but the slot — the one shape condition 1 clears.
-            HirStmtKind::Expression(e) => match self.element_store(e) {
-                Some((id, a)) => self.note_discarded_store(id, a),
+            HirStmtKind::Expression(e) => match self.slot_store(e) {
+                Some((array, store)) => self.visit_store_statement(array, store),
                 None => self.visit_expr(e),
             },
-            // `let k = arr[i]` — register the payload's second name and examine
-            // only the index. The binding itself is not an exposure; what `k`
-            // is then *used for* is, and every such use goes through the same
-            // rows as `arr[i]` would (module doc, laundering section).
-            HirStmtKind::VariableDecl(d) => match d.init.as_ref() {
-                Some(init) => match self.element_read_array(init) {
-                    Some(arr) => {
-                        self.elem_alias.insert(d.local, arr);
-                        if let HirExprKind::Index(i) = &init.kind {
-                            self.visit_expr(&i.idx);
-                        }
-                    }
-                    None => walk_hir_stmt(self, stmt),
-                },
-                None => walk_hir_stmt(self, stmt),
-            },
+            HirStmtKind::VariableDecl(decl) => {
+                if let Some(init) = &decl.init {
+                    self.visit_binding(decl.local, init);
+                }
+            }
             HirStmtKind::DropArray { .. }
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::Return(_)
@@ -235,99 +218,56 @@ impl HirVisit for Disqualifier<'_> {
         }
     }
 
-    /// A write target `arr[i] = …` is the store, not an exposure: the
-    /// receiver is skipped and the index still walked. Condition 1 (the
-    /// stored value is a fresh owner) is checked on the `Assign` /
-    /// `Compound` expression below.
-    fn visit_lvalue(&mut self, lvalue: &HirLValue) {
-        if let HirLValue::Index { receiver, idx, .. } = lvalue {
-            if self.bare_candidate(receiver).is_some() {
+    /// The target of a store names its array without exposing it. A payload's name given
+    /// another value stands for one this walk never examined.
+    fn visit_lvalue(&mut self, target: &HirLValue) {
+        match target {
+            HirLValue::Index { idx, .. } if self.array_written(target).is_some() => {
                 self.visit_expr(idx);
-                return;
             }
-        }
-        // Re-binding a laundering alias makes the name stand for a payload this walk
-        // never examined, so the array it aliased loses its element walk. Checked on the
-        // **lvalue**, not per assignment form, so `Assign`, `Compound` and any later form
-        // are covered by construction — positions, not spellings.
-        if let HirLValue::Local(id) = lvalue {
-            if let Some(arr) = self.elem_alias.get(id).copied() {
-                self.out.insert(arr);
+            HirLValue::Local(name) => {
+                self.disqualified.extend(self.payload_names.get(name));
             }
+            HirLValue::Index { .. }
+            | HirLValue::Field { .. }
+            | HirLValue::Param(_)
+            | HirLValue::Deref(_)
+            | HirLValue::Error => walk_hir_lvalue(self, target),
         }
-        walk_hir_lvalue(self, lvalue);
     }
 
+    /// Visit `expr` where nothing says what becomes of it.
     fn visit_expr(&mut self, expr: &HirExpr) {
-        // The buffer itself leaving the scope, by whichever form of bare
-        // appearance — argument, cast operand, field, returned value. Only the
-        // arms below, which look *inside* the array, can clear it.
-        if let Some(id) = self.bare_candidate(expr) {
-            self.out.insert(id);
+        if let Some(array) = self.bare_candidate(expr) {
+            self.disqualified.insert(array);
             return;
         }
-        // An element read in an unexamined position hands the payload
-        // somewhere this walk cannot follow. The `Call` arm below is the one
-        // place that can clear it.
-        if let Some(idx) = self.element_read(expr) {
-            if let HirExprKind::Index(i) = &expr.kind {
-                if let HirExprKind::Local(id) = i.receiver.kind {
-                    self.out.insert(id);
-                }
-            }
-            self.visit_expr(idx);
-            return;
-        }
-        // Same verdict for the payload's second name: a laundering alias in an
-        // unexamined position is the element read it stands for.
-        if let Some(arr) = self.alias_array(expr) {
-            self.out.insert(arr);
+        if let Some(array) = self.array_of_payload(expr) {
+            self.disqualified.insert(array);
+            self.look_at(expr);
             return;
         }
         match &expr.kind {
-            // `arr.length` reads the header, never a payload and never the
-            // buffer — the receiver is not descended into.
-            HirExprKind::ArrayLen(l) if self.bare_candidate(&l.receiver).is_some() => {}
-            HirExprKind::Call(call) => {
-                for (i, arg) in call.args.iter().enumerate() {
-                    match self.element_read(arg) {
-                        // The one cleared position: the callee's parameter is proven
-                        // non-retaining, so it borrows the payload for the call — keeping
-                        // `arr[i].length`, a comparison and `println(arr[i])` from
-                        // disqualifying. Same `moves_string_into_callee` policy as the scalar side.
-                        Some(idx) if !self.facts.moves_string_into_callee(&call.target, i) => {
-                            self.accept_borrowed_element(idx)
-                        }
-                        // The payload's second name in the same cleared
-                        // position: `let k = arr[i]; f(k)` borrows exactly what
-                        // `f(arr[i])` borrows. Nothing to descend into — an
-                        // alias carries no index expression of its own.
-                        None if self.alias_array(arg).is_some()
-                            && !self.facts.moves_string_into_callee(&call.target, i) => {}
-                        _ => self.visit_expr(arg),
-                    }
+            HirExprKind::ArrayLen(read) if self.bare_candidate(&read.receiver).is_some() => {}
+            HirExprKind::Call(call) => self.visit_call(call),
+            HirExprKind::CmpBinary(compared) => {
+                self.look_at(&compared.lhs);
+                self.look_at(&compared.rhs);
+            }
+            HirExprKind::StringConcat { parts } => {
+                for part in parts {
+                    self.look_at(part);
                 }
             }
-            // A store whose value someone else consumes — the module doc's
-            // block-tail shape. The statement-position store, whose value goes
-            // nowhere, was cleared in `visit_stmt`; this arm is what is left
-            // over, and it disqualifies.
-            //
-            // A `Compound` (`arr[i] += s`) disqualifies for a nearer reason: it
-            // *reads* the old payload before storing a new one, which is an
-            // element read in an unexamined position however the result is used.
-            HirExprKind::Assign(_) => {
-                if let Some((id, _)) = self.element_store(expr) {
-                    self.out.insert(id);
-                }
+            HirExprKind::Match(asked) => self.visit_match(asked),
+            // Somebody consumes the value of this store: the pointer it put in the slot.
+            HirExprKind::Assign(store) => {
+                self.disqualified.extend(self.array_written(&store.target));
                 walk_hir_expr(self, expr);
             }
-            HirExprKind::Compound(c) => {
-                if let HirLValue::Index { receiver, .. } = &c.target {
-                    if let Some(id) = self.bare_candidate(receiver) {
-                        self.out.insert(id);
-                    }
-                }
+            // `arr[i] += s` reads the payload it replaces.
+            HirExprKind::Compound(update) => {
+                self.disqualified.extend(self.array_written(&update.target));
                 walk_hir_expr(self, expr);
             }
             HirExprKind::ArrayLen(_)
@@ -347,11 +287,9 @@ impl HirVisit for Disqualifier<'_> {
             | HirExprKind::EnumCtor { .. }
             | HirExprKind::SelfExpr
             | HirExprKind::ArithBinary(_)
-            | HirExprKind::CmpBinary(_)
             | HirExprKind::LogicBinary(_)
             | HirExprKind::BitBinary(_)
             | HirExprKind::RangeBinary(_)
-            | HirExprKind::StringConcat { .. }
             | HirExprKind::Unary(_)
             | HirExprKind::StackAlloc(_)
             | HirExprKind::ArenaAlloc(_)
@@ -367,7 +305,6 @@ impl HirVisit for Disqualifier<'_> {
             | HirExprKind::TupleAccess { .. }
             | HirExprKind::Block(_)
             | HirExprKind::Ternary(_)
-            | HirExprKind::Match(_)
             | HirExprKind::MatchType(_)
             | HirExprKind::NullCoalesce(_)
             | HirExprKind::IncDec(_)
@@ -399,10 +336,8 @@ impl HirVisit for Disqualifier<'_> {
     }
 }
 
-/// `true` when the stored value hands the slot a payload this array becomes
-/// the sole owner of: a fresh producer, or a literal — whose `free` is a
-/// documented no-op on the static length tag, so it costs nothing and
-/// aliases nothing.
+/// `true` when the slot becomes the only owner of `value`: a fresh producer, or a literal,
+/// whose free does nothing.
 fn stores_fresh_owner(value: &HirExpr, facts: &OwnedStringFacts) -> bool {
     matches!(value.kind, HirExprKind::StringLiteral(_)) || produces_owned_string(value, facts)
 }

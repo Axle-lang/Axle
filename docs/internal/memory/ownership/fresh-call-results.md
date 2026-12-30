@@ -25,6 +25,10 @@ and the caller cannot see the body. `drop_insertion`'s
 of the call unless a property of the result proves it reaches no operand's
 storage:
 
+`return "x" + words[0];` is no call: the bytes of each part are copied into a new string,
+so the exit releases `words` once the string is built. A part that runs a call is still
+walked, for what that call may have kept.
+
 - **Plain data.** A number, a `bool`, a `char`, an `enum` without a payload, a
   `struct` or a tuple of those: the caller receives a copy of its bits
   (`HirProgram::names_no_storage`, read through `OwnershipFacts`). `Unit` is not

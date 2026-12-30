@@ -40,8 +40,9 @@
 //!    **follows** it as an alias and judges every appearance of `v` by the same
 //!    rows; the binding's **type** separates it from an ordinary read.
 //!
-//! Reads in every other position stay fine, which makes the pass useful rather than
-//! vacuous: `arr[i].length`, a comparison, printing — the shapes real programs use.
+//! A read that is used and dropped stays fine, which makes the pass useful rather than
+//! vacuous: `arr[i].length`, a comparison, `"x" + arr[i]`, printing. The table is in
+//! [`disqualify`].
 //!
 //! `owned_string_elems_ir.rs` pins both directions, counting walks inside *user*
 //! functions so a container destructor's identical loop cannot certify a
@@ -63,6 +64,8 @@
 //! `drop_insertion` inserted.
 
 mod disqualify;
+#[cfg(test)]
+mod disqualify_tests;
 
 use std::collections::HashSet;
 
@@ -172,15 +175,13 @@ fn candidate_arrays(f: &HirFunction) -> HashSet<LocalId> {
 /// `string[N](v)` constructor keeps `HeapOwned<string>`, and its release
 /// carries the same upgrade.
 fn string_array_local(ptr: &HirExpr) -> Option<LocalId> {
-    let HirExprKind::Local(id) = ptr.kind else {
-        return None;
-    };
+    let local = ptr.reads_local()?;
     let elem_is_string = match &ptr.ty {
         HirType::HeapOwned(elem) => matches!(elem.as_ref(), HirType::String),
         HirType::Array { elem, .. } => matches!(elem.as_ref(), HirType::String),
         _ => false,
     };
-    elem_is_string.then_some(id)
+    elem_is_string.then_some(local)
 }
 
 /// Rewrite the release statement of every owning array into the per-slot

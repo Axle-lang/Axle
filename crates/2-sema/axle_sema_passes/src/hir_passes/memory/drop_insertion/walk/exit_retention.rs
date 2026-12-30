@@ -162,6 +162,14 @@ impl HirVisit for ExitEscapeCollector<'_> {
             // source freeable (else `return a + b` leaks its buffers).
             HirExprKind::ArrayConcat { .. } => {}
 
+            // A concatenation copies the bytes of each part into a new string. Only a
+            // call inside a part can have kept what it was given.
+            HirExprKind::StringConcat { parts } => {
+                for part in parts.iter().filter(|part| part.contains_call()) {
+                    self.visit_expr(part);
+                }
+            }
+
             // A `Weak<T>` view, or a strong handle won from one, is a counted
             // reference of its own: it takes its own count when made, so the
             // handle it was read from owes its release at this exit like any
@@ -660,6 +668,26 @@ fn make() : Holder {
             );
             assert!(!scene.keeps(&view, ARGUMENT));
         }
+    }
+
+    /// A part read and copied keeps nothing. A callee nothing proves to let go of what it
+    /// was lent is still asked, inside the part that calls it.
+    #[test]
+    fn test_exit_retention_a_joined_string_keeps_only_what_a_part_calls_with() {
+        let scene = ExitScene::new().with_callee(&[Borrowed]);
+        let called = CallSketch::function(CALLEE)
+            .on(local_operand(SECOND_SOURCE))
+            .returning(HirType::String);
+        let joined = HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::String,
+            HirExprKind::StringConcat {
+                parts: vec![local_operand(ARGUMENT), called],
+            },
+        );
+        assert!(!scene.keeps(&joined, ARGUMENT));
+        assert!(scene.keeps(&joined, SECOND_SOURCE));
     }
 
     /// A concat copies each segment into a buffer of its own, so no source is
