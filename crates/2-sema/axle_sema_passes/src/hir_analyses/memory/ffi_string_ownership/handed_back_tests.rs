@@ -22,6 +22,13 @@ fn padded(a : string) : string { if (a.length > 3) { return a; } return a + \" \
 fn copied(a : string) : string { return a + \"!\"; }
 fn relayed(a : string, b : string) : string { return second(b, a); }
 fn source(l : Line) : string { return l.src; }
+enum Word { None, Text(string) }
+fn wrapped(a : string) : Line { return Line { src: a }; }
+fn wrapped_twice(a : string) : Line { return wrapped(a); }
+fn wrapped_copy(a : string) : Line { return Line { src: a + \"!\" }; }
+fn worded(a : string) : Word { return Word::Text(a); }
+fn listed(a : string) : string[] { return [a]; }
+fn paired(a : string) : (string, i32) { return (a, 1); }
 ";
 
 /// The names among `names` that `probe`, written as `body`, frees at its exit.
@@ -132,4 +139,39 @@ fn test_ffi_string_an_argument_handed_back_into_a_longer_life_is_not_freed() {
 fn test_ffi_string_a_call_result_stored_in_an_object_frees_no_argument() {
     let body = "var out = new Kept(); out.s = second(a, b); return 0;";
     assert!(freed("i32", body, &["a", "b"]).is_empty());
+}
+
+/// A callee may build its result around the argument: the text leaves inside a
+/// struct, an enum, an array or a tuple.
+#[test]
+fn test_ffi_string_an_argument_that_leaves_inside_a_built_result_is_not_freed() {
+    let cases = [
+        ("Line", "return wrapped(b);"),
+        ("Line", "return wrapped_twice(b);"),
+        ("Line", "let l = wrapped(b); return l;"),
+        ("Line", "return f ? wrapped(b) : Line { src: \"none\" };"),
+        ("string", "let l = wrapped(b); return l.src;"),
+        ("string", "let l = wrapped(b); let s = l.src; return s;"),
+        ("string", "return source(wrapped(b));"),
+        ("string", "let p = paired(b); return p.0;"),
+        ("Word", "return worded(b);"),
+        ("string[]", "return listed(b);"),
+        ("(string, i32)", "return paired(b);"),
+    ];
+    for (result, body) in cases {
+        assert_eq!(freed(result, body, &["a", "b"]), ["a"], "{body}");
+    }
+}
+
+#[test]
+fn test_ffi_string_an_argument_inside_a_result_that_stays_or_copies_is_freed() {
+    let cases = [
+        ("i32", "let l = wrapped(b); return l.src.length as i32;"),
+        ("i32", "return wrapped(b).src.length as i32;"),
+        ("i32", "let p = paired(b); return p.1;"),
+        ("Line", "return wrapped_copy(b);"),
+    ];
+    for (result, body) in cases {
+        assert_eq!(freed(result, body, &["a", "b"]), ["a", "b"], "{body}");
+    }
 }

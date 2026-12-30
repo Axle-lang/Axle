@@ -1,150 +1,13 @@
-//! Ownership classification of [`HirType`]: what releases a value, whether it
-//! names heap storage, and which shapes are refcounted or freeable.
+//! Ownership classification of [`HirType`]: which shapes are references, counted
+//! or freeable, and whether a value names or carries storage.
 //!
 //! Entry invariant: a fully-resolved type. Exit invariant: exhaustive matches
 //! (or derivations from one), so a new variant must be classified before the
-//! crate compiles; the teardown partition is answered once, by
-//! [`HirType::enum_payload_drop`].
+//! crate compiles.
 
-use crate::ids::TypeId;
 use crate::ty::{ArraySize, HirType};
 
-/// How one payload field of a payload-bearing enum is released at scope exit.
-///
-/// The answer to *both* halves of the teardown question — whether the field
-/// owns anything, and by which of the five mechanisms it is released — so the
-/// two cannot be answered separately and disagree. Produced solely by
-/// [`HirType::enum_payload_drop`]; read by the enum-declaration gate, the
-/// `drop_insertion` collector, and codegen's `DropEnumPayload` lowering.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum EnumPayloadDrop {
-    /// Owns nothing: a scalar, a borrow, an inline `T[N]`, a boxed non-class
-    /// `HeapOwned`. The variant falls through the teardown `switch`.
-    None,
-    /// A `string` — free its buffer with `axle_string_free`.
-    StringFree,
-    /// An owning object pointer `HeapOwned<User>` — run the class destructor
-    /// (when it has one), then free the allocation. Carries the class so the
-    /// emit site resolves the destructor without re-peeling the type.
-    Object(TypeId),
-    /// A `Shared<T>` — a strong `RefcountDec` (destructor then
-    /// `axle_shared_free` on the last drop).
-    SharedDec,
-    /// A `Weak<T>` — a null-safe `axle_weak_decrement`.
-    WeakDec,
-    /// A dynamic `T[]` — the per-element cleanup walk, then the tier-correct
-    /// buffer free.
-    DynArray,
-}
-
 impl HirType {
-    /// `true` for a payload field type whose value owns a heap resource
-    /// the enum's tag-keyed `DropEnumPayload` must release at scope exit:
-    /// `String` (freed by `axle_string_free`), an owning object pointer
-    /// `HeapOwned<User>` (freed by its dtor-then-free), a `Shared<T>` /
-    /// `Weak<T>` reference (a strong `RefcountDec` / a `WeakDec`), and a
-    /// dynamic `T[]` buffer (a per-element walk then a tier-correct free). A
-    /// scalar payload owns nothing and returns `false`, as does a static
-    /// `T[N]` (inline, no allocation).
-    ///
-    /// Single source of truth: the enum-declaration gate
-    /// (`type_def::enum_`), the `drop_insertion` owning-enum collector, and
-    /// the codegen `drop_enum` variant collector all key off this one
-    /// predicate, so the three sites can never disagree on which payload
-    /// fields carry a resource (a disagreement would leak or double-free).
-    ///
-    /// Derived from [`enum_payload_drop`](Self::enum_payload_drop) rather than
-    /// matching on its own: *which* fields own a resource and *how each is
-    /// released* are the same question asked twice, and answering it twice
-    /// invites the two answers to drift.
-    pub fn enum_payload_owns_resource(&self) -> bool {
-        !matches!(self.enum_payload_drop(), EnumPayloadDrop::None)
-    }
-
-    /// `true` when an enum built from an operand of this type becomes the owner of
-    /// what the operand held, so the operand must have been its owner to give.
-    ///
-    /// A `Shared<T>` operand is not: the constructor takes a reference of its own,
-    /// which the enum's release gives back.
-    pub fn enum_payload_is_taken_over(&self) -> bool {
-        self.enum_payload_owns_resource()
-            && !matches!(self.enum_payload_drop(), EnumPayloadDrop::SharedDec)
-    }
-
-    /// How a payload field of this type is released by the enum's tag-keyed
-    /// `DropEnumPayload` at scope exit — the teardown *shape*, not merely
-    /// whether one is needed.
-    ///
-    /// # Why this returns a shape and not a bool
-    ///
-    /// Codegen needs the shape (free a string? run a dtor? decrement a
-    /// refcount? walk an array?) and every other consumer needs only "does it
-    /// own anything". Two functions deriving the same partition would diverge
-    /// into a `DropEnumPayload` that frees nothing — a silent leak. One
-    /// function returning the shape, with the predicate above as its
-    /// projection, makes the disagreement unrepresentable.
-    ///
-    /// Enumerated with no wildcard, so a future pointer variant must be
-    /// classified here explicitly before it can slip into a payload.
-    pub fn enum_payload_drop(&self) -> EnumPayloadDrop {
-        match self {
-            HirType::String => EnumPayloadDrop::StringFree,
-
-            // An owning object pointer carries a heap allocation (and a
-            // possible destructor); a boxed non-class `HeapOwned` is not a
-            // representable payload, so only `HeapOwned<User>` qualifies.
-            HirType::HeapOwned(inner) => {
-                if let HirType::User(id) = inner.as_ref() {
-                    EnumPayloadDrop::Object(*id)
-                } else {
-                    EnumPayloadDrop::None
-                }
-            }
-
-            // A `Shared<T>` / `Weak<T>` payload owns a refcount edge the enum's
-            // `DropEnumPayload` releases (strong `RefcountDec` / `WeakDec`); the
-            // matching construct-time inc is raised by `refcount_balance`.
-            HirType::HeapShared(_) => EnumPayloadDrop::SharedDec,
-            HirType::HeapWeak(_) => EnumPayloadDrop::WeakDec,
-
-            // A dynamic `T[]` payload owns its heap buffer (and, for an owning
-            // element type, its per-slot resources); the enum's `DropEnumPayload`
-            // frees it from the raw union pointer. A static `T[N]` is inline and
-            // owns nothing here.
-            HirType::Array { size, .. } => match size {
-                ArraySize::Dynamic => EnumPayloadDrop::DynArray,
-                ArraySize::Static(_) => EnumPayloadDrop::None,
-            },
-            HirType::Bounded { .. }
-            | HirType::I8
-            | HirType::I16
-            | HirType::I32
-            | HirType::I64
-            | HirType::U8
-            | HirType::U16
-            | HirType::U32
-            | HirType::U64
-            | HirType::F32
-            | HirType::F64
-            | HirType::Bool
-            | HirType::Char
-            | HirType::Unit
-            | HirType::ArenaRef(..)
-            | HirType::Borrow(_)
-            | HirType::Ptr(_)
-            | HirType::Tuple(_)
-            | HirType::Function(_)
-            | HirType::Future(_)
-            | HirType::Nullable(_)
-            | HirType::Range(_)
-            | HirType::Vec { .. }
-            | HirType::User(_)
-            | HirType::TraitObject { .. }
-            | HirType::TypeParam(_)
-            | HirType::Error => EnumPayloadDrop::None,
-        }
-    }
-
     /// `true` when a value of this type is a reference a borrow of it would
     /// share — the shape E0513 keeps from escaping its owner, and the one
     /// `param_ref_attrs` may stamp `nocapture` on. Primitives, `string`,
@@ -391,7 +254,22 @@ impl HirType {
     /// `true` when a value of this type may hand on a pointer it was built
     /// from: it names heap storage, or it is a `User` value (a struct, an enum
     /// or a class-by-value) whose fields this predicate does not look through.
+    /// A tuple and a `T[N]` lay their elements out in place, so they carry
+    /// whatever an element carries.
     pub fn can_carry_storage(&self) -> bool {
+        if let HirType::Tuple(shape) = self {
+            return shape.elems.iter().any(HirType::can_carry_storage);
+        }
+        if let HirType::Nullable(inner) = self {
+            return inner.can_carry_storage();
+        }
+        if let HirType::Array {
+            elem,
+            size: ArraySize::Static(_),
+        } = self
+        {
+            return elem.can_carry_storage();
+        }
         self.names_heap_storage() || matches!(self, HirType::User(_))
     }
 
@@ -445,8 +323,9 @@ impl HirType {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::ArenaId;
+    use crate::ids::{ArenaId, TypeId};
     use crate::positions::TypeParamIndex;
+    use crate::ty::TupleShape;
 
     const CLASS: TypeId = TypeId::new(3);
     const STATIC_LEN: u64 = 2;
@@ -610,6 +489,12 @@ mod tests {
                 size: ArraySize::Dynamic,
             },
             HirType::Nullable(boxed(HirType::String)),
+            HirType::Nullable(boxed(HirType::User(CLASS))),
+            HirType::Tuple(TupleShape::unlabelled(vec![HirType::I32, HirType::String])),
+            HirType::Array {
+                elem: boxed(HirType::User(CLASS)),
+                size: ArraySize::Static(STATIC_LEN),
+            },
         ] {
             assert!(ty.can_carry_storage(), "{ty:?} can carry storage");
         }
@@ -618,6 +503,7 @@ mod tests {
             HirType::HeapShared(boxed(HirType::I32)),
             HirType::HeapWeak(boxed(HirType::I32)),
             HirType::Borrow(boxed(HirType::I32)),
+            HirType::Tuple(TupleShape::unlabelled(vec![HirType::I32, HirType::Bool])),
             HirType::Array {
                 elem: boxed(HirType::I32),
                 size: ArraySize::Static(STATIC_LEN),

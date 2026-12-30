@@ -106,17 +106,21 @@ impl OwnershipFacts {
         }
     }
 
-    /// The arguments whose buffer `value`, a `string` a call handed back, may be:
-    /// the counterpart of [`Self::arguments_named_by_result`] for the type it
-    /// leaves out, read by the pass that decides who frees a string.
+    /// The arguments whose text `value` may be, or may hold: what the pass that
+    /// decides who frees a string asks of a call's result.
     ///
-    /// Empty for anything that is not such a call.
-    pub fn arguments_named_by_string<'e>(&self, value: &'e HirExpr) -> Vec<&'e HirExpr> {
-        match value.storage_origin() {
-            StorageOrigin::Call(call) if matches!(value.ty.peel_nullable(), HirType::String) => {
-                self.arguments_behind_result(call)
-            }
-            _ => Vec::new(),
+    /// A `string` result may be an argument itself, which
+    /// [`Self::arguments_named_by_result`] leaves out. Any other result may
+    /// carry one inside it: `wrap(text)` answering `Item { text: text }`.
+    ///
+    /// Empty for anything that is not a call.
+    pub fn arguments_whose_text_is_in<'e>(&self, value: &'e HirExpr) -> Vec<&'e HirExpr> {
+        let StorageOrigin::Call(call) = value.storage_origin() else {
+            return Vec::new();
+        };
+        match value.ty.peel_nullable() == &HirType::String {
+            true => self.arguments_behind_result(call),
+            false => self.arguments_named_by_result(call, &value.ty),
         }
     }
 

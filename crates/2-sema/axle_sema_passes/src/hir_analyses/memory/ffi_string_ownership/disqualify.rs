@@ -19,7 +19,7 @@ use std::collections::HashSet;
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::verdict::MachineForm;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{
@@ -84,12 +84,13 @@ struct Disqualifier<'a> {
 }
 
 impl Disqualifier<'_> {
-    /// The locals whose buffer `value` may be: a bare name, one a branch or a
-    /// block tail hands out, or an argument a call hands back.
+    /// The locals whose buffer `value` may be: a name, the name a field or an
+    /// element is read out of, one a branch or a block tail hands out, or an
+    /// argument a call hands back, whole or inside what it built.
     fn names_of(&self, value: &HirExpr) -> Vec<LocalId> {
         let mut names = Vec::new();
         for leaf in value.value_leaves() {
-            names.extend(leaf.reads_local());
+            names.extend(Self::name_read_by(leaf));
             for argument in self.arguments_handed_back(leaf) {
                 names.extend(self.names_of(argument));
             }
@@ -97,12 +98,22 @@ impl Disqualifier<'_> {
         names
     }
 
-    /// The arguments whose buffer `value` may be. A callee proven to mint its
-    /// string hands back none of them, whatever its body reads.
+    /// The local `leaf` is read out of. A number read off a local leaves its
+    /// buffers behind.
+    fn name_read_by(leaf: &HirExpr) -> Option<LocalId> {
+        match leaf.ty.is_value_primitive() {
+            true => None,
+            false => leaf.root_binding().and_then(Binding::local),
+        }
+    }
+
+    /// The arguments whose buffer `value` may be, or hold in one of its fields.
+    /// A callee proven to mint its string hands back none of them, whatever its
+    /// body reads.
     fn arguments_handed_back<'e>(&self, value: &'e HirExpr) -> Vec<&'e HirExpr> {
         match produces_owned_string(value, self.facts) {
             true => Vec::new(),
-            false => self.facts.ownership().arguments_named_by_string(value),
+            false => self.facts.ownership().arguments_whose_text_is_in(value),
         }
     }
 

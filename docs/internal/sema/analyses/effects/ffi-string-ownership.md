@@ -73,8 +73,12 @@ concatenation on the way out, and the handler read a released buffer.
 
 `fn second(a : string, b : string) : string { return b; }` mints nothing: its
 result *is* the caller's `t` in `second(s, t)`. The result has no owner of its own,
-so whatever happens to it happens to `t`. `OwnershipFacts::arguments_named_by_string`
+so whatever happens to it happens to `t`. `OwnershipFacts::arguments_whose_text_is_in`
 says which arguments a result may be, read off the callee's `ResultAlias` stamp.
+
+The result may also be built *around* the argument. `wrap(t)` answering
+`Item { text: t }` hands `t` back inside a struct, and an enum, an array or a tuple
+does the same: the rule below is one rule for all of them.
 
 ```text
 return second(s, t);          t leaves with the result: withdrawn
@@ -99,6 +103,7 @@ one nobody can read, withdraws them all.
 | What holds | Guard |
 |---|---|
 | each way to give back a handed-back string keeps its buffer alive | `compile_pass/strings/argument_handed_back_by_a_call_outlives_its_caller.axle` |
+| a text that leaves inside a struct, an enum or an array is still readable | `compile_pass/strings/a_text_wrapped_by_a_call_outlives_its_caller.axle` |
 | which bodies withdraw the argument, and which still free it | `ffi_string_ownership/handed_back_tests.rs` |
 
 ### The signature-only case, and its two exceptions

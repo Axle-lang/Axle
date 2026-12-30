@@ -1,0 +1,114 @@
+// EXPECTED_EXIT: 0
+//
+// A call may hand its argument back inside what it builds. The text then leaves
+// with the struct, the enum, the array or the tuple, and its first owner must not free it
+// on the way out.
+//
+// Each form is read after `overwrite` has asked for texts of the same size, so a
+// freed one no longer holds what was written. The exit code names the form.
+
+struct Item {
+    pub text : string;
+}
+
+enum Word {
+    Empty,
+    Text(string),
+}
+
+fn wrap(text : string) : Item {
+    return Item { text: text };
+}
+
+fn word(text : string) : Word {
+    return Word::Text(text);
+}
+
+fn list(text : string) : string[] {
+    return [text];
+}
+
+fn pair(text : string) : (string, i32) {
+    return (text, 1);
+}
+
+fn direct(n : i32) : Item {
+    return wrap("item number ${n}");
+}
+
+fn named(n : i32) : Item {
+    let text : string = "item number ${n}";
+    let item : Item = wrap(text);
+    return item;
+}
+
+fn field(n : i32) : string {
+    let item : Item = wrap("item number ${n}");
+    return item.text;
+}
+
+fn worded(n : i32) : Word {
+    return word("item number ${n}");
+}
+
+fn listed(n : i32) : string[] {
+    return list("item number ${n}");
+}
+
+fn paired(n : i32) : (string, i32) {
+    return pair("item number ${n}");
+}
+
+fn read(word : Word) : string {
+    return match word {
+        Word::Text(text) => text + "",
+        Word::Empty => "",
+    };
+}
+
+fn overwrite(n : i32) : i64 {
+    var total : i64 = 0;
+    for k of 0..4 {
+        let other : string = "OTHER TEXT  ${n}";
+        total += other.byteLength;
+    }
+    return total;
+}
+
+fn lost_form(n : i32) : i32 {
+    let expected : string = "item number ${n}";
+
+    let first : Item = direct(n);
+    overwrite(n);
+    if (first.text != expected) { return 1; }
+
+    let second : Item = named(n);
+    overwrite(n);
+    if (second.text != expected) { return 2; }
+
+    let third : string = field(n);
+    overwrite(n);
+    if (third != expected) { return 3; }
+
+    let fourth : Word = worded(n);
+    overwrite(n);
+    if (read(fourth) != expected) { return 4; }
+
+    let fifth : string[] = listed(n);
+    overwrite(n);
+    if (fifth[0] != expected) { return 5; }
+
+    let sixth : (string, i32) = paired(n);
+    overwrite(n);
+    if (sixth.0 != expected) { return 6; }
+
+    return 0;
+}
+
+fn main() : i32 {
+    for i of 0..20 {
+        let lost : i32 = lost_form(i);
+        if (lost != 0) { return lost; }
+    }
+    return 0;
+}
