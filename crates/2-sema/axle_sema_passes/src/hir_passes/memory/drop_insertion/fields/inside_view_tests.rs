@@ -60,6 +60,8 @@ fn test_inside_view_held_across_the_store_keeps_the_object() {
         "let n = h.head.marks; replace(mut h); return n[0];",
         "let n = h.head.kids[0]; replace(mut h); return n.v;",
         "let n = h.head.next?.next; replace(mut h); return valueOf(n);",
+        "let p = h.head; let n = p.kids[0]; replace(mut h); return n.v;",
+        "let p = h.head; var s = 0; for n of p.kids { replace(mut h); s = s + n.v; } return s;",
         "let n = h.second(); replace(mut h); return valueOf(n);",
         "let n = h.head.after(); replace(mut h); return valueOf(n);",
         "let n = afterOf(h.head); replace(mut h); return valueOf(n);",

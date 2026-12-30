@@ -52,6 +52,8 @@ fn test_object_view_looked_at_releases_the_replaced_object() {
         "let p = h.part; if (p != null) { return p.value; } return 0;",
         "let p = h.part; return p?.value ?? 0;",
         "let p = h.part; return valueOf(p);",
+        "let p = h.part; let q = p; return valueOf(q);",
+        "let p = h.part; let next = p?.next; return valueOf(next);",
         "let p = c ? h.part : h.sure.next; return valueOf(p);",
         "let p = h.part; var s = 0; for i of 0..3 { s = s + valueOf(p); } return s;",
     ];
@@ -80,6 +82,8 @@ fn test_object_view_of_a_field_never_null_releases_the_replaced_object() {
 fn test_object_view_read_after_a_replacement_keeps_the_object() {
     let bodies = [
         "let p = h.part; replace(mut h); return valueOf(p);",
+        "let p = h.part; let q = p; replace(mut h); return valueOf(q);",
+        "let p = h.part; let next = p?.next; replace(mut h); return valueOf(next);",
         "let p = h.part; h.part = make(2); return valueOf(p);",
         "let p = h.part; for i of 0..2 { replace(mut h); } return p?.value ?? 0;",
         "let p = c ? h.part : h.sure.next; replace(mut h); return valueOf(p);",
@@ -110,6 +114,7 @@ fn test_object_view_that_leaves_keeps_the_object() {
         "fn job(h : Holder) : Part | null { let p = h.part; return p; }",
         "fn job(h : Holder) : Part | null { let p = h.part; let q = p; return q; }",
         "fn job(h : Holder) : Part | null { let p = h.part; return p?.next; }",
+        "fn job(h : Holder) : Part | null { let p = h.part; let next = p?.next; return next; }",
         "fn job(h : Holder) : Part { let p = h.part; if (p == null) { return make(1); } return p.itself(); }",
     ];
     for user in users {

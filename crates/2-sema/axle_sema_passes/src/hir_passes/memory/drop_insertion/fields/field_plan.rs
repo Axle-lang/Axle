@@ -336,6 +336,7 @@ impl FieldEvidence {
                 stored: &mut stored,
                 views: &mut views,
                 read_in_place: HashSet::new(),
+                judged_parts: HashSet::new(),
             };
             body.values.enter_body(&f.body);
             walk_hir_function(&mut body, f);
@@ -1050,10 +1051,11 @@ mod tests {
     }
 
     #[test]
-    fn test_field_plan_held_accessor_view_copied_into_another_local_disqualifies() {
+    fn test_field_plan_held_accessor_view_returned_through_a_second_name_disqualifies() {
+        const SECOND_NAME: LocalId = LocalId::new(1);
         let copy = HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
-                local: LocalId::new(1),
+                local: SECOND_NAME,
                 name: "w".to_string(),
                 ty: dyn_array_ty(),
                 init: Some(expr(dyn_array_ty(), HirExprKind::Local(LocalId::new(0)))),
@@ -1061,9 +1063,15 @@ mod tests {
             }),
             sp(),
         );
+        assert!(
+            field_survives_user(|_| bind_then(vec![copy.clone()])),
+            "a second name holds the view, and dies with the function too"
+        );
+        let second_name = expr(dyn_array_ty(), HirExprKind::Local(SECOND_NAME));
+        let handed_back = HirStmt::new(HirStmtKind::Return(Some(second_name)), sp());
         assert_bound_view_disqualifies(
-            bind_then(vec![copy]),
-            "a second name for the view is a read the analysis does not follow",
+            bind_then(vec![copy, handed_back]),
+            "the view leaves under its second name",
         );
     }
 

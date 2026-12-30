@@ -1,0 +1,59 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: rows 7 7 sum 21
+// EXPECTED_STDOUT: built 7
+// ALLOC_BALANCED
+//
+// A struct returned by a method can carry an array the object owns. The struct only looks at
+// it, so each `resize` still releases the array it replaces.
+
+struct Planes {
+    pub cells : i32[];
+    pub width : i32;
+}
+
+class Frame {
+    pub cells : i32[];
+
+    Frame() {
+        self.cells = new i32[1];
+    }
+
+    pub fn resize(mut self, size : i32) : void {
+        self.cells = new i32[size as i64];
+        for (i of 0..size) {
+            self.cells[i] = i;
+        }
+    }
+
+    pub fn planes(self) : Planes {
+        return Planes { cells: self.cells, width: self.cells.length as i32 };
+    }
+}
+
+fn sum(cells : i32[]) : i32 {
+    var total = 0;
+    for (cell of cells) {
+        total = total + cell;
+    }
+    return total;
+}
+
+fn describe(frame : Frame) : void {
+    let planes = frame.planes();
+    println("rows ${planes.width} ${planes.cells.length} sum ${sum(planes.cells)}");
+}
+
+fn describeBuilt(frame : Frame) : void {
+    let planes = Planes { cells: frame.cells, width: 1 };
+    println("built ${planes.cells.length}");
+}
+
+fn main() : i32 {
+    var frame = new Frame();
+    for (size of 2..8) {
+        frame.resize(size);
+    }
+    describe(frame);
+    describeBuilt(frame);
+    return 0;
+}

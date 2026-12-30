@@ -63,6 +63,9 @@ pub(super) struct FieldDisqualifier<'a> {
     /// The operands read where they stand, so a view-holding local among them keeps
     /// its view in the function ([`super::local_views`]).
     pub(super) read_in_place: HashSet<*const HirExpr>,
+    /// The parts of a struct literal judged where the literal is bound or returned
+    /// ([`super::literal_views`]).
+    pub(super) judged_parts: HashSet<*const HirExpr>,
 }
 
 impl FieldDisqualifier<'_> {
@@ -85,6 +88,24 @@ impl FieldDisqualifier<'_> {
             self.disqualified.extend(holder.whole_field_key());
             self.views.bind_result(&self.callees, holder);
         }
+    }
+
+    /// `local` is initialised from `init`. A field read it may hold as a view is judged
+    /// by how the local is read; any other makes the local an alias that disqualifies.
+    pub(super) fn bind(&mut self, local: LocalId, init: &HirExpr) {
+        let viewed = self.field_views(init);
+        let named = self.callees.fields_named_by(init);
+        self.disqualified
+            .extend(named.into_iter().filter(|key| !viewed.contains(key)));
+        self.views
+            .hold_in_local(&self.callees, self.function, local, init);
+        self.hold_what_encloses(local, init);
+        for key in viewed {
+            self.views
+                .hold_source_in_local(self.function, local, ViewSource::Field(key));
+        }
+        self.share_views_of_names(local, init);
+        self.bind_literal_parts(local, init);
     }
 
     /// `local` is initialised from `init`: it also views everything `init` is read
@@ -164,7 +185,7 @@ impl FieldDisqualifier<'_> {
     /// function an accessor of it, whether the field is returned bare or through
     /// a call that hands it back, and of every field the result is read out of; a
     /// view another accessor gave is kept.
-    fn escape_through_return(&mut self, expr: &HirExpr) {
+    pub(super) fn escape_through_return(&mut self, expr: &HirExpr) {
         for key in self.callees.fields_named_by(expr) {
             self.views.record_return(self.function, key);
         }
@@ -175,6 +196,7 @@ impl FieldDisqualifier<'_> {
             }
             self.views.bind_result(&self.callees, holder);
         }
+        self.return_literal_parts(expr);
     }
 }
 
@@ -213,28 +235,10 @@ impl HirVisit for FieldDisqualifier<'_> {
         if let HirStmtKind::ForOf(each) = &stmt.kind {
             self.iterate(&each.iterable);
         }
-        // `let b = x.f` — b aliases the field's buffer. A call's view it holds
-        // is judged by how the local is read and what the function can store.
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
             if let Some(init) = decl.init.as_ref() {
                 if !self.is_release_copy(decl.local, init) {
-                    let viewed = self.field_views(init);
-                    self.disqualified.extend(
-                        self.callees
-                            .fields_named_by(init)
-                            .into_iter()
-                            .filter(|key| !viewed.contains(key)),
-                    );
-                    self.views
-                        .hold_in_local(&self.callees, self.function, decl.local, init);
-                    self.hold_what_encloses(decl.local, init);
-                    for key in viewed {
-                        self.views.hold_source_in_local(
-                            self.function,
-                            decl.local,
-                            ViewSource::Field(key),
-                        );
-                    }
+                    self.bind(decl.local, init);
                 }
             }
         }
@@ -285,7 +289,9 @@ impl HirVisit for FieldDisqualifier<'_> {
         }
         if let HirExprKind::StructInit(init) = &expr.kind {
             for fld in &init.fields {
-                self.disqualify_escaping(&fld.value);
+                if !self.is_judged_part(&fld.value) {
+                    self.disqualify_escaping(&fld.value);
+                }
             }
             self.note_literal_fields(init);
         }

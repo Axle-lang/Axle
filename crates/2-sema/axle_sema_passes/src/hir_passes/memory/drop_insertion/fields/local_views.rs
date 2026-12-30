@@ -5,7 +5,9 @@
 //!  let p = h.part;          p names the object `h.part` owns
 //!        │
 //!        ├── p.value, p == null, valueOf(p)     looked at in place: the view stays
-//!        └── return p, q = p, p.next            the view leaves: the field is left alone
+//!        ├── p.cells[0], p.cells.length         and so is what it is read out of
+//!        ├── let c = p.cells, let q = p         `c` holds the view too, judged in turn
+//!        └── return p, q = p, k.kept = p        the view leaves: the field is left alone
 //! ```
 //!
 //! Entry: an initialiser, or one expression the walk is visiting. Exit: the views and
@@ -55,7 +57,7 @@ impl FieldDisqualifier<'_> {
     /// proof, which sees stores into the field and not stores through a local
     /// alias of its buffer (`let d = self.items; d[0] = other.obj;`): a view
     /// there would let the destructor release an object another holder keeps.
-    fn is_viewable(&self, ty: &HirType) -> bool {
+    pub(super) fn is_viewable(&self, ty: &HirType) -> bool {
         ty.is_scalar_buffer()
             || ty.peel_nullable().is_class_reference()
             || matches!(ty, HirType::User(id) if self.enum_types.contains(id))
@@ -78,10 +80,40 @@ impl FieldDisqualifier<'_> {
         }
     }
 
-    /// `operand` is read where it stands, so a view it names stays in this function.
-    pub(super) fn mark_read_in_place(&mut self, operand: &HirExpr) {
-        self.read_in_place
-            .insert(ptr::from_ref(operand.peel_casts()));
+    /// `local` is read out of names that hold views themselves (`let c = p.cells`): it
+    /// holds the same ones, and is judged by how it is read in turn.
+    pub(super) fn share_views_of_names(&mut self, local: LocalId, init: &HirExpr) {
+        for leaf in init.value_leaves_through_casts() {
+            if !self.is_viewable(&leaf.ty) {
+                continue;
+            }
+            let root = self.mark_read_in_place(leaf);
+            if let HirExprKind::Local(name) = root.kind {
+                self.views
+                    .project_into_binders(self.function, name, &[local]);
+            }
+        }
+    }
+
+    /// `operand` is read where it stands, and so is every value it is read out of: a
+    /// view any of them names stays in this function.
+    ///
+    /// What a slot of pointers holds may be named afterwards (`let k = p.kids[0]`), and
+    /// lies inside whatever the buffer is read out of: such a buffer is marked alone.
+    ///
+    /// Answers the outermost value marked.
+    pub(super) fn mark_read_in_place<'e>(&mut self, operand: &'e HirExpr) -> &'e HirExpr {
+        let mut at = operand.peel_casts();
+        self.read_in_place.insert(ptr::from_ref(at));
+        let read = at.ty.peel_nullable();
+        if read.is_array() && !read.is_scalar_buffer() {
+            return at;
+        }
+        while let HirExprKind::Field(read) | HirExprKind::SafeField(read) = &at.kind {
+            at = read.receiver.peel_casts();
+            self.read_in_place.insert(ptr::from_ref(at));
+        }
+        at
     }
 
     /// The operands `expr` looks at and drops.

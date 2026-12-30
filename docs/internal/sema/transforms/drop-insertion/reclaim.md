@@ -226,6 +226,24 @@ function may release its holder (`CallerReach::may_release_a_holder`).
 | a buffer of scalars (`let data = self.data;`, indexed in a hot loop) | a view |
 | a buffer whose slots hold objects | never a view, see below |
 
+**A view carried by a struct.** A struct is a value, so a literal that carries a field
+is a view of it under another shape. Binding or returning the literal is binding or
+returning each of its parts (`fields/literal_views.rs`), nested literals included:
+
+```text
+ fn pack(self) : Pack {                       pack is an accessor of `cells`,
+     return Pack { cells: self.cells };       as `return self.cells` makes it
+ }
+ let p = h.pack();                            p holds a view of `h.cells`
+        │
+        ├── p.cells[0], p.cells.length        looked at in place: `cells` stays eligible
+        ├── h.cells = new i32[8]; p.cells[0]  read across a store: disqualified
+        └── k.pack = h.pack(), [h.pack()]     kept: disqualified
+```
+
+A literal in any other position (stored, passed, put in an array), and a part whose type
+is no view (a string, a buffer whose slots hold objects), disqualify what they carry.
+
 A buffer whose slots hold objects is never a view. Its slots are released by the
 holder's destructor on the field's shared-slot proof, which sees the stores into the
 field and not a store through a local alias of its buffer (`let d = self.items;
