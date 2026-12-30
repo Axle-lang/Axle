@@ -358,8 +358,8 @@ decrement skips a null.
 
 | Store | Released |
 |---|---|
-| a receiver that reads again without acting (a name, a field chain, a payload view of a handle) | yes |
-| a receiver that is an index or a call | no — it cannot be read twice |
+| a receiver that reads again without acting (`HirExpr::is_readable_twice`): a name, also one a test narrowed, a field chain, a payload view of a handle, a slot at an arithmetic index | yes |
+| a receiver that runs a call, or follows a pointer | no — reading it twice would run it twice |
 | a slot's first fill, as `FieldStoreRule::displaced_by` reads it (a constructor's own field, a container `ctor_inline` spliced into the body) | no — the slot holds no value yet |
 
 The statement between the snapshot and the release is walked like any other. It is there

@@ -245,6 +245,67 @@ fn test_release_journal_a_store_after_a_branch_store_is_filed_with_its_clause() 
     }));
 }
 
+/// A `Shared` field reached through a call is not read a second time to release what it
+/// held: the count left behind is filed. Through a plain index nothing is left.
+#[test]
+fn test_release_journal_a_shared_store_behind_a_call_is_filed_with_its_clause() {
+    let store_at = |index: &str| {
+        Filed::of(&format!(
+            "class Hold {{ pub part : Shared<Node>; Hold() {{ self.part = share new Node(1); }} }}
+@inline(never)
+fn last(all : Hold[]) : i32 {{ return (all.length - 1) as i32; }}
+fn f(mut all : Hold[]) : void {{ all[{index}].part = share new Node(2); }}"
+        ))
+    };
+    let left_behind = |filed: &Filed| {
+        filed.refused_in("f").iter().any(|line| {
+            line.outcome == Outcome::Declined(Blocker::DisplacedStoreUnplaced)
+                && line.detail.contains("ImpureReceiver")
+        })
+    };
+    assert!(left_behind(&store_at("last(all)")));
+    assert!(!left_behind(&store_at("0")));
+}
+
+/// A store into a `Shared` field is settled once, whichever place it stands in: two
+/// verdicts on one store stop the compilation.
+#[test]
+fn test_release_journal_a_store_into_a_shared_field_is_settled_once() {
+    let constructors = [
+        "self.next = null;",
+        "self.next = given;",
+        "self.next = share new Node(1);",
+        "self.next = null; self.next = given;",
+        "self.next = given; self.next = null;",
+        "if (c > 0) { self.next = given; } else { self.next = null; }",
+        "for (i of 0..c) { self.next = given; }",
+        "self.next = null; if (self.next == null) { self.next = given; }",
+    ];
+    for body in constructors {
+        let filed = Filed::of(&format!(
+            "class Hold {{ pub next : Shared<Node> | null; Hold(c : i32, given : Shared<Node> | null) {{ {body} }} }}"
+        ));
+        assert!(!filed.program.functions.is_empty(), "{body}");
+    }
+    let stores = [
+        "h.next = null;",
+        "h.next = share new Node(1);",
+        "h.next = h.next;",
+        "h.next = share new Node(2); h.next = null;",
+        "while (h.next != null) { h.next = null; }",
+        "all[held(all)].next = null;",
+    ];
+    for body in stores {
+        let filed = Filed::of(&format!(
+            "class Hold {{ pub next : Shared<Node> | null; Hold() {{ self.next = null; }} }}
+@inline(never)
+fn held(all : Hold[]) : i32 {{ return all.length as i32 - 1; }}
+fn f(mut h : Hold, mut all : Hold[]) : void {{ h.next = null; all[0].next = null; {body} }}"
+        ));
+        assert!(!filed.program.functions.is_empty(), "{body}");
+    }
+}
+
 #[test]
 fn test_release_journal_a_refused_loan_names_the_binding() {
     let filed = Filed::of(

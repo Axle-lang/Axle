@@ -171,6 +171,7 @@ impl HirStmtRewrite for Walker<'_> {
                 self.release_superseded_shared_field(held, stmt, out);
                 return;
             }
+            self.note_count_behind_a_call(expr);
         }
         self.handle_accumulator_stmt(stmt, out);
     }

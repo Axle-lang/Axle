@@ -98,7 +98,8 @@ impl<'a> StoredSlot<'a> {
     /// Whether addressing the slot a second time reaches the same one. A computed index
     /// does as long as reading it is arithmetic over names and literals.
     fn is_readable_twice(self) -> bool {
-        re_evaluable(self.receiver) && (re_evaluable(self.index) || self.index.is_pure_arith_leaf())
+        let same_index = self.index.is_readable_twice() || self.index.is_pure_arith_leaf();
+        self.receiver.is_readable_twice() && same_index
     }
 }
 
@@ -268,21 +269,5 @@ fn slot_element_type(ty: &HirType) -> Option<&HirType> {
     match ty {
         HirType::Array { .. } => ty.array_element(),
         other => other.peel_pointer().and_then(HirType::array_element),
-    }
-}
-
-/// Re-reading has no effect: a literal, a local, a parameter, or a field chain
-/// over one. It admits the integer literals an element index is written with,
-/// and has no array-index arm, unlike `field_store`'s `is_pure_place`.
-fn re_evaluable(expr: &HirExpr) -> bool {
-    match &expr.kind {
-        HirExprKind::Field(field) => re_evaluable(&field.receiver),
-        HirExprKind::SafeField(field) => re_evaluable(&field.receiver),
-        HirExprKind::Cast(cast) => re_evaluable(&cast.expr),
-        HirExprKind::IntLiteral(_)
-        | HirExprKind::SelfExpr
-        | HirExprKind::Param(_)
-        | HirExprKind::Local(_) => true,
-        _ => false,
     }
 }

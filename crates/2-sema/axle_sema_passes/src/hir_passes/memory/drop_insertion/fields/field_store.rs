@@ -351,7 +351,7 @@ impl Walker<'_> {
     /// What releasing the value a store into `place` displaces would free, or
     /// the reason it is left alone. Asks; records nothing.
     fn releasable_field(&self, place: FieldPlace<'_>) -> Result<OwnedField, Decline> {
-        if !is_pure_place(place.receiver) {
+        if !place.receiver.is_readable_twice() {
             return Err(Decline::ImpureReceiver);
         }
         self.field_stores.displaced_by(
@@ -392,28 +392,6 @@ impl Walker<'_> {
     pub(in super::super) fn is_straight_line(&self) -> bool {
         self.exits.depth() == 1
     }
-}
-
-/// `true` when re-reading `expr` has no observable effect — a bare receiver
-/// (`self`, a parameter, a local), a field projection chain of one, or one of
-/// its slots at a position that is arithmetic over names. A call or a deref is
-/// excluded, so the release never evaluates a receiver a second time.
-fn is_pure_place(expr: &HirExpr) -> bool {
-    if let HirExprKind::Field(fe) | HirExprKind::SafeField(fe) = &expr.kind {
-        return is_pure_place(&fe.receiver);
-    }
-    if let HirExprKind::Cast(c) = &expr.kind {
-        return is_pure_place(&c.expr);
-    }
-    // One slot of a pure place, at a position that reads the same twice: the
-    // element of an array whose field a store writes through.
-    if let HirExprKind::Index(slot) = &expr.kind {
-        return is_pure_place(&slot.receiver) && slot.idx.is_pure_arith_leaf();
-    }
-    matches!(
-        expr.kind,
-        HirExprKind::SelfExpr | HirExprKind::Param(_) | HirExprKind::Local(_)
-    )
 }
 
 #[cfg(test)]
