@@ -278,6 +278,15 @@ mod tests {
         )
     }
 
+    /// `let l<id> : Box;`
+    fn let_without_a_value(id: u32) -> HirStmt {
+        let mut stmt = let_decl(id, heap_alloc());
+        if let HirStmtKind::VariableDecl(decl) = &mut stmt.kind {
+            decl.init = None;
+        }
+        stmt
+    }
+
     /// `l<id> = <value>;` reassignment of a local slot.
     fn reassign(id: u32, value: HirExpr) -> HirStmt {
         HirStmt::new(
@@ -513,6 +522,34 @@ mod tests {
             return_local(0),
         ]);
         assert_eq!(returned_storage(&f), ReturnedStorage::FreshAlloc);
+    }
+
+    /// `let m : Box; m = new Box(); m = new Box(); return m;`: a name declared without a
+    /// value holds what its stores gave it, and nothing else.
+    #[test]
+    fn test_returns_fresh_local_declared_without_a_value_is_what_its_stores_are() {
+        let filled_by = |last: HirExpr| {
+            owned_fn(vec![
+                let_without_a_value(0),
+                reassign(0, heap_alloc()),
+                reassign(0, last),
+                return_local(0),
+            ])
+        };
+        let filled = filled_by(heap_alloc());
+        let filled_or_borrowed = filled_by(param_read());
+        assert_eq!(returned_storage(&filled), ReturnedStorage::FreshAlloc);
+        assert_eq!(
+            returned_storage(&filled_or_borrowed),
+            ReturnedStorage::Unproven
+        );
+    }
+
+    /// A name no store fills proves nothing.
+    #[test]
+    fn test_returns_fresh_local_never_filled_is_unproven() {
+        let f = owned_fn(vec![let_without_a_value(0), return_local(0)]);
+        assert_eq!(returned_storage(&f), ReturnedStorage::Unproven);
     }
 
     /// One store from a parameter among fresh ones poisons the local.

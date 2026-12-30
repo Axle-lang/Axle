@@ -13,7 +13,7 @@ use axle_hir_core::ids::LocalId;
 
 use axle_hir::expr::HirExpr;
 use axle_hir::query::record_binding_write;
-use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use super::path_verdict::PathCtx;
@@ -22,7 +22,8 @@ use super::returns_fresh::ReturnedStorage;
 /// Collects the locals that hold a proven value at every `return`:
 /// `let a = new i64[4];`, `let b = make();`, `let c = a;` never written again,
 /// and a local whose every later write is a plain store of a proven value
-/// (`a = new Node(2);`, `a = b;` over a proven `b`).
+/// (`a = new Node(2);`, `a = b;` over a proven `b`). A `let` with no value holds a null
+/// until its first store, so only its stores count.
 ///
 /// A rewritten local is settled once the walk has seen all its writes
 /// ([`FreshLocals::settle`]): the verdict is the weakest of its initialiser and
@@ -46,6 +47,26 @@ impl<'a, 'b> FreshLocals<'a, 'b> {
             stores: HashMap::new(),
             opaque: HashSet::new(),
         }
+    }
+
+    /// Records what `decl` starts with, when the caller could come to own it alone.
+    fn note_declaration(&mut self, decl: &HirVariableDecl) {
+        if self.ctx.parked.contains(decl.local) {
+            return;
+        }
+        let is_rewritten = self.ctx.written.contains(&decl.local);
+        let starts_with = match &decl.init {
+            Some(init) => self.ctx.storage_of(init),
+            None if is_rewritten => ReturnedStorage::FreshAlloc,
+            None => ReturnedStorage::Unproven,
+        };
+        if !starts_with.caller_solely_owns() {
+            return;
+        }
+        match is_rewritten {
+            true => self.declared.insert(decl.local, starts_with),
+            false => self.ctx.fresh_locals.insert(decl.local, starts_with),
+        };
     }
 
     /// Records the verdict of `local = value;`.
@@ -121,19 +142,8 @@ fn moves_itself_into_a_new_object(allocation: &HirExpr, local: LocalId, ctx: &Pa
 
 impl HirVisit for FreshLocals<'_, '_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::VariableDecl(d) = &stmt.kind {
-            if let Some(init) = &d.init {
-                if !self.ctx.parked.contains(d.local) {
-                    let v = self.ctx.storage_of(init);
-                    if v.caller_solely_owns() {
-                        if self.ctx.written.contains(&d.local) {
-                            self.declared.insert(d.local, v);
-                        } else {
-                            self.ctx.fresh_locals.insert(d.local, v);
-                        }
-                    }
-                }
-            }
+        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
+            self.note_declaration(decl);
         }
         walk_hir_stmt(self, stmt);
     }

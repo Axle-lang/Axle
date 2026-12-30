@@ -17,12 +17,34 @@ use std::slice;
 use axle_hir_core::ids::LocalId;
 
 use crate::expr::{HirExpr, HirMatchArm};
+use crate::query::Probe;
 use crate::stmt::{HirBlock, HirCatchClause, HirForPattern, HirStmt, HirStmtKind};
 use crate::visitor::{
     walk_hir_block, walk_hir_catch_clause, walk_hir_match_arm, walk_hir_stmt, HirVisit,
 };
 
 impl HirBlock {
+    /// The name the block declares without a value, fills and yields, when it holds
+    /// nothing else until its end: `{ let made : T; try { made = f(); } …; made }`.
+    ///
+    /// Such a block only groups the statements that fill the name, none of which reads
+    /// it. Standing in the enclosing list, they run the same, and no other release moves.
+    pub fn name_it_only_fills(&self) -> Option<LocalId> {
+        let yielded = self.result.as_deref()?.reads_local_under_casts()?;
+        let mut scoped = self
+            .stmts
+            .iter()
+            .filter(|stmt| stmt.kind.owns_scope_state());
+        let declared = scoped.next()?.as_variable_decl()?;
+
+        let holds_nothing_else = scoped.next().is_none();
+        let starts_empty = declared.local == yielded && declared.init.is_none();
+        let is_read = self.stmts.iter().any(|stmt| {
+            stmt.any_expr(|read| Probe::found_when(read.reads_local() == Some(yielded)))
+        });
+        (holds_nothing_else && starts_empty && !is_read).then_some(yielded)
+    }
+
     /// Whether the block yields a local declared around it, under any cast:
     /// `{ t = make(); t }`, and not `{ let t = make(); t }`.
     pub fn yields_a_name_from_outside(&self) -> bool {
@@ -140,8 +162,7 @@ mod tests {
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
 
-    use crate::expr::HirExprKind;
-    use crate::expr::HirMatch;
+    use crate::expr::{HirAssignExpr, HirExprKind, HirLValue, HirMatch};
     use crate::pattern::HirPattern;
     use crate::stmt::{HirForOfStmt, HirVariableDecl};
 
@@ -237,5 +258,54 @@ mod tests {
             body.locals_bound_within(),
             HashSet::from([DECLARED, TURN, ARM])
         );
+    }
+
+    fn name(local: LocalId) -> HirExpr {
+        expr(HirExprKind::Local(local))
+    }
+
+    fn fill() -> HirStmt {
+        let store = HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(DECLARED),
+            value: Box::new(expr(HirExprKind::IntLiteral(1))),
+        });
+        HirStmt::new(HirStmtKind::Expression(expr(store)), sp())
+    }
+
+    fn yielding(stmts: Vec<HirStmt>, result: HirExpr) -> HirBlock {
+        HirBlock::with_result(stmts, result, sp())
+    }
+
+    #[test]
+    fn test_name_it_only_fills_is_the_empty_name_the_block_yields() {
+        let plain = yielding(vec![declaration(), fill()], name(DECLARED));
+        assert_eq!(plain.name_it_only_fills(), Some(DECLARED));
+
+        let inner = HirStmt::new(HirStmtKind::Block(HirBlock::new(vec![fill()], sp())), sp());
+        let filled_deeper = yielding(vec![declaration(), inner], name(DECLARED));
+        assert_eq!(filled_deeper.name_it_only_fills(), Some(DECLARED));
+    }
+
+    /// A second name, or a deferred statement, would end later once the block is opened.
+    #[test]
+    fn test_name_it_only_fills_refuses_a_block_that_holds_something_else() {
+        let deferred = HirStmt::new(HirStmtKind::Defer(Box::new(fill())), sp());
+        for other in [declaration(), deferred] {
+            let block = yielding(vec![declaration(), other, fill()], name(DECLARED));
+            assert_eq!(block.name_it_only_fills(), None);
+        }
+    }
+
+    #[test]
+    fn test_name_it_only_fills_refuses_a_name_from_outside_and_one_read_before_the_end() {
+        let outside = yielding(vec![declaration(), fill()], name(TURN));
+        assert_eq!(outside.name_it_only_fills(), None);
+
+        let read = HirStmt::new(HirStmtKind::Expression(name(DECLARED)), sp());
+        let read_back = yielding(vec![declaration(), fill(), read], name(DECLARED));
+        assert_eq!(read_back.name_it_only_fills(), None);
+
+        let no_value = HirBlock::new(vec![declaration(), fill()], sp());
+        assert_eq!(no_value.name_it_only_fills(), None);
     }
 }

@@ -153,7 +153,7 @@ impl Binder<'_> {
             HirExprKind::Match(choice) => self.lift_match(choice),
             HirExprKind::Block(block) => {
                 self.rewrite_block(block);
-                Vec::new()
+                self.open_block(expr)
             }
             HirExprKind::Unary(u) => self.lift_operand(&mut u.operand),
             HirExprKind::Cast(c) => self.lift_operand(&mut c.expr),

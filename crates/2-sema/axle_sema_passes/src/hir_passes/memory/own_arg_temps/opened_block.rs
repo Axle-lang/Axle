@@ -1,0 +1,174 @@
+//! Opening a block that only fills the name it yields.
+//!
+//! An inline `catch` lowers to one. Its value is an object nobody names: what the block
+//! declares ends with it, and the release side does not look for an owner inside.
+//!
+//! ```text
+//! let n = made() catch _ { spare() };
+//!
+//! let n = { let t : Node; try { t = made(); } catch _ { t = spare(); } t };
+//!
+//!   a name receives it       let n : Node;
+//!   ──► it is filled itself  try { n = made(); } catch _ { n = spare(); }
+//!
+//!   anything else does       let t : Node;
+//!   ──► `t` stays            try { t = made(); } catch _ { t = spare(); }
+//!                            read(t);
+//! ```
+//!
+//! Either way what is left is a variable declared without a value, or one given a new
+//! one, and `drop_insertion` answers for both whichever path ran. It releases an object
+//! of the heap, so the objects the block makes are built there ([`build_on_the_heap`]).
+//!
+//! Entry: a statement, or a block in operand position whose own statements are already
+//! rewritten. Exit: the statements of the block, to place ahead of the statement or
+//! instead of it.
+
+use std::mem;
+
+use axle_common::lang::Mutability;
+use axle_diagnostics::Span;
+use axle_hir_core::ids::LocalId;
+
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
+
+use super::filled_in_place::build_on_the_heap;
+use super::Binder;
+
+impl Binder<'_> {
+    /// Take the statements out of `value`, leaving the name they fill. Nothing moves when
+    /// the block holds something else until its end, or yields a value that owns nothing.
+    pub(super) fn open_block(&self, value: &mut HirExpr) -> Vec<HirStmt> {
+        if self.known.facts.names_no_storage(&value.ty) {
+            return Vec::new();
+        }
+        let HirExprKind::Block(block) = &mut value.kind else {
+            return Vec::new();
+        };
+        let Some(filled) = block.name_it_only_fills() else {
+            return Vec::new();
+        };
+
+        let mut filling = HirBlock::new(mem::take(&mut block.stmts), block.span);
+        if let Some(name) = block.result.take() {
+            *value = *name;
+        }
+        StoresInto::the_same_name(filled).visit_block(&mut filling);
+        filling.stmts
+    }
+
+    /// The statements that stand for `let n = { … }` or `n = { … };` when the block only
+    /// fills a name: the same ones, filling `n`. `None` for any other statement, which is
+    /// left as it was.
+    ///
+    /// The block's name goes away with it. Kept, it would be a second name for what `n`
+    /// holds, and the value `n` held before would have two stores to answer to.
+    pub(super) fn filling_of_the_receiver(&mut self, stmt: &mut HirStmt) -> Option<Vec<HirStmt>> {
+        if let HirStmtKind::VariableDecl(decl) = &mut stmt.kind {
+            return self.filling_of_a_declaration(decl, stmt.span);
+        }
+        if let HirStmtKind::Expression(store) = &mut stmt.kind {
+            return self.filling_of_a_store(store);
+        }
+        None
+    }
+
+    /// `let n = { … }`: `n` declared without a value, then what fills it.
+    fn filling_of_a_declaration(
+        &mut self,
+        decl: &mut HirVariableDecl,
+        span: Span,
+    ) -> Option<Vec<HirStmt>> {
+        let filling = self.filling_of(decl.init.as_mut()?, decl.local)?;
+        let empty = HirVariableDecl {
+            init: None,
+            mutability: Mutability::Mutable,
+            ..decl.clone()
+        };
+        let mut stmts = vec![HirStmt::new(HirStmtKind::VariableDecl(empty), span)];
+        stmts.extend(filling);
+        Some(stmts)
+    }
+
+    /// `n = { … };`: what fills `n`, and nothing before it.
+    fn filling_of_a_store(&mut self, store: &mut HirExpr) -> Option<Vec<HirStmt>> {
+        let HirExprKind::Assign(assign) = &mut store.kind else {
+            return None;
+        };
+        let HirLValue::Local(receiver) = assign.target else {
+            return None;
+        };
+        self.filling_of(&mut assign.value, receiver)
+    }
+
+    /// The statements that fill `receiver` with `value`, a block that only fills a name.
+    ///
+    /// A value under a cast is of another type than its receiver, and one that owns
+    /// nothing has no owner to find: both are left whole.
+    fn filling_of(&mut self, value: &mut HirExpr, receiver: LocalId) -> Option<Vec<HirStmt>> {
+        if self.known.facts.names_no_storage(&value.ty) {
+            return None;
+        }
+        Self::filling_of_a_block(value, receiver)
+    }
+
+    /// The statements of the block `value` is, storing into `receiver` what they stored
+    /// into the block's own name.
+    fn filling_of_a_block(value: &mut HirExpr, receiver: LocalId) -> Option<Vec<HirStmt>> {
+        let HirExprKind::Block(block) = &mut value.kind else {
+            return None;
+        };
+        let filled = block.name_it_only_fills()?;
+        if block.result.as_ref()?.reads_local() != Some(filled) {
+            return None;
+        }
+
+        let mut filling = HirBlock::new(mem::take(&mut block.stmts), block.span);
+        filling.stmts.retain(|stmt| {
+            let declared = stmt.as_variable_decl();
+            declared.is_none_or(|decl| decl.local != filled)
+        });
+        StoresInto { filled, receiver }.visit_block(&mut filling);
+        Some(filling.stmts)
+    }
+}
+
+/// Sends every store into `filled` to `receiver`, which releases what it is given.
+struct StoresInto {
+    filled: LocalId,
+    receiver: LocalId,
+}
+
+impl StoresInto {
+    /// The stores keep their target.
+    fn the_same_name(filled: LocalId) -> Self {
+        StoresInto {
+            filled,
+            receiver: filled,
+        }
+    }
+}
+
+impl HirVisitMut for StoresInto {
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        if let HirExprKind::Assign(store) = &mut expr.kind {
+            if store.target.as_local() == Some(self.filled) {
+                build_on_the_heap(&mut store.value);
+            }
+        }
+        walk_hir_expr_mut(self, expr);
+    }
+
+    fn visit_lvalue(&mut self, target: &mut HirLValue) {
+        match target {
+            HirLValue::Local(local) if *local == self.filled => *local = self.receiver,
+            _ => walk_hir_lvalue_mut(self, target),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "opened_block_tests.rs"]
+mod tests;

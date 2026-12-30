@@ -6,6 +6,7 @@
 | Operand | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/operand.rs`: how one is handed over and what it leaves behind |
 | Walk | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/operands.rs` (ahead of the statement) and `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/in_place.rs` (where the value stands) |
 | Name and value parted | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/filled_in_place.rs` (an owed argument behind a pin) |
+| Block opened | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/opened_block.rs`: an inline `catch` ([below](#the-value-of-an-inline-catch)) |
 | Index of an emptied slot | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/emptied_slot.rs` ([below](#the-index-of-an-emptied-slot)) |
 | Handles held | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/held_handles.rs` for an operand, `held_views.rs` beside it for a name; both ask `crates/2-sema/axle_sema_passes/src/hir_passes/memory/caller_reach/` |
 | Row | a blocking-checks schedule row, after `ownership` and before `drop_insertion`, whose vocabulary it widens |
@@ -164,15 +165,65 @@ So the name goes ahead, at null, and the value stays where it was written.
 ([`drop-insertion/ledger.md`](drop-insertion/ledger.md)), so nothing else is needed.
 A struct has no null to start at: one made behind a pin is declined.
 
-A `new` that an earlier pass placed in the frame goes back on the heap here. The name is
-released by its type, and one frame slot would not do: the condition of a loop builds the next
-object while the name still holds the last.
+A `new` that an earlier pass placed in the frame or in the arena goes back on the heap here
+(`build_on_the_heap`), and the decision journal says so. The name is released by its type, as an
+object of the heap, and one frame slot would not do either: the condition of a loop builds the
+next object while the name still holds the last.
 
 ```text
  while (h.view().fits( { t = new Box(n); t } ))
                              │
                              └─► heap: the store releases the last box, then keeps the new one
 ```
+
+## The value of an inline `catch`
+
+`made() catch _ { … }` lowers to a block that declares a name, fills it from the `try` or from
+the handler, and yields it. The object then has a name, but one that ends with the block, and no
+release is looked for inside. The block is opened:
+
+```text
+ let n = made() catch _ { spare() };
+
+ lowered      let n = { let t : Node; try { t = made(); } catch _ { t = spare(); } t };
+
+ who receives the value?
+   │
+   ├─ a name (`let n`, `n = …;`) ──► it is filled itself, and `t` goes away
+   │        let n : Node;
+   │        try { n = made(); } catch _ { n = spare(); }
+   │
+   └─ anything else ───────────────► `t` stays, ahead of the statement
+            let t : Node;
+            try { t = made(); } catch _ { t = spare(); }
+            read(t);
+```
+
+Both are shapes `drop_insertion` answers for already: a variable declared without a value, or one
+given a new value ([`drop-insertion/drop-flags.md`](drop-insertion/drop-flags.md)). Filling `n`
+itself matters when it held an object: that object has one store to be released at.
+
+The objects the block makes are built on the heap, wherever the tier passes had put them. Those
+passes read the block closed, saw its object leave it for good, and could not know that one name
+would release it beside what the call hands over:
+
+```text
+ catch _ { t = new Node(3); }
+
+   left in the arena     n's release frees it ──► the rewind runs its `drop()` again
+   built on the heap     n's release frees it ──► nothing else does
+```
+
+| The block | Opened |
+|---|---|
+| declares only the name it yields, which nothing reads before the end (`HirBlock::name_it_only_fills`) | yes |
+| holds another name or a `defer` | no: their end would move |
+| yields a number | no: there is nothing to release |
+| runs on one path only, or behind an operand that keeps its place | it stays where the value stands |
+
+Guards, under `tests/samples/compile_pass/`:
+`memory/an_object_received_through_an_inline_catch_is_released.axle` and
+`exceptions/inline_catch_spare_object_released_once.axle`, which counts the runs of `drop()`.
 
 ## Inside a `defer`
 

@@ -14,9 +14,9 @@
 //!
 //! A path that leaves before the store releases the null, which frees nothing.
 //!
-//! The name is released by its type, so an object the frame was to hold goes back
-//! on the heap: a loop's condition would build the next one in the same frame slot
-//! while the name still holds the last.
+//! The name is released by its type, as an object of the heap, so whatever it is
+//! given is built there ([`Binder::store_into`]). An object left in the frame or in
+//! the arena would be reclaimed a second time with its tier.
 //!
 //! Entry: an argument its caller owes a release for. Exit: the declaration to
 //! place ahead of the statement, and a block in the argument's place.
@@ -24,7 +24,7 @@
 use std::mem;
 
 use axle_common::lang::Mutability;
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::AllocEscape;
@@ -33,6 +33,8 @@ use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirAllocation, HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::NodeIdAllocator;
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
+
+use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
 use super::Binder;
 
@@ -62,8 +64,8 @@ impl Binder<'_> {
             read.read_as_present(self.ids);
         }
         let mut value = mem::replace(owed, read);
-        value.for_each_value_leaf_mut(&mut build_on_the_heap);
-        filling.push(self.store_into(name, value, &nullable));
+        value.lift_into_nullable(self.ids, &nullable);
+        filling.push(self.store_into(name, value));
         self.yield_after(filling, owed);
 
         let null = self.build_expr(span, nullable.clone(), HirExprKind::NullLiteral);
@@ -79,29 +81,65 @@ impl Binder<'_> {
         )
     }
 
-    /// `name = value;`, `name` being a `nullable`.
-    fn store_into(&mut self, name: LocalId, mut value: HirExpr, nullable: &HirType) -> HirStmt {
-        let span = value.span;
-        value.lift_into_nullable(self.ids, nullable);
+    /// `name = value;`, both of one type, for a name released by its type.
+    pub(super) fn store_into(&mut self, name: LocalId, mut value: HirExpr) -> HirStmt {
+        build_on_the_heap(&mut value);
+        let (span, ty) = (value.span, value.ty.clone());
         let store = HirExprKind::Assign(HirAssignExpr {
             target: HirLValue::Local(name),
             value: Box::new(value),
         });
-        let store = self.build_expr(span, nullable.clone(), store);
+        let store = self.build_expr(span, ty, store);
         HirStmt::new(HirStmtKind::Expression(store), span)
     }
 }
 
-/// Build `made` on the heap when a frame slot was to hold it. It dies with the scope
-/// that made it, as it did in the frame.
-fn build_on_the_heap(made: &mut HirExpr) {
-    made.kind = match mem::replace(&mut made.kind, HirExprKind::Error) {
-        HirExprKind::StackAlloc(object) => HirExprKind::HeapAlloc(HirAllocation {
-            escape: AllocEscape::Confined,
-            ..object
-        }),
-        kind => kind,
+/// Build on the heap every object `value` may be, for a name to release.
+///
+/// The escape analysis read them inside the expression that yielded them, where they
+/// left it for good. Given to a name, they are that name's: its release serves them and
+/// whatever a call handed over beside them.
+pub(super) fn build_on_the_heap(value: &mut HirExpr) {
+    value.for_each_value_leaf_mut(&mut |leaf| match &mut leaf.kind {
+        // The name's type is often wider than the object's: a base, or a nullable.
+        HirExprKind::Cast(cast) => build_on_the_heap(&mut cast.expr),
+        _ => build_object_on_the_heap(leaf),
+    });
+}
+
+/// [`build_on_the_heap`] for a value that is one object, or no object at all.
+fn build_object_on_the_heap(made: &mut HirExpr) {
+    let object = match mem::replace(&mut made.kind, HirExprKind::Error) {
+        HirExprKind::HeapAlloc(object) => object,
+        HirExprKind::StackAlloc(object) => {
+            note_taken_back(made.id, "the frame");
+            object
+        }
+        HirExprKind::ArenaAlloc(object) => {
+            note_taken_back(made.id, "the arena");
+            object.rebuilt_on_the_heap()
+        }
+        kind => {
+            made.kind = kind;
+            return;
+        }
     };
+    made.kind = HirExprKind::HeapAlloc(HirAllocation {
+        escape: AllocEscape::SharesAHeapSlot,
+        ..object
+    });
+}
+
+/// File that the object made at `site` is taken back from `tier`.
+fn note_taken_back(site: HirNodeId, tier: &'static str) {
+    record(|| Decision {
+        pass: "own_arg_temps",
+        function: None,
+        node: Some(site),
+        subject: Subject::AllocationTier,
+        outcome: Outcome::Declined(Blocker::SharesAHeapSlot),
+        detail: format!("{tier} gives it back: a name releases it as an object of the heap"),
+    });
 }
 
 #[cfg(test)]

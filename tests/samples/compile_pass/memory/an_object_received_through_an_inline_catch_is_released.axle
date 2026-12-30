@@ -1,0 +1,97 @@
+// ALLOC_BALANCED
+// `made() catch _ { … }` hands over the object of whichever side ran. The name that
+// receives it, or the statement when there is no name, releases it once.
+
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+
+    drop() {
+        print("d${self.v} ");
+    }
+}
+
+@inline(never)
+fn risky(v : i32, fails : bool) : Node ! Exception {
+    if (fails) {
+        throw Exception("no node");
+    }
+    return new Node(v);
+}
+
+@inline(never)
+fn made(v : i32) : Node {
+    return new Node(v);
+}
+
+@inline(never)
+fn read(node : Node) : i32 {
+    return node.v;
+}
+
+fn named(fails : bool) : i32 {
+    let node = risky(1, fails) catch _ {
+        made(2);
+    };
+    return node.v;
+}
+
+fn stored(fails : bool) : i32 {
+    var node = made(3);
+    node = risky(4, fails) catch _ {
+        made(5);
+    };
+    return node.v;
+}
+
+fn unnamed(fails : bool) : i32 {
+    return (risky(6, fails) catch _ {
+        made(7);
+    }).v;
+}
+
+fn lent(fails : bool) : i32 {
+    return read(risky(8, fails) catch _ {
+        made(9);
+    });
+}
+
+fn left_early(fails : bool) : i32 {
+    let node = risky(10, fails) catch _ {
+        return 0;
+    };
+    return node.v;
+}
+
+fn handed_back(fails : bool) : Node {
+    let node = risky(11, fails) catch _ {
+        made(12);
+    };
+    return node;
+}
+
+fn nested(fails : bool) : i32 {
+    let node = risky(15, fails) catch _ {
+        risky(16, fails) catch _ {
+            made(17);
+        };
+    };
+    return node.v;
+}
+
+fn main() : i32 {
+    for (fails of [false, true]) {
+        println("named ${named(fails)}");
+        println("stored ${stored(fails)}");
+        println("unnamed ${unnamed(fails)}");
+        println("lent ${lent(fails)}");
+        println("early ${left_early(fails)}");
+        let back = handed_back(fails);
+        println("back ${back.v}");
+        println("nested ${nested(fails)}");
+    }
+    return 0;
+}

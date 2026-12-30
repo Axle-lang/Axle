@@ -14,6 +14,7 @@ mod filled_in_place;
 mod held_handles;
 mod held_views;
 mod in_place;
+mod opened_block;
 mod operand;
 mod operands;
 mod unnamed;
@@ -334,6 +335,12 @@ impl HirStmtRewrite for Binder<'_> {
     }
 
     fn rewrite_stmt(&mut self, mut stmt: HirStmt, out: &mut Vec<HirStmt>) {
+        if let Some(filling) = self.filling_of_the_receiver(&mut stmt) {
+            for stmt in filling {
+                self.rewrite_stmt(stmt, out);
+            }
+            return;
+        }
         if let Some(operand) = stmt.once_evaluated_operand_mut() {
             let decls = self.lift_operand(operand);
             out.extend(decls);
