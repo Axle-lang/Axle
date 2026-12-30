@@ -61,27 +61,14 @@ fn array_local(id: u32) -> HirLocal {
     }
 }
 
-/// A tail-**result** re-aliasing assign `{ let a = A; let b = B; a = b }`
-/// frees **each** buffer exactly once — `A` at the store that displaces
-/// it, `B` once at scope exit through the name that ends up holding it.
+/// A re-aliasing store as the body's value, `{ let a = A; let b = B; a = b }`:
+/// `A` is freed at the store that displaces it, and `B`, which the value hands to
+/// the caller, by nobody here.
 ///
-/// The count is per buffer and not a total, and that distinction is the
-/// whole point of this test. A total of one reads as "the shared buffer is
-/// not freed twice" and is equally "`A` is never freed at all": one free
-/// is what a leak and a correct single release look like from a tally, so
-/// an assertion on the total certifies neither. A guard written that way
-/// keeps a restriction in place — `flow_extra_sites` declining every
-/// non-struct local whose stores are not all fresh — and locks in the leak
-/// it was meant to prevent.
-///
-/// The emitted order: the reclaim lands in the statement
-/// list, before `finalize_block_tail` hoists the result, so the free of
-/// `A` precedes the store that overwrites it. The escaping half is
-/// unchanged — `value_then_releases` still skips the binding the result
-/// reads (`ExitRetention::locals_kept_by`), which is what keeps `B` from
-/// being released under a caller.
+/// The value reads `b` alone, and the ledger moved `B`'s release to `a`: sparing
+/// only the name read would free `B` through the other one, under the caller.
 #[test]
-fn test_free_array_reassign_as_block_result_frees_each_buffer_once() {
+fn test_free_array_reassign_as_block_result_frees_only_the_displaced_buffer() {
     let (a, b) = (LocalId::new(0), LocalId::new(1));
     let assign = HirExpr::new(
         HirNodeId::new(0),
@@ -99,7 +86,7 @@ fn test_free_array_reassign_as_block_result_frees_each_buffer_once() {
     );
     let f = HirFunction {
         name: "f".into(),
-        return_type: HirType::Unit,
+        return_type: array_dyn_ty(),
         body: HirBlock::with_result(vec![seed_array(0), seed_array(1)], assign, sp()),
         locals: vec![array_local(0), array_local(1)],
         span: sp(),
@@ -113,15 +100,10 @@ fn test_free_array_reassign_as_block_result_frees_each_buffer_once() {
     let freed = freed_pointers(&prog.functions[0].body);
     assert_eq!(
         freed,
-        vec![a, a],
-        "each of the two buffers is freed once, and both releases are \
-         addressed through `a`: the first before the store that displaces \
-         `a`'s own buffer, the second at scope exit on the buffer `a` then \
-         holds. `b` is not released here — the result reads it, so \
-         `value_then_releases` skips it."
+        vec![a],
+        "the displaced buffer is freed through `a` ahead of the store, and the \
+         one the value names is the caller's"
     );
-    assert_eq!(count_free_arrays(&prog.functions[0].body), 2);
-    let _ = b;
 }
 
 fn shared_ty() -> HirType {

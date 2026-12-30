@@ -25,6 +25,7 @@ use axle_sema_facts::ownership::strings::OwnedStringProducers;
 use super::walker::Walker;
 use crate::hir_passes::memory::drop_insertion::elements::fresh_arrays::FreshArrayProducers;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
+use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
 
 /// What an exit retains: the locals that must outlive the scope-exit cleanup
 /// because the value being handed out may name storage they own, or because a
@@ -73,10 +74,23 @@ impl ExitRetention<'_> {
 }
 
 impl Walker<'_> {
-    /// `seed` closed over the owners its names point into
-    /// (`bindings::borrow_alias`).
+    /// `seed` closed over the names whose release would end what it reads: the
+    /// owners its names point into (`bindings::borrow_alias`), and the holder the
+    /// ledger filed for each name's storage. After `out = doc;` the release may
+    /// stay with `doc`, under the flag the two names share, and an exit that hands
+    /// `out` out must spare it.
     pub(super) fn held_with(&self, mut seed: HashSet<LocalId>) -> HashSet<LocalId> {
         self.borrow_aliases.close(&mut seed);
+        let holders: Vec<LocalId> = seed
+            .iter()
+            .filter_map(|name| self.releases.holder(&Backed::Local(*name)))
+            .filter_map(|holder| match holder {
+                Backed::Local(local) => Some(*local),
+                Backed::Param(_) | Backed::Field(..) => None,
+            })
+            .filter(|holder| !self.release_is_a_count(*holder))
+            .collect();
+        seed.extend(holders);
         seed
     }
 
