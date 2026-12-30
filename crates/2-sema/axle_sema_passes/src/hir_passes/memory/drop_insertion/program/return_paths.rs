@@ -73,7 +73,7 @@ impl<'a> ReturnPaths<'a> {
             parked: ParkedLocals::of(&f.body, facts, &|target, position| {
                 facts.retains_arg(target, position)
             }),
-            payload_binders: f.locals_stamped(|local| local.binder_owns_payload),
+            payload_binders: f.binders_owning_their_payload(),
             carried_out: f
                 .body
                 .locals_declared_with_new_scalar_buffers()

@@ -266,7 +266,7 @@ impl Walker<'_> {
     /// `Walker::file_owned_params` files a claimed parameter's, and answer the
     /// parameters it filed: they need no entry binding of their own.
     pub(in super::super) fn adopt_bound_params(&mut self, f: &HirFunction) -> HashSet<ParamId> {
-        let bound = f.locals_stamped(|local| local.role == LocalRole::TransferredParam);
+        let bound = f.locals_in_role(LocalRole::TransferredParam);
         let mut adopted = HashSet::new();
         for stmt in &f.body.stmts {
             let HirStmtKind::VariableDecl(decl) = &stmt.kind else {

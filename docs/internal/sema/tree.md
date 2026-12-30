@@ -1302,7 +1302,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              79207  (477 files)
+  hir_passes/                              79201  (477 files)
     config.rs                                295
     mod.rs                                    64
     temp_local.rs                            151
@@ -1313,7 +1313,7 @@ src/
       pass.rs                                 64
       region.rs                              193
       tests.rs                               604  [test]
-    concurrency/                            5789  (41 files)
+    concurrency/                            5784  (41 files)
       lent_arguments.rs                       61
       mod.rs                                   9
       native_launch.rs                        68
@@ -1326,8 +1326,8 @@ src/
         retarget.rs                           66
         tests.rs                             211  [test]
         waiting_teardowns.rs                 128
-      machine_lowering/                     4860  (30 files)
-        machine.rs                           205
+      machine_lowering/                     4855  (30 files)
+        machine.rs                           200
         mod.rs                               113
         test_hir.rs                           83  [test]
         test_programs.rs                      44  [test]
@@ -1482,7 +1482,7 @@ src/
         mod.rs                                73
         rewrite.rs                           284
         transform.rs                         226
-    memory/                                45985  (283 files)
+    memory/                                45984  (283 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                           127
       exception_message.rs                   325
@@ -1501,7 +1501,7 @@ src/
         field_writers.rs                     240
         mod.rs                                18
         reach.rs                             155
-      drop_insertion/                      30054  (184 files)
+      drop_insertion/                      30053  (184 files)
         awaited_tests.rs                     375  [test]
         driver.rs                            149
         exit_paths_tests.rs                  934  [test]
@@ -1676,7 +1676,7 @@ src/
           unwind_reach.rs                    181
           unwind_stamp.rs                     51
           unwind_withheld.rs                  98
-        walk/                               5259  (27 files)
+        walk/                               5258  (27 files)
           block_tail.rs                      167
           bound_storage.rs                   121
           branch_owner.rs                    183
@@ -1693,7 +1693,7 @@ src/
           exit_retention.rs                  305
           exit_value.rs                      239
           first_store.rs                     109
-          for_function.rs                    322
+          for_function.rs                    321
           inline_elements.rs                  89
           mod.rs                              34
           nested_blocks.rs                   132

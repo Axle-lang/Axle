@@ -56,7 +56,7 @@ fn surviving_teardowns(program: &HirProgram) -> usize {
         .iter()
         .filter(|f| f.kind.destructor_class().is_some())
         .map(|f| {
-            let copies = f.locals_stamped(|local| local.role == LocalRole::FieldReleaseCopy);
+            let copies = f.locals_in_role(LocalRole::FieldReleaseCopy);
             f.body
                 .stmts
                 .iter()

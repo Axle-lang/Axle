@@ -10,7 +10,9 @@ use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{FunctionAddress, HirFunctionKind, ParamPassing, Reach, SelfAbiKind};
+use axle_hir_core::verdict::{
+    FunctionAddress, HirFunctionKind, LaunchJoins, LocalRole, ParamPassing, Reach, SelfAbiKind,
+};
 
 use crate::program::model::binding::{self, HirLocal, HirParameter};
 use crate::program::model::function::HirFunction;
@@ -143,6 +145,21 @@ impl HirFunction {
             .filter(|local| stamp(local))
             .map(|local| local.id)
             .collect()
+    }
+
+    /// The ids of the locals the compiler minted for `role`.
+    pub fn locals_in_role(&self, role: LocalRole) -> HashSet<LocalId> {
+        self.locals_stamped(|local| local.role == role)
+    }
+
+    /// The ids of the locals lent to a task that every normal exit waits for.
+    pub fn locals_lent_to_joined_tasks(&self) -> HashSet<LocalId> {
+        self.locals_stamped(|local| local.launch_joins == LaunchJoins::AwaitedAtEveryNormalExit)
+    }
+
+    /// The ids of the `match` binders that took the payload over from the scrutinee.
+    pub fn binders_owning_their_payload(&self) -> HashSet<LocalId> {
+        self.locals_stamped(|local| local.binder_owns_payload)
     }
 
     /// `true` when the caller reads what the body evaluates to — its tail

@@ -312,7 +312,7 @@ impl FieldEvidence {
                 own_params: &own_params,
                 function: f.id,
                 body: &f.body,
-                release_copies: f.locals_stamped(|local| local.role == LocalRole::FieldReleaseCopy),
+                release_copies: f.locals_in_role(LocalRole::FieldReleaseCopy),
                 disqualified: &mut disqualified,
                 stored: &mut stored,
                 views: &mut views,

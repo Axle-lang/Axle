@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{CallerElements, LaunchJoins, PointerNullability};
+use axle_hir_core::verdict::{CallerElements, PointerNullability};
 
 use axle_hir::expr::UnwindCleanups;
 use axle_hir::program::{HirFunction, NodeIdAllocator};
@@ -188,8 +188,7 @@ impl<'a> Walker<'a> {
         };
         let reclaim_locals = reclaim.eligible_reassigned_locals(f);
         let reclaim_flow_sites = reclaim.flow_extra_sites(f);
-        let joined_locals =
-            f.locals_stamped(|local| local.launch_joins == LaunchJoins::AwaitedAtEveryNormalExit);
+        let joined_locals = f.locals_lent_to_joined_tasks();
         let reclaim_after_tasks = reclaim.eligible_after_tasks(f, &joined_locals);
         let dropped_by_hand = DroppedLocals::in_body(&f.body);
         let withheld_by_text =
@@ -234,7 +233,7 @@ impl<'a> Walker<'a> {
         let handle_stores = HandleStores::of(f);
         let mut abandoned_futures = abandoned_future_handles(f);
         abandoned_futures.extend(handle_stores.handles());
-        let binder_owns_payload = f.locals_stamped(|l| l.binder_owns_payload);
+        let binder_owns_payload = f.binders_owning_their_payload();
         let borrow_aliases = borrow_alias::of_pattern_binders(&f.body, &binder_owns_payload);
         let sole_use_temps = tables.sole_use_temps(f);
         let departures = BodyDepartures::of(f, tables.position_facts(), &sole_use_temps);

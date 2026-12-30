@@ -86,7 +86,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// read once, before the walk, for every loop it holds.
 fn bind_in(function: &mut HirFunction, ids: &mut NodeIdAllocator) {
     let taken = addr_taken::collect(&function.body);
-    let array_walks = function.locals_stamped(|local| local.role == LocalRole::ArrayWalkIndex);
+    let array_walks = function.locals_in_role(LocalRole::ArrayWalkIndex);
     let mut binder = EndBinder {
         taken: &taken,
         array_walks: &array_walks,

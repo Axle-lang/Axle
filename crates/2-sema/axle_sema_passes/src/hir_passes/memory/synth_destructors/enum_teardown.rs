@@ -145,7 +145,7 @@ impl<'a> CandidatePart<'a> {
 /// The candidates among `destructor`'s statements, in order: a copy bound to a
 /// [`LocalRole::FieldReleaseCopy`] whose initialiser reads a field.
 fn candidates(destructor: &HirFunction) -> Vec<Candidate> {
-    let copies = destructor.locals_stamped(|local| local.role == LocalRole::FieldReleaseCopy);
+    let copies = destructor.locals_in_role(LocalRole::FieldReleaseCopy);
     if copies.is_empty() {
         return Vec::new();
     }
