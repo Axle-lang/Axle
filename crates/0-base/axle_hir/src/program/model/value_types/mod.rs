@@ -3,4 +3,5 @@
 
 pub mod equality_shape;
 pub mod object_address;
+pub mod owned_resource;
 pub mod value_type;

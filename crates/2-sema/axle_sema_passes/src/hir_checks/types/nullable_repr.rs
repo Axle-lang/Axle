@@ -24,7 +24,7 @@
 use std::iter;
 
 use axle_diagnostics::Span;
-use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::ty::HirType;
 
 use axle_hir::pretty;
 use axle_hir::program::HirProgram;
@@ -62,7 +62,9 @@ fn report_unrepresentable(
     errors: &mut Vec<SemanticError>,
 ) {
     if let HirType::Nullable(inner) = ty {
-        if owns_a_resource(program, inner) {
+        // A pointer-shaped payload is not refused: its null is the null pointer, and
+        // its release already skips it.
+        if program.inline_value_owns_a_resource(inner) {
             let pretty = pretty::pretty_type(&program.types, inner);
             errors.push(SemanticError::nullable_owning_value_type(&pretty, span));
         }
@@ -70,28 +72,6 @@ fn report_unrepresentable(
     for child in type_children(ty) {
         report_unrepresentable(program, child, span, errors);
     }
-}
-
-/// Whether `ty`, a nullable's payload, is laid out inline and holds a resource its
-/// teardown would have to release: a value type with an owning field, or a tuple
-/// or a static array with an owning element. A pointer-shaped payload is not
-/// asked: its null is the null pointer, and its release already skips it.
-fn owns_a_resource(program: &HirProgram, ty: &HirType) -> bool {
-    match ty {
-        HirType::User(id) => program.is_value_type(*id) && !program.is_inert_value_type(*id),
-        HirType::Tuple(items) => items.iter().any(|t| element_owns_a_resource(program, t)),
-        HirType::Array {
-            elem,
-            size: ArraySize::Static(_),
-        } => element_owns_a_resource(program, elem),
-        _ => false,
-    }
-}
-
-/// Whether a value of `ty`, as an element of an inline aggregate, is or contains a
-/// resource.
-fn element_owns_a_resource(program: &HirProgram, ty: &HirType) -> bool {
-    ty.names_heap_storage() || owns_a_resource(program, ty)
 }
 
 /// The types `ty` is built out of — what a nullable can hide behind.

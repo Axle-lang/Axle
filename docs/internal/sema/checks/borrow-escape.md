@@ -42,7 +42,7 @@ here.
 | Store-target classifier | `crates/2-sema/axle_sema_facts/src/ownership/values/escape.rs` (`EscapeKind::of_store`) |
 | Values a control-flow form yields | `crates/0-base/axle_hir/src/expr/project.rs` (`HirExpr::for_each_value_out`) |
 | Reference-type predicate | `HirType::is_escapable_ref` (`axle_hir_core/src/ty/classify/ownership.rs`) |
-| Inert-value-type predicate | `HirProgram::is_inert_value_ty` / `is_inert_value_type` (`axle_hir/src/program/model/value_types/value_type.rs`) |
+| Inert-value-type predicate | `HirProgram::is_inert_value_ty` / `is_inert_value_type` (`axle_hir/src/program/model/value_types/owned_resource.rs`) |
 
 `ownership::check` runs it per user function, after `mutate` and `flow`, and
 skips a `carried_body` generic (checked at the stdlib build). It rides `HirVisit`

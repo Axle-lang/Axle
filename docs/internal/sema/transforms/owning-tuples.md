@@ -11,7 +11,7 @@ have none, so nobody released them.
 | Item | Where |
 |---|---|
 | Pass | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/owning_tuples.rs` |
-| Question "does this tuple own something?" | `HirProgram::tuple_owns_a_resource`, in `crates/0-base/axle_hir/src/program/model/value_types/value_type.rs` |
+| Question "does this tuple own something?" | `HirProgram::tuple_owns_a_resource`, in `crates/0-base/axle_hir/src/program/model/value_types/owned_resource.rs` |
 | Structs made here | `HirProgram::tuple_structs` |
 | Row | the first of the pre-check table, tier `Lower`, only when code is emitted |
 

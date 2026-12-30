@@ -343,7 +343,7 @@ confined".
 - `T | null` (with flow-sensitive narrowing — see [`../sema/typing/nullable-narrowing.md`](../sema/typing/nullable-narrowing.md)). `| null` is the sole nullable marker; `T?` is **not** a type form. Which representation a `T` gets follows one question — **is it pointer-shaped**:
   - **pointer-shaped** (`string`, a class, an exception, a trait, the heap wrappers) → an opaque pointer, with the null pointer as the sentinel;
   - **anything else** (the value primitives, the inline aggregates — a tuple, a static array, a function value — and the value types, a `struct` or an `enum`) → a tagged `{ present, value }` pair, because an inline value has no bit pattern to spare, so the value space keeps its full range.
-- A value type or an inline aggregate that **owns a resource** — a `struct` or a tuple holding a `string`, an object, a `Shared` / `Weak` handle or an array — is refused (**E0001**): the tagged form carries no teardown, and releasing the payload would have to be conditioned on the present flag. Make it a `class` when it must be nullable; a class reference is nullable through the null pointer.
+- A value type or an inline aggregate that **owns a resource** — a `struct`, a tuple or a `T[N]` holding a `string`, an object, a `Shared` / `Weak` handle or an array — is refused (**E0001**): the tagged form carries no teardown, and releasing the payload would have to be conditioned on the present flag. Make it a `class` when it must be nullable; a class reference is nullable through the null pointer.
 - **Comparison is direct.** `x == v` / `x != v` / `x < v` … on a `T | null` need no `??`: `null` is never equal to a concrete value (`null != v` is `true`) and satisfies no ordering (`null > v` is `false`). String `| null` compares by content, like bare `string`.
 - **`x ?? fallback`** yields `fallback` when `x` is `null`, else the unwrapped value.
 - **`x?.field` / `x?.method(args)`** short-circuit to `null` when `x` is `null`, else read the field / call the method; the result is `R | null`.
@@ -431,6 +431,7 @@ confined".
 | `let (a, b) = t;` where `t` has three elements | the name list does not cover the tuple | E0755 | `compile_fail/tuples/destructure_arity_mismatch.axle` |
 | `let (a, b) = 5;` | a non-tuple initialiser | E0754 | `compile_fail/tuples/destructure_of_non_tuple.axle` |
 | `struct S { s : string }` as the `T` of `T \| null` | a value type that owns a resource | E0001 | `compile_fail/types/nullable_owning_struct.axle` |
+| `Shared<Node>[2]` or `Shape[2]` as the `T` of `T \| null` | a `T[N]` owns what its elements own | E0001 | `compile_fail/types/nullable_fixed_array_of_handles.axle` |
 | `let u : usize = 1;` | a name no table resolves | E0014 | none located |
 | `let x : i32<0..28> = 28;` | a constant stored outside the slot's window | E0808 | `compile_fail/types/bounded_constant_outside_its_window.axle` |
 | `i32<5..5>` | a window holding no value | E0805 | `compile_fail/types/bounded_window_is_empty.axle` |

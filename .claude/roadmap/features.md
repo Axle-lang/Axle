@@ -947,7 +947,7 @@ The day it exists: the refusal is a single function (`hir_checks/nullable_repr.r
 and the representation is already there.
 
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_checks/types/nullable_repr.rs` (refusal),
-`crates/0-base/axle_hir/src/program/model/value_types/value_type.rs` (`is_inert_value_type`).
+`crates/0-base/axle_hir/src/program/model/value_types/owned_resource.rs` (`is_inert_value_type`).
 **Docs**: `docs/internal/memory/` (conditional teardown, `drop_insertion`).
 **Repro**: `T | null` where `T` is a `struct` carrying a `string` → refusal by
 `nullable_repr` with the message that names the reason.
