@@ -1,4 +1,5 @@
-//! Give an owned rvalue argument a name, so a release can be filed against it.
+//! Give a name to an argument whose life nothing else holds: an owned rvalue, so a
+//! release can be filed against it, and a counted handle the call may release.
 //!
 //! `drop_insertion` recognises sole ownership only in initialiser position, so a
 //! value that never becomes a local is never released. This pass decides nothing
@@ -9,7 +10,9 @@
 //! vocabulary it widens) and after `ownership`.
 
 mod filled_in_place;
+mod held_handles;
 mod in_place;
+mod operand;
 mod operands;
 mod unnamed;
 
@@ -29,6 +32,7 @@ use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
 use super::arg_owner::{ArgsOwner, CtorArgument};
+use super::caller_reach::{CallerReach, FieldWriters};
 use crate::hir_passes::LocalMinter;
 
 /// Bind every owned rvalue argument of a root-position call.
@@ -38,6 +42,8 @@ use crate::hir_passes::LocalMinter;
 /// answer comes from its stamps, read once into the facts before the walk.
 pub(crate) fn run(program: &mut HirProgram) {
     let facts = OwnershipFacts::build(program);
+    let writers = FieldWriters::of(program, &facts);
+    let reach = CallerReach::of(&writers, program);
     let mut ids = program.take_node_id_allocator();
     let bodies: Vec<usize> = program
         .functions
@@ -58,6 +64,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             minter: &mut minter,
             ids: &mut ids,
             facts: &facts,
+            reach: &reach,
             address_taken: &address_taken,
             program,
         };
@@ -75,6 +82,8 @@ struct Binder<'a> {
     minter: &'a mut LocalMinter,
     ids: &'a mut NodeIdAllocator,
     facts: &'a OwnershipFacts,
+    /// Which calls may release an object the caller only reads.
+    reach: &'a CallerReach<'a>,
     /// The bindings of the function whose value a call can change through a
     /// pointer: a lifted call may run before a read of one of them that the
     /// source evaluated first.
@@ -538,10 +547,13 @@ mod tests {
         let mut ids = NodeIdAllocator::new(100);
         let program = HirProgram::new();
         let facts = OwnershipFacts::build(&program);
+        let writers = FieldWriters::of(&program, &facts);
+        let reach = CallerReach::of(&writers, &program);
         let mut binder = Binder {
             minter: &mut minter,
             ids: &mut ids,
             facts: &facts,
+            reach: &reach,
             address_taken,
             program: &program,
         };
@@ -856,7 +868,7 @@ fn main() : i32 { return chain() - 3; }
         assert!(matches!(the_receiver(&read).kind, HirExprKind::Local(_)));
     }
 
-    fn indexed_handle() -> HirExpr {
+    fn indexed(element: HirType) -> HirExpr {
         node(
             HirExprKind::Index(axle_hir::expr::HirIndexExpr {
                 receiver: Box::new(node(HirExprKind::Local(LocalId::new(0)), owned_ty())),
@@ -866,7 +878,7 @@ fn main() : i32 { return chain() - 3; }
                 len_source: Default::default(),
                 bytes: AccessBytes::default(),
             }),
-            shared_ty(),
+            element,
         )
     }
 
@@ -874,7 +886,7 @@ fn main() : i32 { return chain() - 3; }
     /// ahead of it would run the allocation first. Only its name goes ahead.
     #[test]
     fn test_bind_args_fills_in_place_past_a_receiver_that_can_throw() {
-        let mut call = a_method_call(method_target(), payload_of(indexed_handle()));
+        let mut call = a_method_call(method_target(), indexed(object_ty()));
         call = match call.kind {
             HirExprKind::Call(mut c) => {
                 c.args[1] = a_call(Vec::new(), shared_ty());

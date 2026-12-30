@@ -3,8 +3,10 @@
 | Item | Where |
 |---|---|
 | Pass | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps.rs` |
+| Operand | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/operand.rs`: how one is handed over and what it leaves behind |
 | Walk | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/operands.rs` (ahead of the statement) and `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/in_place.rs` (where the value stands) |
 | Name and value parted | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/filled_in_place.rs` (an owed argument behind a pin) |
+| Handles held | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/held_handles.rs`, which asks `crates/2-sema/axle_sema_passes/src/hir_passes/memory/caller_reach/` |
 | Row | a blocking-checks schedule row, after `ownership` and before `drop_insertion`, whose vocabulary it widens |
 
 ## Why it exists
@@ -217,6 +219,45 @@ nothing names it. The walk treats it as argument 0 of a method (`Operand::receiv
 | `source.get().cells[i]` | `let t = source.get(); t.cells[i]` | the count the getter handed back |
 
 The read itself stays a view into the named value.
+
+## A handle the call may release
+
+An argument is lent: the caller raises no count for it, because its own place outlives the
+call. A name does. A field or an element does not promise it, since the callee may store
+over it, and the store gives back the only count.
+
+```text
+ fn replace(mut h : Holder, n : Shared<Node>) : i32 { h.node = share new Node(2); return n.v; }
+
+ replace(mut h, h.node)       h.node ──► Node 1   count 1
+                              the store gives it back: count 0, freed, then `n.v` reads it
+
+ let t = h.node;              h.node ──► Node 1   count 2
+ replace(mut h, t)            the store gives one back: count 1, `n.v` is right
+                              t gives the last one back at the scope exit
+```
+
+| Lent | Named | Why |
+|---|---|---|
+| `h.node`, `h.slots[i]` | the handle | the callee may store over the place, or release what holds it |
+| `h.node.leaf`, the receiver of `h.node.cut(mut h)` | `h.node` | the object read through the handle lives as long as its count |
+| `n`, `n.leaf`, `n` being a local or a parameter | nothing | the name has a count of its own |
+| `h.node.v`, a number | nothing | it is copied before the call |
+
+A count is taken only when something releases an object between the read and its use
+(`HolderDuringUse`):
+
+- the callee, or any function it runs (`CallerReach::call_releases_a_holder`);
+- an operand evaluated after this one: `f(h.node, swap(mut h))`
+  (`CallerReach::evaluation_releases_a_holder`).
+
+Storing a number, a string or an array of either releases no object, so a method that only
+updates such fields is called on the field directly. A body the call cannot name (a trait
+method, an override, a function value, a native that parks the task) may release anything.
+
+A **plain** object read from a field needs none of this: a field somebody reads while it
+can be replaced is refused its release at the store
+([`drop-insertion/reclaim.md`](drop-insertion/reclaim.md)).
 
 ## What is not named
 

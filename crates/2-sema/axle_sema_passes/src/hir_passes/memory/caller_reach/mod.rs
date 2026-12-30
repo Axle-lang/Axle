@@ -4,10 +4,12 @@
 //! ```text
 //! every body ──► FieldWriters ──► CallerReach ──► may_rebind(function, field)
 //!                what each one     closed over     may_release_a_holder(function)
-//!                does itself       the call graph
+//!                does itself       the call graph  releases_a_holder(call)
 //! ```
 //!
-//! `drop_insertion` asks before it releases what a field held under a view of it.
+//! Two passes ask. `drop_insertion` asks before it releases what a field held under
+//! a view of it; `own_arg_temps` asks before it lends a value somebody else keeps
+//! alive.
 //!
 //! Which way it errs: a body nobody can name may do anything.
 

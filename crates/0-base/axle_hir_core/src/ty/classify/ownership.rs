@@ -116,6 +116,16 @@ impl HirType {
         }
     }
 
+    /// Whether a value of this type may be what keeps an object alive. A number, a
+    /// string and an array of either hold nothing but their own bytes.
+    pub fn may_keep_an_object_alive(&self) -> bool {
+        let value = self.peel_nullable();
+        match value.array_element() {
+            Some(element) => element.may_keep_an_object_alive(),
+            None => !value.is_primitive_or_void() && !value.is_string(),
+        }
+    }
+
     /// Whether this is a `Weak<T>` handle, or one that may be null: the operand
     /// `upgrade` takes.
     pub fn is_weak_handle(&self) -> bool {
@@ -332,6 +342,39 @@ mod tests {
 
     fn boxed(ty: HirType) -> Box<HirType> {
         Box::new(ty)
+    }
+
+    fn array_of(elem: HirType) -> HirType {
+        HirType::Array {
+            elem: boxed(elem),
+            size: ArraySize::Dynamic,
+        }
+    }
+
+    #[test]
+    fn test_may_keep_an_object_alive_numbers_and_text_never_do() {
+        let plain = [HirType::I64, HirType::String];
+        for ty in plain {
+            assert!(!ty.may_keep_an_object_alive(), "{ty:?}");
+            let nested = array_of(array_of(ty));
+            assert!(!nested.may_keep_an_object_alive(), "{nested:?}");
+        }
+    }
+
+    #[test]
+    fn test_may_keep_an_object_alive_whatever_names_an_object_may() {
+        let object = HirType::User(CLASS);
+        let naming = [
+            object.clone(),
+            HirType::HeapOwned(boxed(object.clone())),
+            HirType::HeapShared(boxed(object.clone())),
+            HirType::HeapShared(boxed(object)).or_null(),
+        ];
+        for ty in naming {
+            assert!(ty.may_keep_an_object_alive(), "{ty:?}");
+            let held = array_of(ty);
+            assert!(held.may_keep_an_object_alive(), "{held:?}");
+        }
     }
 
     #[test]

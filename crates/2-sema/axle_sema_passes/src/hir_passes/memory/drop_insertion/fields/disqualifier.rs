@@ -9,8 +9,9 @@
 //! A `let` that holds an accessor's view, or a whole enum or scalar buffer read
 //! out of a field of a named holder, is the one binding that does not disqualify
 //! at once: the walk
-//! tracks how the local is read, and the stores and releases the function can
-//! reach ([`FieldWriters`]), and the solve decides.
+//! tracks how the local is read, and the solve decides with the stores and releases
+//! the function can reach
+//! ([`CallerReach`](crate::hir_passes::memory::caller_reach::CallerReach)).
 //!
 //! Entry: one body at a time, in program order. Exit: the shared sets the solve
 //! in `field_plan` reads once the last body is walked.
@@ -28,7 +29,6 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::provenance::{MoveInPremises, Premises};
 
-use crate::hir_passes::memory::caller_reach::FieldWriters;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::LiteralSources;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
@@ -61,8 +61,6 @@ pub(super) struct FieldDisqualifier<'a> {
     pub(super) disqualified: &'a mut HashSet<FieldSlot>,
     pub(super) stored: &'a mut HashSet<FieldSlot>,
     pub(super) views: &'a mut AccessorViews,
-    /// What each function can store into, read by the same solve.
-    pub(super) writers: &'a mut FieldWriters,
     /// The reads of a view-holding local that leave the view in place: the
     /// array an index, a length or a loop reads. Any other read of such a local
     /// lets the view leave the function.
@@ -242,7 +240,6 @@ impl HirVisit for FieldDisqualifier<'_> {
         if let HirStmtKind::Return(Some(e)) = &stmt.kind {
             self.escape_through_return(e);
         }
-        self.writers.note_stmt(self.function, stmt);
         // The loop reads its iterable across iterations, so a view it walks
         // outlives the expression, though not the function.
         if let HirStmtKind::ForOf(each) = &stmt.kind {
@@ -277,8 +274,6 @@ impl HirVisit for FieldDisqualifier<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         self.values.file(expr);
         self.values.enter(expr);
-        self.writers
-            .note_expr(self.function, expr, self.callees.facts);
         self.note_local_reads(expr);
         if let HirExprKind::Assign(a) = &expr.kind {
             if let HirLValue::Field { origin, index, .. } = &a.target {

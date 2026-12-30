@@ -56,7 +56,7 @@ use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
-    ArrayElementCleanup, ElementOwnership, FieldSlot, HirFunctionKind, LocalRole, SlotOwnership,
+    ArrayElementCleanup, ElementOwnership, FieldSlot, LocalRole, SlotOwnership,
 };
 
 use axle_hir::program::{HirProgram, HirTypeDef};
@@ -286,17 +286,11 @@ impl FieldEvidence {
             dispatch,
         };
         let enum_types = program.type_ids_where(|def| matches!(def, HirTypeDef::Enum { .. }));
-        let constructors: HashSet<FunctionId> = program
-            .iter_user_functions()
-            .filter(|f| matches!(f.kind, HirFunctionKind::Constructor { .. }))
-            .map(|f| f.id)
-            .collect();
 
         let mut stored = HashSet::new();
         let mut disqualified = HashSet::new();
         let mut holders = StructHolders::new();
         let mut views = AccessorViews::default();
-        let mut writers = FieldWriters::over(program.base_class_ids(), constructors);
         for f in program.iter_user_functions() {
             let own_params = SoleUseParams::owned(f);
             let temps = SoleUseTemps::of(f, ownership, strings);
@@ -318,13 +312,13 @@ impl FieldEvidence {
                 disqualified: &mut disqualified,
                 stored: &mut stored,
                 views: &mut views,
-                writers: &mut writers,
                 read_in_place: HashSet::new(),
             };
             body.values.enter_body(&f.body);
             walk_hir_function(&mut body, f);
         }
 
+        let writers = FieldWriters::of(program, ownership);
         disqualified.extend(views.disqualified_keys(CallerReach::of(&writers, program)));
         Self {
             stored,

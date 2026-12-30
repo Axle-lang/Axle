@@ -28,51 +28,9 @@ use axle_hir::query::BindingWrites;
 use axle_hir::stmt::HirStmt;
 use axle_hir::visitor::HirStmtRewrite;
 
-use axle_sema_facts::place::addr_taken::AddressTaken;
-
+use super::held_handles::HolderDuringUse;
+use super::operand::{Operand, ReleasedBy, Residue, Turn};
 use super::{ArgsOwner, Binder};
-
-/// One operand of an ordered sequence.
-struct Operand<'e> {
-    expr: &'e mut HirExpr,
-    /// The convention the operand is handed under when it is an argument of a
-    /// call or an allocation; `None` for an operand of an operator, which is
-    /// consumed by the operation and owes nothing to a callee.
-    handed_to: Option<ArgsOwner>,
-    released_by: ReleasedBy,
-}
-
-impl<'e> Operand<'e> {
-    /// An operand the operation reads and takes nothing of.
-    fn read(expr: &'e mut HirExpr) -> Self {
-        Operand {
-            expr,
-            handed_to: None,
-            released_by: ReleasedBy::Caller,
-        }
-    }
-
-    /// The value a field, an element or a length is read from. It stands where
-    /// the receiver of a method does: the operand evaluated first, lent for the
-    /// read, and an unbound result there has no other name. `make().surface`
-    /// releases what `make` allocated once `make()` is named.
-    fn receiver(expr: &'e mut HirExpr) -> Self {
-        Operand {
-            expr,
-            handed_to: Some(ArgsOwner::Method),
-            released_by: ReleasedBy::Caller,
-        }
-    }
-}
-
-/// Who releases an operand that owes its release.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ReleasedBy {
-    /// The frame that evaluates it.
-    Caller,
-    /// The callee that takes it for its own.
-    Callee,
-}
 
 /// Whether a store reads the place it writes before its value is evaluated.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -81,35 +39,6 @@ enum TargetRead {
     Written,
     /// `x += v`: the place is read, then the value evaluated, then stored.
     ReadThenWritten,
-}
-
-/// What an operand leaves behind after its own lifts, for the operands after it.
-enum Residue {
-    /// Nothing observable: a lifted value may pass it.
-    Inert,
-    /// A plain scalar computed in place: copying it into a temp ahead of a later
-    /// lift preserves the order and creates no owner.
-    Spillable,
-    /// An acting value that is not a plain scalar. No later operand may be lifted
-    /// past it.
-    Pinned,
-}
-
-impl Residue {
-    /// What `operand` leaves behind, `later` being what the operands after it
-    /// write. A read of such a binding, or of one whose address is taken, is
-    /// never inert: a value lifted ahead of it can write the binding, so the
-    /// read must keep its place (spilled when it is a scalar, pinning the walk
-    /// otherwise).
-    fn of(operand: &HirExpr, address_taken: &AddressTaken, later: &BindingWrites) -> Residue {
-        if address_taken.moves_unseen(operand, later) {
-            return Residue::Inert;
-        }
-        match operand.ty.is_value_primitive() {
-            true => Residue::Spillable,
-            false => Residue::Pinned,
-        }
-    }
 }
 
 impl Binder<'_> {
@@ -166,6 +95,7 @@ impl Binder<'_> {
         }
         let constructor_arguments = self.constructor_arguments(call);
         let releasers = self.argument_releasers(call);
+        let holders = self.holders_during(call);
         let Some((args, owner)) = Self::root_args(call) else {
             return Vec::new();
         };
@@ -179,7 +109,7 @@ impl Binder<'_> {
                 released_by,
             })
             .collect();
-        self.lift_in_order(operands)
+        self.lift_in_order(operands, holders)
     }
 
     /// Who releases each argument of `call`, in order.
@@ -235,12 +165,10 @@ impl Binder<'_> {
                 _ => self.lift_operand(&mut awaited.future),
             },
             HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
-                self.lift_in_order(vec![Operand::receiver(&mut f.receiver)])
+                self.lift_read(vec![Operand::receiver(&mut f.receiver)])
             }
-            HirExprKind::ArrayLen(l) => {
-                self.lift_in_order(vec![Operand::receiver(&mut l.receiver)])
-            }
-            HirExprKind::Index(i) => self.lift_in_order(vec![
+            HirExprKind::ArrayLen(l) => self.lift_read(vec![Operand::receiver(&mut l.receiver)]),
+            HirExprKind::Index(i) => self.lift_read(vec![
                 Operand::receiver(&mut i.receiver),
                 Operand::read(&mut i.idx),
             ]),
@@ -310,7 +238,12 @@ impl Binder<'_> {
 
     /// Lift what the two operands of an operator owe, which takes neither.
     fn lift_both(&mut self, lhs: &mut HirExpr, rhs: &mut HirExpr) -> Vec<HirStmt> {
-        self.lift_in_order(vec![Operand::read(lhs), Operand::read(rhs)])
+        self.lift_read(vec![Operand::read(lhs), Operand::read(rhs)])
+    }
+
+    /// [`Self::lift_in_order`] for an operation that only reads its operands.
+    fn lift_read(&mut self, operands: Vec<Operand<'_>>) -> Vec<HirStmt> {
+        self.lift_in_order(operands, HolderDuringUse::Stays)
     }
 
     /// Whether `expr` awaits a task where it is launched and the result may name
@@ -333,36 +266,64 @@ impl Binder<'_> {
 
     /// Visit `operands` left to right, collecting the declarations of whatever
     /// they lift, with the spills that keep the order (see the module note).
-    fn lift_in_order<'e>(&mut self, operands: Vec<Operand<'e>>) -> Vec<HirStmt> {
+    /// `at_use` is what the operation does to the objects its operands are read from.
+    fn lift_in_order<'e>(
+        &mut self,
+        operands: Vec<Operand<'e>>,
+        at_use: HolderDuringUse,
+    ) -> Vec<HirStmt> {
+        let turns = self.turns_of(operands, at_use);
         let mut decls = Vec::new();
         let mut acting_before: Vec<&'e mut HirExpr> = Vec::new();
         let mut pinned = false;
-        let later = BindingWrites::after_each(
-            operands.iter().map(|operand| &*operand.expr),
-            BindingWrites::default(),
-        );
-        for (index, (operand, later)) in operands.into_iter().zip(later).enumerate() {
+        for turn in turns {
             if pinned {
-                decls.extend(self.name_behind_a_pin(operand));
+                decls.extend(match turn.lends_a_handle {
+                    true => self.name_the_handle_behind_a_pin(turn.operand.expr),
+                    false => self.name_behind_a_pin(turn.operand),
+                });
                 continue;
             }
             let Operand {
                 expr, handed_to, ..
-            } = operand;
-            let lifted = self.lift_at(expr, handed_to, index);
+            } = turn.operand;
+            let lifted = match turn.lends_a_handle {
+                true => self.name_the_handle(expr),
+                false => self.lift_at(expr, handed_to, turn.index),
+            };
             if !lifted.is_empty() {
                 for acting in acting_before.drain(..) {
                     decls.push(self.bind_to_temp(acting, naming::own_operand_temp));
                 }
                 decls.extend(lifted);
             }
-            match Residue::of(expr, self.address_taken, &later) {
+            match Residue::of(expr, &self.address_taken, &turn.written_later) {
                 Residue::Inert => {}
                 Residue::Spillable => acting_before.push(expr),
                 Residue::Pinned => pinned = true,
             }
         }
         decls
+    }
+
+    /// `operands`, each with what the ones after it and the operation do to it.
+    fn turns_of<'e>(&self, operands: Vec<Operand<'e>>, at_use: HolderDuringUse) -> Vec<Turn<'e>> {
+        let holders = self.holders_after_each(&operands, at_use);
+        let written_later = BindingWrites::after_each(
+            operands.iter().map(|operand| &*operand.expr),
+            BindingWrites::default(),
+        );
+        let after_each = holders.into_iter().zip(written_later);
+        let turns = operands.into_iter().zip(after_each).enumerate();
+        turns
+            .map(|(index, (operand, (holder, written_later)))| Turn {
+                index,
+                lends_a_handle: operand.is_lent_through_a_stored_handle()
+                    && holder == HolderDuringUse::MayBeReleased,
+                written_later,
+                operand,
+            })
+            .collect()
     }
 
     /// Name what `operand` owes without moving it. The declaration returned, if
@@ -418,7 +379,7 @@ impl Binder<'_> {
     /// Name `owed` and return its declaration, preceded by those of whatever the
     /// named value is itself built from: that is operand position too, and
     /// nothing else names it.
-    fn name_owed(&mut self, owed: &mut HirExpr) -> Vec<HirStmt> {
+    pub(super) fn name_owed(&mut self, owed: &mut HirExpr) -> Vec<HirStmt> {
         let mut decl = self.bind_to_temp(owed, naming::own_argument_temp);
         let mut decls = match Self::initialiser_of(&mut decl) {
             Some(init) => self.lift_operand(init),
