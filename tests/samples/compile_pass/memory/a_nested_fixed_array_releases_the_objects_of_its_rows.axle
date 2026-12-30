@@ -9,6 +9,11 @@
 // EXPECTED_STDOUT: drop 11
 // EXPECTED_STDOUT: drop 21
 // EXPECTED_STDOUT: loop 41
+// EXPECTED_STDOUT: drop 30
+// EXPECTED_STDOUT: drop 31
+// EXPECTED_STDOUT: drop 32
+// EXPECTED_STDOUT: drop 33
+// EXPECTED_STDOUT: named 30
 // EXPECTED_STDOUT: drop 40
 // EXPECTED_STDOUT: drop 41
 // EXPECTED_STDOUT: drop 42
@@ -68,6 +73,12 @@ fn in_a_loop() : i32 {
     return t;
 }
 
+fn named() : i32 {
+    let n = made(30);
+    let g = [[n, made(31)], [made(32), made(33)]];
+    return g[0][0].v;
+}
+
 fn field() : i32 {
     let board = new Board(40);
     return board.cells[1][1].v;
@@ -86,6 +97,7 @@ fn deep() : i32 {
 fn main() : i32 {
     println("frame ${frame()}");
     println("loop ${in_a_loop()}");
+    println("named ${named()}");
     println("field ${field()}");
     println("struct ${in_a_struct()}");
     println("deep ${deep()}");

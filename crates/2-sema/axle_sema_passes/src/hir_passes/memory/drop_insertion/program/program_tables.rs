@@ -112,11 +112,19 @@ impl<'a> ProgramTables<'a> {
         }
     }
 
-    /// The doors a drop flag is planned and marked from, under these tables.
-    pub(in super::super) fn departure_doors(&self) -> DepartureDoors<'a> {
+    /// The doors a drop flag is planned and marked from, under these tables, in a body
+    /// whose arrays took the objects of `placed_in_slots`.
+    pub(in super::super) fn departure_doors<'b>(
+        &self,
+        placed_in_slots: Option<&'b HashSet<LocalId>>,
+    ) -> DepartureDoors<'b>
+    where
+        'a: 'b,
+    {
         DepartureDoors {
             calls: self.call_moves(),
             destructors: self.destructors,
+            placed_in_slots,
         }
     }
 
@@ -226,15 +234,16 @@ impl<'a> ProgramTables<'a> {
         }
     }
 
-    /// The locals `f` moves out of their scope, `rebound_locals` being the ones
-    /// its body writes after their declaration.
+    /// The locals `f` moves out of their scope by `doors`, `rebound_locals` being the
+    /// ones its body writes after their declaration.
     pub(in super::super) fn moved_locals(
         &self,
         f: &HirFunction,
         rebound_locals: &HashSet<LocalId>,
+        doors: DepartureDoors<'_>,
     ) -> MovedLocals {
         let sources = MoveSources {
-            doors: self.departure_doors(),
+            doors,
             results: self.callee_returns(),
         };
         moved_out::collect_moved_out(&f.body, sources, rebound_locals)

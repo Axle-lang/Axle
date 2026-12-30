@@ -145,6 +145,8 @@ impl HirVisit for MovedOutCollector<'_> {
                 }
             }
 
+            HirExprKind::ArrayInit(values) => self.move_into_slots(values),
+
             // A local stored into a place that outlives the binding is owned by
             // that location; the escape pass keeps it heap-resident, so a
             // scope-exit free here too would double-free.
@@ -178,7 +180,6 @@ impl HirVisit for MovedOutCollector<'_> {
             | HirExprKind::Unary(_)
             | HirExprKind::NewArray(_)
             | HirExprKind::StructInit(_)
-            | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }
             | HirExprKind::ArrayConcat { .. }
             | HirExprKind::ArrayRepeat { .. }

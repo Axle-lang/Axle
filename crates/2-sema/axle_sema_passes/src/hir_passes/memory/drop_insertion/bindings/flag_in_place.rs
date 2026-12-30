@@ -40,11 +40,16 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::walk_hir_expr_mut;
 use axle_hir::visitor::HirVisitMut;
 
-use super::departure_doors::{Door, Passage};
+use super::departure_doors::{DepartureDoors, Door, Passage};
 use super::split_store::DepartureMark;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 impl<'a> Walker<'a> {
+    /// The doors of this body, those the plan was made from.
+    pub(super) fn departure_doors(&self) -> DepartureDoors<'_> {
+        self.tables.departure_doors(Some(&self.placed_in_slots))
+    }
+
     /// Mark the moves of flagged names in `stmt` that no mark ahead of it
     /// covers: all of them, unless `stmt` is an expression statement.
     pub(in super::super) fn flag_moves_in_place(&mut self, stmt: &mut HirStmt) {
@@ -52,7 +57,7 @@ impl<'a> Walker<'a> {
             return;
         }
         let spine = match &stmt.kind {
-            HirStmtKind::Expression(expr) => self.tables.departure_doors().spine_nodes(expr),
+            HirStmtKind::Expression(expr) => self.departure_doors().spine_nodes(expr),
             // Nothing marks ahead of these: a `let` initialiser, a returned or
             // thrown value, a condition, a loop header and every nested
             // statement are marked in place, door by door.
@@ -104,7 +109,7 @@ impl<'a> Walker<'a> {
         if self.drop_flags.is_idle() {
             return;
         }
-        let spine = self.tables.departure_doors().spine_nodes(tail);
+        let spine = self.departure_doors().spine_nodes(tail);
         let mut marker = InPlaceMarker {
             walker: self,
             spine: Spine { nodes: spine },
@@ -175,7 +180,7 @@ impl HirVisitMut for InPlaceMarker<'_, '_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         walk_hir_expr_mut(self, expr);
         let marked_ahead = self.spine.covers(expr);
-        for door in self.walker.tables.departure_doors().at(expr) {
+        for door in self.walker.departure_doors().at(expr) {
             match (marked_ahead, door.passage) {
                 (true, Passage::Always) => {}
                 (true, Passage::OnItsBranch) | (false, _) => {

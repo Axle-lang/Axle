@@ -3,9 +3,9 @@
 //!
 //! A value a name owns leaves through one of a closed set of operand slots: an
 //! argument a callee keeps, an argument a constructor parks in the object, a
-//! value stored into a field, a slot or through a pointer, an enum payload, the
-//! operand of `share`, or an argument handed to a launched task. Each such slot
-//! is a **door**.
+//! value stored into a field, a slot or through a pointer, an enum payload, a slot
+//! of the literal of an array that releases it, the operand of `share`, or an
+//! argument handed to a launched task. Each such slot is a **door**.
 //!
 //! Two readers must agree on every door, or a value released by its new holder
 //! is released again at the exit: the planner that decides a name carries a
@@ -19,7 +19,9 @@
 //! a constructor's object is ever torn down depends on the binding it is
 //! stored under, and that context is the planner's to weigh
 //! (`MovedOutCollector::note_ctor_args`), which refuses a flag for the name
-//! rather than disagreeing with the table.
+//! rather than disagreeing with the table. Whether the array a literal fills releases
+//! its objects is settled before either reader runs, and reaches the table as the names
+//! such arrays took ([`DepartureDoors::placed_in_slots`]).
 //!
 //! Entry: an expression of a body, untouched or rewritten by the walk. Exit:
 //! its doors, one per slot naming a local, in slot order.
@@ -47,6 +49,8 @@ pub(in super::super) enum DoorSlot {
     SharedOperand,
     /// Payload `i` of an enum constructor.
     EnumPayload(usize),
+    /// Slot `i` of an array literal, in an array that releases what it holds.
+    ArraySlot(usize),
     /// The launched callee of a `spawn`.
     LaunchedCallee,
     /// Launch argument `i` the frame gives up to the task.
@@ -92,7 +96,8 @@ impl Door {
             | DoorSlot::CtorArg(_)
             | DoorSlot::StoredValue
             | DoorSlot::SharedOperand
-            | DoorSlot::EnumPayload(_) => Markable::InPlace,
+            | DoorSlot::EnumPayload(_)
+            | DoorSlot::ArraySlot(_) => Markable::InPlace,
             DoorSlot::LaunchedCallee | DoorSlot::LaunchArg(_) => Markable::Never,
         }
     }
@@ -183,6 +188,12 @@ impl DoorSlot {
                 };
                 payload.get_mut(index)
             }
+            DoorSlot::ArraySlot(index) => {
+                let HirExprKind::ArrayInit(values) = &mut node.kind else {
+                    return None;
+                };
+                values.get_mut(index)
+            }
             DoorSlot::LaunchedCallee | DoorSlot::LaunchArg(_) => None,
         }
     }
@@ -196,9 +207,19 @@ pub(in super::super) struct DepartureDoors<'a> {
     /// The classes whose teardown releases what their constructor parks: an
     /// argument parked in any other object gains no releaser.
     pub(in super::super) destructors: &'a HashSet<TypeId>,
+    /// The names whose objects an array of the body releases from its slots
+    /// (`elements::placed_names`); `None` where no array of it was judged, and a
+    /// literal is then no door.
+    pub(in super::super) placed_in_slots: Option<&'a HashSet<LocalId>>,
 }
 
 impl DepartureDoors<'_> {
+    /// `true` when an array of the body releases the object `local` names.
+    pub(in super::super) fn array_takes(&self, local: LocalId) -> bool {
+        self.placed_in_slots
+            .is_some_and(|names| names.contains(&local))
+    }
+
     /// The doors at `node` itself, its operands' own doors excluded.
     ///
     /// A strong-refcounted operand of a constructor or an enum payload is
@@ -233,6 +254,12 @@ impl DepartureDoors<'_> {
                 .enumerate()
                 .filter(|(_, value)| !value.ty.is_strong_refcounted())
                 .flat_map(|(index, value)| DoorSlot::EnumPayload(index).doors_in(value))
+                .collect(),
+            HirExprKind::ArrayInit(values) => values
+                .iter()
+                .enumerate()
+                .flat_map(|(index, value)| DoorSlot::ArraySlot(index).doors_in(value))
+                .filter(|door| self.array_takes(door.local))
                 .collect(),
             HirExprKind::Spawn(spawn) => {
                 let callee = spawn.call.reads_local();
@@ -274,7 +301,6 @@ impl DepartureDoors<'_> {
             | HirExprKind::Unary(_)
             | HirExprKind::NewArray(_)
             | HirExprKind::StructInit(_)
-            | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }
             | HirExprKind::ArrayConcat { .. }
             | HirExprKind::ArrayRepeat { .. }
@@ -429,7 +455,7 @@ mod tests {
 
     fn doors_at(node: &HirExpr) -> Vec<Door> {
         with_program_tables(&HirProgram::new(), |tables| {
-            tables.departure_doors().at(node)
+            tables.departure_doors(None).at(node)
         })
     }
 
@@ -449,6 +475,25 @@ mod tests {
         assert_eq!(doors_at(&field_store(stored())), [door]);
         assert_eq!(doors_at(&into_caller), [door]);
         assert_eq!(doors_at(&into_local), []);
+    }
+
+    /// A slot of a literal takes a name when the array it fills releases it.
+    #[test]
+    fn test_departure_doors_a_slot_is_a_door_for_the_names_an_array_took() {
+        let values = vec![local_operand(OTHER), local_operand(STORED)];
+        let ty = values[0].ty.clone();
+        let literal = HirExpr::new(HirNodeId::new(5), sp(), ty, HirExprKind::ArrayInit(values));
+        let taken = HashSet::from([STORED]);
+
+        with_program_tables(&HirProgram::new(), |tables| {
+            assert_eq!(tables.departure_doors(None).at(&literal), []);
+            let door = Door {
+                slot: DoorSlot::ArraySlot(1),
+                local: STORED,
+                passage: Passage::Always,
+            };
+            assert_eq!(tables.departure_doors(Some(&taken)).at(&literal), [door]);
+        });
     }
 
     /// A value block whose tail is the name is no door of it: the walk

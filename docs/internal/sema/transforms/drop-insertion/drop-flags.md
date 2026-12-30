@@ -136,6 +136,7 @@ door. Two readers look at an operand, and see through different wrappers:
 | `{ f(); x }` | does not see through a block: no door | a move, withheld body-wide |
 | `share x`, under any wrapper | sees through all of them, as the withholding it lifts is | a move |
 | `yes ? x : y`, `match k { … }`, `x ?? y` | a door per branch that ends in a name | a move of each |
+| `[x, make()]`, a literal | a door when the array it fills releases its objects (`elements/placed_names.rs`), none otherwise | the same answer |
 | `x.me()`, `pick(x, y)` | names no single value: no door | a move of each, withheld body-wide |
 
 A block's tail is no name the walk can mark: it rewrites a value block before the statement
@@ -392,10 +393,10 @@ What still leaks, never frees twice:
 
 - a name that is not a candidate (the list above): the value leaks on the path that did not
   move it;
-- an operand that raises before its door takes it (a later argument of the same call, a
-  constructor that raises after parking the argument, whose unwind releases the fields it
-  wrote): the flag is already set, so the name's value leaks on that path, or is released by
-  the object;
+- an operand that raises before its door takes it (a later argument of the same call, a later
+  value of the same literal, a constructor that raises after parking the argument, whose unwind
+  releases the fields it wrote): the flag is already set, so the name's value leaks on that
+  path, or is released by the object;
 - a name leaving through a launch, or through a door inside a deferred body or a
   closure: it carries no flag and keeps the body-wide withholding;
 - an `own` parameter also handed on by a position that is no marked door (a `return`, a

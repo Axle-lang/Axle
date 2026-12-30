@@ -1,15 +1,19 @@
 //! What a body says of its locals, read before the walk inserts a cleanup.
 //!
-//! Five questions, each asked of the untouched body and answered once. Two of them
-//! read the answer of a third.
+//! Five questions, each asked of the untouched body and answered once. An arrow
+//! leads to a question that reads the answer above it.
 //!
 //! ```text
+//!  ElementOwners    who owns the objects the arrays hold
+//!       │
+//!       ▼
 //!  LeavingNames     which names leave the body, and by which door
 //!       │
 //!       ├──► StoreReleases     what a store displaces and must release
-//!       └──► ExitReleases      which names an exit releases, and when it does not
+//!       │         │
+//!       ▼         ▼
+//!  ExitReleases     which names an exit releases, and when it does not
 //!
-//!  ElementOwners    who owns the objects the arrays hold
 //!  SharedNames      which names stand for a value another one holds
 //! ```
 //!
@@ -47,6 +51,7 @@ use crate::hir_passes::memory::drop_insertion::elements::array_aliases::ArrayAli
 use crate::hir_passes::memory::drop_insertion::elements::body_values::BodyValues;
 use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::ElementFacts;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::LocalElementOwners;
+use crate::hir_passes::memory::drop_insertion::elements::placed_names::names_placed_in_slots;
 use crate::hir_passes::memory::drop_insertion::elements::slot_shapes::AskedOf;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan, Withheld};
 use crate::hir_passes::memory::drop_insertion::ledger::release_order::shared_alias_roots;
@@ -59,7 +64,7 @@ use crate::hir_passes::memory::drop_insertion::reclaim::turns::leaving::LeavingV
 
 /// Who owns the objects the arrays of one body hold.
 pub(super) struct ElementOwners<'a> {
-    /// The awaited values the proofs follow.
+    /// Which awaited values this frame owns.
     pub(super) awaited: AwaitedValues<'a>,
     /// The locals whose slots hold objects nothing else can reach.
     pub(super) locals: HashSet<LocalId>,
@@ -123,21 +128,34 @@ impl<'a> ElementOwners<'a> {
 pub(super) struct LeavingNames {
     /// The names the body only indexes or measures, and the ones it stores into again.
     pub(super) index_only: IndexOnlyLocals,
+    /// The names whose objects a releasing array holds.
+    pub(super) placed_in_slots: HashSet<LocalId>,
     /// Every name given away, and the doors it leaves by. A value one of them gave
     /// away is read by its new holder: no store may release it.
     pub(super) moved: MovedLocals,
 }
 
 impl LeavingNames {
-    pub(super) fn of(f: &HirFunction, tables: &ProgramTables<'_>) -> Self {
+    pub(super) fn of(
+        f: &HirFunction,
+        tables: &ProgramTables<'_>,
+        elements: &ElementOwners<'_>,
+    ) -> Self {
         let results = tables.callee_returns();
         let index_only = IndexOnlyLocals::of(&f.body);
-        let mut moved = tables.moved_locals(f, index_only.rebound());
+        let placed_in_slots = names_placed_in_slots(f, &elements.locals, results);
+
+        let doors = tables.departure_doors(Some(&placed_in_slots));
+        let mut moved = tables.moved_locals(f, index_only.rebound(), doors);
         let taken_along = withheld_through_results(&f.body, results, &moved.all);
         moved.all.extend(taken_along.withheld);
         moved.flaggable.extend(taken_along.joinable);
 
-        Self { index_only, moved }
+        Self {
+            index_only,
+            placed_in_slots,
+            moved,
+        }
     }
 }
 
@@ -213,7 +231,7 @@ impl ExitReleases {
         let drop_flags = DropFlags::planned(
             f,
             FlagInputs {
-                doors: tables.departure_doors(),
+                doors: tables.departure_doors(Some(&leaving.placed_in_slots)),
                 door_counts: &leaving.moved.doors,
                 results,
                 types: tables.reclaimable_types(),

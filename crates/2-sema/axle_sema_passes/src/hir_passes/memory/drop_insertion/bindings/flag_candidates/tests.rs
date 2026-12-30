@@ -29,7 +29,7 @@ fn candidate_names(source: &str) -> Vec<String> {
         .expect("the fixture declares `caller`");
     let rebound_locals = f.body.binding_writes().locals;
     let found = with_program_tables(&program, |tables| {
-        let moved = tables.moved_locals(f, &rebound_locals);
+        let moved = tables.moved_locals(f, &rebound_locals, tables.departure_doors(None));
         let departures = Departures {
             all: &moved.all,
             flaggable: &moved.flaggable,
@@ -38,7 +38,7 @@ fn candidate_names(source: &str) -> Vec<String> {
         let types = tables.reclaimable_types();
         flag_candidates(
             f,
-            tables.departure_doors(),
+            tables.departure_doors(None),
             results,
             types,
             &NullStarts::of(f, results, types),

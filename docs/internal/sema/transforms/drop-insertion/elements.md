@@ -85,6 +85,18 @@ as many as its type counts (`walk/inline_elements.rs`).
 | `drop b[1]`, `return b[1]`, `b` a copy | nobody: the object would leave the slot of `b` and stay in the slot of `a` |
 | anything else | left, and the decision journal says `SlotMayHaveAnotherOwner` |
 
+An object that had a name before it went into a slot is the array's from there, and only for a proven array:
+an unproven one releases nothing, so the name keeps its release (`elements/placed_names.rs`). The slot is a
+door like a stored field's ([Drop flags](drop-flags.md)), so a path that never builds the array releases the
+object by its name.
+
+```text
+ let n = make();
+ let a = [n, make()];      a proven         ─►  a releases both, n nothing
+ let a = [n, h.lent()];    a not proven     ─►  n releases its object, a nothing
+ if (c) { let a = [n]; }   a proven         ─►  a releases it when c, n when not
+```
+
 The rows of a `T[N][M]` are laid out one after the other in the same storage, so they have no release of
 their own: the slots released are those of the rows, and a store or an exposure through a row is judged on the
 whole array (`HirExpr::enclosing_array`).

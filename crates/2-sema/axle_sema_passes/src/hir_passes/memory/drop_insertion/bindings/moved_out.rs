@@ -257,6 +257,18 @@ impl MovedOutCollector<'_> {
         }
     }
 
+    /// The slots of an array literal take the names the array was proven to release;
+    /// any other name stays its own.
+    fn move_into_slots(&mut self, values: &[HirExpr]) {
+        for value in values {
+            for local in self.results.names_given_to_slot(value) {
+                if self.doors.array_takes(local) {
+                    self.move_beyond_calls(local);
+                }
+            }
+        }
+    }
+
     /// Count the departures on the spine of `expr`, a statement or a block
     /// tail the walk reads — unless the visit is inside a body it does not.
     fn count_spine(&mut self, expr: &HirExpr) {
@@ -350,7 +362,9 @@ mod support {
     /// computes for `program`.
     pub(super) fn moved_locals_of(program: &HirProgram, f: &HirFunction) -> MovedLocals {
         let rebound_locals = f.body.binding_writes().locals;
-        with_program_tables(program, |tables| tables.moved_locals(f, &rebound_locals))
+        with_program_tables(program, |tables| {
+            tables.moved_locals(f, &rebound_locals, tables.departure_doors(None))
+        })
     }
 
     /// The locals the body moves out, whichever way.

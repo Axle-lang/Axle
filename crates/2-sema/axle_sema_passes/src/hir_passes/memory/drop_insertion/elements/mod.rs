@@ -12,6 +12,9 @@
 //! overwrite asks, where a release runs mid-scope and a second name would
 //! dangle. Both ask `slot_values` whether a slot may take a value over.
 //!
+//! `placed_names` is the other half of the teardown answer: the names a proven array
+//! took the objects of, which leave through its slots (`bindings::departure_doors`).
+//!
 //! `slot_departures` names the array **fields** an object leaves its slot of, for the
 //! destructor that would release it again.
 //!
@@ -32,6 +35,7 @@ pub(super) mod fresh_arrays;
 mod named_slot_tests;
 pub(super) mod owned_array_producers;
 pub(super) mod param_elements;
+pub(super) mod placed_names;
 mod reclaim_lends;
 pub(super) mod reclaim_proof;
 pub(in crate::hir_passes) mod slot_departures;

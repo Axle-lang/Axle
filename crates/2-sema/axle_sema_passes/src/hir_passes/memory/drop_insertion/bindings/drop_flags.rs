@@ -348,7 +348,7 @@ impl Walker<'_> {
             return Vec::new();
         }
         let mut marks: Vec<DepartureMark> = Vec::new();
-        for door in self.tables.departure_doors().covered_on_spine(expr) {
+        for door in self.departure_doors().covered_on_spine(expr) {
             self.drop_flags.door_marks_mut().note_reached(door);
             if let Some(mark) = self.departure_mark_of(door.local) {
                 if !marks.contains(&mark) {

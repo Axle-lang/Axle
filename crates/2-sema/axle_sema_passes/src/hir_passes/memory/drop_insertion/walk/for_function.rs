@@ -83,7 +83,7 @@ impl<'a> Walker<'a> {
         };
 
         let elements = ElementOwners::of(f, &tables);
-        let leaving = LeavingNames::of(f, &tables);
+        let leaving = LeavingNames::of(f, &tables, &elements);
         let stores = StoreReleases::of(f, &tables, &leaving.moved.all);
         let exits = ExitReleases::of(f, &tables, &leaving, &stores.null_starts);
         let shared = SharedNames::of(f, &tables, &local_tys, leaving.index_only.rebound());
@@ -163,6 +163,7 @@ impl<'a> Walker<'a> {
             ),
             reclaim_flow_sites: stores.at_these_stores,
             sole_object_owners: elements.locals,
+            placed_in_slots: leaving.placed_in_slots,
             slots_left: HashSet::new(),
             sole_closure_names: ClosureNames::of(f, tables.closure_returns()).kept_to_themselves(),
             sole_object_params: elements.params,

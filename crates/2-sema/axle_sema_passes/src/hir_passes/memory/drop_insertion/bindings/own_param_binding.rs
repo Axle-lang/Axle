@@ -199,7 +199,8 @@ impl PartialHandOffBinder<'_> {
         let local = LocalId::new(hir_passes::mint_seed(f));
         let mut trial = BoundParam { param, local }.bound_copy_of(f);
         let rebound: HashSet<LocalId> = trial.body.binding_writes().locals;
-        let moved = self.tables.moved_locals(&trial, &rebound);
+        let doors = self.tables.departure_doors(None);
+        let moved = self.tables.moved_locals(&trial, &rebound, doors);
         if !moved.flaggable.contains(&local) {
             return false;
         }
@@ -211,7 +212,7 @@ impl PartialHandOffBinder<'_> {
         let types = self.tables.reclaimable_types();
         let found = flag_candidates(
             &trial,
-            self.tables.departure_doors(),
+            doors,
             results,
             types,
             &NullStarts::of(&trial, results, types),
@@ -226,7 +227,7 @@ impl PartialHandOffBinder<'_> {
         }
         trial.body.stmts.remove(0);
         let mut taken_out = DoorsTakenOut {
-            doors: self.tables.departure_doors(),
+            doors,
             local,
             param: param.id,
         };
