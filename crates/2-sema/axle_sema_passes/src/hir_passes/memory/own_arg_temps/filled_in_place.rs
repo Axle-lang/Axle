@@ -14,6 +14,10 @@
 //!
 //! A path that leaves before the store releases the null, which frees nothing.
 //!
+//! The name is released by its type, so an object the frame was to hold goes back
+//! on the heap: a loop's condition would build the next one in the same frame slot
+//! while the name still holds the last.
+//!
 //! Entry: an argument its caller owes a release for. Exit: the declaration to
 //! place ahead of the statement, and a block in the argument's place.
 
@@ -23,9 +27,10 @@ use axle_common::lang::Mutability;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::AllocEscape;
 
 use axle_hir::build::NodeBuilder;
-use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirAllocation, HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::NodeIdAllocator;
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 
@@ -56,7 +61,8 @@ impl Binder<'_> {
         if ty != nullable {
             read.read_as_present(self.ids);
         }
-        let value = mem::replace(owed, read);
+        let mut value = mem::replace(owed, read);
+        value.for_each_value_leaf_mut(&mut build_on_the_heap);
         filling.push(self.store_into(name, value, &nullable));
         self.yield_after(filling, owed);
 
@@ -86,9 +92,24 @@ impl Binder<'_> {
     }
 }
 
+/// Build `made` on the heap when a frame slot was to hold it. It dies with the scope
+/// that made it, as it did in the frame.
+fn build_on_the_heap(made: &mut HirExpr) {
+    made.kind = match mem::replace(&mut made.kind, HirExprKind::Error) {
+        HirExprKind::StackAlloc(object) => HirExprKind::HeapAlloc(HirAllocation {
+            escape: AllocEscape::Confined,
+            ..object
+        }),
+        kind => kind,
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use axle_hir_core::naming::OWN_TEMP_PREFIX;
+
+    use axle_hir::program::HirFunction;
+    use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
 
     use crate::tests;
 
@@ -185,6 +206,43 @@ fn relay(a : Node, b : Node) : Node { return make(a.n + b.n); }
             "var k : i64 = 0; while (both(held.view(), make(k)) < n) { k = k + 1; } return k;",
             1,
         );
+    }
+
+    /// The frame would hold an object nothing keeps; a name released by its type
+    /// asks for one on the heap.
+    #[test]
+    fn test_fill_in_place_builds_the_object_of_its_name_on_the_heap() {
+        let bodies = [
+            "return both(held.view(), new Node(2));",
+            "return both(held.view(), n > 1 ? new Node(2) : new Node(3));",
+            "var k : i64 = 0; while (both(held.view(), new Node(k)) < n) { k = k + 1; } return k;",
+        ];
+        for body in bodies {
+            assert_filled(body, 1);
+            let source = format!("{MAKERS}fn caller(held : Held, n : i64) : i64 {{ {body} }}\n");
+            let program = tests::analyze_code_uninlined(&source);
+            assert_eq!(
+                objects_in_frame(tests::user_fn(&program, "caller")),
+                0,
+                "{body}"
+            );
+        }
+    }
+
+    /// How many objects `f` builds in its frame.
+    fn objects_in_frame(f: &HirFunction) -> usize {
+        struct Frame {
+            objects: usize,
+        }
+        impl HirVisit for Frame {
+            fn visit_expr(&mut self, e: &HirExpr) {
+                self.objects += usize::from(matches!(e.kind, HirExprKind::StackAlloc(_)));
+                walk_hir_expr(self, e);
+            }
+        }
+        let mut frame = Frame { objects: 0 };
+        walk_hir_function(&mut frame, f);
+        frame.objects
     }
 
     /// The callee releases it: a second name would release it twice.

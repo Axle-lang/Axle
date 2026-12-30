@@ -161,6 +161,16 @@ So the name goes ahead, at null, and the value stays where it was written.
 ([`drop-insertion/ledger.md`](drop-insertion/ledger.md)), so nothing else is needed.
 A struct has no null to start at: one made behind a pin is declined.
 
+A `new` that an earlier pass placed in the frame goes back on the heap here. The name is
+released by its type, and one frame slot would not do: the condition of a loop builds the next
+object while the name still holds the last.
+
+```text
+ while (h.view().fits( { t = new Box(n); t } ))
+                             │
+                             └─► heap: the store releases the last box, then keeps the new one
+```
+
 ## What it declines
 
 A declined shape leaks. That is the safe direction: a name given to a value

@@ -1,0 +1,74 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: [big] replaced 0
+// EXPECTED_STDOUT: read 0
+// EXPECTED_STDOUT: [big][big] replaced 1
+// EXPECTED_STDOUT: read 0
+// EXPECTED_STDOUT: [big]
+// ALLOC_BALANCED
+
+// A getter hands its caller a count of the `Shared` it returns. The caller gives that count back
+// when it uses the result without naming it, as an argument or to read through it.
+class Big {
+    pub data : i32[];
+
+    Big() {
+        self.data = new i32[4];
+    }
+
+    drop() {
+        print("[big]");
+    }
+}
+
+class Holder {
+    pub big : Shared<Big>;
+
+    Holder() {
+        self.big = share new Big();
+    }
+
+    pub fn replace(mut self, big : Shared<Big>) : void {
+        self.big = big;
+    }
+}
+
+class Source {
+    big : Shared<Big>;
+
+    Source(big : Shared<Big>) {
+        self.big = big;
+    }
+
+    pub fn get(self) : Shared<Big> {
+        return self.big;
+    }
+}
+
+class Outer {
+    pub holder : Holder;
+
+    Outer() {
+        self.holder = new Holder();
+    }
+}
+
+@inline(never)
+fn replaced(source : Source) : i32 {
+    var outer = new Outer();
+    outer.holder.replace(source.get());
+    return outer.holder.big.data[0];
+}
+
+@inline(never)
+fn read(source : Source) : i32 {
+    return source.get().data[1];
+}
+
+fn main() : i32 {
+    for (i of 0..2) {
+        let source = new Source(share new Big());
+        println(" replaced ${replaced(source) + i}");
+        println(" read ${read(source)}");
+    }
+    return 0;
+}

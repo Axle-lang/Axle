@@ -1,0 +1,88 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: [1][8] seen 9
+// EXPECTED_STDOUT: [6] chosen 15
+// EXPECTED_STDOUT: [1][2][3][4] turns 4
+// EXPECTED_STDOUT: [2][8] seen 10
+// EXPECTED_STDOUT: [5] chosen 15
+// EXPECTED_STDOUT: [1][2][3][4] turns 4
+// ALLOC_BALANCED
+
+// An object built as an argument belongs to the caller, which has no name for it. When the
+// receiver is read first, the object is made where it stands and released with the statement's
+// scope: one an argument builds, one a method makes, one per turn of a loop.
+class Box {
+    pub data : i64[];
+
+    Box(n : i64) {
+        self.data = new i64[n];
+    }
+
+    drop() {
+        print("[${self.data.length}]");
+    }
+}
+
+class Shelf {
+    pub seen : i64;
+
+    Shelf() {
+        self.seen = 0;
+    }
+
+    pub fn put(mut self, box : Box) : void {
+        self.seen += box.data.length;
+    }
+
+    pub fn fits(self, box : Box) : bool {
+        return box.data.length < 4;
+    }
+}
+
+class Maker {
+    made : i64;
+
+    Maker() {
+        self.made = 0;
+    }
+
+    pub fn make(mut self) : Box {
+        self.made += 1;
+        return new Box(self.made);
+    }
+}
+
+class Owner {
+    pub shelf : Shelf;
+
+    Owner(mut maker : Maker) {
+        self.shelf = new Shelf();
+        self.shelf.put(new Box(8));
+        self.shelf.put(maker.make());
+    }
+}
+
+@inline(never)
+fn chosen(mut owner : Owner, wide : bool) : i64 {
+    owner.shelf.put(wide ? new Box(6) : new Box(5));
+    return owner.shelf.seen;
+}
+
+@inline(never)
+fn turns(owner : Owner) : i64 {
+    var n : i64 = 1;
+    while (owner.shelf.fits(new Box(n))) {
+        n = n + 1;
+    }
+    return n;
+}
+
+fn main() : i32 {
+    var maker = new Maker();
+    for (i of 0..2) {
+        var owner = new Owner(mut maker);
+        println(" seen ${owner.shelf.seen}");
+        println(" chosen ${chosen(mut owner, i == 0)}");
+        println(" turns ${turns(owner)}");
+    }
+    return 0;
+}
