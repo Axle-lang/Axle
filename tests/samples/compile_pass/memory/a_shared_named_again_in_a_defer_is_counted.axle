@@ -1,0 +1,120 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: see 1
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: see 1
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: see 2
+// EXPECTED_STDOUT: see 2
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: see 3
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: see 4
+// EXPECTED_STDOUT: drop 4
+// EXPECTED_STDOUT: drop 6
+// EXPECTED_STDOUT: see 5
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: see 7
+// EXPECTED_STDOUT: drop 7
+// EXPECTED_STDOUT: caught
+// ALLOC_BALANCED
+// A second name of a `Shared` takes one count and gives it back. Inside a `defer`, both
+// happen each time the deferred statement runs, and the object is released once.
+
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+
+    drop() {
+        println("drop ${self.v}");
+    }
+}
+
+class Keep {
+    pub node : Shared<Node>;
+
+    Keep(node : Shared<Node>) {
+        self.node = node;
+    }
+}
+
+fn see(n : Shared<Node>) : void {
+    println("see ${n.v}");
+}
+
+fn made(v : i32) : Shared<Node> {
+    return share new Node(v);
+}
+
+fn a_second_name(early : bool) : i32 {
+    let s = made(1);
+    defer {
+        let h = s;
+        see(h);
+    }
+    if (early) {
+        return 1;
+    }
+    return 0;
+}
+
+fn on_each_turn() : void {
+    let s = made(2);
+    defer {
+        for (i of 0..2) {
+            let h = s;
+            see(h);
+        }
+    }
+}
+
+fn read_from_a_field() : void {
+    let k = new Keep(made(3));
+    defer {
+        let h = k.node;
+        see(h);
+    }
+}
+
+fn kept_by_an_object() : void {
+    let s = made(4);
+    defer {
+        let k = new Keep(s);
+        see(k.node);
+    }
+}
+
+fn stored_over_another() : void {
+    let s = made(5);
+    var t = made(6);
+    defer {
+        t = s;
+        see(t);
+    }
+}
+
+fn past_a_throw() : void ! Exception {
+    let s = made(7);
+    defer {
+        let h = s;
+        see(h);
+    }
+    throw Exception("stop");
+}
+
+fn main() : i32 {
+    a_second_name(true);
+    a_second_name(false);
+    on_each_turn();
+    read_from_a_field();
+    kept_by_an_object();
+    stored_over_another();
+    try {
+        past_a_throw();
+    } catch e : Exception {
+        println("caught");
+    }
+    return 0;
+}

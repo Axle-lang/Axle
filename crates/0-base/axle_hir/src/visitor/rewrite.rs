@@ -17,12 +17,11 @@
 //! `While` (body), `DoWhile` (body), `ForLoop` (init + body; the init's
 //! prepended siblings are hoisted before the loop, `condition`/`update`
 //! re-emitted verbatim), `ForOf` (body only; `iterable` re-emitted
-//! verbatim), `Block`, `TryCatch` (try + catches + finally), and
-//! `Synchronized` (body only; `lock` re-emitted verbatim).
+//! verbatim), `Block`, `TryCatch` (try + catches + finally),
+//! `Synchronized` (body only; `lock` re-emitted verbatim), and `Defer`.
 //!
-//! `Defer` is re-emitted without descent — the statement-list rewriters that
-//! use this trait do not insert into those bodies; a rewriter that needs to
-//! reach inside overrides the relevant arm.
+//! What a rewriter adds to a deferred statement stays inside the `defer`, so it
+//! runs at each way out and never where the `defer` is registered.
 //!
 //! Value-position blocks living in the verbatim-re-emitted expressions
 //! (`ForOf.iterable`, `Synchronized.lock`, a loop `condition`) are reached
@@ -169,6 +168,7 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
             }
         }
         HirStmtKind::Synchronized(s) => v.rewrite_block(&mut s.body),
+        HirStmtKind::Defer(deferred) => rewrite_deferred(v, deferred),
 
         // Re-emitted verbatim, no descent. Enumerated explicitly so a
         // new `HirStmtKind` forces a routing decision here rather than
@@ -179,7 +179,6 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
         | HirStmtKind::Break
         | HirStmtKind::Continue
         | HirStmtKind::Throw(_)
-        | HirStmtKind::Defer(_)
         | HirStmtKind::Free(_)
         | HirStmtKind::FreeArray { .. }
         | HirStmtKind::ReclaimSlot { .. }
@@ -201,6 +200,20 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
         | HirStmtKind::Error => {}
     }
     out.push(stmt);
+}
+
+/// Rewrite the statement of a `defer`, which becomes a block when the rewriter
+/// emits anything beside it.
+fn rewrite_deferred<V: HirStmtRewrite + ?Sized>(v: &mut V, deferred: &mut HirStmt) {
+    let span = deferred.span;
+    let empty = HirStmt::new(HirStmtKind::Block(HirBlock::new(Vec::new(), span)), span);
+    let mut rewritten = Vec::with_capacity(1);
+    v.rewrite_stmt(mem::replace(deferred, empty), &mut rewritten);
+
+    *deferred = match rewritten.len() {
+        1 => rewritten.remove(0),
+        _ => HirStmt::new(HirStmtKind::Block(HirBlock::new(rewritten, span)), span),
+    };
 }
 
 /// Invoke [`HirStmtRewrite::rewrite_block`] on every **value-position block**
@@ -519,17 +532,31 @@ mod tests {
         assert_eq!(lit_values(&fl.body), vec![999, 7]);
     }
 
-    #[test]
-    fn does_not_descend_into_defer() {
-        // A `defer { 7 }` must NOT receive the marker — the rewriter
-        // re-emits Defer without descending into it.
-        let deferred = HirStmt::new(HirStmtKind::Block(block(vec![expr_stmt(7)])), Span::dummy());
+    /// The literals of the block `defer deferred` holds once the marker has walked it.
+    fn marked_in_defer(deferred: HirStmt) -> Vec<i128> {
         let defer_stmt = HirStmt::new(HirStmtKind::Defer(Box::new(deferred)), Span::dummy());
         let mut b = block(vec![defer_stmt]);
         Marker.rewrite_block(&mut b);
-        // Still exactly one statement (the Defer); no 999 inserted.
-        assert_eq!(b.stmts.len(), 1);
-        assert!(matches!(b.stmts[0].kind, HirStmtKind::Defer(_)));
+        assert_eq!(b.stmts.len(), 1, "nothing lands beside the `defer`");
+        let HirStmtKind::Defer(deferred) = &b.stmts[0].kind else {
+            panic!("the statement is still a `defer`");
+        };
+        let HirStmtKind::Block(body) = &deferred.kind else {
+            panic!("the deferred statement is a block");
+        };
+        lit_values(body)
+    }
+
+    #[test]
+    fn descends_into_the_block_of_a_defer() {
+        let body = HirStmt::new(HirStmtKind::Block(block(vec![expr_stmt(7)])), Span::dummy());
+        assert_eq!(marked_in_defer(body), vec![999, 7]);
+    }
+
+    /// A lone statement has no room for a sibling: the two become a block.
+    #[test]
+    fn a_lone_deferred_statement_becomes_a_block_with_its_sibling() {
+        assert_eq!(marked_in_defer(expr_stmt(7)), vec![999, 7]);
     }
 
     #[test]

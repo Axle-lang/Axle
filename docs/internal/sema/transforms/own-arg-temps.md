@@ -173,6 +173,18 @@ object while the name still holds the last.
                              └─► heap: the store releases the last box, then keeps the new one
 ```
 
+## Inside a `defer`
+
+A deferred statement runs at each way out, so its names are declared inside it:
+
+```text
+ defer look(new Node(7));          defer { let t = new Node(7); look(t); }
+
+ at run   body ─► way out ─► t = new Node(7) ─► look(t) ─► release t
+```
+
+Guard: `tests/samples/compile_pass/memory/an_object_made_in_a_deferred_statement_is_released.axle`.
+
 ## What it declines
 
 A declined shape leaks. That is the safe direction: a name given to a value
