@@ -2,9 +2,11 @@
 //! marks a parameter as parked.
 //!
 //! A field or element of a struct value that lives in this frame is a copy the
-//! callee drops; anything else is the caller's storage. The tables it reads
-//! (`local_tys`, `param_tys`, `trivial_structs`) belong to [`Scan`].
+//! callee drops; anything else is the caller's storage, a `mut` parameter included.
+//! The tables it reads (`local_tys`, `params`, `trivial_structs`) belong to [`Scan`].
 
+use axle_common::OwnershipKind;
+use axle_hir_core::ids::ParamId;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
@@ -21,11 +23,13 @@ impl Scan<'_> {
     /// caller leak the whole text it parsed.
     ///
     /// Every other place is the caller's storage: a class receiver, an array,
-    /// a deref, an unknown root. A struct that **does** carry a teardown owns
-    /// what it holds, so it survives too.
+    /// a deref, an unknown root, and a `mut` parameter, whose slot is the caller's own
+    /// (`fn fill(mut l : Line, s : string) { l.src = s; }`). A struct that **does**
+    /// carry a teardown owns what it holds, so it survives too.
     pub(super) fn target_outlives(&self, target: &HirLValue) -> bool {
         match target {
-            HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => false,
+            HirLValue::Local(_) | HirLValue::Error => false,
+            HirLValue::Param(id) => self.is_lent_to_be_written(*id),
             HirLValue::Field { receiver, .. } | HirLValue::Index { receiver, .. } => {
                 !self.receiver_is_a_frame_struct_value(receiver)
             }
@@ -43,19 +47,28 @@ impl Scan<'_> {
                 .local_tys
                 .get(id)
                 .is_some_and(|ty| self.is_trivial_struct_value(ty)),
-            HirExprKind::Param(id) => self
-                .param_tys
-                .get(id.index())
-                .is_some_and(|ty| self.is_trivial_struct_value(ty)),
+            HirExprKind::Param(id) => self.is_a_frame_struct_param(*id),
             HirExprKind::SelfExpr => self
                 .self_param
-                .and_then(|p| self.param_tys.get(p.index()))
-                .is_some_and(|ty| self.is_trivial_struct_value(ty)),
+                .is_some_and(|receiver| self.is_a_frame_struct_param(receiver)),
             HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
                 self.receiver_is_a_frame_struct_value(&f.receiver)
             }
             _ => false,
         }
+    }
+
+    /// `true` when `param` is a struct the call was given a copy of.
+    fn is_a_frame_struct_param(&self, param: ParamId) -> bool {
+        let declared = self.params.get(param.index());
+        let is_a_struct = declared.is_some_and(|param| self.is_trivial_struct_value(&param.ty));
+        is_a_struct && !self.is_lent_to_be_written(param)
+    }
+
+    /// `true` when `param` stands for the caller's own place.
+    fn is_lent_to_be_written(&self, param: ParamId) -> bool {
+        let declared = self.params.get(param.index());
+        declared.is_some_and(|param| param.ownership == OwnershipKind::Mutable)
     }
 
     /// `true` for a struct value with no registered teardown. A class is never

@@ -1,0 +1,135 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: kept 0 wrong, summed 2700
+// ALLOC_BALANCED
+//
+// A text or an array a function puts inside a struct, a tuple or an enum belongs to
+// whatever holds that value. The caller that made it does not release it as well.
+
+struct Line { pub text : string = ""; pub size : i32 = 0; }
+struct Outer { pub inner : Line; pub depth : i32 = 0; }
+struct Nums { pub values : i64[]; }
+
+enum Word { None, Text(string) }
+
+class Sink {
+    pub line : Line;
+    pub outer : Outer;
+    pub pair : (string, i32);
+    pub word : Word;
+
+    Sink() {
+        self.line = Line {};
+        self.outer = Outer { inner: Line {} };
+        self.pair = ("", 0);
+        self.word = Word::None;
+    }
+
+    @inline(never)
+    pub fn put(mut self, text : string) : void { self.line = Line { text: text }; }
+}
+
+class Base {
+    pub line : Line;
+    Base(text : string) { self.line = Line { text: text }; }
+}
+
+class Middle extends Base { Middle(size : i32, text : string) { super(text); } }
+class Derived extends Middle { Derived(text : string) { super(3, text); } }
+
+class Table {
+    pub nums : Nums;
+    Table(values : i64[]) { self.nums = Nums { values: values }; }
+}
+
+@inline(never)
+fn made(i : i32) : string { return "a text long enough to be on the heap ${1000000 + i}"; }
+
+@inline(never)
+fn give(mut sink : Sink, text : string) : void {
+    let line = Line { text: text, size: 1 };
+    sink.outer = Outer { inner: line };
+    sink.pair = (text, 1);
+    sink.word = Word::Text(text);
+}
+
+@inline(never)
+fn write(mut line : Line, text : string) : void { line.text = text; }
+
+@inline(never)
+fn rewrite(mut line : Line, text : string) : void { line = Line { text: text }; }
+
+@inline(never)
+fn wrongLent(i : i32) : i32 {
+    var written = Line {};
+    var rewritten = Line {};
+    fillBoth(mut written, mut rewritten, i);
+    let a = made(i + 500000);
+    let b = made(i + 600000);
+    let bad = a == b || written.text != made(i) || rewritten.text != made(i);
+    return bad ? 1 : 0;
+}
+
+@inline(never)
+fn fillBoth(mut written : Line, mut rewritten : Line, i : i32) : void {
+    let first = made(i);
+    write(mut written, first);
+    let second = made(i);
+    rewrite(mut rewritten, second);
+}
+
+@inline(never)
+fn fill(mut sink : Sink, i : i32) : void {
+    let text = made(i);
+    give(mut sink, text);
+    let other = made(i);
+    sink.put(other);
+}
+
+@inline(never)
+fn derive(i : i32) : Derived {
+    let text = made(i);
+    return new Derived(text);
+}
+
+@inline(never)
+fn wrong(i : i32) : i32 {
+    var sink = new Sink();
+    fill(mut sink, i);
+    let derived = derive(i);
+
+    // Texts of the same size take the place of one released too early.
+    let a = made(i + 500000);
+    let b = made(i + 600000);
+    let c = made(i + 700000);
+
+    let expected = made(i);
+    let word = match (sink.word) { Word::Text(text) => text, _ => "", };
+    var bad = a == b || b == c ? 1 : 0;
+    if (sink.line.text != expected) { bad = bad + 1; }
+    if (sink.outer.inner.text != expected) { bad = bad + 1; }
+    if (sink.pair.0 != expected) { bad = bad + 1; }
+    if (word != expected) { bad = bad + 1; }
+    if (derived.line.text != expected) { bad = bad + 1; }
+    return bad;
+}
+
+@inline(never)
+fn summed(i : i64) : i64 {
+    let values : i64[] = new i64[3];
+    values[0] = i;
+    values[1] = i + 1;
+    values[2] = i + 2;
+    let table = new Table(values);
+    return table.nums.values[0] + table.nums.values[1] + table.nums.values[2];
+}
+
+fn main() : i32 {
+    var bad = 0;
+    var sum : i64 = 0;
+    for (i of 0..50) {
+        bad = bad + wrong(i) + wrongLent(i);
+        sum = sum + summed(8) + summed(8);
+    }
+    println("kept ${bad} wrong, summed ${sum}");
+    return bad;
+}

@@ -69,10 +69,12 @@ impl HirExpr {
     ///  self.t = c ? Pair { a: n } : m     n, m
     ///  self.e = Event::Of(n)              n
     /// ```
+    ///
+    /// A cast around a literal retypes the whole and changes nothing it was given.
     pub fn values_put_in_place(&self) -> Vec<&HirExpr> {
         self.value_leaves()
             .into_iter()
-            .flat_map(|leaf| match leaf.aggregate_literal_parts() {
+            .flat_map(|leaf| match leaf.peel_casts().aggregate_literal_parts() {
                 Some(parts) => parts
                     .into_iter()
                     .flat_map(HirExpr::values_put_in_place)

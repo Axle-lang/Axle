@@ -1,11 +1,11 @@
 //! The parameters a body puts where the store-away scan does not follow them.
 //!
 //! The scan names what it recognises: a store, a hand-over, a launch. A value
-//! put inside another one (`Slot::Full(n)`, `[n]`, `(n, 1)`), thrown, captured or
-//! given back is none of these, and its row stays at [`Keep::Nothing`]. That is
-//! the right answer for a borrowed parameter, whose caller releases it either
-//! way, and a wrong one for whoever asks if an `own` parameter **died in the
-//! call**.
+//! thrown, captured or given back is none of these, nor is one put inside another
+//! that stays in the frame (`let s = Slot::Full(n);`), and its row stays at
+//! [`Keep::Nothing`]. That is the right answer for a borrowed parameter, whose caller
+//! releases it either way, and a wrong one for whoever asks if an `own` parameter
+//! **died in the call**.
 //!
 //! So this walk runs the other way round. It lists the positions that only read
 //! a value, or that the scan has already recorded, and raises every parameter met
@@ -62,6 +62,7 @@ impl HirVisit for UnfollowedUses<'_, '_> {
             }
             HirStmtKind::Expression(value) => self.read_or_recorded(value),
             HirStmtKind::FreeArray { ptr, .. } => self.read_or_recorded(ptr),
+            HirStmtKind::SuperCall(call) => self.all_recorded(&call.args),
             HirStmtKind::Return(_)
             | HirStmtKind::If(_)
             | HirStmtKind::While(_)
@@ -87,7 +88,6 @@ impl HirVisit for UnfollowedUses<'_, '_> {
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::DropClosureEnv { .. }
-            | HirStmtKind::SuperCall(_)
             | HirStmtKind::Block(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
