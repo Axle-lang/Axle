@@ -134,15 +134,27 @@ fn edges_of(callee: &'static str, body: &str) -> Vec<Edge> {
 
 /// The edges of the calls to `callee` in the function `job` declares.
 fn edges_in(callee: &'static str, job: &str) -> Vec<Edge> {
+    edges_within("job", callee, job)
+}
+
+/// The edges of the calls to `callee` in the constructor of `Derived`, running `body`.
+fn edges_of_constructor(callee: &'static str, body: &str) -> Vec<Edge> {
+    let derived =
+        format!("class Derived extends Tagged {{ Derived(c : bool) ! Exception {{ {body} }} }}");
+    edges_within("Derived::__ctor", callee, &derived)
+}
+
+/// The edges of the calls to `callee` in `function`, which `source` declares.
+fn edges_within(function: &str, callee: &'static str, source: &str) -> Vec<Edge> {
     let program = tests::analyze_code_uninlined(&format!(
-        "{DECLARATIONS}{job}\nfn main() : i32 {{ return 0; }}"
+        "{DECLARATIONS}{source}\nfn main() : i32 {{ return 0; }}"
     ));
     let mut found = EdgesOf {
         program: &program,
         callee,
         edges: Vec::new(),
     };
-    found.visit_block(&tests::user_fn(&program, "job").body);
+    found.visit_block(&tests::user_fn(&program, function).body);
     found.edges
 }
 
@@ -164,13 +176,31 @@ fn test_still_owned_an_operand_that_raises_releases_the_name_beside_it() {
     }
 }
 
+/// `super(…)` is a statement, and takes its arguments like the `new` of its base.
+#[test]
+fn test_still_owned_an_argument_of_super_waits_for_the_ones_beside_it() {
+    let bodies = [
+        "let n = made(1); super(own n, boom());",
+        "super(made(1), boom());",
+        "let n = made(1); super(own n, 1 + boom());",
+        "let n = made(1); super(own n, c ? boom() : 3);",
+    ];
+    for body in bodies {
+        let edges = edges_of_constructor("boom", body);
+        assert_eq!(edges, [Edge::releases(1)], "{body}");
+    }
+    let made_after = "let k = boom(); super(made(1), k);";
+    assert_eq!(edges_of_constructor("boom", made_after), [Edge::NOTHING]);
+}
+
 /// The node that takes the name raises after it took it: the callee's to release.
 #[test]
 fn test_still_owned_the_taker_itself_releases_nothing() {
-    for body in [
+    let bodies = [
         "let n = made(1); return take(own n, boom());",
         "let n = made(1); take(own n, boom()); return 1;",
-    ] {
+    ];
+    for body in bodies {
         assert_eq!(edges_of("take", body), [Edge::NOTHING], "{body}");
     }
     let on_one_path = "let n = made(1); if (c) { return take(own n, boom()); } return 2;";
@@ -247,12 +277,13 @@ fn test_still_owned_leaves_the_other_names_alone() {
 /// An `own` parameter is the frame's until it leaves, as a fresh object is.
 #[test]
 fn test_still_owned_an_own_parameter_is_released_by_a_raise_before_it_leaves() {
-    for job in [
+    let jobs = [
         "fn job(own n : Node) : i32 !Exception { let k = boom(); return take(own n, k); }",
         "fn job(own n : Node) : i32 !Exception { return take(own n, boom()); }",
         "fn job(own n : Node) : Node !Exception { let k = boom(); return n; }",
         "fn job(own n : Node) : Tagged !Exception { let k = boom(); return new Tagged(own n, k); }",
-    ] {
+    ];
+    for job in jobs {
         assert_eq!(edges_in("boom", job), [Edge::releases(1)], "{job}");
     }
 }

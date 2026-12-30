@@ -28,6 +28,9 @@ pub(super) struct Turn<'e> {
     /// It is lent through a stored handle that something may release before the operation
     /// is over.
     pub(super) lends_a_handle: bool,
+    /// Who takes it when it is lifted. An operand the object made would keep is the
+    /// frame's as long as a later one may raise.
+    pub(super) lifted_for: Option<ArgsOwner>,
     /// What the operands after it write.
     pub(super) written_later: BindingWrites,
 }
@@ -39,6 +42,15 @@ impl<'e> Operand<'e> {
             expr,
             handed_to: None,
             released_by: ReleasedBy::Caller,
+        }
+    }
+
+    /// A part of an enum, a struct or a tuple literal, which holds it from then on.
+    pub(super) fn part(expr: &'e mut HirExpr) -> Self {
+        Operand {
+            expr,
+            handed_to: None,
+            released_by: ReleasedBy::Callee,
         }
     }
 
@@ -68,7 +80,7 @@ impl<'e> Operand<'e> {
 pub(super) enum ReleasedBy {
     /// The frame that evaluates it.
     Caller,
-    /// The callee that takes it for its own.
+    /// The callee that takes it for its own, or the literal it is a part of.
     Callee,
 }
 

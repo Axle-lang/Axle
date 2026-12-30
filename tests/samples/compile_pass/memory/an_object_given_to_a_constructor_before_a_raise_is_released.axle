@@ -1,0 +1,111 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: made
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: 4
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: raised
+// EXPECTED_STDOUT: written in place
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: 4
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: raised
+// EXPECTED_STDOUT: two objects
+// EXPECTED_STDOUT: drop 4
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: 4
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: raised
+// EXPECTED_STDOUT: base class
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: 4
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: raised
+// EXPECTED_STDOUT: returned
+// EXPECTED_STDOUT: drop 6
+// EXPECTED_STDOUT: 4
+// EXPECTED_STDOUT: drop 6
+// EXPECTED_STDOUT: raised
+// ALLOC_BALANCED
+//
+// A new object is given to a constructor that keeps it, and the next argument raises. The
+// constructor never runs, so the object is released on the way out.
+
+class Node {
+    pub v : i32;
+    Node(v : i32) { self.v = v; }
+    drop() { println("drop ${self.v}"); }
+}
+
+class Pair {
+    pub node : Node;
+    pub k : i32;
+    Pair(own node : Node, k : i32) { self.node = node; self.k = k; }
+}
+
+class Twin {
+    pub left : Node;
+    pub right : Node;
+    Twin(own left : Node, own right : Node) { self.left = left; self.right = right; }
+}
+
+class Named extends Pair {
+    Named(fails : bool) ! Exception { super(made(5), number(fails)); }
+}
+
+@inline(never)
+fn made(v : i32) : Node { return new Node(v); }
+
+@inline(never)
+fn number(fails : bool) : i32 !Exception {
+    if (fails) { throw Exception("m"); }
+    return 4;
+}
+
+@inline(never)
+fn pair(fails : bool) : Pair !Exception { return new Pair(made(6), number(fails)); }
+
+@inline(never)
+fn run(which : i32, fails : bool) : i32 !Exception {
+    if (which == 0) {
+        let p = new Pair(made(1), number(fails));
+        return p.k;
+    }
+    if (which == 1) {
+        let p = new Pair(new Node(2), number(fails));
+        return p.k;
+    }
+    if (which == 2) {
+        let p = new Twin(made(3), made(number(fails)));
+        return p.right.v;
+    }
+    if (which == 3) {
+        let p = new Named(fails);
+        return p.k;
+    }
+    let p = pair(fails);
+    return p.k;
+}
+
+@inline(never)
+fn show(which : i32, fails : bool) : void {
+    try { println("${run(which, fails)}"); } catch _ : Exception { println("raised"); }
+}
+
+fn main() : i32 {
+    println("made");
+    show(0, false);
+    show(0, true);
+    println("written in place");
+    show(1, false);
+    show(1, true);
+    println("two objects");
+    show(2, false);
+    show(2, true);
+    println("base class");
+    show(3, false);
+    show(3, true);
+    println("returned");
+    show(4, false);
+    show(4, true);
+    return 0;
+}

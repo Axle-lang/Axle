@@ -32,7 +32,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, LocalId};
 
 use axle_hir::expr::HirExpr;
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirSuperCall};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::cfg::unwind;
@@ -160,10 +160,14 @@ impl<'a> TakingScan<'a> {
             .filter(|door| door.markable() == Markable::InPlace)
             .map(|door| door.local);
         let held = node.values_put_in_place().into_iter();
-        let into_a_literal = held
-            .filter_map(HirExpr::reads_local_under_casts)
-            .filter(|local| self.leaving.contains(local));
+        let into_a_literal = held.filter_map(|value| self.leaving_name(value));
         through_doors.chain(into_a_literal).collect()
+    }
+
+    /// The name `value` reads, when the statement takes its release off.
+    fn leaving_name(&self, value: &HirExpr) -> Option<LocalId> {
+        let local = value.reads_local_under_casts()?;
+        self.leaving.contains(&local).then_some(local)
     }
 
     fn note(&mut self, sites: &[HirNodeId], names: &[LocalId]) {
@@ -184,6 +188,15 @@ impl<'a> TakingScan<'a> {
         }
     }
 
+    /// So do the arguments of a `super(…)`, a statement: `super(own n, boom())`.
+    fn note_super(&mut self, call: &HirSuperCall) {
+        let given = call.args.iter().flat_map(HirExpr::values_put_in_place);
+        let names: Vec<LocalId> = given.filter_map(|value| self.leaving_name(value)).collect();
+        if !names.is_empty() {
+            self.note(&RaisingSites::among(&call.args), &names);
+        }
+    }
+
     /// So does every node of the spine before it: `boom() + eat(own n)`.
     fn note_spine(&mut self, expr: &HirExpr) {
         let mut nodes = Vec::new();
@@ -201,6 +214,13 @@ impl<'a> TakingScan<'a> {
 
 impl HirVisit for TakingScan<'_> {
     fn visit_block(&mut self, _block: &HirBlock) {}
+
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::SuperCall(call) = &stmt.kind {
+            self.note_super(call);
+        }
+        walk_hir_stmt(self, stmt);
+    }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         let position = mem::replace(&mut self.position, ExprPosition::Nested);
@@ -231,6 +251,15 @@ impl RaisingSites {
     fn under(node: &HirExpr) -> Vec<HirNodeId> {
         let mut sites = Self::default();
         walk_hir_expr(&mut sites, node);
+        sites.ids
+    }
+
+    /// The sites `values` run.
+    fn among(values: &[HirExpr]) -> Vec<HirNodeId> {
+        let mut sites = Self::default();
+        for value in values {
+            sites.visit_expr(value);
+        }
         sites.ids
     }
 }

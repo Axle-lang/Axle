@@ -21,7 +21,9 @@ mod operands;
 mod owned_value;
 mod super_args;
 mod unnamed;
+mod waits_for_a_raise;
 
+use std::collections::HashSet;
 use std::mem;
 
 use axle_common::lang::Mutability;
@@ -58,10 +60,12 @@ pub(crate) fn run(program: &mut HirProgram) {
         .collect();
 
     let mut ids = program.take_node_id_allocator();
+    let quiet = waits_for_a_raise::quiet_functions(program);
     let mut functions = mem::take(&mut program.functions);
     let known = ProgramFacts {
         facts: &facts,
         reach: &reach,
+        quiet: &quiet,
         types: program,
     };
     for (function, viewing) in functions.iter_mut().zip(viewing) {
@@ -79,6 +83,8 @@ struct ProgramFacts<'a> {
     facts: &'a OwnershipFacts,
     /// Which calls may release an object the caller only reads.
     reach: &'a CallerReach<'a>,
+    /// The functions a call to which never raises.
+    quiet: &'a HashSet<FunctionId>,
     /// The type declarations, read to tell a struct of plain data from one that owns
     /// a resource. Its functions are out while the walk runs.
     types: &'a HirProgram,
@@ -610,6 +616,7 @@ mod tests {
         let known = ProgramFacts {
             facts: &facts,
             reach: &reach,
+            quiet: &HashSet::new(),
             types: &program,
         };
         let mut binder = Binder {

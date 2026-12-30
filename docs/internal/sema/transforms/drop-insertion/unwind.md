@@ -78,7 +78,8 @@ releases `n`.
 A site runs ahead of the taking in two ways:
 
 - it is among the operands of the node that takes the name, on either side of it:
-  `late(boom(), own n)`, `take(own n, boom())`, `Slot::Full(n, boom())`;
+  `late(boom(), own n)`, `take(own n, boom())`, `Slot::Full(n, boom())`, and the arguments of
+  `super(own n, boom())`, a statement that takes them like the `new` of its base;
 - it is on the spine of the statement, before that node: `boom() + take(own n, 2)`.
 
 | Left with the statement's own answer | Why |

@@ -18,7 +18,7 @@
 //! where each node kind keeps its list, and the predicate and the accessors
 //! all read them.
 
-use axle_hir_core::ids::CleanupSetId;
+use axle_hir_core::ids::{CleanupSetId, FunctionId};
 
 use axle_hir::expr::{CallEffect, HirExpr, HirExprKind, UnwindEdge};
 use axle_hir::program::{HirFunction, HirProgram};
@@ -53,6 +53,18 @@ pub fn carries_unwind_edge(expr: &HirExpr) -> bool {
 /// was not resolved keep it, and [`callee_may_raise`] answers `true` for every
 /// function whose declared set is not the whole truth.
 pub fn raises_into_a_handler(program: &HirProgram, facts: &OwnershipFacts, expr: &HirExpr) -> bool {
+    raises_through(facts, expr, |callee| {
+        program.try_function(callee).is_none_or(callee_may_raise)
+    })
+}
+
+/// [`raises_into_a_handler`] for a pass that rewrites the functions of the program and
+/// holds them out of it: `may_raise` answers for each callee ([`callee_may_raise`]).
+pub fn raises_through(
+    facts: &OwnershipFacts,
+    expr: &HirExpr,
+    may_raise: impl Fn(FunctionId) -> bool,
+) -> bool {
     if !carries_unwind_edge(expr) {
         return false;
     }
@@ -63,10 +75,7 @@ pub fn raises_into_a_handler(program: &HirProgram, facts: &OwnershipFacts, expr:
     } else {
         return true;
     };
-    match callee.and_then(|fid| program.try_function(fid)) {
-        Some(function) => callee_may_raise(function),
-        None => true,
-    }
+    callee.is_none_or(may_raise)
 }
 
 /// Whether a call to `callee` can raise, judged from what the program declares.

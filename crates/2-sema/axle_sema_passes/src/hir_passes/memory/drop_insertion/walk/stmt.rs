@@ -194,6 +194,12 @@ impl Walker<'_> {
                 self.stamp_throwing_calls(&branch.condition, span);
                 self.walk_parts(HirStmtKind::If(branch), span, out);
             }
+            HirStmtKind::SuperCall(call) => {
+                for argument in &call.args {
+                    self.stamp_throwing_calls(argument, span);
+                }
+                self.walk_parts(HirStmtKind::SuperCall(call), span, out);
+            }
             // Enumerated (no `other =>`): a new loop-bearing statement must
             // break compilation rather than skip `walk_loop_body`'s refcount
             // decrements.
@@ -203,7 +209,6 @@ impl Walker<'_> {
             | HirStmtKind::ArrayCopy(_)
             | HirStmtKind::ArrayMove(_)
             | HirStmtKind::Synchronized(_)
-            | HirStmtKind::SuperCall(_)
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::StringFree(_)

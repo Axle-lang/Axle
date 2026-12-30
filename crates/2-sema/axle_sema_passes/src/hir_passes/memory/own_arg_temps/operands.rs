@@ -179,16 +179,17 @@ impl Binder<'_> {
                 self.lift_stored_value(&c.target, TargetRead::ReadThenWritten, &mut c.value)
             }
 
-            // Shapes whose operand order this walk does not model.
             HirExprKind::EnumCtor { .. }
-            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::StructInit(_)
+            | HirExprKind::TupleInit(_) => self.lift_parts(expr),
+
+            // Shapes whose operand order this walk does not model.
+            HirExprKind::TupleAccess { .. }
             | HirExprKind::RangeBinary(_)
             | HirExprKind::StringConcat { .. }
             | HirExprKind::ArenaAlloc(_)
             | HirExprKind::NewArray(_)
-            | HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)
-            | HirExprKind::TupleInit(_)
             | HirExprKind::HeapArrayInit { .. }
             | HirExprKind::ArrayConcat { .. }
             | HirExprKind::ArrayRepeat { .. }
@@ -285,12 +286,10 @@ impl Binder<'_> {
                 });
                 continue;
             }
-            let Operand {
-                expr, handed_to, ..
-            } = turn.operand;
+            let expr = turn.operand.expr;
             let lifted = match turn.lends_a_handle {
                 true => self.name_the_handle(expr),
-                false => self.lift_at(expr, handed_to, turn.index),
+                false => self.lift_at(expr, turn.lifted_for, turn.index),
             };
             if !lifted.is_empty() {
                 for acting in acting_before.drain(..) {
@@ -310,6 +309,7 @@ impl Binder<'_> {
     /// `operands`, each with what the ones after it and the operation do to it.
     fn turns_of<'e>(&self, operands: Vec<Operand<'e>>, at_use: HolderDuringUse) -> Vec<Turn<'e>> {
         let holders = self.holders_after_each(&operands, at_use);
+        let last_raise = self.last_that_may_raise(&operands);
         let written_later = BindingWrites::after_each(
             operands.iter().map(|operand| &*operand.expr),
             BindingWrites::default(),
@@ -317,12 +317,20 @@ impl Binder<'_> {
         let after_each = holders.into_iter().zip(written_later);
         let turns = operands.into_iter().zip(after_each).enumerate();
         turns
-            .map(|(index, (operand, (holder, written_later)))| Turn {
-                index,
-                lends_a_handle: operand.is_lent_through_a_stored_handle()
-                    && holder == HolderDuringUse::MayBeReleased,
-                written_later,
-                operand,
+            .map(|(index, (operand, (holder, written_later)))| {
+                let waits_for_a_raise = last_raise.is_some_and(|raise| index < raise);
+                let is_kept = waits_for_a_raise && Self::is_kept_by_the_object_made(&operand);
+                Turn {
+                    index,
+                    lends_a_handle: operand.is_lent_through_a_stored_handle()
+                        && holder == HolderDuringUse::MayBeReleased,
+                    lifted_for: match is_kept {
+                        true => Some(ArgsOwner::Call),
+                        false => operand.handed_to,
+                    },
+                    written_later,
+                    operand,
+                }
             })
             .collect()
     }
