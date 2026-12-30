@@ -304,11 +304,12 @@ object no statement gives to `n`; opened, it ends with a store
 Only an object or a buffer is stored this way: `drop_insertion` releases either whichever arm
 ran. An enum given by an arm stays whole.
 
-| Still kept to the end of the program | Why |
-|---|---|
-| each arm gives an object it named | the second store finds a name of the first arm on the storage, `DisplacedOwnerUnproven` in the journal |
-| `n = match …`, over an object `n` already holds | the same refusal |
-| `{ let a = new i32[5]; …; a }` | it has the shape of an array literal, so it stays closed |
+An arm that names its object, and `n = match …` over an object `n` already holds, end as the
+same `if` would: the walk of `drop_insertion` meets the store of each arm in its own block
+([`drop-insertion/reclaim.md`](drop-insertion/reclaim.md)).
+
+One form is still kept to the end of the program: `{ let a = new i32[5]; …; a }` has the shape of
+an array literal, so it stays closed.
 
 `memory::arm_ends` writes the choice around the arms, here and for a returned choice
 ([`returned_choice`](overview.md#returned_choice)). A `match` an arm of which hands out what its

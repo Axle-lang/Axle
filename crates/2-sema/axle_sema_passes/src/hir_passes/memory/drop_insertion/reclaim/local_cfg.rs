@@ -6,11 +6,12 @@
 //! candidate locals it defines fresh (`Unique`) or aliases out (`Aliased`),
 //! and whether it is a `s = <fresh>` reclaim-candidate store. Each leaf
 //! statement and each branch or loop test is one node; nested blocks recurse,
-//! `if` wires both arms to a merge, a loop adds a body→header back edge, and
+//! `if` and a `match` nothing reads wire their arms to a merge, a loop adds a
+//! body→header back edge, and
 //! `break` / `continue` jump to the loop's exit and header.
 //!
-//! Conservative by construction: the builder models linear code, `if`, the
-//! four loop forms, `break` / `continue`, bulk array statements and nested
+//! Conservative by construction: the builder models linear code, `if`, `match`,
+//! the four loop forms, `break` / `continue`, bulk array statements and nested
 //! blocks. `try` / `catch`, `synchronized`, `defer`, a cleanup statement, a
 //! `for` update that touches a candidate, or a candidate local inside
 //! intra-expression control flow (ternary / `??` / value-position block /
@@ -28,13 +29,13 @@ use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
-use axle_hir::visitor::HirVisit;
+use axle_hir::visitor::{walk_hir_pattern, HirVisit};
 
 use axle_sema_facts::cfg::descent::{descend, Descend, Part};
 use axle_sema_facts::ownership::provenance::{NoPremises, Premises};
 use axle_sema_kernel::graph::build::BuiltCfg;
 
-use super::flow_escapes::{candidate_in_complex_expr, EscapeWalk};
+use super::flow_escapes::{CandidateUnderAChoice, EscapeWalk};
 use crate::hir_passes::memory::drop_insertion::bindings::null_start::NullStarts;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
@@ -116,15 +117,25 @@ pub(super) fn build_cfg(
     callees: CalleeReturns<'_>,
     hand_overs: &HandOvers,
 ) -> Option<BuiltCfg<NodeEffect>> {
-    if candidate_in_complex_expr(&f.body, cand_index) {
-        return None;
-    }
     let mut effects = Effects {
         cand_index,
         callees,
         hand_overs,
+        scan: Scan::Exact,
     };
-    descend(&f.body, &mut effects)
+    let cfg = descend(&f.body, &mut effects)?;
+    match effects.scan {
+        Scan::Exact => Some(cfg),
+        Scan::Blurred => None,
+    }
+}
+
+/// Whether every node said exactly what it does to the candidates.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scan {
+    Exact,
+    /// A node holds a candidate under control flow of its own.
+    Blurred,
 }
 
 /// The per-node lattice effect this pass hangs on the shared descent.
@@ -132,12 +143,16 @@ struct Effects<'a> {
     cand_index: &'a HashMap<LocalId, usize>,
     callees: CalleeReturns<'a>,
     hand_overs: &'a HandOvers,
+    scan: Scan,
 }
 
 impl Descend for Effects<'_> {
     type Node = NodeEffect;
 
     fn node(&mut self, part: Part<'_>) -> NodeEffect {
+        if CandidateUnderAChoice::is_in(part, self.cand_index) {
+            self.scan = Scan::Blurred;
+        }
         match part {
             Part::Stmt(stmt) => self.leaf_effect(stmt),
             // A branch's condition, a loop's header test: the guard runs before
@@ -150,6 +165,14 @@ impl Descend for Effects<'_> {
                 let mut effect = self.expr_effect(tail);
                 self.note_top(tail, &mut effect.escapes);
                 effect
+            }
+            Part::Pattern(pattern) => {
+                let mut escapes = Vec::new();
+                walk_hir_pattern(&mut self.escapes_into(&mut escapes), pattern);
+                NodeEffect {
+                    escapes,
+                    ..NodeEffect::default()
+                }
             }
             // A join, a guard arm, a loop exit: no statement ran there, so the
             // slot lattice is unchanged across it.
@@ -364,8 +387,8 @@ impl Effects<'_> {
 
     /// Collect candidate indices whose value escapes (is aliased out) within
     /// `expr` — the same nested positions the flow-insensitive gate treats as
-    /// escapes. `candidate_in_complex_expr` has already ruled out
-    /// intra-expression control flow, so this shallow walk is exact.
+    /// escapes. A node with intra-expression control flow over a candidate
+    /// refuses the body ([`Scan::Blurred`]), so this shallow walk is exact.
     fn collect_escapes(&self, expr: &HirExpr, out: &mut Vec<usize>) {
         self.escapes_into(out).visit_expr(expr);
     }

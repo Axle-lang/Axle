@@ -75,7 +75,7 @@ impl Walker<'_> {
         self.mark_foreign_branches_of_store(tail, out);
         out.extend(self.flag_moves_before(tail, span));
         self.note_own_moves(tail);
-        self.defuse_realiased_assigns(tail);
+        self.defuse_realiased_assigns(tail, position);
 
         // What the store displaces.
         self.reclaim_reassigned_local(tail, span, out);

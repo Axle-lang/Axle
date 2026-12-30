@@ -678,7 +678,8 @@ never removes one that the floor found.
   worklist engine, `axle_sema_kernel::dataflow::solve_forward`, over the body's CFG.
 - **Order:** states are ordered by how much each one forbids. `Unique` is the lattice
   bottom, so climbing the lattice means losing the right to reclaim.
-- **Shapes covered:** linear code, `if`, the four loop forms, `break`,
+- **Shapes covered:** linear code, `if`, a `match` whose value nothing reads, the four
+  loop forms, `break`,
   `continue`, the bulk array statements and nested blocks. `break` reaches the
   loop's exit and `continue` its header; a `do`/`while` is read header-first,
   an extra path that only joins one more state. `try`/`catch`, `synchronized`,

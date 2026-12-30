@@ -25,6 +25,7 @@ use axle_hir_core::ids::LocalId;
 use axle_hir::expr::HirExpr;
 
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, Withheld};
+use crate::hir_passes::memory::drop_insertion::position::BlockPosition;
 use crate::hir_passes::memory::drop_insertion::position::StoreSite;
 use crate::hir_passes::memory::drop_insertion::program::collectors::StoredNames;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
@@ -78,8 +79,12 @@ impl Walker<'_> {
     ///
     /// [`ReleaseLedger::alias`]: axle_sema_ownership::ledger::ReleaseLedger::alias
     /// [`ReleaseLedger::repoint`]: axle_sema_ownership::ledger::ReleaseLedger::repoint
-    pub(in super::super) fn defuse_realiased_assigns(&mut self, e: &HirExpr) {
-        let stores = StoredNames::of(e, self.callee_returns());
+    pub(in super::super) fn defuse_realiased_assigns(
+        &mut self,
+        e: &HirExpr,
+        position: BlockPosition,
+    ) {
+        let stores = StoredNames::of(e, position, self.callee_returns());
         for (site, store) in stores.possible {
             if self.release_is_a_count(store.target) {
                 continue;
@@ -201,6 +206,7 @@ mod tests {
         Backed, ReleasePlan, Withheld,
     };
     use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
+    use crate::hir_passes::memory::drop_insertion::position::BlockPosition;
     use crate::hir_passes::memory::drop_insertion::test_support::{
         local_operand, owned_buffer, with_walker,
     };
@@ -244,7 +250,7 @@ mod tests {
     /// The statement walk's order for one top-level store: the ledger pass
     /// first, then the release of the displaced value and the move of the name.
     fn store(w: &mut Walker<'_>, e: &HirExpr) -> Vec<HirStmt> {
-        w.defuse_realiased_assigns(e);
+        w.defuse_realiased_assigns(e, BlockPosition::Statement);
         let mut out = Vec::new();
         w.reclaim_reassigned_local(e, Span::new(0, 1), &mut out);
         out

@@ -22,6 +22,7 @@ use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, HirTypeDef};
+use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
 /// The place vocabulary this module addresses field storage by, from the
@@ -30,6 +31,8 @@ use axle_hir::visitor::{walk_hir_expr, HirVisit};
 pub(crate) use axle_sema_facts::place::receiver::{FieldHolder, RootedField};
 
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
+use crate::hir_passes::memory::drop_insertion::position::discarded_value::VisitDiscarded;
+use crate::hir_passes::memory::drop_insertion::position::BlockPosition;
 use crate::hir_passes::memory::drop_insertion::position::StoreSite;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
@@ -133,15 +136,27 @@ pub(in super::super) struct PossibleNames {
 }
 
 impl StoredNames {
-    /// The stores of `expr`, outermost first, read against what each callee
-    /// hands back.
-    pub(in super::super) fn of(expr: &HirExpr, results: CalleeReturns<'_>) -> Self {
+    /// The stores of `expr`, outermost first, read against what each callee hands back.
+    ///
+    /// Where the value of `expr` is dropped, a block of it is a statement block: the walk
+    /// settles its stores one by one, and none of them is a store of `expr`.
+    pub(in super::super) fn of(
+        expr: &HirExpr,
+        position: BlockPosition,
+        results: CalleeReturns<'_>,
+    ) -> Self {
         let mut scan = StoreScan {
             results,
-            site: StoreSite::Statement,
+            site: match expr.kind {
+                HirExprKind::Assign(_) => StoreSite::Statement,
+                _ => StoreSite::Nested,
+            },
             found: Self::default(),
         };
-        scan.visit_expr(expr);
+        match position {
+            BlockPosition::Statement => scan.visit_discarded_expr(expr),
+            BlockPosition::Value => scan.visit_expr(expr),
+        }
         scan.found
     }
 }
@@ -182,6 +197,10 @@ impl StoreScan<'_> {
             }
         }
     }
+}
+
+impl VisitDiscarded for StoreScan<'_> {
+    fn visit_statement_block(&mut self, _block: &HirBlock) {}
 }
 
 impl HirVisit for StoreScan<'_> {

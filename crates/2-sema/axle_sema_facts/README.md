@@ -145,7 +145,11 @@ free nothing is pinned: it keeps the bottom its purity proof gives it.
 over the payload a caller hangs on each node: the kernel owns the graph, the
 loop-frame discipline and the `break`/`continue`/exit wiring, and this is the
 translation that reads Axle's statements into it. One descent means one reading
-of what `try`, `do`/`while` and a C-style `for` do to control flow.
+of what `try`, `match`, `do`/`while` and a C-style `for` do to control flow.
+
+A `match` is a branch when it is a statement or the tail of a block: its patterns are
+tried in turn, and each arm is a path (`descent::choices`). One that an expression reads
+is part of the node of that expression.
 
 `unwind` holds which expressions carry an unwind edge and the accessor pair for
 the cleanups replayed along it. Three passes touch that list — drop insertion

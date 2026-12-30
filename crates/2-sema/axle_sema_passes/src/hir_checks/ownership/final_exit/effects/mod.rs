@@ -22,7 +22,7 @@ use axle_hir_core::ids::LocalId;
 use axle_hir::expr::{CaptureSource, HirExpr};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
-use axle_hir::visitor::HirVisit;
+use axle_hir::visitor::{walk_hir_pattern, HirVisit};
 
 use axle_sema_facts::cfg::descent::{Descend, Part};
 
@@ -114,13 +114,18 @@ impl Descend for EffectWalk<'_> {
             Part::Stmt(stmt) => walk.straight(stmt),
             Part::Expr(value) => walk.value(value, Use::LookedAt),
             Part::Tail(value) => walk.value(value, Use::GivenAway),
+            Part::Pattern(pattern) => walk_hir_pattern(walk, pattern),
             Part::Synthetic => {}
         });
         NodeEffects {
             effects,
             leaves: match part {
                 Part::Stmt(stmt) if matches!(stmt.kind, HirStmtKind::Throw(_)) => Leaves::Raising,
-                Part::Stmt(_) | Part::Expr(_) | Part::Tail(_) | Part::Synthetic => Leaves::Normally,
+                Part::Stmt(_)
+                | Part::Expr(_)
+                | Part::Tail(_)
+                | Part::Pattern(_)
+                | Part::Synthetic => Leaves::Normally,
             },
         }
     }

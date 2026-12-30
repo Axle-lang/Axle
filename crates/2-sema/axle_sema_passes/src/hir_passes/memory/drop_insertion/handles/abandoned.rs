@@ -36,7 +36,7 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use crate::hir_analyses::shared::handle_flow::{self, Unread};
-use crate::hir_passes::memory::drop_insertion::position::discarded_value::DiscardedValue;
+use crate::hir_passes::memory::drop_insertion::position::discarded_value::VisitDiscarded;
 
 /// The scalar `Future<T>` locals of `f` a launch minted and every exit of the
 /// function leaves unread.
@@ -166,30 +166,6 @@ impl HandleStoreScan {
         }
     }
 
-    /// Scan `expr` where its value is dropped: an expression statement, or the tail
-    /// of a statement block. A store that ends one of its blocks is counted exactly
-    /// where the walk lifts it, since both read [`DiscardedValue`].
-    fn visit_discarded_expr(&mut self, expr: &HirExpr) {
-        match DiscardedValue::of(expr) {
-            DiscardedValue::Block(block) => self.visit_block(block),
-            DiscardedValue::Match(choice) => {
-                self.visit_expr(&choice.scrutinee);
-                for arm in &choice.arms {
-                    if let Some(guard) = &arm.guard {
-                        self.visit_expr(guard);
-                    }
-                    self.visit_discarded_expr(&arm.body);
-                }
-            }
-            DiscardedValue::MatchType(choice) => {
-                for arm in &choice.arms {
-                    self.visit_discarded_expr(&arm.body);
-                }
-            }
-            DiscardedValue::ReadsItsParts(expr) => self.visit_expr(expr),
-        }
-    }
-
     /// Whether the point being scanned sits in a loop the declaration of `x` is
     /// not in, so a store there runs again with `x` already cleared.
     fn is_inside_deeper_loop_than_declared(&self, x: LocalId) -> bool {
@@ -221,6 +197,13 @@ impl HandleStoreScan {
             return true;
         }
         false
+    }
+}
+
+/// A store that ends a statement block is counted exactly where the walk lifts it.
+impl VisitDiscarded for HandleStoreScan {
+    fn visit_statement_block(&mut self, block: &HirBlock) {
+        self.visit_block(block);
     }
 }
 

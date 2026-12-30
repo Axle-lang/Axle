@@ -32,7 +32,9 @@ use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource};
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt};
-use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::{
+    walk_hir_expr, walk_hir_lvalue, walk_hir_pattern, walk_hir_stmt, HirVisit,
+};
 
 use axle_sema_facts::cfg::descent::{descend, Descend, Part};
 use axle_sema_kernel::graph::dominance::{BlockId, PostDomTree};
@@ -91,6 +93,7 @@ impl Descend for PerNode {
             // expressions — its nested blocks and statements are other nodes.
             Part::Stmt(stmt) => walk_hir_stmt(&mut own, stmt),
             Part::Expr(e) | Part::Tail(e) => own.visit_expr(e),
+            Part::Pattern(pattern) => walk_hir_pattern(&mut own, pattern),
             // A join, a loop guard's arm, a `try`'s implicit test: no source
             // expression stands here.
             Part::Synthetic => {}

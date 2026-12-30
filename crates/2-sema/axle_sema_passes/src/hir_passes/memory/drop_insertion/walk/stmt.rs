@@ -23,6 +23,7 @@ use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::{
     CleanupEntry, DecidedBy, ExitPaths, ScopeSerial,
 };
+use crate::hir_passes::memory::drop_insertion::position::BlockPosition;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::TryFrame;
 
 impl Walker<'_> {
@@ -249,7 +250,7 @@ impl Walker<'_> {
         self.note_own_moves(&expr);
         self.stamp_throwing_calls(&expr, span);
 
-        self.defuse_realiased_assigns(&expr);
+        self.defuse_realiased_assigns(&expr, BlockPosition::Statement);
         self.reclaim_reassigned_local(&expr, span, out);
         self.flagged_store(&expr, span, out);
         self.rearm_after_hand_release(&expr);
