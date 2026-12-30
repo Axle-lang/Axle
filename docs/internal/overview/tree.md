@@ -822,16 +822,16 @@ src/
       raw_gather.rs                           60
       raw_reader.rs                          167
       vector_lanes.rs                         35
-  stmt/                                     2138  (19 files)
+  stmt/                                     2100  (19 files)
     block.rs                                  91
     bulk_array.rs                             86
     kind.rs                                  345
     mod.rs                                   129
     select_diamond.rs                        182
-    effects/                                 352  (5 files)
+    effects/                                 314  (5 files)
       mod.rs                                   8
       once_evaluated.rs                       57
-      released_object.rs                     128
+      released_object.rs                      90
       scope_state.rs                          54
       side_effect.rs                         105
     iteration/                               325  (4 files)
