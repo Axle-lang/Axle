@@ -55,6 +55,19 @@ impl InstantiationKey {
     }
 }
 
+/// The generic declaration a type parameter belongs to.
+///
+/// `T` written in `Box<T>` and `T` written in `fn fill<T>` are both parameter 0
+/// of their own declaration, so an application over one belongs to whichever
+/// declaration is being lowered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum GenericOwner {
+    /// A class: its members share its parameters.
+    Class(TypeId),
+    /// A free function.
+    Function(FunctionId),
+}
+
 /// Generic-instantiation state: the two monomorphisation caches, the resolved
 /// parameter bounds they are checked against, the abstract instances each
 /// template names, and the recursion depth that bounds a runaway
@@ -86,18 +99,18 @@ pub(crate) struct GenericsCtx {
     /// [`MAX_INSTANTIATE_DEPTH`](axle_common::limits::MAX_INSTANTIATE_DEPTH).
     pub depth: u32,
 
-    /// The class being lowered. What a generic application written in its
-    /// body means depends on it: `T` there is a parameter of *this* class, so
-    /// `Wrapper<T>` is an abstract instance owned by it. Written only by
-    /// [`LowerCtx::with_template_in_progress`], so it is `None` outside a class
-    /// body and restored on the way out.
-    pub template_in_progress: Option<TypeId>,
+    /// The class or generic function being lowered. What a generic application
+    /// written in its body means depends on it: `T` there is a parameter of
+    /// *this* declaration, so `Wrapper<T>` is an abstract instance owned by it.
+    /// Written only by [`LowerCtx::with_template_in_progress`], so it is `None`
+    /// outside such a body and restored on the way out.
+    template_in_progress: Option<GenericOwner>,
 
     /// For each generic template, the abstract instances its members name, in
     /// the order they were first named — an instance's own arguments are named
     /// before it, so resolving them in order resolves the arguments first.
     /// What the template's instantiation rebinds to concrete instances.
-    pub abstract_uses: HashMap<TypeId, Vec<TypeId>>,
+    abstract_uses: HashMap<GenericOwner, Vec<TypeId>>,
 
     /// Owned elements a carried-body collection was instantiated with while the
     /// element's declaration was still a reservation. Judged once the crate's
@@ -137,30 +150,34 @@ impl GenericsCtx {
     }
 
     /// Record that the template being lowered names the abstract instance
-    /// `instance`. A no-op outside a class body, where no template owns it.
+    /// `instance`. A no-op outside a generic body, where no template owns it.
     pub(crate) fn note_abstract_use(&mut self, instance: TypeId) {
-        let Some(template) = self.template_in_progress else {
-            return;
-        };
+        if let Some(template) = self.template_in_progress {
+            self.note_abstract_use_of(template, instance);
+        }
+    }
+
+    /// Record that `template` names the abstract instance `instance`.
+    pub(crate) fn note_abstract_use_of(&mut self, template: GenericOwner, instance: TypeId) {
         let uses = self.abstract_uses.entry(template).or_default();
         if !uses.contains(&instance) {
             uses.push(instance);
         }
     }
 
-    /// The abstract instances `template`'s members name.
-    pub(crate) fn abstract_uses_of(&self, template: TypeId) -> &[TypeId] {
+    /// The abstract instances `template` names.
+    pub(crate) fn abstract_uses_of(&self, template: GenericOwner) -> &[TypeId] {
         match self.abstract_uses.get(&template) {
             Some(uses) => uses,
             None => &[],
         }
     }
 
-    /// The class an application of `template` is written in, when that is
-    /// another class: the one that owns the abstract instance the application
-    /// becomes. `None` outside a class body, and inside `template` itself.
-    pub(crate) fn owner_of_application(&self, template: TypeId) -> Option<TypeId> {
-        self.template_in_progress.filter(|owner| *owner != template)
+    /// `true` when an application of the class `template` is being written in the
+    /// body of another generic declaration, which the application then belongs to.
+    pub(crate) fn applies_elsewhere(&self, template: TypeId) -> bool {
+        self.template_in_progress
+            .is_some_and(|owner| owner != GenericOwner::Class(template))
     }
 }
 
@@ -192,11 +209,11 @@ impl LowerCtx {
         }
     }
 
-    /// Run `f` with `template` recorded as the class being lowered, then
+    /// Run `f` with `template` recorded as the declaration being lowered, then
     /// restore the previous value.
     pub(crate) fn with_template_in_progress<R>(
         &mut self,
-        template: TypeId,
+        template: GenericOwner,
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
         let outer = self.generics.template_in_progress.replace(template);

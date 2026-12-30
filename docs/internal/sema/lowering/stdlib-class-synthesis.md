@@ -451,6 +451,18 @@ stay right. When the arguments are themselves abstract (`Mid<T>` applied inside
 `Outer<T>`), the same walk yields abstract instances in the caller's space, which
 is what makes a chain of any depth resolve.
 
+A generic function names abstract instances the same way (`new Worker<K>(k)` inside
+`fn body<K>`). `GenericOwner` is the declaration a type parameter belongs to:
+
+| Owner | Its uses are recorded | They are rebound by |
+|---|---|---|
+| `Class(TypeId)` | while its members are lowered | `build::Build`, once per instance |
+| `Function(FunctionId)` | while its signature and body are lowered | `free_fn::instantiate`, once per set of arguments |
+
+A copy of a function cut at an argument that is still open records its own uses
+(`Rebinding::carry_uses`): `respecialise` cuts the next copy from that one, and
+rebinds what it names.
+
 Two applications keep the template as their answer: a class applied
 inside **itself** (`Node<T>` in `Node<T>` is the instance being cut, and
 instantiation retargets the template id onto it), and an application outside a

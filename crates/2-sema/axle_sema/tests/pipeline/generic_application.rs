@@ -534,6 +534,56 @@ class Box<T> {
     );
 }
 
+/// `T` inside a generic function is that function's parameter, so the class it
+/// applies to `T` is rebound by each copy of the function.
+#[test]
+fn test_instantiate_generic_function_naming_a_class_on_its_parameter_rebinds_it() {
+    let program = analyze_code_uninlined(&with_wrapper(
+        "\
+fn through<T>(value : T) : T {
+    let w : Wrapper<T> = new Wrapper<T>(value);
+    return w.get();
+}
+fn main() : i32 {
+    let b : bool = through(true);
+    return through(7) - 7;
+}
+",
+    ));
+    assert!(type_named(&program, "Wrapper<i32>").is_some());
+    assert!(type_named(&program, "Wrapper<bool>").is_some());
+    assert_emitted_bodies_are_concrete(&program);
+}
+
+/// The copy of `through` cut inside `relay<U>` still names an open instance; the
+/// copy cut from that one must rebind it again.
+#[test]
+fn test_instantiate_generic_function_called_from_generic_code_rebinds_at_each_step() {
+    let program = analyze_code_uninlined(&with_wrapper(
+        "\
+fn through<T>(value : T) : T {
+    let w : Wrapper<T> = new Wrapper<T>(value);
+    return w.get();
+}
+fn relay<U>(value : U) : U {
+    return through(value);
+}
+class Relay<V> {
+    Relay() {}
+    pub fn send(self, value : V) : V {
+        return relay(value);
+    }
+}
+fn main() : i32 {
+    let r = new Relay<i32>();
+    return r.send(7) - 7;
+}
+",
+    ));
+    assert!(type_named(&program, "Wrapper<i32>").is_some());
+    assert_emitted_bodies_are_concrete(&program);
+}
+
 /// No value has the type of a template, so a call through the trait it implements
 /// cannot reach its methods.
 #[test]

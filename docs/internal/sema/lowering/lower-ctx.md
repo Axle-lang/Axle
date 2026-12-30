@@ -107,8 +107,8 @@ downstream has to ask whether generics were used.
 | `free_fns: HashMap<(FunctionId, InstantiationKey), FunctionId>` | generic free-function monomorphisation cache |
 | `param_bounds` / `trait_impl_targets` | resolved bounds per generic-class param (E0601) / exact types a trait's impl blocks equip |
 | `depth: u32` | recursion guard for `try_instantiate` |
-| `template_in_progress: Option<TypeId>` | the class whose body is being lowered, so a generic application written there becomes an abstract instance it owns; written only by `with_template_in_progress` |
-| `abstract_uses: HashMap<TypeId, Vec<TypeId>>` | per template, the abstract instances its members name, in first-named order; written by `note_abstract_use` |
+| `template_in_progress: Option<GenericOwner>` | the class or generic function being lowered, so a generic application written there becomes an abstract instance it owns; written only by `with_template_in_progress` |
+| `abstract_uses: HashMap<GenericOwner, Vec<TypeId>>` | per generic class or function, the abstract instances it names, in first-named order; written by `note_abstract_use` |
 
 `InstantiationKey` is a newtype over the argument list's derived `Debug`
 rendering, minted only by `InstantiationKey::of`. `HirType` is `PartialEq` but

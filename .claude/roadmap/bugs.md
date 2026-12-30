@@ -97,7 +97,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1061` | `std::sys`: a long path reads as empty, `Process` loses its child | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1062` | `std::time` and `std::net`: a recursion on `i64::MIN`, probes that multiply a deadline, closes that declare what they never raise | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1063` | The stdlib build script checks less than it claims | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
-| `§1166` | A generic class built inside a generic `Thread::run` entry fails LLVM verification | 🟠 | Requested by a server program |
 | `§1167` | `ArrayList<Shared<Slot<K>>>` in a generic method, with a `spawn` on its elements, breaks codegen (`store_at`) | 🟡 | Requested by a server program |
 | `§1168` | A class with a base class never frees the array a field assignment replaces | 🟠 | Requested by a server program |
 | `§1170` | A static call on a generic class does not parse as a statement | 🟡 | Requested by a server program |
@@ -138,6 +137,7 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1229` | What a loop that mixes two owners still leaks | 🟠 | `sema · drop_insertion × loops` |
 | `§1230` | Four ownership leaks met while fixing others | 🟠 | `sema · drop_insertion` |
 | `§1231` | A nullable function cannot be called after its null check | 🟢 | `sema · calls × narrowing` |
+| `§1248` | A generic class and a generic function that name each other are refused as an endless type | 🟡 | `sema · generics` |
 
 ## Leaks and memory releases
 
@@ -2053,42 +2053,6 @@ Same queue as §139, a different symptom: here the queue grows.
 
 ## Requested by a server program
 
-### §1166 — A generic class built inside a generic `Thread::run` entry fails LLVM verification 🟠
-
-`axle build -O 1` accepts the program and stops at the end: "Global is external, but doesn't have external or weak linkage! ptr @"Worker::__ctor"", then the same for `Worker.serve`. Read from the message, not from the compiler: the instances of the class seem to be declared and never emitted.
-
-**Repro**:
-
-```axle
-use std::concurrent::Thread;
-use std::lang::IllegalStateException;
-trait Kern { fn go(mut self, i : i32) : void; }
-class Sq : Kern { pub n : i32 = 0; pub fn go(mut self, i : i32) : void { self.n = self.n + i; } drop() { println("drop kernel"); } }
-class Worker<K : Kern> {
-    kernel : Shared<K>;
-    Worker(kernel : Shared<K>) { self.kernel = kernel; }
-    fn call(mut self, mut k : K, i : i32) : void { k.go(i); }
-    pub fn serve(mut self, i : i32) : void { var s : Shared<K> = self.kernel; self.call(mut s, i); }
-}
-fn body<K : Kern>(k : K, i : i32) : void { var w : Worker<K> = new Worker<K>(k); w.serve(i); }
-class Pool<K : Kern> {
-    pub fn start(self, k : Shared<K>) : void {
-        try { let t : Thread = Thread::run(body, k, 4); t.join(); } catch e : IllegalStateException { }
-    }
-}
-fn main() : i32 {
-    let k : Shared<Sq> = share new Sq();
-    var p : Pool<Sq> = new Pool<Sq>();
-    p.start(k);
-    return k.n;
-}
-```
-
-**Cost to a program**: no generic worker pool on persistent OS threads. A job library spawns tasks for each loop instead.
-**Guard**: the program above builds and returns 4.
-**Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
-
 ### §1167 — `ArrayList<Shared<Slot<K>>>` in a generic method, with a `spawn` on its elements, breaks codegen (`store_at`) 🟡
 
 `axle build -O 1` stops with "IR-assembly invariant violated: store_at: the value is not what the address holds (the address holds %"T.Slot<Sq*>", the value is ptr)". Not reduced further: whether the list, the `spawn` or both are needed is not established.
@@ -3618,3 +3582,24 @@ The installed 0.25.0 and 0.25.0-dev (`bc9f595`) give the same counts. The constr
 **Severity**: 🟠 (silent leak, one object graph a call).
 **Size**: to be measured.
 **Source**: requested by a server program, Windows 11, 2026-12-25.
+
+### §1248 — A generic class and a generic function that name each other are refused as an endless type 🟡
+
+```axle
+class Box<T> {
+    pub v : T;
+    Box(v : T) { self.v = v; }
+    pub fn again(self, n : i32) : i32 { return n == 0 ? 5 : through(self.v, n - 1); }
+}
+fn through<T>(v : T, n : i32) : i32 { return new Box<T>(v).again(n); }
+fn main() : i32 { return through(3, 2); }
+```
+
+E0001, "`Box` is nested in itself more than 64 times", though only `Box<i32>` is ever needed.
+
+**Where**: `build::Build::instance` remembers an instance once its methods are cloned, and
+`free_fn::instantiate` remembers a copy once its uses are rebound. Each asks for the other before either is
+remembered, so neither finds the one in progress.
+**Workaround**: make one of the two not generic, or write the construction outside the function.
+**Guard**: the program above, exit 5, beside `generic_function_names_generic_class_on_its_parameter.axle`.
+**Size**: M.

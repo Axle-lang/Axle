@@ -23,7 +23,7 @@ use axle_hir_core::ids::TypeId;
 use axle_ast::declaration::{ClassDecl, Declaration, ExceptionDecl, HasGenericParams};
 use axle_hir::program::ClauseInstalled;
 
-use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::ctx::{GenericOwner, LowerCtx};
 use crate::hir_builder::declaration_visitor::DeclarationVisitor;
 use crate::hir_builder::tables::InheritanceClause;
 use crate::hir_builder::type_def::{self, lower_class_inheritance};
@@ -42,7 +42,7 @@ impl DeclarationVisitor for InheritanceClauseVisitor {
         // records `TypeParam(0)` as the edge's argument.
         let type_params = c.generic_param_names();
         let clause = ctx.with_type_param_scope(&type_params, |ctx| {
-            ctx.with_template_in_progress(id, |ctx| {
+            ctx.with_template_in_progress(GenericOwner::Class(id), |ctx| {
                 lower_class_inheritance(ctx, id, type_def::class_body(c), span)
             })
         });

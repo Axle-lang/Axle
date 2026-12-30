@@ -158,7 +158,9 @@ off its RTTI header, a primitive argument through its coercion box).
 A generic **free function** (`fn id<T>(…)`) infers its type arguments from the call and
 is monomorphised per instantiation (`stdlib_class::instantiate::free_fn`); the
 abstract template is skipped by codegen via `type_params`, and a type
-parameter inferable from no argument is `E0603`.
+parameter inferable from no argument is `E0603`. Its body may apply a generic class
+to its own parameter (`new Worker<K>(k)`): each copy rebinds that application to the
+concrete instance, as an instantiated class does.
 
 ## See also
 

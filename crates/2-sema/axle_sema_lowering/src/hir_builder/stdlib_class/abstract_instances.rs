@@ -17,7 +17,7 @@ use super::instantiate::{instantiated_type_id, type_name, Resolved};
 use super::synthesize;
 use super::type_ref::lower_type_ref;
 use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::ctx::{GenericOwner, LowerCtx};
 
 /// The stdlib build's method slot names of each abstract instance minted for a
 /// class, keyed by the instance.
@@ -72,7 +72,9 @@ fn mint(
         args,
         span,
     };
-    let minted = ctx.with_template_in_progress(owner, |ctx| application.instantiate(ctx));
+    let minted = ctx.with_template_in_progress(GenericOwner::Class(owner), |ctx| {
+        application.instantiate(ctx)
+    });
     let instance = instantiated_type_id(&minted)?;
     // The carried bodies name the instance by this string.
     if type_name(ctx, instance).as_deref() != Some(entry.name.as_str()) {
