@@ -122,10 +122,17 @@ frame of a jump are `axle_sema_kernel::dataflow::loop_jumps::LoopJumps`, the
 same engine the ownership and closeable walks use; this walk opens a frame
 around the body alone.
 
-Only SSA-fitting scalar / pointer locals are
-tracked (the bindings `slot_class` can make `Direct`); aggregate buffers
-(`T[N]`) declared bare sit on the alloca path and never ICE, so they are
-left untracked. Address-taken locals (`&x`) are dropped from tracking.
+Which locals are tracked depends on how their type is given a value:
+
+| Type of the local | Tracked | Why |
+|---|---|---|
+| a number, `bool`, `char`, `string` | yes | one store gives the whole value |
+| an object, a handle, a pointer, any `T \| null` | yes | same |
+| `T[]`, a function, a `Future<T>` | yes | same: before the store there is no buffer, no code, no task |
+| an enum | yes | same: before the store no variant is chosen |
+| a struct, a tuple, `T[N]` | no | storage of its own, which a program may fill part by part |
+
+Address-taken locals (`&x`) are dropped from tracking.
 
 Every branch-joining shape is handled explicitly, and both the statement and
 expression `match` arms are **enumerated with no variant-hiding wildcard** — a

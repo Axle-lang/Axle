@@ -27,7 +27,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         // Init-before-use applies to every function regardless of its
         // return type — an uninitialised read in a `void` function
         // ICEs codegen just the same.
-        definite_assignment::check_function(f, errors);
+        definite_assignment::check_function(f, program, errors);
     });
 }
 
