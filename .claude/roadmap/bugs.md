@@ -60,7 +60,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1020` | Two owned fields of a class cannot be swapped (E0765) | 🟢 | sema · ownership |
 | `§1079` | isLoopback answers false for loopback spellings the connection resolves | 🟢 | stdlib · security review |
 | `§1082` | The HTTP client has no default timeout, and a timeout bounds each read, not the exchange | 🟢 | stdlib · security review |
-| `§1085` | A completed IO future that is cancelled never releases its result | 🟡 | concurrency · security review |
 | `§1087` | The offload pool queue is unbounded and cancelling a future leaves its job queued | 🟢 | concurrency · security review |
 | `§466` | A pool of reused cells leaks its moved cells: re-laying a grid grows without end | 🟡 | Leaks and memory releases |
 | `§515` | A value type cannot be shared: `share a` on a struct is the intended door, and it is refused | — | Evidence and context |
@@ -1994,17 +1993,6 @@ When a timeout is set, the TLS layer applies it as the socket read and write tim
 
 **Guard**: A loopback server that accepts and stays silent: the call fails after the default; a server that sends a byte per interval shorter than the read timeout: the call fails at the overall deadline. Red before.
 **Where**: `crates/5-stdlib/axle_stdlib/axle/net/http.axle`, `crates/5-stdlib/axle_tls/src/stream.rs`
-**Size**: M
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
-### §1085 — A completed IO future that is cancelled never releases its result 🟡
-
-`capture_done` (`crates/4-runtime/axle_runtime/src/concurrency/coro/scheduler/capture.rs:72`) builds every IO and offload-poll completion with `result_drop: ResultDrop::None`; its own comment says the classification rides `axle_coro_create`, the coroutine path only. `axle_coro_cancel` (`concurrency/coro/consume.rs:184`) releases a `Done` entry's result through `result_drop.release(result)`, which is a no-op for `None`.
-
-Two IO operations hand out an owned value through that path (`crates/5-stdlib/axle_stdlib/native/net/socket_wait.rs`, `server_socket.rs`): `ParkedText` returns an owned `AxleString` (`into_raw_i64`), and `ParkedAccept` returns a handle registered with `handles::register_locked`, which owns the accepted socket. When such a future has settled `Done` and is then cancelled instead of awaited, the string or the socket descriptor is never released.
-
-**Guard**: A runtime test that registers an `IoPollable` completing with an owned string, lets it settle, cancels it, and asserts one release (red today); and an integration sample that runs N expired `Async::all([...]).timeout(ms)` over a socket pair and compares open descriptors before and after.
-**Where**: `crates/4-runtime/axle_runtime/src/concurrency/coro/scheduler/capture.rs`, `concurrency/coro/consume.rs`, `crates/5-stdlib/axle_stdlib/native/net/socket_wait.rs`, `concurrency/coro/join.rs`
 **Size**: M
 **Source**: security review of the tree at `c5038b5`, read and not run.
 

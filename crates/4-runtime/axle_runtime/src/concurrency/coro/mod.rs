@@ -40,6 +40,7 @@
 //! | [`create`] | `axle_coro_create`, `axle_timer_create`, `axle_deadline`, `is_settled`, the re-entry guards `axle_coro_is_done` / `axle_coro_is_done_by` |
 //! | [`holder`] | `Holder`, who a lock is taken by: a task, a spawned coroutine or a plain frame |
 //! | [`types`] | `CoroTask`, `ResultDrop`, `SlotDrop`, `THREAD_POLL_TICK`; re-exports `StashedException` and `RESUMING`/`PARK_DEP` from below |
+//! | [`future_word`] | `FutureWord`, the word a native's future settles with and its release when nobody takes it |
 //! | [`io`] | `IoPollable`, `PollInterest`, `RawSocketHandle`, `register_io*` |
 //! | [`offload`] | `OffloadOutcome`, `register_offload`, the elastic worker pool |
 //! | [`primitive_wait`] | `register_wait`, the row a machine waits on a primitive through |
@@ -48,6 +49,7 @@
 
 pub(crate) mod consume;
 pub(crate) mod create;
+mod future_word;
 mod holder;
 pub(crate) mod io;
 pub(crate) mod join;
@@ -57,6 +59,7 @@ pub(crate) mod types;
 
 // ── Public re-exports (stdlib + tests reach these on the `coro::` path) ──
 
+pub use future_word::FutureWord;
 pub(crate) use holder::Holder;
 pub use io::{register_io, register_io_eager, IoPollable, PollInterest, RawSocketHandle};
 /// Runtime-internal: `crate::task_table::TaskEntry::Offload` names it from
@@ -64,6 +67,7 @@ pub use io::{register_io, register_io_eager, IoPollable, PollInterest, RawSocket
 pub(crate) use offload::OffloadSlot;
 pub use offload::{has_pending, pool_is_started, register_offload, OffloadOutcome};
 pub use primitive_wait::{register_join, register_wait};
+pub use types::ResultDrop;
 pub(crate) use types::{CoroTask, StashedException, PARK_DEP, RESUMING, THREAD_POLL_TICK};
 
 /// Re-export from the scheduler so the stdlib reaches it on `coro::register_ready`.

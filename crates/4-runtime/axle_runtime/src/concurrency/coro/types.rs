@@ -24,7 +24,7 @@ use crate::refusal::{self, Door, LaunchReclaim, Refusal};
 use crate::spawn_args;
 
 pub(crate) use crate::exception::StashedException;
-pub(crate) use crate::result_drop::ResultDrop;
+pub use crate::result_drop::ResultDrop;
 pub(crate) use crate::resume_cells::{PARK_DEP, RESUMING};
 
 /// How the frame teardown releases one descriptor-named slot: a value, an owned

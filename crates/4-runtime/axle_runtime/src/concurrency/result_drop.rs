@@ -28,7 +28,7 @@ use crate::{marshal, module_release, refcount};
 /// The `Shared`/`Owned` variants carry the class destructor codegen resolved
 /// (`None` when the class has none).
 #[derive(Clone, Copy)]
-pub(crate) enum ResultDrop {
+pub enum ResultDrop {
     /// A plain value (a scalar `i64`), or a shape this classification does
     /// not cover — an array or another composite `Future<T>` result: nothing
     /// to release. Leak-safe, never a double-free.
@@ -40,6 +40,10 @@ pub(crate) enum ResultDrop {
     /// `result` is a single owned heap object pointer (`Future<T>` for a
     /// plain class `T`).
     Owned(Option<extern "C" fn(*mut u8)>),
+    /// The value is a word a native minted, such as the handle of a socket, and
+    /// the native names the function that takes it back. A null word is the
+    /// answer of a native that raised, and the function is not called on it.
+    Native(fn(i64)),
 }
 
 impl ResultDrop {
@@ -122,6 +126,38 @@ impl ResultDrop {
                     unsafe { module_release::release_module_block(ptr as *mut libc::c_void) };
                 }
             }
+            ResultDrop::Native(release) => {
+                if result != 0 {
+                    release(result);
+                }
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    /// A native's word goes back to the function it named, and the null of one that
+    /// raised goes nowhere.
+    #[test]
+    fn test_release_of_a_native_word_calls_its_function_unless_null() {
+        thread_local! {
+            static TAKEN_BACK: Cell<(i64, u32)> = const { Cell::new((0, 0)) };
+        }
+        const HANDLE: i64 = 0x40;
+
+        let release = ResultDrop::Native(|word| {
+            TAKEN_BACK.set((word, TAKEN_BACK.get().1 + 1));
+        });
+        // SAFETY: the recording release reads nothing behind the word.
+        unsafe {
+            release.release(HANDLE);
+            release.release(0);
+        }
+        assert_eq!(TAKEN_BACK.get(), (HANDLE, 1));
     }
 }

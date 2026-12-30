@@ -31,9 +31,11 @@
 //!   instead of dereferencing null.
 
 use core::fmt::Display;
+use core::marker::PhantomData;
 
 use axle_common::lang::exception_name as exception_class_name;
 
+use axle_runtime::coro::{FutureWord, ResultDrop};
 use axle_runtime::exception;
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_runtime::spawn_latch;
@@ -63,6 +65,44 @@ pub fn register<T: Send + Sync + 'static>(value: T) -> i64 {
 /// only with the locking accessors.
 pub fn register_locked<T: Send + 'static>(value: T) -> i64 {
     register(Mutex::new(value))
+}
+
+/// A handle on its way to the program, before anything else may name it.
+///
+/// It says what the bare `i64` cannot: a `Future` given up after it settled still
+/// owes the `T` behind the word its release.
+#[must_use = "a handle handed to nobody leaks what it names"]
+pub struct Handed<T> {
+    handle: i64,
+    names: PhantomData<fn() -> T>,
+}
+
+impl<T: Send + Sync + 'static> Handed<T> {
+    /// Register `value` and hand its handle out.
+    pub fn over(value: T) -> Self {
+        Self {
+            handle: register(value),
+            names: PhantomData,
+        }
+    }
+}
+
+impl<T> Handed<T> {
+    /// The null handle, the answer of a native that has nothing to hand.
+    pub fn nothing() -> Self {
+        Self {
+            handle: 0,
+            names: PhantomData,
+        }
+    }
+}
+
+impl<T: 'static> FutureWord for Handed<T> {
+    const UNCLAIMED: ResultDrop = ResultDrop::Native(release::<T>);
+
+    fn into_word(self) -> i64 {
+        self.handle
+    }
 }
 
 /// Run `f` with a shared reference to the `T` behind `handle`.

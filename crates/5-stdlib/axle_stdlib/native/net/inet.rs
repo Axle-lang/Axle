@@ -21,13 +21,14 @@
 use core::time::Duration;
 
 use axle_runtime::blocker::BlockingCall;
+use axle_runtime::coro::FutureWord;
 use axle_runtime::marshal::AxleString;
 use axle_stdlib_macros::axle_native;
 
 use super::blocking;
 use super::sys::{self, Sock};
 use super::timeout;
-use crate::native::handles;
+use crate::native::handles::{self, Handed};
 
 /// The ports a reachability probe tries, in order: echo, HTTP, HTTPS. A
 /// host that answers on none of them is reported unreachable, which is the
@@ -44,6 +45,9 @@ pub struct InetAddressHandle {
     pub address: String,
 }
 
+/// The first address a resolver gave for a name, as text.
+type FoundAddress = Option<String>;
+
 /// Resolve `host` and register the handle, or answer the `0` sentinel.
 ///
 /// The lookup runs on a worker and the handle is registered on the calling
@@ -52,8 +56,8 @@ pub struct InetAddressHandle {
 fn resolving(
     host: String,
 ) -> BlockingCall<
-    impl FnOnce() -> Option<String> + Send + 'static,
-    impl FnOnce(Option<Option<String>>) -> i64,
+    impl FnOnce() -> FoundAddress + Send + 'static,
+    impl FnOnce(Option<FoundAddress>) -> Handed<InetAddressHandle>,
 > {
     let asked = host.clone();
     let lookup = move || {
@@ -64,8 +68,8 @@ fn resolving(
     BlockingCall {
         work,
         finish: move |answered| {
-            finish(answered).map_or(0, |address| {
-                handles::register(InetAddressHandle { host, address })
+            finish(answered).map_or_else(Handed::nothing, |address| {
+                Handed::over(InetAddressHandle { host, address })
             })
         },
     }
@@ -96,7 +100,7 @@ fn __axle_stdlib_net_InetAddress_new() -> i64 {
 
 #[axle_native]
 fn __axle_stdlib_net_InetAddress_getByName(_handle: i64, host: AxleString) -> i64 {
-    resolving(host.as_str().to_string()).wait()
+    resolving(host.as_str().to_string()).wait().into_word()
 }
 
 #[axle_native]
@@ -111,7 +115,7 @@ fn __axle_stdlib_net_InetAddress_getLocalHost(_handle: i64) -> i64 {
     // `localhost` is the fallback, not a failure — it is still the machine
     // the caller asked about even with no published name.
     let host = sys::hostname().unwrap_or_else(|| "localhost".to_string());
-    resolving(host).wait()
+    resolving(host).wait().into_word()
 }
 
 #[axle_native]

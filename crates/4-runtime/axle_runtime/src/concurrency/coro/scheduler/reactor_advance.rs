@@ -13,6 +13,7 @@ use core::mem;
 
 use axle_common::lang::exception_name;
 
+use crate::coro::types::ResultDrop;
 use crate::coro::IoPollable;
 use crate::io_poller::{self, disarm_key, forget_dropped, rearm, Armed};
 use crate::lazy_slot::LazySlot;
@@ -86,7 +87,7 @@ pub(crate) fn advance_io_round() -> bool {
                             ORPHANED_REGISTRATION_MESSAGE,
                         );
                         progressed = true;
-                        (id, capture_done(0))
+                        (id, capture_done(0, ResultDrop::None))
                     }
                 },
                 // Its own key only: a sibling on the same handle stays armed.
@@ -132,7 +133,7 @@ pub(crate) fn settle_orphaned_io(orphaned: Vec<i64>) {
         .into_iter()
         .map(|key| {
             marshal::raise(exception_name::ILLEGAL_STATE, ORPHANED_REGISTRATION_MESSAGE);
-            (key, capture_done(0))
+            (key, capture_done(0, ResultDrop::None))
         })
         .collect();
     file_into_tasks(|table| {
@@ -165,7 +166,7 @@ fn settle_unwatched_outcomes(outcomes: Vec<KeyedEntry>) -> bool {
         .into_iter()
         .map(|(id, _)| {
             marshal::raise(exception_name::ILLEGAL_STATE, ORPHANED_REGISTRATION_MESSAGE);
-            (id, capture_done(0))
+            (id, capture_done(0, ResultDrop::None))
         })
         .collect();
     file_into_tasks(|table| {

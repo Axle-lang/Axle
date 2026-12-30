@@ -1,6 +1,7 @@
 //! Coroutine creation, timers, the readiness peek and the event loop that
 //! drives them, exercised against the test thread's own task table.
 
+use core::cell::RefCell;
 use core::mem;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -891,6 +892,54 @@ fn test_the_budgeted_reactor_look_harvests_an_armed_socket_without_a_park() {
     );
     // SAFETY: `handle` names an IO future of this thread's table, awaited once.
     assert_eq!(unsafe { axle_coro_await(handle) }, 7);
+}
+
+thread_local! {
+    /// The words the release of [`EndedAtOnce`] was given.
+    static GIVEN_BACK: RefCell<Vec<i64>> = const { RefCell::new(Vec::new()) };
+}
+
+/// An operation that ends at its first attempt with a word somebody owns.
+struct EndedAtOnce {
+    word: i64,
+}
+
+impl IoPollable for EndedAtOnce {
+    fn interest(&self) -> PollInterest {
+        PollInterest {
+            socket: 0,
+            write: false,
+        }
+    }
+
+    fn try_complete(&mut self) -> Option<i64> {
+        Some(self.word)
+    }
+
+    fn unclaimed(&self) -> ResultDrop {
+        ResultDrop::Native(|word| GIVEN_BACK.with_borrow_mut(|words| words.push(word)))
+    }
+}
+
+/// A result given up after its operation ended is released once; one that was
+/// awaited is the program's, and the runtime leaves it alone.
+#[test]
+fn test_io_result_is_released_when_given_up_and_not_when_awaited() {
+    const ABANDONED: i64 = 11;
+    const TAKEN: i64 = 12;
+
+    let _guard = serialize();
+    let abandoned = register_io_eager(Box::new(EndedAtOnce { word: ABANDONED }));
+    let taken = register_io_eager(Box::new(EndedAtOnce { word: TAKEN }));
+    // SAFETY: both handles name IO futures of this thread's table; the repeated
+    // cancel and the late one find no row.
+    unsafe {
+        axle_coro_cancel(abandoned);
+        axle_coro_cancel(abandoned);
+        assert_eq!(axle_coro_await(taken), TAKEN);
+        axle_coro_cancel(taken);
+    }
+    assert_eq!(GIVEN_BACK.take(), [ABANDONED]);
 }
 
 /// A frame too small for the state word.

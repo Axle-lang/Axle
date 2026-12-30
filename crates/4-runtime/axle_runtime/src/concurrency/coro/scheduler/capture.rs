@@ -27,11 +27,11 @@ use super::messages::COMPLETION_PANICKED_MESSAGE;
 pub(crate) fn settle_io(mut io: Box<dyn IoPollable>) -> TaskEntry {
     // A panic must not unwind across the `extern "C"` await boundary.
     match panic::catch_unwind(AssertUnwindSafe(|| io.try_complete())) {
-        Ok(Some(result)) => capture_done(result),
+        Ok(Some(result)) => capture_done(result, io.unclaimed()),
         Ok(None) => TaskEntry::Io(io),
         Err(_) => {
             marshal::raise(exception_name::ILLEGAL_STATE, COMPLETION_PANICKED_MESSAGE);
-            capture_done(0)
+            capture_done(0, ResultDrop::None)
         }
     }
 }
@@ -64,18 +64,16 @@ pub(crate) fn capture_pending() -> Option<StashedException> {
     }
 }
 
-/// Wrap an already-computed result into a `Done` entry, draining any raise
+/// Wrap an already-computed result and its release into a `Done` entry, draining any raise
 /// the producing op left in this thread's exception slot into
 /// `Done.exception`. The single point where a result + a pending exception
 /// become a settled task entry — shared by [`settle_io`] (the poll path)
 /// and [`settle_value`] (the no-poll, already-complete path).
-pub(super) fn capture_done(result: i64) -> TaskEntry {
+pub(super) fn capture_done(result: i64, unclaimed: ResultDrop) -> TaskEntry {
     TaskEntry::Done {
         result,
         exception: capture_pending(),
-        // IO / offload future results carry no `ResultDrop`: the
-        // classification rides `axle_coro_create`, the coroutine path.
-        result_drop: ResultDrop::None,
+        result_drop: unclaimed,
     }
 }
 
@@ -84,5 +82,5 @@ pub(super) fn capture_done(result: i64) -> TaskEntry {
 /// pending raise exactly as [`settle_io`] does, so a synchronously-resolved
 /// op carries its exception identically to a reactor-resolved one.
 pub(crate) fn settle_value(result: i64) -> TaskEntry {
-    capture_done(result)
+    capture_done(result, ResultDrop::None)
 }

@@ -237,7 +237,7 @@ native/
   class_names.rs                              25
   diagnostics.rs                              15
   errors.rs                                   37
-  handles.rs                                 257
+  handles.rs                                 297
   mod.rs                                      40
   concurrent/                               1383  (7 files)
     atomics.rs                               431
@@ -250,18 +250,18 @@ native/
   io/                                        239  (2 files)
     io.rs                                    236
     mod.rs                                     3
-  net/                                      5757  (29 files)
+  net/                                      5770  (29 files)
     addr.rs                                  173
     blocking.rs                               80
     connect.rs                               284
     dns.rs                                   129
-    inet.rs                                  157
+    inet.rs                                  161
     loopback.rs                               77  [test]
     mod.rs                                    54
     refusal.rs                               169
-    server_socket.rs                         330
+    server_socket.rs                         335
     socket.rs                                341
-    socket_wait.rs                           250
+    socket_wait.rs                           254
     socket_wait_tests.rs                     258
     stream.rs                                386
     stream_wait.rs                           301

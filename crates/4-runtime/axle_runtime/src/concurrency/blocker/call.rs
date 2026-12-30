@@ -15,9 +15,8 @@ use alloc::sync::Arc;
 use crate::carrier::axle_await;
 use crate::coro::consume::axle_coro_cancel;
 use crate::coro::OffloadOutcome;
-use crate::coro::{is_resuming, is_settled, register_wait, yield_on};
+use crate::coro::{is_resuming, is_settled, register_wait, yield_on, FutureWord};
 use crate::exception::take_pending_exception_pair;
-use crate::marshal::AxleString;
 use crate::sync::Mutex;
 
 use super::handoff::{hand_off_blocking, submit};
@@ -50,7 +49,7 @@ impl<W, F> BlockingCall<W, F> {
         T: Send + 'static,
         W: FnOnce() -> T + Send + 'static,
         F: FnOnce(Option<T>) -> R + 'static,
-        R: FutureWord,
+        R: FutureWord + 'static,
     {
         let running = RunningCall::start(self.work);
         let mut finish = Some(self.finish);
@@ -59,7 +58,7 @@ impl<W, F> BlockingCall<W, F> {
                 return None;
             }
             let answered = running.take();
-            finish.take().map(|finish| finish(answered).into_word())
+            finish.take().map(|finish| finish(answered))
         })
     }
 }
@@ -128,41 +127,5 @@ pub(super) fn leaving_its_value<T: Send + 'static>(
                 OffloadOutcome::ok(0)
             }
         }
-    }
-}
-
-/// A native's result as the one word a `Future` settles with.
-pub trait FutureWord {
-    /// The word the awaiting frame narrows back to the native's type.
-    fn into_word(self) -> i64;
-}
-
-impl FutureWord for () {
-    fn into_word(self) -> i64 {
-        0
-    }
-}
-
-impl FutureWord for bool {
-    fn into_word(self) -> i64 {
-        i64::from(self)
-    }
-}
-
-impl FutureWord for i32 {
-    fn into_word(self) -> i64 {
-        i64::from(self)
-    }
-}
-
-impl FutureWord for i64 {
-    fn into_word(self) -> i64 {
-        self
-    }
-}
-
-impl FutureWord for AxleString {
-    fn into_word(self) -> i64 {
-        self.into_raw_i64()
     }
 }

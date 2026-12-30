@@ -22,7 +22,7 @@ use std::sync::Arc;
 use axle_common::limits::SOCKET_READ_MAX_BYTES;
 
 use axle_runtime::blocker::BlockingCall;
-use axle_runtime::coro::{register_io_eager, IoPollable, PollInterest};
+use axle_runtime::coro::{register_io_eager, FutureWord, IoPollable, PollInterest, ResultDrop};
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_stdlib_macros::axle_native;
 
@@ -164,6 +164,10 @@ impl IoPollable for ParkedText {
                 NO_TEXT
             }
         })
+    }
+
+    fn unclaimed(&self) -> ResultDrop {
+        AxleString::UNCLAIMED
     }
 }
 

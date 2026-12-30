@@ -13,13 +13,14 @@ use std::time::Instant;
 
 use crate::carrier::settle_round;
 use crate::coro::consume::{axle_coro_cancel, try_consume, Consume};
-use crate::coro::{is_settled, PARK_DEP, RESUMING};
+use crate::coro::{is_settled, FutureWord, ResultDrop, PARK_DEP, RESUMING};
 use crate::exception::{axle_has_exception, take_pending_exception_pair, throw_native_str};
 use crate::marshal::{axle_string_free, AxleString};
 use crate::resume_cells::NO_DEPENDENCY;
+use crate::task_table::TaskEntry;
 use crate::thread::with_tasks;
 
-use super::call::{BlockingCall, FutureWord};
+use super::call::BlockingCall;
 
 const DRIVE_BUDGET: Duration = Duration::from_secs(5);
 /// Long enough that a machine's first look comes before the worker's answer.
@@ -104,6 +105,34 @@ fn test_blocking_call_carries_a_string_through_the_word() {
         assert_eq!(CStr::from_ptr(text).to_str(), Ok("answer"));
         axle_string_free(text);
     }
+}
+
+/// A string the worker answered and nobody takes still knows its release.
+#[test]
+fn test_blocking_call_given_up_after_its_answer_owes_the_string() {
+    let call = BlockingCall {
+        work: || String::from("answer"),
+        finish: |text: Option<String>| AxleString::from_rust(text.unwrap_or_default()),
+    };
+    let future = call.future();
+    let deadline = Instant::now() + DRIVE_BUDGET;
+    while !look_as_a_machine(future).0 {
+        assert!(Instant::now() < deadline, "the worker never answered");
+        settle_round();
+    }
+    let owes_a_string = with_tasks(|table| {
+        matches!(
+            table.get(&future),
+            Some(TaskEntry::Done {
+                result_drop: ResultDrop::String,
+                ..
+            })
+        )
+    });
+    // SAFETY: a cancel reads this thread's table and accepts any handle.
+    unsafe { axle_coro_cancel(future) };
+    assert_eq!(owes_a_string, Some(true));
+    assert_eq!(rows(), 0);
 }
 
 /// The first look names the hand-off the worker's answer wakes, never the wait
