@@ -64,71 +64,9 @@ Lots 8 and 9 follow in their own merge requests.
 
 Which commit settles which issue: `git log 068a26272b..HEAD --format='%h %s%n%b' | grep -E 'Fixes|Refs|^[0-9a-f]{10}'`.
 
-## 4. Changelog draft
+## 4. Changelog
 
-The changelog holds no line of this branch yet. Write what a user receives, never a mechanism.
-
-### Breaking
-
-| Now refused | Code | Write instead |
-|---|---|---|
-| Redeclaring an inherited field with another type | E0003 | rename the field |
-| A `const` whose left shift leaves its type (`1 << 31` as `i32`) | #681 | `-1 << 31`, or `u32` |
-| `void` as the type of a parameter, field, variable, element, alias; `void \| null` | #28 | remove it |
-| `new` on an enum or a trait | E0741, #680 | the enum's variant, a class |
-| A variable given to `super(…)` and used after | E0501, #696 | give it last, or a copy |
-| A variable given and lent in one call, `new Pair(own a, a)` included | E0501, #698 | read before the call |
-| A name read out of an object given away with `own` | E0501, #700 | read what you need first |
-| An array used after a function put it in a struct, an enum or a tuple | E0501, #721 | |
-| A stored value read after its owner took it | E0502 | |
-| A struct that holds a tuple, or a `T[N]`, of objects, texts or handles, passed without `own` or `copy` | E0794 | say which |
-| `Shared<T>[N] \| null`, `Trait[N] \| null` | E0001, #661 | |
-| #666: a `mut` tuple or fixed array now writes the caller | E0792, E0793 | |
-| A borrowed object stored inside a struct or tuple literal | E0513, #668 | |
-| An object an accessor returns, stored or given away; `n.next = self.head()` before `self.head` is replaced too, as the direct read already was | E0513, #723 | store a new object |
-| A borrowed object put in a local array, then given away from its slot | E0513, #735 | a copy, or a new object |
-| A slot of a borrowed object's array given to an `own` parameter: `eat(own s.cards[0])` | E0504, #736 | declare the parameter `own`, or give a copy |
-| A `T[]`, enum, function or task variable read before it is assigned | E0010, #678 | give it a value |
-| `*b = new Box()`, which wrote an address over the fields of the object | E0001 | `b = new Box()` |
-| `let b = *p`, with `p : Shared<Box>` | E0513, #720 | `let b = p` |
-
-### Fixed — programs that crashed, read freed memory or freed twice
-
-#1 #22 #23 #32 #565 #587 #592 #624 #648 #649 #656 #657 #658 #660 #664 #665 #668 #696
-#698 #699 #700 #701 #702 #703 #707 #721 #723 #724 #725 #735 #736 #737; a loop that copies an array of
-`Shared` (#622); a string kept in a returned struct (#644); a value handed back by a
-method or picked by a choice, then stored in a longer-lived place; a value read out of an
-object that is replaced later; an enum returned with one object in two payloads; an object
-stored by a choice at each turn of a loop; a string put in `[...a, s]` or `a + b`.
-
-### Fixed — values never released
-
-#225 #316 #557 #558 #562 #566 #570 #576 (part) #586 (part)
-#599 #600 #602 #604 #605 #606 #607 #612 #625 #628 #637 #645 #647 #650 #653 #662 #663 (part)
-#667 #670 #671 #672 #674 #677 #682 #683 #686 #695 #697 #706 #708
-#709 #711 #712 #713 #714 #715 #717 #718 #719 #722; the objects of a fixed array literal;
-the object a choice did not take; an object held through its base class runs its own
-`drop()`; a task that returns by several paths; a variable that starts at `null`.
-
-### Fixed — valid programs refused, or stopped by an internal error
-
-#59 #70 #491 #504 #542 #555 #556 #571 #573 #593 #632 #646 #651 #673
-#675 #676 #679 #685 #703 #704 #716; `read(*p)` with `p : Shared<Box>` (#720); an inherited
-method called through a `Shared<T>`.
-
-### Fixed — wrong results
-
-#554 (`1 << n` at 64 bits), #710 (a loop left from a `match` arm at `-O 2`), `continue`
-inside a `match` arm of a `for` that hung in 0.25.0, #669 (a fixed array given another one
-kept no bounds check), an enum tag in the upper half of `u64`, #228, #241, #317, parts of
-#66 and #68. A TLS cut read is a failure; the `io` readers throw `IOException`.
-
-### No line
-
-Id and position types, the final verifier, and defects the branch made and repaired:
-the uninitialised variable, a masked E0010, the arena double free of an inline `catch`, the
-trait-slot leak, "decided twice", the returned `match` over a released slot. #659: 0.25.0
-was right.
+The entries are in [`CHANGELOG.md`](/CHANGELOG.md), under Unreleased.
 
 ## 5. Cleaning up afterwards
 

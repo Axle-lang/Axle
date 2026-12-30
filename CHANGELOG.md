@@ -101,6 +101,29 @@ under **Breaking**.
 - **A `"…"` string ends on its line.** *Migration*: write a text that spans lines between backticks, or with `\n`.
 - **`"\u{24}{x}"` is a text**: a dollar written by its code no longer opens a `${…}`.
 - **Letters stuck to a number are one error.** `123abc` was read as a number and then a name.
+- **An object given away can no longer be read or given twice.** These programs compiled, then read freed memory or released an object twice.
+
+  | Now refused | Code | Write instead |
+  |---|---|---|
+  | a second name of an object, or a name read out of it, used after `eat(own a)` | E0501 | read what you need before the gift |
+  | `two(own a, a)`: one object given and lent in the same call | E0501 | read before the call, or give a copy |
+  | a parameter given to `super(own c)` and read after it | E0501 | read it before, or through the base's field |
+  | an array or a text used after a function stored it, inside a struct, an enum or a tuple, in an object | E0501 | store a copy |
+  | `eat(own s.cards[0])`, with `s` a borrowed parameter | E0504 | declare `s` with `own`, or give a copy |
+  | `into.item = (h = other).item`: a field given away through a store | E0502 | store a new object, or give the whole object away |
+  | what a borrowed object holds, stored in a longer-lived place through a struct, a tuple or an array literal, or through a local array | E0513 | store a new object |
+  | what a method such as `s.get()` returns of its object, stored elsewhere or given with `own` | E0513 | store a new object |
+  | an element a method such as `s.at(i)` returns, given with `own` | E0513 | give a new object |
+- **`*p` only lends the object of a `Shared<T>`.** `read(*p)` and `(*p).n` work. `let b = *p;` is refused with E0513, and `*p = new Box();` with E0001. *Migration*: `let b = p;` for a second handle, `p = share new Box();` for another object.
+- **A variable is assigned on every path before it is read**, for a `T[]`, an enum, a function and a task too (E0010). A path that forgot it crashed, or read an old value. *Migration*: give it a value where it is declared.
+- **A `mut` tuple or `T[N]` parameter writes the caller's value.** What the function wrote was lost. It is refused in a constructor, a lambda, an `extern "C"` function and a launched function (E0793), and such a function cannot be used as a value (E0792).
+- **A struct or a tuple that holds a `T[N]` or a tuple of objects, texts or handles is no longer copied in silence.** Write `copy value` to have two of them, or `own value` to give it away (E0794).
+- **A field declared again by a derived class keeps its type** (E0003). The base's methods read it with the first type. *Migration*: rename the field.
+- **`void` is not the type of a value.** A parameter, a field, a variable or an element of type `void`, and a `void` call used as a value, are refused with E0001. A function that returns a value and ends on a `void` call is refused with E0009.
+- **A `const` or an enum value whose shift leaves its type is refused.** `const TOP : i32 = 1 << 31;` became negative. *Migration*: `-1 << 31`, or a `u32`.
+- **`new` builds a class only.** On an enum or a trait it is refused with E0741. *Migration*: `Color::Red`, or a class that implements the trait.
+- **`Shared<T>[N] | null`, and the same over a trait, is refused** (E0001): nothing released it. *Migration*: use a `T[]`.
+- **A read that fails throws.** `readLine` and `FileInputStream.read` answered as at the end of the file; they now throw `IOException`. A TLS connection cut before its end throws too, where an HTTP body read as complete.
 
 ### Changed
 
@@ -136,6 +159,9 @@ under **Breaking**.
   - `''`, `'ab'`, `"\q"`, `"\u{zz}"`, a `/*` or a `${` nothing closes: each says what is wrong and what to write;
   - `1e10`: `` an exponent needs a decimal point before it: write `1.0e10` ``.
 - **Reading a source takes about half the time and 40 % of the memory.** On the standard library, tokens and syntax tree together go from 12 ms to 7 ms, and the tokens from 9.3 MB to 3.6 MB at the peak.
+- **`HashMap` and `HashSet` no longer grow when a key they already hold is stored again.**
+- **An array that a copy loop fills whole is not zeroed first.**
+- **A `catch` with several classes reaches its handler through one `switch`**, not one comparison after another.
 
 ### Fixed
 
@@ -198,6 +224,49 @@ under **Breaking**.
 - **The editor no longer reports on imported declarations as if you had written them.** A `use` line got unused-parameter warnings and greyed text that belonged to the stdlib function it names, and the outline and the workspace symbols listed the import.
 - **The hover on `defer` says when it runs**: at the end of the enclosing block. It said at the end of the function.
 - **Signature help on a trait call names the exceptions as you write them**, `IOException` and not `IOException*`.
+
+*Memory freed too early, or twice.* Each of these crashed, or read another value.
+
+- **An object replaced while something still reads it is kept until the read ends**: a part read into a variable, a part stored in another object or in an array, a `defer` that reads it, and an object returned out of a field or a `Shared` handle.
+- **A `Shared` field passed to a function that replaces it stays alive during the call.**
+- **`Shared` handles copied in a loop, or put in a tuple, are counted.**
+- **An array no longer frees a row its caller still holds**, nor an element dropped twice at a computed index.
+- **Taking the first element off a list keeps the rest.** `let first = self.head; self.head = first.next;` freed the elements left in the list.
+- **An array field set by a choice between a local array and a new one is freed once.**
+- **A named object given to an outer variable in a branch lives as long as that variable.**
+- **A text put in `[...a, s]`, in `a + b` or in a returned struct is no longer freed by the function that made it.**
+- **A base constructor that throws stops the derived one.** The rest of the derived constructor ran on an object that was not built.
+
+*Memory never freed.* These grew with each turn of a loop.
+
+- **A value replaced in a field is released in many more cases**: a field declared by a base class, filled by a struct literal, given its value by an `own` parameter or a function, walked by a `for`, tested against `null` first, or replaced in the arm of a `match`.
+- **An array releases the objects it alone holds**, after it was passed to a function, filled from named objects, or replaced by a literal. So does a `T[N]`, nested or held in a struct.
+- **An object made in the middle of an expression is released**: in an argument, a struct literal, the arm of a `match`, a branch of `?:`, a constructor or a deferred call. It is released too when a later argument throws.
+- **An object taken with `own` is released when something throws before the function gives it away.**
+- **The objects a tuple or an enum holds are released**, with their `drop()`: returned, received from a task, or built in an argument.
+- **A variable that starts at `null`, or without a value, releases what it is given.**
+- **An object held through its base class runs its own `drop()`.**
+- **A `Shared` returned by a method and used without a name lowers its count.** So does a variable given another `share x`.
+- **Texts built at run time are released** through a trait call, a constructor argument or a choice.
+- **A task result nobody awaits is released** when it is an array or comes from a wait given up just after it ended.
+
+*Valid programs that were refused, or stopped the compiler.*
+
+- **Generic classes** build inside a generic function, behind a trait, and as shared elements given to a `spawn`.
+- **`match`, `?:` and `catch`**: a `match` whose arms all return in a function that returns `T | null`, an inline `catch` in a branch of `?:`, and one over a struct that holds an object.
+- **Parameters**: a `mut` parameter handed only to a constructor, or that may be `null`.
+- **Variables**: a `Shared<T>` filled by branches, and a `Closeable` that starts at `null`.
+- **Calls**: a `void` method through `?.`, an inherited method through a `Shared<T>`, `E::from(x)` inside a method of `E`, and `read(*p)`.
+- **A task that owns its argument can be returned.**
+- **A string literal may hold `\0`.**
+
+*Wrong results.*
+
+- **`let c : i64 = 1 << n;` shifts 64 bits.** It shifted 32 when `n` was a variable.
+- **A loop left from the arm of a `match` no longer stops at `-O2` with a false out-of-bounds error.**
+- **A fixed array given another one keeps its bounds check.**
+- **A `@float(strict)` function keeps its mode** when it is called from a function that has another one.
+- **A text too long for a string says so**, instead of reporting that memory ran out.
 
 ## [0.25.0] - 2026-12-14 — A new license, a JetBrains plugin and a round of security fixes
 
