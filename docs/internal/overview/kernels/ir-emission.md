@@ -11,9 +11,11 @@
 A call assembled by hand keeps two lists: the values it passes, and the
 parameter types it declares the callee with. The second is derivable from the
 first — every LLVM value carries its type — so keeping both writes one fact
-twice, and the two can disagree. Nothing is loud about it: a declaration built
-from the wrong list is a valid declaration, and what LLVM eventually refuses is
-a call against it, several layers from the site that mis-typed the argument.
+twice, and the two can disagree.
+
+Nothing is loud about it: a declaration built from the wrong list is a valid
+declaration, and what LLVM eventually refuses is a call against it, several
+layers from the site that mis-typed the argument.
 
 `CallArgs` holds the values alone. `fn_type` / `fn_type_void` /
 `shaped_fn_type` derive the parameter types on the spot and store nothing, and
@@ -50,20 +52,23 @@ names neither.
 ## `metadata` — nodes, and the carrier that stamps them
 
 `MdNode` is what LLVM will accept on an instruction, so handing a bare string
-where a node was meant is a compile error rather than a runtime refusal. The
-primitives underneath — `md_node` / `md_string` / `kind_id` / `set_metadata` —
-are crate-private: reaching past `MdBuilder` would assemble a node the door
+where a node was meant is a compile error rather than a runtime refusal.
+
+The primitives underneath — `md_node` / `md_string` / `kind_id` / `set_metadata`
+— are crate-private: reaching past `MdBuilder` would assemble a node the door
 never checked and pair it with a kind chosen somewhere else.
+
 `MdNode::distinct_self_referential` builds the one shape LLVM will not unique,
 for the consumers that key on identity.
 
 `MdBuilder` is the context carried as a receiver rather than passed as an
 argument. Each primitive takes a `&Context`, so a back end that stamps metadata
 threads one through every function that does — which is how `inkwell` stays
-named in a module whose whole subject is `!range`. The carrier also collapses
-the order every stamp repeats: build the operands, build the node, resolve the
-kind, attach. `stamp` takes the kind and the operands together, so a node cannot
-reach the wrong kind.
+named in a module whose whole subject is `!range`.
+
+The carrier also collapses the order every stamp repeats: build the operands,
+build the node, resolve the kind, attach. `stamp` takes the kind and the
+operands together, so a node cannot reach the wrong kind.
 
 `MdOperand` is what those doors answer with. A node's operand and a call's
 argument are the same inkwell enum and unrelated in meaning, so nothing but a
@@ -72,13 +77,16 @@ answers the one question a caller asks back of a built node, which keeps the
 operand-by-operand walk in this crate too.
 
 Its three operand doors differ in **whose** width they state, which is the
-distinction a bare constant loses. `int_operand` states the metadata's own
-(`i64` for a byte count, `i32` for a hint count); `flag` the `i1` a boolean
-property carries, which is not an `IntKind` because nothing in the language is a
-bit wide; `int_operand_of_width` the annotated value's, for `!range`'s
-endpoints. A wrong width here is silent all the way down — LLVM attaches it, the
-module verifies, and the consumer reads a different number or skips the property
-as unrecognised.
+distinction a bare constant loses.
+
+`int_operand` states the metadata's own (`i64` for a byte count, `i32` for a
+hint count); `flag` the `i1` a boolean property carries, which is not an
+`IntKind` because nothing in the language is a bit wide; `int_operand_of_width`
+the annotated value's, for `!range`'s endpoints.
+
+A wrong width here is silent all the way down — LLVM attaches it, the module
+verifies, and the consumer reads a different number or skips the property as
+unrecognised.
 
 ## `layout` — `AbiLayout`
 
@@ -97,9 +105,11 @@ thread-local slots where the caller means one is valid IR nothing else would cat
 `define_content_addressed` is the other door: a global whose identity is its
 **contents**, so the linker may fold equal ones. It sets `constant`, `Private`
 linkage and `unnamed_addr` together, and takes the initializer, because the fold
-needs all four and a subset is reported nowhere — the binary is simply larger, or
-wrong. `FnBuilder::global_string_ptr` marks its own global the same way, which is
-how one interned-string site got the attributes and the other did not.
+needs all four and a subset is reported nowhere — the binary is simply larger,
+or wrong.
+
+`FnBuilder::global_string_ptr` marks its own global the same way, which is how
+one interned-string site got the attributes and the other did not.
 
 ### The symbol a declaration is keyed on
 
@@ -113,20 +123,23 @@ single integer type mangles as *stem* `.iN`.
 That rule is LLVM's, not a back end's, which is why it lives here. A site that
 formats the suffix itself can put a different width in the name than in the
 signature it declares the intrinsic with, and LLVM reports that only at
-`module.verify()` — far from the site that asked. The stems stay the back end's
-(`axle_codegen_lowering::labels`, CONV-006); the join is the kernel's. An intrinsic
-overloaded on two types (`llvm.fptosi.sat.i32.f64`) or on a vector
-(`llvm.vector.reduce.fadd.v8f32`) mangles differently and keeps its own factory.
+`module.verify()` — far from the site that asked.
+
+The stems stay the back end's (`axle_codegen_lowering::labels`, CONV-006); the
+join is the kernel's. An intrinsic overloaded on two types
+(`llvm.fptosi.sat.i32.f64`) or on a vector (`llvm.vector.reduce.fadd.v8f32`)
+mangles differently and keeps its own factory.
 
 ## `passes` — running the pass manager
 
 `run_pipeline(module, machine, PassPipeline { spec, tail, merge_functions })`.
 `PassBuilderOptions` is a mutable bag filled in before the run, so two sites
 wanting the same pipeline can disagree about it silently; making the option part
-of the request means a caller states the whole pipeline or none of it. `spec` is
-LLVM's grammar (`default<O2>`, `globaldce`, …); `tail` is more of the same
-grammar appended after it in the same run. An unparseable spec or tail comes back
-as an `IrError`, never a panic. Which spec a level asks for stays in
+of the request means a caller states the whole pipeline or none of it.
+
+`spec` is LLVM's grammar (`default<O2>`, `globaldce`, …); `tail` is more of the
+same grammar appended after it in the same run. An unparseable spec or tail
+comes back as an `IrError`, never a panic. Which spec a level asks for stays in
 `axle_codegen`: that is the Axle-side choice.
 
 ## `emit` — verify, then write
@@ -138,23 +151,27 @@ artefact it wants and never reaches for the backend's vocabulary to say it.
 
 ## `machine` — the target, and what a module records about it
 
-`Machine` is the target machine every emit, pass and layout scrape runs
-against, and `build_machine(triple, cpu, features, opt, reloc)` is its one
-constructor. There is no code-model parameter: every caller wanted `Small`, and
-a parameter no caller varies is a knob whose other settings nothing checks.
+`Machine` is the target machine every emit, pass and layout scrape runs against,
+and `build_machine(triple, cpu, features, opt, reloc)` is its one constructor (`build_machine_for_key` hands it the fields of a `MachineKey`).
+There is no code-model parameter: every caller wanted `Small`, and a parameter
+no caller varies is a knob whose other settings nothing checks.
+
 `MachineCache` memoises by `MachineKey` — every argument the constructor takes,
 named rather than positional, because three of them are `String` and the
 inversion the tuple invited is exactly what would serve one caller's machine to
 another.
 
-[`Reloc`] (defined in `axle_common::target::relocation`, re-exported by the kernel's
-`machine`) names the two relocation models that mean something to a link, out of
-LLVM's four. The omitted pair is the reason the type exists: a link line asks
-only *is this static* and treats every other answer as position-independent, so
-`Default` or `DynamicNoPic` would put PIC flags on a link over code that is not,
-and nothing between LLVM and the linker would report it. `OptLevel` is the same
-shape for the pipeline's effort: a back end's `-Os` / `-Oz` are its own
-vocabulary, so what crosses is only what LLVM has.
+[`Reloc`] (defined in `axle_common::target::relocation`, re-exported by the
+kernel's `machine`) names the two relocation models that mean something to a
+link, out of LLVM's four.
+
+The omitted pair is the reason the type exists: a link line asks only *is this
+static* and treats every other answer as position-independent, so `Default` or
+`DynamicNoPic` would put PIC flags on a link over code that is not, and nothing
+between LLVM and the linker would report it.
+
+`OptLevel` is the same shape for the pipeline's effort: a back end's `-Os` /
+`-Oz` are its own vocabulary, so what crosses is only what LLVM has.
 
 What a module records about its target lives here for the same reason:
 
@@ -173,6 +190,15 @@ What a module records about its target lives here for the same reason:
   by `build_machine`, so a back end never has to remember to.
 
 [`Reloc`]: ../../codegen/binary/object-emit.md
+
+## Where the other `machine` and `module` doors are documented
+
+| Door | What it does | Page |
+|---|---|---|
+| `emit_units` | runs one emit per codegen unit, each on its own context, errors collected in unit order | [`codegen-units.md`](../../codegen/binary/codegen-units.md) |
+| `lld_link` | the one call into the linked-in LLD | [`linker.md`](../../codegen/binary/linker.md) |
+| `Features`, `Processors`, `CpuNameFault` | what a target's CPU and feature strings mean, and which are refused | [`object-emit.md`](../../codegen/binary/object-emit.md) |
+| `link_bitcode_module`, `link_bitcodes_by_need`, `NativeIrRegistry` | folding foreign bitcode into the unit | [`bitcode-fold.md`](../../codegen/pipeline/bitcode-fold.md) |
 
 ## `builder::calls::signature` — a function's shape, and the ABI row's
 
@@ -202,10 +228,12 @@ LLVM rejects only at `verify()`.
 
 `Ordering` names the five orderings the back end emits (`Relaxed`, `Release`,
 `Acquire`, `AcquireRelease`, `SequentiallyConsistent`); `Unordered` and
-`NotAtomic` are absent because `atomicrmw` refuses them. The doors are
-`atomicrmw` (`Add`, `Sub`, `Xchg`, answering the old value), `atomic_load`,
-`atomic_store` and `cmpxchg`, which answers a `CmpxchgOutcome` — the old value
-and a `Cond` for whether it was swapped — rather than LLVM's `{T, i1}` pair.
+`NotAtomic` are absent because `atomicrmw` refuses them.
+
+The doors are `atomicrmw` (`Add`, `Sub`, `Xchg`, answering the old value),
+`atomic_load`, `atomic_store` and `cmpxchg`, which answers a `CmpxchgOutcome` —
+the old value and a `Cond` for whether it was swapped — rather than LLVM's
+`{T, i1}` pair.
 
 A pairing LLVM has no instruction for (a load that releases, a store that
 acquires) is refused as an `IrError::Shape` at the door. `cmpxchg` takes one
@@ -220,17 +248,24 @@ A plain `load` / `store` claims the type's natural alignment, capped by
 `claimable_align`. `load_unaligned` / `store_unaligned` claim none (`align 1`),
 for an address the caller computed as a byte offset. Between them,
 `load_aligned_to` / `store_aligned_to` state the alignment a front end *proved*
-for the address. They take a `ProvenAlignment` rather than a number: the only
-way to hold one is `ProvenAlignment::claim(bytes)`, which refuses anything that
-is not a non-zero power of two and caps the rest with `claimable_align`. A
-caller that mis-sums a proof therefore cannot make the kernel promise more than
-any allocator on these targets returns — the over-claim that faults an aligned
-move on a 16-aligned allocation. None of the three attaches alias or range
-metadata; those are claims about the bytes, made elsewhere or not at all. The
-guard is `tests::proven_alignment` in the kernel's suite, which reads the printed
-instruction beside the claim-free door to catch a door that ignores its argument.
+for the address.
+
+They take a `ProvenAlignment` rather than a number: the only way to hold one is
+`ProvenAlignment::claim(bytes)`, which refuses anything that is not a non-zero
+power of two and caps the rest with `claimable_align`.
+
+A caller that mis-sums a proof therefore cannot make the kernel promise more
+than any allocator on these targets returns — the over-claim that faults an
+aligned move on a 16-aligned allocation. None of the three attaches alias or
+range metadata; those are claims about the bytes, made elsewhere or not at all.
+
+The guard is `tests::proven_alignment` in the kernel's suite, which reads the
+printed instruction beside the claim-free door to catch a door that ignores its
+argument.
 
 ## `attr_plan` — attribute set as data
+
+The code is under `crates/3-codegen/axle_codegen_llvm_kernel/src/annotate/`.
 
 An LLVM attribute set as **data**, computed before it is applied. Attributes come
 from many independent facts (purity, nullness, escape, allocation shape, calling
@@ -245,25 +280,33 @@ why the plan is a value.
 
 `apply_fn_plan` screens the whole plan before attaching anything, so a refused
 plan leaves the function exactly as it was found rather than half-attributed.
+
 What it can refuse is every operand LLVM would reject and only report at a
 module-wide `verify()`: a parameter slot past the arity, and an `allocsize`
 operand naming an argument the function does not have — the last being the one a
 caller derives from a table rather than from the signature in front of it, which
-is where an index and a declaration drift apart. A parameter's `align` operand is
-not among them: the plan holds a `ProvenAlignment`, whose constructors refuse a
-value LLVM has no encoding for before it can enter the plan. It also refuses the
-one incoherence a plan can carry while every operand is well-formed: two
-parameter entries claiming the same slot — the merge door `FnAttrPlan::param`
-prevents it, but a literal aggregate reaches around it, and applying both lands
-the later entry on top of the earlier. `AllocSizePlan::bytes` / `::elements` name
-the two allocator shapes, because the two argument indices swap between them.
+is where an index and a declaration drift apart.
 
-Attachment itself is `attributes/`, one file per question (with `alloc_kind`, `vector_variant` and `labels` beside them): `kind` the spellings
-and their constructors behind the closed `AttrKind` enum, `effects` the
-`memory(...)` summary, `align` the domain of an alignment operand, `declare` the
-attachment on a declaration, `call_site` the attachment on a call. Closed rather
-than a string means an LLVM spelling can never be a stray literal, which is the
-failure that reads as an attribute silently doing nothing.
+A parameter's `align` operand is not among them: the plan holds a
+`ProvenAlignment`, whose constructors refuse a value LLVM has no encoding for
+before it can enter the plan.
+
+It also refuses the one incoherence a plan can carry while every operand is
+well-formed: two parameter entries claiming the same slot — the merge door
+`FnAttrPlan::param` prevents it, but a literal aggregate reaches around it, and
+applying both lands the later entry on top of the earlier.
+
+`AllocSizePlan::bytes` / `::elements` name the two allocator shapes, because the
+two argument indices swap between them.
+
+Attachment itself is `attributes/`, one file per question (with `alloc_kind`,
+`vector_variant` and `labels` beside them): `kind` the spellings and their
+constructors behind the closed `AttrKind` enum, `effects` the `memory(...)`
+summary, `align` the domain of an alignment operand, `declare` the attachment on
+a declaration, `call_site` the attachment on a call.
+
+Closed rather than a string means an LLVM spelling can never be a stray literal,
+which is the failure that reads as an attribute silently doing nothing.
 
 ## `builder::operators::abi64` — uniform i64 ABI boundary
 
@@ -286,11 +329,15 @@ for the other. LLVM already has that identity — the address it interns the val
 or type at — and `value.ssa_id()` is the door onto it.
 
 Two types rather than one `u64`, because a GEP key holds three at once: a base
-pointer, an index, an element type. Transposing two compiles and returns the
-address computed for a different GEP, and the third comes from LLVM's *type*
-table while the other two come from its value table — two unrelated spaces whose
-numbers can collide with nothing in a `u64` to say which is which. Neither type
-hands its number back; comparing and hashing are all a cache does with it.
+pointer, an index, an element type.
+
+Transposing two compiles and returns the address computed for a different GEP,
+and the third comes from LLVM's *type* table while the other two come from its
+value table — two unrelated spaces whose numbers can collide with nothing in a
+`u64` to say which is which.
+
+Neither type hands its number back; comparing and hashing are all a cache does
+with it.
 
 An identity is stable while the module lives and unique among live values, which
 is all a per-block or per-function cache needs. It is **not** a name, not stable
@@ -298,6 +345,8 @@ across runs, and meaningless once the module is dropped — LLVM reuses the
 storage, so an id outliving its value can collide with an unrelated one. That is
 the one misuse this module cannot prevent, and the reason every cache built on it
 is scope-bound (below).
+
+Guard: the kernel suite, `crates/3-codegen/axle_codegen_llvm_kernel/src/tests/`, mirrors the source tree.
 
 ## See also
 

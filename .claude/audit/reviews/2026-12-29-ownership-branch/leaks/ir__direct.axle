@@ -1,0 +1,14 @@
+trait Widget { fn cost(self) : i32; fn measure(self) : Size; }
+trait Maker { fn make(self) : Widget; }
+struct Size { pub w : i32; }
+class Card : Widget { v : i32; Card(v : i32) { self.v = v; } fn cost(self) : i32 { return self.v; } fn measure(self) : Size { return Size { w: self.v }; } drop() { print("d${self.v} "); } }
+class Doubler : Maker { fn make(self) : Widget { return new Card(2); } }
+
+class Holder {
+    maker : Maker[]; kid : Widget[];
+    Holder(own m : Maker) { self.maker = new Maker[1 as i64]; self.maker[0] = m; self.kid = new Widget[1 as i64]; let d : Maker = self.maker[0]; self.kid[0] = d.make(); }
+    pub fn sync(mut self) : void { let d : Maker = self.maker[0]; self.kid[0] = d.make(); }
+    pub fn cost(self) : i32 { return self.kid[0].cost(); }
+    
+}
+fn main() : i32 { let h = new Holder(new Doubler()); h.sync(); h.sync();  println("${h.cost()}"); return 0; }

@@ -6,6 +6,15 @@
 
 **How.** `HirLenSource` rides every indexed access and every `arr.length`. Lowering writes it from the receiver type through `hir_builder::bounds::len_source_of`. `hir_analyses::length::len_source` completes it from the declaring local. Codegen matches the enum and derives nothing from `receiver.ty`.
 
+## In the code
+
+Files are under `crates/3-codegen/axle_codegen_lowering/src/`.
+
+| Step | File | Entry point |
+|---|---|---|
+| `.length` | `mem/index/length.rs` | `array_len` |
+| Runtime header load | `mem/index/length.rs` | `load_dynamic_array_len` |
+
 ## The three classes
 
 | `HirLenSource` | Meaning | Codegen |
@@ -16,7 +25,7 @@
 
 ## How sema completes the stamp
 
-```
+```text
 receiver type ──► len_source_of  (lowering: Const / Header / Unknown)
                        │
                        ▼
@@ -52,12 +61,9 @@ header anyway would let a precheck read a word off a buffer that carries none.
 
 ## The header load and `!invariant.load`
 
-The `Header` load carries `!range` and no `!invariant.load`. The metadata says
-the word at `ptr - 8` is unchanged wherever it is dereferenceable, and the
-allocator returns the block before the header is written. Claiming it let LLVM
-answer the first length read from a zero-filling allocation's zero and delete the
-header stores that follow, in every program, with or without a `realloc` grow.
-The full argument is in [`../../optimization/metadata.md`](../../optimization/metadata.md).
+The `Header` load carries `!range` and no `!invariant.load`. The metadata says the word at `ptr - 8` is unchanged wherever it is dereferenceable, and the allocator returns the block before the header is written.
+
+Claiming it let LLVM answer the first length read from a zero-filling allocation's zero and delete the header stores that follow, in every program, with or without a `realloc` grow. The full argument is in [`../../optimization/metadata.md`](../../optimization/metadata.md).
 
 What stays is the representation's own fact: a count is never negative, so
 `load_dynamic_array_len` states `!range [0, i64::MAX)`. That is what lets the
@@ -65,13 +71,11 @@ loop header's signed compare and the guard's unsigned one read as the same test.
 
 ## A folded copy that was guarded keeps its guard
 
-When a copy that carried checked accesses is replaced by a grow, sema stamps
-`CopyBounds::Checked` on the `HirReallocSource`. `mem/realloc_guard.rs` then emits
-one comparison before the grow. It compares the count the loop ran to against the
-smaller of the old length and the new count, and aborts at that index as the loop
-would have. The old length of a null buffer is `0`, read through a slot that is
-always loadable rather than the word before null. Codegen reads the stamp and the
-count sema proved stable, and decides neither.
+When a copy that carried checked accesses is replaced by a grow, sema stamps `CopyBounds::Checked` on the `HirReallocSource`. `mem/realloc_guard.rs` then emits one comparison before the grow.
+
+It compares the count the loop ran to against the smaller of the old length and the new count, and aborts at that index as the loop would have. The old length of a null buffer is `0`, read through a slot that is always loadable rather than the word before null.
+
+Codegen reads the stamp and the count sema proved stable, and decides neither.
 
 ## Precheck hoisting
 
@@ -81,23 +85,19 @@ buffer. An unstamped source on a precheck is the typed error described above.
 
 ## Static count and the `.length` read
 
-The completion writes the index surface and the two lengths of a checked bulk
-copy. `static_buf_count` is **not** folded into `arr.length` in general. A guard
-wants the largest index the allocation admits. A `.length` read wants the value
-the program observes. Keeping them apart means a `.length` that is not already
-`Const` loads the header, the live value, so the two can never silently disagree
-over a loop. The exception is `FixedLengths`: `.length` of a frame-resident
-`new T[k]` or an array literal whose local is never re-bound is stamped `Const`,
-which leaves no header load to order against the allocation-site store.
+The completion writes the index surface and the two lengths of a checked bulk copy. `static_buf_count` is **not** folded into `arr.length` in general. A guard wants the largest index the allocation admits.
+
+A `.length` read wants the value the program observes. Keeping them apart means a `.length` that is not already `Const` loads the header, the live value, so the two can never silently disagree over a loop.
+
+The exception is `FixedLengths`: `.length` of a frame-resident `new T[k]` or an array literal whose local is never re-bound is stamped `Const`, which leaves no header load to order against the allocation-site store.
 
 ## Dynamic and static element counts in the type
 
-For `T[N]`, a `T[N]` filled with a value, and `new T[N]` locals, the count is
-stamped on `HirLocal::static_buf_count`. Sema reads it through `BufferCounts`
-(`axle_sema_facts::place::counts`) for its length and bounds proofs; codegen does
-not read the field. The layout helpers live under `axle_codegen_lowering/src/aggregates/array/`.
-`axle_codegen_lowering/src/types/array_storage.rs` is a different table: it widens the `Bool`
-element between `i8` and `i1`.
+For `T[N]`, a `T[N]` filled with a value, and `new T[N]` locals, the count is stamped on `HirLocal::static_buf_count`. Sema reads it through `BufferCounts` (`axle_sema_facts::place::counts`) for its length and bounds proofs; codegen does not read the field.
+
+The layout helpers live under `axle_codegen_lowering/src/aggregates/array/`. `axle_codegen_lowering/src/types/array_storage.rs` is a different table: it widens the `Bool` element between `i8` and `i1`.
+
+Guard: `crates/6-tools/axle_cli/tests/integration/array_length_range_ir.rs`, `field_len_ir.rs` and `realloc_idiom_ir.rs`.
 
 ## Reading the code
 

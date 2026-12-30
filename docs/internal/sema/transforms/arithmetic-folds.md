@@ -1,9 +1,14 @@
 # Arithmetic folds — const_fold + peephole + strength_reduce + abs_idiom + mersenne_modulo
 
-Five passes that rewrite arithmetic in the HIR into a simpler equivalent
-before any code is emitted. Four of them are transforms; the fifth,
-[`mersenne_modulo`](#mersenne_modulo), is a rewrite row of the **analyses**
-table, because the fact it needs does not exist until `range` has run.
+**What.** Five passes that rewrite arithmetic in the HIR into a simpler
+equivalent before any code is emitted.
+
+**Why.** Every rewrite must preserve the program's values exactly, including on
+wrapping and on NaN.
+
+**How to read it.** One section per pass. Four are transforms; the fifth,
+[`mersenne_modulo`](#mersenne_modulo), is a rewrite row of the **analyses** table,
+because the fact it needs does not exist until `range` has run.
 
 They come in two flavours:
 
@@ -14,8 +19,7 @@ They come in two flavours:
 
 `const_fold`, `peephole` and `abs_idiom` run in the pre-check schedule;
 `strength_reduce` runs in the post-check schedule, after
-`auto_vectorize`. Every rewrite here must preserve the program's values
-exactly, including on wrapping and on NaN.
+`auto_vectorize`.
 
 ```text
 Pre-check    const_fold ─▶ peephole ─▶ abs_idiom       (shape the source)
@@ -24,13 +28,16 @@ Post-check   … ─▶ auto_vectorize ─▶ strength_reduce    (cheaper shapes
 
 ## `const_fold`
 
-`hir_passes/numeric/const_fold.rs` — folds pure literal **integer** arithmetic
-(`2 + 3` becomes `5`), and a conversion of a constant into a float
-(`fold_literal_float_cast`): an integer literal cast to `f32`/`f64` becomes the
-float literal it converts to, an `f64` literal narrowed to `f32` is rounded
-once, and a conversion that cannot represent the value exactly or whose operand
-is not a constant stays a `Cast`. It leaves any expression with a non-literal
-operand alone. Strings are not this pass's: see
+`hir_passes/numeric/const_fold.rs` folds two things:
+
+- pure literal **integer** arithmetic (`2 + 3` becomes `5`);
+- a conversion of a constant into a float (`fold_literal_float_cast`): an integer
+  literal cast to `f32`/`f64` becomes that float literal, and an `f64` literal
+  narrowed to `f32` is rounded once.
+
+A conversion that cannot represent the value exactly, or whose operand is not a
+constant, stays a `Cast`. Any expression with a non-literal operand is left alone.
+Strings are not this pass's: see
 [String concatenation](#string-concatenation-is-folded-at-lowering).
 
 Its pre-check row is `PassTier::Lower` and declares the drop plan: the pass
@@ -273,8 +280,7 @@ position ahead of the verifiers, not a dependency.
 ## `strength_reduce`
 
 `hir_passes/numeric/strength_reduce.rs` — substitutes expensive ops with cheaper ones.
-Gated to the signed integer widths `i8` / `i16` / `i32` / `i64` (Axle has no
-unsigned integer types).
+Gated to integer types (`HirType::is_integer`), signed and unsigned.
 
 | Pattern | Rewrite |
 |---|---|

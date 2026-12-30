@@ -83,9 +83,24 @@ A third helper, `axle_hir_core::naming::is_synthetic_function`, answers "is this
 
 ## Consumption status
 
-`callee_span` and `name_span` are consumed by the semantic-tokens collector. It paints calls, constructors and struct literals on the identifier only. A static-path callee such as `Console::print` has a `callee_span` covering the whole `Type::method` run. `push_callee` splits it at the last `::`, so the type head and the method leaf take their own token kinds. See [`semantic-tokens.md`](semantic-tokens.md), section "Static-path call split".
+`callee_span` and `name_span` are read by the navigation handlers (goto, references, rename,
+highlight, call hierarchy), hover, signature help, code actions and the semantic-tokens collector. The collector paints calls,
+constructors and struct literals on the identifier only. A static-path callee such as
+`Console::print` has a `callee_span` covering the whole `Type::method` run.
 
-`HirTypeDef.span` is consumed through `type_def_span` by `navigation/goto.rs`, `outline/document_symbols.rs`, `outline/workspace_symbols.rs` and `navigation/type_nav.rs`. Member-less types are therefore reachable and appear in the outline. Type aliases are left out of the outline and of workspace symbols, by design: an alias is a transparent name shortcut.
+`push_callee` splits it at the last `::`, so the type head and the method leaf take their own token
+kinds. See [`semantic-tokens.md`](semantic-tokens.md), section "Static-path call split".
+
+`HirTypeDef.span` is read through `type_def_span`:
+
+| Reader | Files |
+|---|---|
+| Navigation | `navigation/goto.rs`, `rename.rs`, `type_nav.rs`, `type_hierarchy.rs`, `type_refs.rs` |
+| Outline | `outline/document_symbols.rs`, `workspace_symbols.rs`, `code_lens.rs` |
+| Hover | `hover/declaration.rs`, `hover/hover_docs.rs` |
+| Other | `code_actions/generate.rs`, `semantic_tokens/lexical.rs` |
+
+Member-less types are therefore reachable and appear in the outline. Type aliases are left out of the outline and of workspace symbols, by design.
 
 ## Why not extract from the rope?
 
@@ -114,10 +129,3 @@ Sema already sees these spans at lowering time, so recording them there costs a 
 |---|---|---|
 | Vector builtins (`f32x4::splat(0.0)`) | `callee_span` is the whole call span, so the type and the operation are not coloured apart. | `hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/mod.rs`, when the identifier boundary is recorded at lowering. |
 | Type aliases in the outline and workspace symbols | Omitted by design, not a gap. | Not planned. |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `HirTypeDef.span` is consumed through `type_def_span` by `navigation/goto.rs`, `outline/document_symbols.rs`, `outline/workspace_symbols.rs` and `navigation/type_nav.rs`. | Those four are not the full set: hover, rename, code lens and type hierarchy read it too. | missing | `crates/6-tools/axle_lsp/src/hover.rs` (`hover_declaration`), `crates/6-tools/axle_lsp/src/navigation/rename.rs` (`refuse_if_synthetic`), `crates/6-tools/axle_lsp/src/outline/code_lens.rs`, `crates/6-tools/axle_lsp/src/navigation/type_hierarchy.rs` |
-

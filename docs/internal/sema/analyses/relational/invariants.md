@@ -1,5 +1,26 @@
 # Class invariants
 
+**What.** The **class invariants** tier: relations between a class's own fields
+that every method re-establishes.
+
+**Why.** A hash table's `self.keys[h & self.mask]` rests on facts spanning the
+constructor, the grow method and the accessor.
+
+**How to read it.** The three steps, the engine, what a refused method costs,
+the privacy contract, then the soundness rules.
+
+| Field | Written by | Proves | Read by | If the proof fails |
+|---|---|---|---|---|
+| `HirProgram::class_invariants` | `invariant/class_invariant.rs` (`set_class_invariants`) | each edge `hi − lo ≤ bound` holds at every method entry and exit | no production pass: `invariant/consume.rs` takes the returned edges; tests read the field | the edge is dropped, so the dependent guard stays |
+
+| Question | Section |
+|---|---|
+| Why was my invariant dropped? | [a reset the solver cannot follow](#a-reset-the-solver-cannot-follow), [soundness](#soundness-discipline) |
+| Why does a `pub` or external store matter? | [field-write privacy](#the-enabling-contract--field-write-privacy-e0004) |
+| Why is a counter not proven `>= 0`? | [soundness](#soundness-discipline) |
+
+It runs inside the `relational` row of the analyses table.
+
 ## What, why, how
 
 A container such as a hash table indexes `self.keys[slot]` with
@@ -54,6 +75,11 @@ the dataflow each method is solved with. The folder holds the policy:
 | `class_derivation.rs` | the stages one class goes through, and the gates that withdraw an edge by field |
 | `verify.rs` | which methods a round asks, what each assumes, what a refusal withdraws |
 | `template_instances.rs` | which instance of a generic class derives for its siblings |
+| `invariant_solve.rs` | one body solved and its exits read |
+| `consume.rs` | seeding the verified edges into a consumer, and the state-gated closures |
+| `edge_fields.rs`, `field_mutation.rs`, `external_write.rs` | which fields an edge names, and which writers rebind or escape them |
+| `literal_writes.rs`, `static_lengths.rs` | edges kept without modelling the writer, and the length a `T[N]` field has by type |
+| `place_inv.rs` | a `self`-rooted edge restated on a parameter or a local instance |
 
 **One instance derives for its template.** The instances of a generic class
 share its field layout and an invariant names only field indices. The first

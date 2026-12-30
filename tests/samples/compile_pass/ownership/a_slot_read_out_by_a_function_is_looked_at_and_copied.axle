@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 1
+// EXPECTED_STDOUT: 3
+// EXPECTED_STDOUT: 1
+// `at` hands back what a slot of `s` holds. The caller may look at it and may give away an
+// object made from it: `s` still holds its card at the end.
+class Card {
+    pub v : i32;
+    Card(v : i32) { self.v = v; }
+}
+
+class Spare {
+    pub cards : Card[];
+    Spare() { self.cards = [new Card(1), new Card(2)]; }
+    pub fn at(self, i : i64) : Card { return self.cards[i]; }
+}
+
+fn eat(own c : Card) : i32 { return c.v; }
+
+fn look(s : Spare) : i32 { return s.at(0 as i64).v; }
+
+fn job(s : Spare) : i32 {
+    let first = s.at(0 as i64);
+    return eat(new Card(first.v + s.at(1 as i64).v));
+}
+
+fn main() : i32 {
+    let s = new Spare();
+    println(look(s).toString());
+    println(job(s).toString());
+    println(s.cards[0].v.toString());
+    return 0;
+}

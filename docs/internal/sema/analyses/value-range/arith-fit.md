@@ -1,5 +1,15 @@
 # Arithmetic fit — does an integer operation stay inside its type?
 
+**What.** The overflow obligation of an integer `+ - *`, unary `-`, compound assignment and `++ --`.
+
+**Why.** A proven operation gets `nsw` / `nuw`, allows modular rewrites, and under a trapping policy loses its abort.
+
+**How to read it.** The policy, the four carriers, the writers, the readers, then what can be proven.
+
+| Field | Written by | Proves | Read by | If the proof fails |
+|---|---|---|---|---|
+| `exactness.fit` (`ArithFit`) on `HirArithBinary`, `HirUnaryExpr`, `HirCompoundExpr`, `HirIncDecExpr` | `range`, `loop_bounds_hoist`, `array_copy` lowering, `auto_vectorize`, through `set_fit` | the exact result lies in the type window | codegen `ops::overflow` | `Unproven`: the plain instruction, or the checked one under `Traps` |
+
 An integer `+ - *`, unary `-`, `+= -= *=` and `++ --` poses a question: does its
 exact result lie inside the window of its type? Under the wrapping policy the answer
 buys the flagged instruction (`nsw` / `nuw`) and a rewrite that needs a result that
@@ -66,6 +76,7 @@ node no analysis reached keeps its check, the safe direction.
 | `hir_analyses::range` (`carry::arith_fit`, `compound_fit`, `inc_dec_fit`, `neg_fit`) | the operand intervals give a result inside the type's window | `ArithFit` / `OperandsFitTheWindow` |
 | `loop_bounds_hoist::exactness` | the precheck proves the formed index in `[0, 2^(bits-1))`; the operands' signs rule out the overflow of a signed type's window (the `nsw` argument); an unsigned operation is never stamped, because the modular argument lets `254 + 3` wrap onto a covered value | `LoopBoundsHoist` / `HoistedPrecheck` |
 | lowering of `array_copy` | a position counter walking a buffer in memory | `Lowering` / `SynthesisedInRange` |
+| `auto_vectorize` (`leave/chunk.rs`, `exactness_of`) | a claim of the vectoriser's plan that a synthesised index addition cannot wrap; without a claim it states `Wrapping` | `AutoVectorize` / `SynthesisedInRange` |
 
 `Proven` is the window of the node's own signedness. `ProvenBothWays` also holds
 the result in the unsigned window, which a signed sum or difference earns when both
@@ -137,6 +148,8 @@ arithmetic that wraps by design (`mersenne_modulo`, the precheck sums of
 - A fission of a loop (`array_idioms`) copies the header's range into the bulk op
   and keeps the header in the residual loop: the copy takes fresh node ids, or the
   program holds two nodes under one id.
+
+Guard: the `set_fit` tests in `axle_hir_core/src/verdict/arithmetic/arith.rs`.
 
 ## See also
 

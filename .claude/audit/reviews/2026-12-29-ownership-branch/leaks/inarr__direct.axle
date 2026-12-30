@@ -1,0 +1,4 @@
+class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() { println("drop ${self.v}"); } }
+class Hold { pub node : Node; Hold(v : i32) { self.node = new Node(v); } }
+fn job() : i32 { let h = new Hold(1); return [h.node][0].v; }
+fn main() : i32 { println("${job()}"); return 0; }

@@ -1,9 +1,12 @@
 # `cse` — intra-block common-subexpression elimination
 
-**What this page covers.** The transform that computes a repeated pure-arithmetic
-subexpression once, into a temporary, within one block: which expressions are
-candidates, how two occurrences are decided to be "the same", why a write ends
-availability, and where the pass sits in the schedule.
+**What.** Computes a repeated pure-arithmetic subexpression once, into a
+temporary, within one block.
+
+**Why.** One evaluation replaces several, so the HIR is smaller and cheaper.
+
+**How to read it.** The example, then candidacy, how two occurrences are "the
+same", why a write ends availability, and where the pass sits.
 
 `hir_passes/redundancy/cse/`:
 
@@ -13,7 +16,7 @@ availability, and where the pass sits in the schedule.
 | `key.rs` | the structural fingerprint (`Key`) and its address-keyed memo |
 | `writes.rs` | the position-sensitive availability model (`WriteWindow`) |
 
-The result is a smaller and cheaper HIR that recomputes nothing.
+It runs over every user function (`iter_user_functions_mut`).
 
 ## Example
 
@@ -76,6 +79,7 @@ A structural `Key` (`key.rs`) fingerprints each subexpression.
 | Float literals | keyed by bit pattern, so `-0.0` and `+0.0` stay apart |
 | Numeric literals | carry a tag derived from the type's width **and** signedness, so `100000 * 100000` as `i64` and as `i32`, or `100 : i32` and `100 : u32`, never merge |
 | Comparisons | carry their signedness witness, so equal trees of different ordering never merge |
+| `+ - *` | carry their overflow meaning, so a plain `a + b` and `a.wrappingAdd(b)` never merge |
 
 Two passes run over each block:
 
@@ -94,7 +98,7 @@ expression statement, or a `return e`. They are also gathered from an `if` or
 write window rejects it when the loop writes its operands.
 
 The descent reaches arithmetic nested under a **read-only carrier**: an `Index`'s
-index, a `Call`'s arguments, a `Cast`'s operand, or a `Field`'s receiver. Each is
+index, a `Call`'s arguments, a `Cast`'s operand, or a `Field` / `SafeField` receiver. Each is
 entered only when `HirExpr::is_read_only_expr` holds, so nothing is hoisted across
 a side effect (`read_only_carrier_children` in `cse/mod.rs`).
 
@@ -156,6 +160,8 @@ pattern for a saved instruction. Associativity is never normalised, for any type
 
 `cse` is disabled on the LSP path (`SPAN_REWRITING` in `hir_passes/config.rs`),
 because it rewrites user expressions into synthesised temporaries.
+
+Guard: the unit tests of `cse/mod.rs` and `cse/key.rs`.
 
 ## See also
 

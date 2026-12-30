@@ -32,12 +32,20 @@ IDE
 | Colour before the server answers | `lexer/AxleLexer.kt` |
 | Colour of a semantic token | `lsp/AxleSemanticColors.kt`, from the server's legend |
 | Switches the server cannot see (inlay hints, code lens, snippets) | client features in `lsp/AxleLanguageServer.kt` |
-| Which `axle-lsp` / `axle` runs | `lsp/AxleServerLocator.kt` |
+| Which `axle-lsp` / `axle` runs | `lsp/AxleServerLocator.kt`: `axle` is the file beside the server when one exists, else found on `PATH` |
+| Server path, extra arguments, extra environment, the three switches | `settings/AxleSettings.kt` |
+| `///` continuation, comments, brace matching | `editing/` |
+| Tools menu: new project, toolchain status and install | `actions/AxleActions.kt` |
 | `axle build`, `run`, `check`, `fmt`, `bench`, `profile` | `run/AxleRunConfiguration.kt` |
 
 ## Keeping the copies true
 
-Two tables are written by hand and held against the compiler by `editors/jetbrains/src/test/kotlin/dev/axle/jetbrains/AxleParityTest.kt`: the keyword set (against the `keywords` and `primitive_types` rows of `crates/1-frontend/axle_lexer/src/token.rs`) and the subcommand set (against the `Commands` enum of `crates/6-tools/axle_cli/src/cli_args.rs`). A keyword or subcommand added to the compiler reddens the plugin build until the plugin follows.
+Two tables are written by hand and held against the compiler by
+`editors/jetbrains/src/test/kotlin/dev/axle/jetbrains/AxleParityTest.kt`: the keyword set (against
+the `keywords` and `primitive_types` rows of `crates/1-frontend/axle_lexer/src/token.rs`) and the
+subcommand set (against the `Commands` enum of `crates/6-tools/axle_cli/src/cli_args.rs`).
+
+A keyword or subcommand added to the compiler reddens the plugin build until the plugin follows.
 
 ## One palette for both editors
 
@@ -56,7 +64,7 @@ The palette assigns one colour per role:
 
 The dark values follow the Darcula editor scheme, the light values the default scheme. The IDE schemes `colorSchemes/AxleDark.xml` and `colorSchemes/AxleLight.xml` carry the same values for the plugin's colour keys, attached to the Darcula and Default schemes, so a theme that derives from them shows the same colours.
 
-A `mutable` binding is underlined, an `abstract` class or method is underlined, and a `static` function is italic, as in VS Code.
+As in VS Code, a `mutable` binding is underlined, and an `abstract` class or method and a `static` function are italic.
 
 `AxleColorParityTest.kt` binds every IDE key to the VS Code role it must equal and compares colour, italic and underline, so a colour changed on one side reddens the build until the other follows.
 

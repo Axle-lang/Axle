@@ -1,9 +1,13 @@
 # `factory_inline` — an allocation behind a call
 
-**What this page covers.** The pre-check transform that splices a factory's
-returned allocation into the `let` that calls it: the gap it closes, where it
-sits, why running it before the checks is admissible, the gate a site must pass,
-and the splice machinery it shares.
+**What.** The pre-check transform that splices a factory's returned allocation
+into the `let` that calls it.
+
+**Why.** The escape analysis cannot look through a call, so an allocation behind a
+factory would stay on the heap.
+
+**How to read it.** The gap, the position, why running before the checks is
+admissible, the gate a site must pass, then the shared splice machinery.
 
 Module: `crates/2-sema/axle_sema_passes/src/hir_passes/dispatch/factory_inline/`.
 
@@ -33,10 +37,6 @@ The behind-the-call shape therefore pays a `malloc` / `free` pair per call for a
 long as nothing inlines `make`.
 
 The cost grows with the call count, not with the object.
-
-> **Unverified:** that LLVM's inliner removes the same pair once it inlines
-> `make`, so the gap matters less at the optimisation level people build at.
-> No measurement backs it.
 
 ## What it does
 
@@ -161,7 +161,8 @@ arity, and each argument must be passed one of two ways (`Factory::passing`):
 | Duplicable (`HirExpr::is_duplicable_operand`: a pure arithmetic tree, or a repeatable operand, which adds plain integer width changes) | copied into every position the body reads it, dropped where it reads none | evaluating it again or not at all is invisible |
 | Relocatable (`HirExpr::is_relocatable_operand`: a name, a field down a chain of names, arithmetic) and holding a scalar or a class reference (`HirType::is_class_reference`) | evaluated once, ahead of the body, into a fresh caller local `arg$N` the body reads | it is what the call does with an argument; the read changes no order, and the name owes no release, since the object's owner keeps it |
 
-Any other argument (a call, an index, a struct value, a string) refuses the site.
+Any other argument refuses the site: a call, an index, or a field read that
+yields neither a scalar nor a class reference (a struct value, a string).
 A receiver read through a field chain, `self.factory.at(x, y, z)`, is the shape the
 second row exists for: the body reads `self` twice, and a copy would read the chain
 twice.
@@ -174,8 +175,9 @@ would have to be proved.
 A site that is not a `let` directly in a block, such as a
 `for` initialiser, is not reached.
 
-A function is not spliced into itself, and a binding's call is not revisited after
-a splice, so the walk ends whatever the call graph holds.
+**A factory's own body is never rewritten** (`run` skips every function in the
+factory table), and a binding's call is not revisited after a splice. So the walk
+ends whatever the call graph holds.
 
 The shape test is silent: a function that is not remotely a factory is not a
 refused opportunity.
@@ -198,10 +200,8 @@ caller's binding takes the place of `out`.
 
 ## No call graph, and why
 
-The pass keeps no call graph. A factory's allocation holds no call, and a call in a
-binding ahead of it is run once and never opened again, so splicing one factory
-into another's caller cannot reach a cycle: the splice does not revisit what it
-inserts.
+The pass keeps no call graph. A factory's allocation holds no call, and the splice
+does not revisit what it inserts, so it cannot reach a cycle.
 
 A call-graph planner with cycle refusal and a growth budget would have no
 refusal to make here.
@@ -225,6 +225,20 @@ and renames the body's own locals.
 The module lives in `axle_hir` rather than `axle_sema_kernel` because it names
 `HirExpr`. Rule R-09 forbids the kernel from naming Axle domain types, and the
 `check_l0_purity.sh` gate enforces that.
+
+## Guards
+
+The unit tests of `dispatch/factory_inline/tests.rs`, and the samples
+`tests/samples/compile_pass/optimize/factory_inline_*.axle`, among them
+`factory_inline_promotes_the_returned_object.axle`.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| A call outside a `let` directly in a block | Not spliced: the object needs a temporary and an order proof | `Splicer::visit_block` in `factory_inline/site.rs` |
+| A factory calling a factory | The outer body is never opened into | the factory-table skip in `factory_inline::run` |
+| A callee reached through a trait | Not spliced: it names no single body | `Splicer::callee_of` |
 
 ## See also
 

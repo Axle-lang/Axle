@@ -15,7 +15,7 @@ kernel refuses each shape at the door that would emit it, as a typed
 and re-acquires it after any `&mut cg` step. The LLVM kernel never reads the HIR:
 deciding *what* to emit stays in `axle_codegen`.
 
-```
+```text
 lowerer ── cg.ir() ──▶ FnBuilder ─┬─ emit / emit_named / emit_at ──▶ require_open_block ──▶ LLVM
                                   ├─ phi_seal ──▶ PhiSeal::seal     (≥1 incoming, one type)
                                   ├─ element_addr(ElemGep, IndexProof)
@@ -26,6 +26,15 @@ lowerer ── cg.ir() ──▶ FnBuilder ─┬─ emit / emit_named / emit_at
 ```
 
 `ProgramCodegen::ir()` (`axle_codegen_lowering/src/ctx/llvm_helpers.rs`) is the one way in.
+
+## In the code
+
+| Part | Path under `crates/3-codegen/axle_codegen_llvm_kernel/src/` |
+|---|---|
+| `FnBuilder` and its doors | `builder/` |
+| Regions | `regions/` |
+| Metadata builder | `annotate/` |
+| Module-level helpers | `module/` |
 
 ## Three carriers, and why they are three
 
@@ -43,14 +52,9 @@ stamp is what sends a caller looking for a context it does not have, and the
 `!tbaa` / `!range` / `!noundef` / `!align` stampers, `branch_weights::attach`
 and the TBAA tree are all in that position.
 
-`IrError` maps back to `CodegenError` through one `From` impl
-(structural violations render via `error::msg::ir_shape_violation`).
-Three gates pin the boundary: `axle_internal_lint`'s `raw-builder-in-codegen`
-(no raw `cg.mcg.builder` use outside `ctx/llvm_helpers.rs`, which hands the raw
-builder onward to build the guarded `FnBuilder`), `axle_internal_lint`'s
-`alloca-outside-entry` rule (no `.alloca(` outside `alloc/stack.rs`), and
-`axle_internal_lint`'s `panicking-downcast` (no panicking `into_*_value()` /
-`into_*_type()` in production).
+`IrError` maps back to `CodegenError` through one `From` impl (structural violations render via `error::msg::ir_shape_violation`).
+
+Three gates pin the boundary: `axle_internal_lint`'s `raw-builder-in-codegen` (no raw `cg.mcg.builder` use outside `ctx/llvm_helpers.rs`, which hands the raw builder onward to build the guarded `FnBuilder`), `axle_internal_lint`'s `alloca-outside-entry` rule (no `.alloca(` outside `alloc/stack.rs`), and `axle_internal_lint`'s `panicking-downcast` (no panicking `into_*_value()` / `into_*_type()` in production).
 
 ## The emission guard
 
@@ -58,24 +62,17 @@ Anything written at the end of a block passes `require_open_block`. The hazard i
 writing *after* a terminator, not only writing a second one: an ordinary `add`
 appended past a `ret` is equally invalid IR that equally still links.
 
-The guard rides the three emission doors (`emit`, `emit_named`, `emit_at`), so a
-door reaches it by crossing to LLVM at all. `emit_named` is what lets the
-terminators — `br` / `cond_br` / `ret` / `switch` / `unreachable` — and the two
-`gep`s name themselves in the refusal instead of answering for a family. A
-carrier positioned *inside* a block (`with_position_before`, and the hoist at a
-block's top) is exempt: writing before an instruction is sound however the block
-ends, which is what makes the entry-block alloca hoist legal at all.
+The guard rides the three emission doors (`emit`, `emit_named`, `emit_at`), so a door reaches it by crossing to LLVM at all. `emit_named` is what lets the terminators — `br` / `cond_br` / `ret` / `switch` / `unreachable` — and the two `gep`s name themselves in the refusal instead of answering for a family.
+
+A carrier positioned *inside* a block (`with_position_before`, and the hoist at a block's top) is exempt: writing before an instruction is sound however the block ends, which is what makes the entry-block alloca hoist legal at all.
 
 ## φ-nodes
 
-`phi(ty, incomings, label)` rejects an empty incoming set and any incoming whose
-type differs from `ty`. The two-phase case — incomings added after the back-edge
-exists — goes through the `PhiSeal` type-state: `phi_seal(ty, label)` →
-`add_incoming(…)` (chainable) → `seal()`, which enforces non-empty and
-type-consistent at the seal point. That shape is the only reason to reach for
-`phi_seal`: the loop-header φ in `loops/range/lower.rs` is codegen's `phi_seal`
-site, because its back-edge incoming does not exist when the φ is created. A
-2-way merge whose blocks codegen would otherwise append itself is a **region**.
+`phi(ty, incomings, label)` rejects an empty incoming set and any incoming whose type differs from `ty`.
+
+The two-phase case — incomings added after the back-edge exists — goes through the `PhiSeal` type-state: `phi_seal(ty, label)` → `add_incoming(…)` (chainable) → `seal()`, which enforces non-empty and type-consistent at the seal point.
+
+That shape is the only reason to reach for `phi_seal`: the loop-header φ in `loops/range/lower.rs` is codegen's `phi_seal` site, because its back-edge incoming does not exist when the φ is created. A 2-way merge whose blocks codegen would otherwise append itself is a **region**.
 
 ## Regions
 
@@ -97,14 +94,11 @@ without a terminator.
 | `FastPath` | a hot arm with one named fallback every guard routes to | `builtins/string_clone.rs` — three preconditions, one shared slow call |
 | `SynthFn` | a function the compiler invents, with a region to open inside it | `concurrency/launch/thunk.rs` (the spawn thunk), `concurrency/join/resume.rs` (the join state machine), `expr/fn_value.rs` (a closure's code pointer), `alloc/arena_ops.rs` (the arena-handoff operations), `concurrency/frame/array_drop.rs`, `concurrency/launch/handed_release.rs`, `concurrency/launch/refused_launch.rs`; each opens under `emit_under_fresh_state` |
 
-Every one of them ends at the LLVM kernel's internal 2-way φ seal, which decides on
-**which arms reached the merge**. It covers all four live/dead shapes. Every
-2-way join in codegen rides one: the if-expression / ternary / null-coalesce
-diamonds, `&&` / `||` short-circuit, the arena fast/slow merge, `unshare`'s
-recovered/contended join, the await timeout merge, the spawn thunk's boxed/throw
-join, the nullable string-equality join. A hand-written merge φ is how the
-both-dead shape gets forgotten site by site; the `raw-cond-br-outside-region`
-lint is what keeps one from being written.
+Every one of them ends at the LLVM kernel's internal 2-way φ seal, which decides on **which arms reached the merge**. It covers all four live/dead shapes.
+
+Every 2-way join in codegen rides one: the if-expression / ternary / null-coalesce diamonds, `&&` / `||` short-circuit, the arena fast/slow merge, `unshare`'s recovered/contended join, the await timeout merge, the spawn thunk's boxed/throw join, the nullable string-equality join.
+
+A hand-written merge φ is how the both-dead shape gets forgotten site by site; the `raw-cond-br-outside-region` lint is what keeps one from being written.
 
 | `then` branch | `els` branch | Emitted merge |
 |---|---|---|
@@ -135,15 +129,15 @@ the same in-allocation obligation as `byte_gep`; `mem::ObjectHeaders` sits above
 
 ## Slots
 
-`slot_in_entry` (over `alloca_in_entry`) is the LLVM kernel's entry-block door for an
-alloca. Codegen reaches it through the one canonical wrapper
-`ProgramCodegen::entry_slot` (`alloc/stack.rs`): every stack slot lands in the
-entry block, where `mem2reg` can promote it. Each slot answers an `Addr` carrying
-the type it was allocated at, so a later read cannot pick its own width. The
-wrapper also registers `llvm.lifetime.start` beside the alloca and the slot for
-the matching `.end`, at the levels that run the IR pipeline: only stack
-colouring reads the markers, and it does not run at the `-O0` floor. A caller that genuinely needs the bare pointer says `.ptr()`,
-which leaves the reach for one visible at the site that wanted it.
+`alloca_in_entry` is the LLVM kernel's entry-block door for an alloca, and `slot_in_entry` wraps it to answer an `Addr`. Both put the slot in the entry block, where `mem2reg` can promote it.
+
+The usual way in is `ProgramCodegen::entry_slot` (`alloc/stack.rs`). The arena, join, handover and thunk lowerers call `slot_in_entry` directly, so their slots carry no lifetime marker.
+
+Each slot answers an `Addr` carrying the type it was allocated at, so a later read cannot pick its own width.
+
+The wrapper also registers `llvm.lifetime.start` beside the alloca and the slot for the matching `.end`, at the levels that run the IR pipeline: only stack colouring reads the markers, and it does not run at the `-O0` floor.
+
+A caller that genuinely needs the bare pointer says `.ptr()`, which leaves the reach for one visible at the site that wanted it.
 
 ## Aggregates and ops
 
@@ -179,6 +173,12 @@ manifest, and the `inkwell-does-not-grow` gate keeps it so. Everything the
 back end needs comes out of the LLVM kernel's `ir::Context`: the module it opens, the
 builder it emits through, and the `types::Types` family its type mapper reads.
 
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Lifetime markers on slots taken with `slot_in_entry` (arena, join, handover, thunk lowerers) | none emitted | route those sites through `ProgramCodegen::entry_slot` |
+
 ## See also
 
 - [`overview.md`](overview.md) — the three passes that drive the LLVM kernel
@@ -186,9 +186,3 @@ builder it emits through, and the `types::Types` family its type mapper reads.
 - [`dispatch.md`](dispatch.md) — the dispatchers whose lowerers call these doors
 - [`../types/type-mapping.md`](../types/type-mapping.md) — the `Repr` values the doors take
 - `crates/3-codegen/axle_codegen_llvm_kernel/README.md` — the LLVM kernel's own contract (R-09, `tools/watchdogs/check_l0_purity.sh`)
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Codegen reaches `slot_in_entry` through the one canonical wrapper `ProgramCodegen::entry_slot` | `entry_slot` calls `alloca_in_entry` and builds the `Addr` itself; arena, join, handover and thunk lowerers call `slot_in_entry` directly, so those slots carry no lifetime marker | miswired | `crates/3-codegen/axle_codegen_lowering/src/alloc/stack.rs` (`entry_slot`), `crates/3-codegen/axle_codegen_lowering/src/alloc/arena_inline.rs`, `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/mem/memory.rs` (`slot_in_entry`) |

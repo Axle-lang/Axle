@@ -1,6 +1,6 @@
 # IR control-flow regions — how each shape opens, seals and why
 
-**What.** The regions of `axle_codegen_llvm_kernel` that give a control-flow shape one door: a diamond's φ join, a counted loop, a loop's blocks, the predicate a branch tests, the two-way and tag-dispatch branches, a hot path with a shared fallback, and a function the compiler synthesises mid-lowering.
+**What.** The regions of `axle_codegen_llvm_kernel` that give a control-flow shape one door: a diamond's φ join, a counted loop, a loop's blocks, the predicate a branch tests, the two-way, chained and tag-dispatch branches, a hot path with a shared fallback, and a function the compiler synthesises mid-lowering.
 
 **Why.** Each shape has a way to be written wrong that no verifier reports at the site: a φ keyed on the wrong block, a switch emitted in the wrong block, a helper that returns the caller's insertion point to the wrong place. A region answers those questions once.
 
@@ -9,13 +9,16 @@
 ## `diamond` — the φ-join every region shares
 
 `Diamond::seal` joins a 2-way split with a φ, handling the three live shapes —
-both arms live, one, neither. It is **not a door**: it is `pub(crate)`
-(`crates/3-codegen/axle_codegen_llvm_kernel/src/regions/diamond.rs`), and every caller reaches
-it through a region — `CondBranchElse::seal`, `CondGuard::seal` /
+both arms live, one, neither.
+
+It is **not a door**: it is `pub(crate)`
+(`crates/3-codegen/axle_codegen_llvm_kernel/src/regions/diamond.rs`), and every
+caller reaches it through a region — `CondBranchElse::seal`, `CondGuard::seal` /
 `CondGuard::seal_cond`, and `NullGuard`'s pair, each documented under its own
-`cond_branch` section below. `FastPath::otherwise` hands back a
-`CondBranchElse`, so the hot-path shape seals through the same one. A back end
-names none of them.
+`cond_branch` section below.
+
+`FastPath::otherwise` hands back a `CondBranchElse`, so the hot-path shape seals
+through the same one. A back end names none of them.
 
 The split is the point. Which shapes a φ can have is a property of LLVM and is
 written once here; *which blocks the arms actually end in* is a property of the
@@ -28,8 +31,9 @@ no caller outside this crate can.
 
 Five blocks, two branches and an induction variable, as one value. The counter
 slot is the caller's, because where a stack slot is allocated is a rule the
-back-end owns: a walk may itself run inside a user loop, and only an
-entry-block alloca survives that without growing the frame once per iteration.
+back-end owns: a walk may itself run inside a user loop, and only an entry-block
+alloca survives that without growing the frame once per iteration.
+
 `open` leaves the builder in the body with `iv()` live; `close` emits the latch
 and reaches the exit. `#[must_use]`, because an open loop that is never closed
 is a body with no way back.
@@ -38,12 +42,15 @@ is a body with no way back.
 
 `LoopSkeleton::open` appends header, body, the optional update block and exit,
 in that order, and wires nothing. It is not a `CountedLoop`: there is no counter
-slot and no latch, because a `while`, a `do-while`, a `for` and a range loop each
-branch their own way. What they share is the order the blocks exist in; appended
-as each predecessor wants them, they would read in emission order, which dumps
-as a different loop. The door refuses an open on a terminated block, or on no
-function, before the first append, so a refused open leaves the function as it
-found it. `update: None` appends no block.
+slot and no latch, because a `while`, a `do-while`, a `for` and a range loop
+each branch their own way.
+
+What they share is the order the blocks exist in; appended as each predecessor
+wants them, they would read in emission order, which dumps as a different loop.
+The door refuses an open on a terminated block, or on no function, before the
+first append, so a refused open leaves the function as it found it.
+
+`update: None` appends no block.
 
 ## `compare` — the relation, and how the operands are read
 
@@ -73,14 +80,17 @@ of some arithmetic left there. The IR verifies, the program runs, and it takes
 the wrong arm exactly on the values where the low bit and the comparison
 disagree.
 
-`Cond` makes it unwritable instead of discouraged. It is minted only by
-operations that *produce* a truth — `int_compare`, `float_compare`,
-`ptr_compare`, `is_null`, `is_not_null`, `const_bool`, the overflow bit of
-`call_overflow_intrinsic` — and consumed by the ones that need one: `cond_br`,
-`select`, `guard_split`, and every region built on them. There is no conversion
-from an integer, because no operation on integers *produces* a truth: the ones
-that look like it (`and`, `trunc`) produce a number the caller then interprets,
-and interpreting is what the type exists to stop being implicit.
+`Cond` makes it unwritable instead of discouraged.
+
+It is minted only by operations that *produce* a truth — `int_compare`,
+`float_compare`, `ptr_compare`, `is_null`, `is_not_null`, `const_bool`, the
+overflow bit of `call_overflow_intrinsic` — and consumed by the ones that need
+one: `cond_br`, `select`, `guard_split`, and every region built on them.
+
+There is no conversion from an integer, because no operation on integers
+*produces* a truth: the ones that look like it (`and`, `trunc`) produce a number
+the caller then interprets, and interpreting is what the type exists to stop
+being implicit.
 
 Boolean combination stays inside the type — `cond_and`, `cond_or`, `cond_not` —
 for the same reason: the combination of two truths is a truth, and sending the
@@ -89,10 +99,16 @@ laundered without writing a word that reads wrong. They are branchless: the
 short-circuiting `&&` of the source language is two blocks and a φ, not these.
 
 `Cond::assume` is the one door in from outside, and it is named for what it is.
-Two callers legitimately hold one: a `bool`-typed HIR expression, where sema
-typed it and the mapper made it `i1`, and a runtime callee whose ABI declares it
-answers `i1`. Codegen reaches it through `ProgramCodegen::lower_cond`, so the
-first of those assumptions is stated once rather than at each `if`, loop and
+Four guarantees, each made elsewhere, can stand behind a call:
+
+| Ground | Where the `i1` comes from |
+|---|---|
+| a `bool`-typed HIR expression | sema typed it and the mapper made it `i1`; reached through `ProgramCodegen::lower_cond` |
+| a runtime callee | its ABI declares it answers `i1` |
+| an LLVM intrinsic | `vector.reduce.or` over a mask |
+| a layout | the present flag of a tagged nullable is field 0, and the struct type says `i1` |
+
+`lower_cond` states the first assumption once rather than at each `if`, loop and
 guard.
 
 `as_int` is the way back out, for the paths that *store* or *return* a predicate
@@ -115,7 +131,7 @@ one operation accept both would put the conflation back.
 ## `cond_branch` — the two-way branch on a condition
 
 `CondBranch::open(cond)` appends the three blocks, emits the `cond_br` and
-positions the builder in the `then` arm. `otherwise(then_value)` seals that arm
+positions the builder in the `then` arm. `otherwise(fb, value)` seals that arm
 and hands back a `CondBranchElse` with the builder in the other one, and only
 that closes: `seal(ty, else_value, label)` for the φ, `close()` for a region
 that produces nothing.
@@ -162,10 +178,11 @@ nothing downstream reports.
 `NullGuard` is that guard with its condition and its edge already chosen
 (`is_null`, `WhenFalse`), and it carries no mechanism of its own. A null test
 reads as "skip when null", so spelling it `WhenTrue` would need an `xor` in the
-IR for a symmetry nobody reads. Because the three share one implementation, the
-refcount increment's valueless region and the decrement's value-producing one
-are the same code with the same φ rules — which keeps the decrement
-from tracking its own φ predecessor by hand.
+IR for a symmetry nobody reads.
+
+Because the three share one implementation, the refcount increment's valueless
+region and the decrement's value-producing one are the same code with the same φ
+rules — which keeps the decrement from tracking its own φ predecessor by hand.
 
 ## `fast_path` — a hot path whose preconditions share one fallback
 
@@ -176,17 +193,19 @@ builder in `next`.
 
 `otherwise(fb, value)` seals the hot path, moves the fallback behind it, and
 hands back a `CondBranchElse` positioned in the fallback. That region is the
-one that closes the shape: its `seal(ty, fallback_value, label)` joins with the
+one that closes the shape: its `seal(fb, ty, else_value, label)` joins with the
 φ, and its `close()` joins without one.
 
 At one precondition that is exactly `CondBranch`. Past one it is not, and the
-difference is why the sites that need it cannot use a two-way region: the second test
-lives *inside* the first's then-arm, after work the first made safe, and its
-false edge has to reach the region's `else` block. A two-way region hands that
-block out only through `otherwise` — deliberately, because an arm branching
-into its sibling is how a join ends up with a predecessor nobody planned for.
-So the fallback is named once, at the open, and every test routes to it by
-construction rather than through a block each step carries down.
+difference is why the sites that need it cannot use a two-way region: the second
+test lives *inside* the first's then-arm, after work the first made safe, and
+its false edge has to reach the region's `else` block.
+
+A two-way region hands that block out only through `otherwise` — deliberately,
+because an arm branching into its sibling is how a join ends up with a
+predecessor nobody planned for. So the fallback is named once, at the open, and
+every test routes to it by construction rather than through a block each step
+carries down.
 
 `__string_clone` is the shape: three preconditions — a non-null source, a
 payload under the allocation ceiling, an allocator that answered — and one slow
@@ -195,6 +214,7 @@ block that is the runtime shim, which owns the out-of-memory contract.
 The blocks are re-ordered at the close. The fallback has to exist before the
 first test can branch to it, so it is appended first and every later step lands
 behind it; left that way the dump opens on the cold block and reads backwards.
+
 `otherwise` sinks the fallback and the join behind the hot path, so the listing
 is the order control takes. That is invisible to `verify()` and to every
 assertion about the CFG, which is why it is held by a test on the block order
@@ -203,6 +223,18 @@ itself.
 Each `require` answers the branch it emitted, the way `CondBranch::branch`
 does: which edge is cold is a fact about the program — an exhausted arena
 chunk, a null string argument — and the kernel has none.
+
+## `GuardChain` — several tests that share one hit block
+
+`GuardChain` (`cond_branch/guard_chain.rs`) is the shape of an **or-pattern**: each test runs only while every earlier one failed. A sub-pattern may dereference the subject, so folding the tests into one block would evaluate all of them.
+
+```text
+  test 0 ──fail──▶ test 1 ──fail──▶ … ──fail──▶ miss ──▶ join   φ = unmatched
+    │hit             │hit
+    └───────────────▶└──▶ hit ────────────────────────▶ join   φ = matched
+```
+
+`open` appends `hit`, `miss` and `join`; `test(cond, index)` emits `cond ? hit : next test` and leaves the builder in that next block; `seal` routes the last failure to `miss` and answers a `Cond`. A link on a terminated block is refused before anything is appended. The match-pattern lowerer (`expr/match_pattern.rs`) is the caller.
 
 ## `tag_switch` — the `n`-way branch on a tag
 
@@ -232,7 +264,7 @@ not the kernel's.
 many classes lead to one of them: `TagRoutes::on(tag)` files `(value, target)`
 pairs and `close(otherwise)` emits the `switch` where the builder sits. A value
 filed twice keeps its first target, so filing the clauses in source order is
-what makes the first `catch` win; two cases of one value would not verify.
+what makes the first `catch` win; two cases of one value would not verify. `route_unless_taken(value, target)` files one value under the same rule.
 
 ## `synth_fn` — a function the compiler invents, mid-lowering
 
@@ -260,11 +292,7 @@ What the region opens is the entry block and nothing else. The body is the
 caller's to emit and to terminate, since what a synthesised function computes is
 exactly the part the kernel cannot know.
 
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `Cond::assume` has "two callers" that legitimately hold one | Its doc lists four grounds: a `bool` HIR expression through `lower_cond`, a runtime ABI answering `i1`, an LLVM intrinsic answering `i1` (mask reduce), a tagged nullable's present flag | missing | `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/blocks/cond.rs`, `Cond::assume` |
+Guard: the region tests under `crates/3-codegen/axle_codegen_llvm_kernel/src/tests/`.
 
 ## See also
 

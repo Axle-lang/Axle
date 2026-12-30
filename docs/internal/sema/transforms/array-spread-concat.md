@@ -1,12 +1,22 @@
 # Array spread & concatenation — `ArrayConcat`
 
-A spread inside an array literal (`[a, ...arr, b]`), the `+` operator on two
-arrays, and the `.concat()` method all lower to one HIR node — `ArrayConcat` —
-which builds a fresh runtime-sized heap `T[]` by copying each segment in order.
+**What.** A spread inside an array literal (`[a, ...arr, b]`), `+` on two arrays
+and `.concat()` all lower to one HIR node, `ArrayConcat`, which builds a fresh
+runtime-sized heap `T[]` by copying each segment in order.
 
-The node exists because a spread's length is known only at run time: a literal
-containing a spread, and every concat, produces `Array { size: Dynamic }`
-carrying the standard `[ capacity | length ]` header, never a fixed `T[N]`.
+**Why.** A spread's length is known only at run time, so the result is
+`Array { size: Dynamic }` with the `[ capacity | length ]` header, never a fixed
+`T[N]`.
+
+**How to read it.** This page for the whole picture, then `array-spread-concat/`
+for semantics, ownership and lowering.
+
+```text
+[a, ...arr, b] ──┐
+a + b ───────────┼──► build_array_concat ──► ArrayConcat ──► alloc_routing ──► codegen
+a.concat(b) ─────┘      E0736 E0001 E0737     segments         strategy        allocate, copy
+                        stamps copy_inc
+```
 
 ```axle
 let head : i32[] = [0];
@@ -27,20 +37,22 @@ of ownership rules.
 | `a + b` | `hir_builder/expr/binary/dispatch.rs` — `route_add`'s array branch |
 | `a.concat(b)` | the array-method dispatch, beside `arr.length` → `ArrayLen` |
 
-All three call the shared `build_array_concat`
-(`hir_builder/expr/mem/array_concat.rs`), which runs the three checks and
-builds the `ArrayConcat` node. `...` outside a literal is rejected by
-`convert_expression` reaching an unconsumed `ExpressionKind::Spread` (E0735)
-— only the three lowerers above consume one before descending.
+All three call `build_array_concat` (`hir_builder/expr/mem/array_concat.rs`),
+which runs the checks and builds the node. Two other callers reuse it with a
+single spread segment:
 
-The literal path takes a second route when **no** element is a spread: a
-fixed-arity literal stays `ArrayInit` (static) or `HeapArrayInit` (dynamic),
-or becomes a named buffer when the target is dynamic, an element is heapable
-and some element's subtree can unwind. That mechanism is
-[`array-spread-concat/lowering.md`](array-spread-concat/lowering.md); the
-element-ownership contract is
-[`array-spread-concat/ownership.md`](array-spread-concat/ownership.md); the
-language surface is [`array-spread-concat/semantics.md`](array-spread-concat/semantics.md).
+| Caller | Purpose |
+|---|---|
+| `expr/dispatch/calls/intrinsics/future_all.rs` | normalises a `Future::all` operand to a fresh heap `Future<T>[]` |
+| `expr/mem/value_gestures/duplicate.rs` | `fresh_buffer`, the array duplicate of the `copy` / `own` gestures |
+
+An `ExpressionKind::Spread` that reaches `convert_expression` unconsumed is
+**E0735** (`hir_builder/expr/mod.rs`).
+
+A literal with **no** spread does not build this node. It stays `ArrayInit` or
+`HeapArrayInit`, or becomes a named buffer when the target is dynamic and either
+the element needs per-slot cleanup or an element's subtree can unwind
+([`array-spread-concat/lowering.md`](array-spread-concat/lowering.md)).
 
 ## Evaluation order
 
@@ -63,19 +75,25 @@ What "copy a slot" means is decided by sema and stamped as `copy_inc`:
 | trait object (`Trait`) | pointer copy; box conservatively leaked | `None` | bare `drop buf` |
 | owned non-shared class | — | — | **rejected: E0737** |
 
-The `Shared<U>` row is the load-bearing one: copying N handles bumps each
-referent once, and the result array's synthesised per-element `RefcountDec`
-at scope exit decrements each once, so the count returns to zero exactly once.
-The model is the one already used for `arr[i] = shared` element assignment
-([`../../memory/tiers/dynamic-arrays.md`](../../memory/tiers/dynamic-arrays.md)),
-reusing `ArrayElementCleanup::classify` and the per-slot `RefcountInc` emitter
-rather than a new path.
+**The `Shared<U>` row is the load-bearing one.** Copying N handles bumps each
+referent once, and the result's per-element `RefcountDec` at scope exit
+decrements each once, so the count returns to zero exactly once.
 
-The owned non-shared row is rejected because a copy would produce two owners
-of one object pointer — double `__dtor` and double `free`. The fix at the use
-site is to wrap them in `Shared<U>`. A fresh rvalue spread over a `Shared`
-element is first lifted into a `let` temp, so the copy is balanced by that
-temp's own release; the details are in [ownership.md](array-spread-concat/ownership.md).
+The model is the one of `arr[i] = shared`
+([`../../memory/tiers/dynamic-arrays.md`](../../memory/tiers/dynamic-arrays.md)),
+reusing `ArrayElementCleanup::classify` and the per-slot refcount emitter.
+
+**The owned non-shared row is refused** because a copy would make two owners of
+one object: double `__dtor` and double `free`. The fix at the use site is
+`Shared<U>`.
+
+A fresh operand with no binding (a call result or nested concat spread, or a
+fresh `Shared` element) is first lifted into a `let` temp whose own release
+balances the copy ([ownership.md](array-spread-concat/ownership.md)).
+
+Guard: `array_concat_copy_inc_iff_shared_element`
+(`crates/2-sema/axle_sema/tests/invariants.rs`),
+`tests/samples/compile_pass/arrays/spread_shared.axle`.
 
 ## The node
 
@@ -121,11 +139,13 @@ spread is not a compile-time constant.
 
 ## Teardown
 
-`drop_insertion` treats `ArrayConcat` as an owned-dynamic-array producer, the
-class `HeapArrayInit` and `NewArray` already belong to: the local's release
-is filed against the backing and runs once at scope exit as
-`FreeArray { element_cleanup }` / `DropArray`, with
-`ArrayElementCleanup::classify` run on the element type. The alias and
+`drop_insertion` treats `ArrayConcat` as an owned-dynamic-array producer, like
+`HeapArrayInit` and `NewArray`.
+
+`classify_array_buffer_init`
+(`alloc_routing/release_plan.rs`) answers a header-bearing libc buffer, and the
+local's release runs once at scope exit as `FreeArray { element_cleanup }` or
+`DropArray`, with `ArrayElementCleanup::classify` run on the element type. The alias and
 reassignment guards (`OriginMap`, `defuse_realiased_assigns`) apply
 unchanged — a concat result is a fresh buffer, so it is always a new origin.
 
@@ -143,9 +163,9 @@ a stamped field:
    `RefcountInc(class)` when `copy_inc` is `Some`.
 4. Return the user pointer past the header.
 
-The copy loop and header GEP mirror `heap_init.rs`; the per-slot inc reuses
-the existing `refcount::refcount_inc` emitter, keyed on `copy_inc` and never
-on the element type. No new `__axle_*` symbol: allocation, `ARRAY_HEADER_SIZE`
+The per-slot inc reuses `refcount::emit_refcount_inc_ptr`, keyed on `copy_inc`
+and never on the element type. It is null-guarded, because a source buffer can
+hold zeroed slots. No new `__axle_*` symbol: allocation, `ARRAY_HEADER_SIZE`
 and the tier-agnostic free are the ones `new T[n]` already uses.
 
 ## Interactions
@@ -160,6 +180,9 @@ and the tier-agnostic free are the ones `new T[n]` already uses.
   `ArrayInit`; into a declared `T[]` slot it is a zero-length `HeapArrayInit`.
   `[...empty]` yields a zero-length heap `T[]`.
 
+Guard: the unit tests of `aggregates/array/concat.rs`,
+`array_spread_lowers_to_dynamic_array_concat` (`invariants.rs`).
+
 ## Diagnostics
 
 | Code | Rejected |
@@ -172,6 +195,14 @@ and the tier-agnostic free are the ones `new T[n]` already uses.
 `Vec<...>` (SIMD), `Range<T>` and tuples are not array element types, so a
 spread of one is an E0736. In-place mutation helpers (`push`, `append`) are
 deliberately absent — `+` is the building operation.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Copy of an owned non-shared element | Refused with E0737 | `classify_copy_inc` in `expr/mem/array_concat.rs` |
+| Trait-object element | Pointer copy; the box is not freed per slot | `ArrayElementCleanup::classify` |
+| In-place `push` / `append` | Not built | the array-method arm beside `concat` in `calls/method.rs` |
 
 ## See also
 

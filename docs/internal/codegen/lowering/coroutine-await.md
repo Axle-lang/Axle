@@ -6,6 +6,24 @@
 
 **How.** A call allocates the frame, moves its arguments in, registers it with `axle_coro_create` and starts the first segment. `await` and `timeout` call one consuming door, check for a pending exception before they narrow the result, and never narrow a raw zero.
 
+## In the code
+
+Files are under `crates/3-codegen/axle_codegen_lowering/src/`.
+
+| Step | File | Entry point |
+|---|---|---|
+| Create a coroutine frame | `concurrency/frame/coro_create.rs` | `coro_create` |
+| `await`, timeout, probes | `concurrency/await_op.rs` | `await_expr`, `await_timeout`, `wait_is_over` |
+| Release table of a frame | `concurrency/frame/drop_table.rs` | `define` |
+
+```text
+ CoroCreate ─► alloc frame ─► axle_coro_create ─► axle_coro_start ─► handle (i64)
+                                     │                                 │
+                        teardown table of the frame                    ▼
+                                                  await / timeout: consume ─► poll for a
+                                                  raise ─► narrow the i64 to T
+```
+
 ## `CoroCreate` lowering (`coro_create.rs`)
 
 A machine that awaits another builds and starts it. Sema's `machine_lowering` transform
@@ -96,11 +114,9 @@ tables, one per answer. The rule is
 
 ### The result pair
 
-The release is sema's: `HirFunction::machine_result_drop`, a `ValueRelease`
-`machine_lowering` settles while the function still has its logical return type,
-kept only when the function is proven to hand its awaiter ownership of the value.
-It is the same vocabulary a descriptor entry's kind is spelled in, passed as its
-`axle_common::abi::SLOT_DROP_*` discriminant and read back through the `ResultDrop::from_abi` value door:
+The release is sema's: `HirFunction::machine_result_drop`, a `ValueRelease` `machine_lowering` settles while the function still has its logical return type, kept only when the function is proven to hand its awaiter ownership of the value.
+
+It is the same vocabulary a descriptor entry's kind is spelled in, passed as its `axle_common::abi::SLOT_DROP_*` discriminant and read back through the `ResultDrop::from_abi` value door:
 
 | Kind | Release |
 |---|---|
@@ -113,11 +129,9 @@ It is the same vocabulary a descriptor entry's kind is spelled in, passed as its
 `result_dtor` is the class `__dtor` for the kind's class, null when there is
 none.
 
-A frame's descriptor names two further kinds the result pair never uses:
-`JOIN_STATE`, the collector that owns the whole join, and `ARRAY`, an owned
-`T[]`. Only the frame teardown decodes them (`SlotDrop::from_abi`, wrapping the
-value door); a result or join-element kind carrying either decodes to `NONE`, so
-a value is never treated as a collector or an array. See [`../../concurrency/join-all.md`](../../concurrency/join-all.md).
+A frame's descriptor names two further kinds the result pair never uses: `JOIN_STATE`, the collector that owns the whole join, and `ARRAY`, an owned `T[]`.
+
+Only the frame teardown decodes them (`SlotDrop::from_abi`, wrapping the value door); a result or join-element kind carrying either decodes to `NONE`, so a value is never treated as a collector or an array. See [`../../concurrency/join-all.md`](../../concurrency/join-all.md).
 
 ### The resume function
 
@@ -207,14 +221,9 @@ converts back (trunc / bitcast / inttoptr / composite unbox).
 
 ### Poll before narrowing a composite result
 
-A coroutine that finished **exceptionally** re-stashes its exception in
-the thread-local slot and the consuming entry hands back `i64 0`. A
-composite `narrow` on that raw `0` would `inttoptr(0)` and load from
-null. So both `await_expr` and `await_timeout` (`await_op.rs`) emit the
-post-call unwind check (`exceptions::emit_post_call_unwind_check`)
-**before** `narrow_i64_to_hir_type` — the `axle_has_exception` poll
-diverts the throwing path to the unwind landing pad before any box is
-dereferenced.
+A coroutine that finished **exceptionally** re-stashes its exception in the thread-local slot and the consuming entry hands back `i64 0`. A composite `narrow` on that raw `0` would `inttoptr(0)` and load from null.
+
+So both `await_expr` and `await_timeout` (`await_op.rs`) emit the post-call unwind check (`exceptions::emit_post_call_unwind_check`) **before** `narrow_i64_to_hir_type` — the `axle_has_exception` poll diverts the throwing path to the unwind landing pad before any box is dereferenced.
 
 On `await t.timeout(ms)` the expiry edge's raised
 `TimeoutException` is routed through the same post-call check on the
@@ -223,46 +232,34 @@ reaches the merge exception-free.
 
 ## Uniform widen/narrow ABI
 
-Handed thunk results, resume returns and both awaits share one convention:
-scalars sext/zext, floats bitcast through f64, pointers (a `T[]` is the address
-of its buffer) ptrtoint/inttoptr, composites (a tuple, a struct, a static array) boxed via `axle_spawn_args_alloc` and
-unboxed+freed on the consumption side. On the thunk's composite-box
-path a `None` result — the target returned void yet the HIR result type
-is composite — bails with `internal_err(msg::SPAWN_COMPOSITE_RESULT_NONE)`
-(sema's E0729 should already have rejected it). E0729
-gates every value that crosses a slot. A `Thread` entry's discarded value never
-rides a slot, so its type need not have an encoding.
+Handed thunk results, resume returns and both awaits share one convention: scalars sext/zext, floats bitcast through f64, pointers (a `T[]` is the address of its buffer) ptrtoint/inttoptr, composites (a tuple, a struct, a static array) boxed via `axle_spawn_args_alloc` and unboxed+freed on the consumption side.
+
+On the thunk's composite-box path a `None` result — the target returned void yet the HIR result type is composite — bails with `internal_err(msg::SPAWN_COMPOSITE_RESULT_NONE)` (sema's E0729 should already have rejected it). E0729 gates every value that crosses a slot.
+
+A `Thread` entry's discarded value never rides a slot, so its type need not have an encoding.
 
 **Which encoding a type gets is decided once**, in `abi64_map.rs`: the single
 projection from `HirType` onto the kernel's `Abi64Encoding`, and
 `FnBuilder::widen_to_abi64` / `narrow_from_abi64` are two readings of that one
 value.
 
-The pair must be exact inverses, and written as two independent matches
-over `HirType` nothing holds them together — the failure is a value silently
-corrupted across a thread boundary, surfacing far from the site that encoded
-it. A variant added to `Abi64Encoding` breaks both directions inside the
-kernel; one added to `HirType` breaks the projection here. `None` means the
-slot cannot carry that type, which E0729 already refuses, so a `None` reaching
-a caller is drift and both callers surface it as a typed internal error.
+The pair must be exact inverses, and written as two independent matches over `HirType` nothing holds them together — the failure is a value silently corrupted across a thread boundary, surfacing far from the site that encoded it.
+
+A variant added to `Abi64Encoding` breaks both directions inside the kernel; one added to `HirType` breaks the projection here. `None` means the slot cannot carry that type, which E0729 already refuses, so a `None` reaching a caller is drift and both callers surface it as a typed internal error.
 
 ## The join — a synthesised suspending machine
 
 `JoinCreate` (`Future::all`) is the third `SynthFn` site beside
 the spawn thunk and a closure's code pointer, and it splits three ways:
-`join_create.rs` lowers the entry and builds the `{ state, collector }`
-frame, `join_resume.rs` emits the state machine the frame is registered with,
-and `join_narrow.rs` converts its result.
+| File in `concurrency/join/` | Job |
+|---|---|
+| `create.rs` | lowers the entry and builds the `{ state, collector }` frame |
+| `resume.rs` | emits the state machine the frame is registered with |
+| `narrow.rs` | converts its result |
 
-The machine reads
-`axle_join_step`'s status through `CondGuard` regions rather than blocks it
-appends itself, and the narrowing is a `CountedLoop` over the collector's own
-`i64[count]` results (`axle_join_results`, read in place and freed with the
-collector, never by codegen) that reuses `await_op::narrow_i64_to_hir_type`
-— so a joined child and an awaited one cannot disagree about what a 64-bit
-slot held. The protocol,
-the parking discipline and the raise-first order are
-[`../../concurrency/join-all.md`](../../concurrency/join-all.md).
+The machine reads `axle_join_step`'s status through `CondGuard` regions rather than blocks it appends itself, and the narrowing is a `CountedLoop` over the collector's own `i64[count]` results (`axle_join_results`, read in place and freed with the collector, never by codegen) that reuses `await_op::narrow_i64_to_hir_type` — so a joined child and an awaited one cannot disagree about what a 64-bit slot held.
+
+The protocol, the parking discipline and the raise-first order are [`../../concurrency/join-all.md`](../../concurrency/join-all.md).
 
 ## The frame releases after it awaits
 
@@ -271,15 +268,9 @@ walk marks it `Escapes` and no scope releases it. When the frame awaits every
 such task, the verdict is refined to `AllocEscape::EscapesToJoinedTasks` and the
 frame owes the release after the awaits.
 
-The proof is the pending-obligations engine
-(`axle_sema_kernel::dataflow::pending`), fed by
-`escape/handover/joined_tasks`: each launch that is the whole initialiser of a
-`let f = spawn …` opens an obligation, and a plain `await f` that is evaluated on
-every path through its statement settles it. `await spawn …` opens none: the task
-has ended when the expression has a value, so its arguments are held like a plain
-call's: a result that may name one keeps that one alive with it. The object qualifies when no
-normal exit finds any of its obligations open and none was opened again while
-open.
+The proof is the pending-obligations engine (`axle_sema_kernel::dataflow::pending`), fed by `escape/handover/joined_tasks`: each launch that is the whole initialiser of a `let f = spawn …` opens an obligation, and a plain `await f` that is evaluated on every path through its statement settles it.
+
+`await spawn …` opens none: the task has ended when the expression has a value, so its arguments are held like a plain call's: a result that may name one keeps that one alive with it. The object qualifies when no normal exit finds any of its obligations open and none was opened again while open.
 
 | Not a join | Why |
 |---|---|
@@ -317,23 +308,17 @@ unbalanced.
 
 ### A stdlib handle
 
-A handle given to a task is left open by default: its slot is an index the task
-reads, and nothing says when the task is done with it. The same proof closes it.
-When every launch on the one name of a handle is joined at every normal exit,
-`joined_tasks` lends it (`ArgHandover::Lent` in place of `Abandoned`) and stamps
-`HirLocal::launch_joins`, and `drop_insertion` files its close behind the awaits,
-at normal exits only. A handle a second name is bound to is refused: a launch on
-that name is not among the obligations.
+A handle given to a task is left open by default: its slot is an index the task reads, and nothing says when the task is done with it. The same proof closes it.
+
+When every launch on the one name of a handle is joined at every normal exit, `joined_tasks` lends it (`ArgHandover::Lent` in place of `Abandoned`) and stamps `HirLocal::launch_joins`, and `drop_insertion` files its close behind the awaits, at normal exits only.
+
+A handle a second name is bound to is refused: a launch on that name is not among the obligations.
 
 ### In a machine
 
-A body that will run as a machine gets the same proof, since the escape passes
-read it before it is cut at its waits. Its frame is torn down when the body
-raises or is abandoned, and a task may still be reading what it was lent. So
-`machine_lowering` leaves every local stamped `AwaitedAtEveryNormalExit` out of the
-teardown's list: the body's own exits release it, a raise leaks it. A displaced
-value is not covered there, because the temporary that would keep it has no
-stamp.
+A body that will run as a machine gets the same proof, since the escape passes read it before it is cut at its waits. Its frame is torn down when the body raises or is abandoned, and a task may still be reading what it was lent.
+
+So `machine_lowering` leaves every local stamped `AwaitedAtEveryNormalExit` out of the teardown's list: the body's own exits release it, a raise leaks it. A displaced value is not covered there, because the temporary that would keep it has no stamp.
 
 ### A value a reassignment displaces
 
@@ -371,6 +356,15 @@ behind the awaits, at normal exits only.
 | a store in a nested block or a loop | an exit may be reached around the snapshot |
 | `s = c` from another name | the value is shared, not the local's alone |
 | a body with a `finally`, a raise that leaves the body before the await | no proof, or an unwind edge that skips the entry |
+
+Guard: `crates/3-codegen/axle_codegen_lowering/src/concurrency/contract_tests.rs` and `crates/6-tools/axle_cli/tests/integration/coro_frame_drop_hir.rs`.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| A frame array slot whose entry names no release function | leaks | `concurrency/frame/array_drop.rs` |
+| A throw between a launch and its join | the object leaks | `ReleaseAfterTasks`, which an unwind edge skips |
 
 ## See also
 

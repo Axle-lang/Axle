@@ -46,13 +46,9 @@ the LLVM kernel opens no door onto.
 The consequence is the useful one: lowering per unit parallelises the HIR→IR
 build and the LLVM pass pipeline, not only the backend.
 
-Each worker builds, optimises and writes its own module and hands back only
-what it measured: no LLVM value crosses a thread boundary, and the object goes
-out through `binary/object/machine.rs::write_module`, the same door — and therefore the same
-`Module::verify` — every other emit path takes
-([`object-emit.md`](object-emit.md)). A worker that fails or unwinds is
-reported by index and the link never runs, so a build one object short cannot
-reach the linker.
+Each worker builds, optimises and writes its own module and hands back only what it measured: no LLVM value crosses a thread boundary, and the object goes out through `binary/object/machine.rs::write_module`, the same door — and therefore the same `Module::verify` — every other emit path takes ([`object-emit.md`](object-emit.md)).
+
+A worker that fails or unwinds is reported by index and the link never runs, so a build one object short cannot reach the linker.
 
 The cut itself is one line of pass 3. `ProgramCodegen::compile` declares **every**
 type (pass 1) and **every** function signature (pass 2) in every unit, and emits
@@ -68,15 +64,11 @@ Round-robin is unusable: a real program concentrates its cost in a few
 functions, and an assignment that ignores size can put the two heaviest in one
 unit and leave the wall clock where it was.
 
-Each function is charged its expanded size, `HirFunction::expanded_size`. Sema
-stamps it in `hir_analyses::dispatch::inline_decision`, from the same size
-table that `inline_expansion` builds (see
-[`tail-call-inline.md`](../../sema/analyses/tail-call-inline.md)). It is the
-statement count the body reaches once every `alwaysinline` callee has been
-folded into it, which is the size the backend works on. A body's own count is
-not that number and is not a usable proxy: a function that reads as a few dozen
-statements arrives as tens of thousands of IR lines once the Axle-side folding
-has happened.
+Each function is charged its expanded size, `HirFunction::expanded_size`. Sema stamps it in `hir_analyses::dispatch::inline_decision`, from the same size table that `inline_expansion` builds (see [`tail-call-inline.md`](../../sema/analyses/tail-call-inline.md)).
+
+It is the statement count the body reaches once every `alwaysinline` callee has been folded into it, which is the size the backend works on.
+
+A body's own count is not that number and is not a usable proxy: a function that reads as a few dozen statements arrives as tens of thousands of IR lines once the Axle-side folding has happened.
 
 Each unit owns one **stretch** of the program: `units::neighbouring_runs` cuts the
 bodies, in program order, into consecutive runs of comparable weight.
@@ -106,13 +98,9 @@ it.
 **What this cannot do.** The wall clock of a split build is bounded below by its
 single largest function. No unit count divides one function.
 
-**What a split costs at the call.** `fastcc` is stamped on a free function
-that is internal to its module — in a whole-program build every one the
-`internal_linkage_default` knob makes internal, in a split build only the
-replicated bodies. An owned body is called across object files through a
-declaration and keeps the C convention on both sides
-(`axle_codegen_lowering/src/optimization/attrs/call_conv.rs` is the one predicate both the
-definition and the call site read).
+**What a split costs at the call.** `fastcc` is stamped on a free function that is internal to its module — in a whole-program build every one the `internal_linkage_default` knob makes internal, in a split build only the replicated bodies.
+
+An owned body is called across object files through a declaration and keeps the C convention on both sides (`axle_codegen_lowering/src/optimization/attrs/call_conv.rs` is the one predicate both the definition and the call site read).
 
 **A body the inliner may fold is replicated, not partitioned.** A callee
 has to be a *definition* in the module that calls it, because a `declare` cannot
@@ -120,7 +108,7 @@ be inlined, and an inliner runs at every level from `-O1`.
 
 | Stamp on the body | Role in a split build | What the unit's inliner sees |
 |---|---|---|
-| `Always` | `Replicated` | a definition: forced at `-O0`, an `inlinehint` the cost model weighs from `-O1`, forced again when the expanded size is past the hint tier |
+| `Always` | `Replicated` | a definition: forced at `-O0`, an `inlinehint` the cost model weighs from `-O1`, forced again past the hint tier, and always for a fold the author or the compiler demanded |
 | `Hint` | `Replicated` | a definition carrying `inlinehint` |
 | none, expanded size within `limits::CODEGEN_UNIT_REPLICATE_MAX_STMTS` | `Replicated` | a definition with no attribute: the cost model may still fold it at a hot call site |
 | none, past that ceiling | `Owned` by one unit | a `declare` everywhere else: every call from another unit stays a call |
@@ -212,42 +200,25 @@ the allocator's fast path free of calls. Local-exec is sound because the
 definition is linked into the executable, never into a shared object loaded
 later.
 
-**Read-only globals are the opposite case and are deliberately duplicated.**
-String literals are emitted `private constant unnamed_addr`: `unnamed_addr` is
-codegen's own statement that the global has identity by contents and not by
-address, which is what lets lld fold equal-content literals in a single-module
-build already. Axle never compares strings by address — `string == string`
-routes to the stdlib `__stringEquals` content compare
-(`axle_codegen_lowering/src/ops/cmp.rs`), and a codegen unit test asserts it must not lower to
-a pointer `icmp`. So a per-unit copy costs bytes the linker can fold and
-observes nothing.
+**Read-only globals are the opposite case and are deliberately duplicated.** String literals are emitted `private constant unnamed_addr`: `unnamed_addr` is codegen's own statement that the global has identity by contents and not by address, which is what lets lld fold equal-content literals in a single-module build already.
+
+Axle never compares strings by address — `string == string` routes to the stdlib `__stringEquals` content compare (`axle_codegen_lowering/src/ops/cmp.rs`), and a codegen unit test asserts it must not lower to a pointer `icmp`. So a per-unit copy costs bytes the linker can fold and observes nothing.
 
 ### 4. The stdlib merge is paid per unit
 
-Each unit folds the stdlib and runtime bitcode into its own module and prunes
-it. The fold reads only the bodies the unit reaches
-([`../pipeline/bitcode-fold.md`](../pipeline/bitcode-fold.md)), but reading the
-blobs' symbol lists and chasing the references is still paid once per unit: K
-units pay it K times, concurrently. The same applies to any merged
-stdlib body two units both reach: each keeps its own internalised copy, so the
-binary grows.
+Each unit folds the stdlib and runtime bitcode into its own module and prunes it. The fold reads only the bodies the unit reaches ([`../pipeline/bitcode-fold.md`](../pipeline/bitcode-fold.md)), but reading the blobs' symbol lists and chasing the references is still paid once per unit: K units pay it K times, concurrently.
+
+The same applies to any merged stdlib body two units both reach: each keeps its own internalised copy, so the binary grows.
 
 That fixed cost is the reason a small program must not split.
-`units::unit_count_for` holds the floor: below
-`axle_common::limits::CODEGEN_UNIT_MIN_WEIGHT` of expanded statements the build
-stays at one unit, and above it the count grows with the work, capped by
-`std::thread::available_parallelism` and by
-`axle_common::limits::CODEGEN_UNITS_MAX`. Units past the thread count add fixed
-cost and cannot add throughput.
 
-`units::plan` holds the ceiling itself, on the one path both the derived
-count and an explicit `--codegen-units N` go through: the count is lowered to
-`CODEGEN_UNITS_MAX` and to the number of bodies there are to own, and a count
-that lands at one is the whole-program plan. An explicit request is therefore
-a ceiling, not a command — every unit runs its own LLVM `Context` on its own
-thread and re-merges the stdlib, so an unbounded `N` would be that many
-threads and that many merges at once, and a unit with no body to own would
-pay both for an empty object.
+`units::unit_count_for` holds the floor: below `axle_common::limits::CODEGEN_UNIT_MIN_WEIGHT` of expanded statements the build stays at one unit, and above it the count grows with the work, capped by `std::thread::available_parallelism` and by `axle_common::limits::CODEGEN_UNITS_MAX`.
+
+Units past the thread count add fixed cost and cannot add throughput.
+
+`units::plan` holds the ceiling itself, on the one path both the derived count and an explicit `--codegen-units N` go through: the count is lowered to `CODEGEN_UNITS_MAX` and to the number of bodies there are to own, and a count that lands at one is the whole-program plan.
+
+An explicit request is therefore a ceiling, not a command — every unit runs its own LLVM `Context` on its own thread and re-merges the stdlib, so an unbounded `N` would be that many threads and that many merges at once, and a unit with no body to own would pay both for an empty object.
 
 ## The link line
 
@@ -258,7 +229,7 @@ own reason (`axle_reactor` and `axle_tls` after `axle_runtime`, or their
 [`linker.md`](linker.md)); several user objects in front of it changes nothing
 about it.
 
-Inside the scratch dir the objects are `module.obj`, `module.1.obj`, … — index 0
+Inside the scratch dir the objects are `module.obj`, `module.1.obj`, … (`.o` off Windows, `binary/object/scratch.rs::object_path`) — index 0
 keeps the name a one-object build has always used.
 
 ## What `axle build --verbose` reports
@@ -278,13 +249,9 @@ emit+link
 └── link               the one link
 ```
 
-Two things about that shape. The three maxima sit one level below `emit+link`
-because in a split build that is where they happen — the workers run inside
-it — and a row filed at its parent's depth renders as work done *beside* the
-parent. And the probe has a row of its own rather than a second `ir-build`:
-it is a cost only a split build pays, and two rows under one name leave no way
-to tell which is which. A build planned from sema's stamp has no such row: no
-module was built to find out.
+Two things about that shape. The three maxima sit one level below `emit+link` because in a split build that is where they happen — the workers run inside it — and a row filed at its parent's depth renders as work done *beside* the parent.
+
+And the probe has a row of its own rather than a second `ir-build`: it is a cost only a split build pays, and two rows under one name leave no way to tell which is which. A build planned from sema's stamp has no such row: no module was built to find out.
 
 Which of the two names the whole-program module is filed under is decided
 **before** it is built, by `Compiler::may_split` reading the HIR alone. That

@@ -1,0 +1,9 @@
+class Ring {
+    pub(file) cells : i64[];
+    Ring(size : i64) { self.cells = new i64[size]; }
+    pub fn grow(mut self, size : i64) : void { var bigger : i64[] = new i64[size]; for (i of 0..self.cells.length) { bigger[i] = self.cells[i]; } self.cells = bigger; }
+}
+fn late<T>(own first : T, mut r : Ring) : i64 { let c = r.cells; r.grow(8); return c[0]; }
+class Inner<T> { kept : T; Inner(own k : T) { self.kept = k; } pub fn first(self, mut r : Ring) : i64 { let c = r.cells; r.grow(8); return c[0]; } }
+class Outer<T> { inner : Inner<T>; Outer(own k : T) { self.inner = new Inner<T>(k); } pub fn first(self, mut r : Ring) : i64 { return self.inner.first(mut r); } }
+fn main() : i32 { var r = new Ring(2); let k = new Outer<i32>(1); let n = late<i32>(1, mut r); return k.first(mut r) as i32; }

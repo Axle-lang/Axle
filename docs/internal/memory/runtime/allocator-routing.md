@@ -9,10 +9,23 @@ the allocator that serves it.
 only transcribes it. Routing by variant keeps one owner for the decision and one
 lowering per tier.
 
-**How.** Sema rewrites the variant. Codegen dispatches on it to a lowering site,
-and each lowering emits a runtime symbol.
+**How to read it.** Sema rewrites the variant, codegen dispatches on it to a lowering site, and each lowering emits a runtime symbol.
 
-```
+| Question | Section |
+|---|---|
+| Which variant goes to which symbol? | [Codegen dispatch](#codegen-dispatch) |
+| Which allocator serves a buffer? | [Array allocation strategy](#array-allocation-strategy--hirallocstrategy) |
+| Who zero-fills and runs the constructor? | [The common tail](#the-common-tail-of-lower_alloc) |
+
+## In the code
+
+| Step | File |
+|---|---|
+| Array strategy stamp | `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/alloc_routing/` (`strategy.rs`, `router.rs`) |
+| Variant dispatch | `crates/3-codegen/axle_codegen_lowering/src/alloc/heap.rs` (`lower_alloc`) |
+| Per-tier lowering | `crates/3-codegen/axle_codegen_lowering/src/alloc/` (`stack.rs`, `arena_alloc.rs`, `arena_inline.rs`) |
+
+```text
 HirExprKind::StackAlloc  ─► alloca in the entry block         (frame pop)
 HirExprKind::ArenaAlloc  ─► inlined bump, axle_arena_alloc_slow (function reset)
 HirExprKind::HeapAlloc   ─► malloc, huge_alloc for big arrays  (free / dtor)
@@ -21,65 +34,35 @@ HirExprKind::SharedAlloc ─► axle_shared_alloc, 16 B header     (refcount to 
 
 ## The four HIR variants
 
-```rust
-// crates/0-base/axle_hir/src/expr/...
-HirExprKind::StackAlloc(_)   // entry-block alloca
-HirExprKind::ArenaAlloc(_)   // inlined bump; axle_arena_alloc_slow on exhaustion
-HirExprKind::SharedAlloc(_)  // axle_shared_alloc (refcount header)
-HirExprKind::HeapAlloc(_)    // malloc / huge_alloc
-```
-
-The variant alone tells codegen the tier. There is no separate
-`SlotClass` enum carrying the tier (see
-[`../../sema/transforms/slot-class.md`](../../sema/transforms/slot-class.md):
-`SlotClass` describes binding storage SSA-vs-alloca, **not** the
-allocator tier).
+The variant alone tells codegen the tier. `SlotClass` does **not** carry it: it describes whether a binding lives as SSA value or alloca ([`slot-class.md`](../../sema/transforms/slot-class.md)).
 
 ## Array allocation strategy — `HirAllocStrategy`
 
-For the **array** allocation sites (`HeapAlloc` / `StackAlloc` /
-`SharedAlloc` / `ArenaAlloc` / `NewArray` / `ArrayRepeat`), the
-`hir_analyses::alloc_routing` pass (an `impl HirVisitMut` in
-`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/alloc_routing/`) stamps a
-`HirAllocStrategy` so codegen reads the routing instead of recomputing
-it. The variants are :
+For the array sites (`HeapAlloc`, `StackAlloc`, `SharedAlloc`, `ArenaAlloc`, `NewArray`, `ArrayRepeat`), `hir_analyses::alloc_routing` stamps a `HirAllocStrategy`, so codegen reads the routing instead of recomputing it.
 
-`StackAlloca`, `LibcUnzeroed`, `LibcZeroed`, `HugeUnzeroed`, `HugeZeroed`,
-`SharedAlloc`, `ArenaBump`, `StdlibFfiHandle`.
+| Strategy | Chosen when |
+|---|---|
+| `StackAlloca` | a byte-replicable fill within `STACK_ALLOC_BYTES_MAX`; or a confined `NewArray` of plain scalars with a constant count within that bound |
+| `LibcZeroed` | a zero fill below `HUGE_PAGE_MIN_BYTES`; a zeroed `new T[n]` of any count on the libc tier |
+| `HugeZeroed` | a zero fill, constant total at or above `HUGE_PAGE_MIN_BYTES` |
+| `LibcUnzeroed` / `HugeUnzeroed` | otherwise (huge at or above `HUGE_PAGE_MIN_BYTES`) |
+| `ArenaBump` | a frame-confined `NewArray` no frame slot holds (run-time count, or a region past the stack bound) |
+| `SharedAlloc` | a `NewArray` held by `Shared<T[]>`, whatever its size |
+| `StdlibFfiHandle` | never: no pass stamps it, and `resolve_tier` refuses it |
 
-The classifier (`alloc_routing/strategy.rs`) decides on a constant
-element size × count and the shared thresholds
-`axle_common::limits::{STACK_ALLOC_BYTES_MAX, HUGE_PAGE_MIN_BYTES}`:
-a byte-replicable fill within `STACK_ALLOC_BYTES_MAX` → `StackAlloca` ; a zero fill →
-`LibcZeroed` / `HugeZeroed` ; otherwise `LibcUnzeroed` / `HugeUnzeroed`
-(huge at or above `HUGE_PAGE_MIN_BYTES`). A `NewArray` the escape stamp confined to its frame
-(`HirNewArray::confinement`) with a constant count of plain scalars within the
-same `STACK_ALLOC_BYTES_MAX` is `StackAlloca` too: codegen reserves an entry-block
-slot for its `[capacity|length]` header and data (`mem/frame_buffer.rs`) instead
-of calling an allocator, and `drop_insertion` asks the same classifier
-(`decide_new_array`) and files no release. Above the huge threshold a `NewArray`
-takes `HugeZeroed` while its `data_init` is `Zeroed` and `HugeUnzeroed` once
-`unzeroed_alloc` stamped it `Unzeroed`; codegen clears the data region itself
-only when the tier does not (`HirAllocStrategy::zeroes_on_allocation`). For `NewArray` it also stamps a
-`ArrayCountCheck` (`None` for a count proven non-negative — a literal here, or an interval `hir_analyses::array_count_check_downgrade` reads later;
-`RequireNonNegative` otherwise — the runtime guard rejects only a
-negative count; a zero count is a valid empty buffer). For `ArrayRepeat` the pass **also** stamps
-the byte-replicable fill byte alongside the tier —
-`fill_byte : Option<u8>`, `Some(b)` when the lowered fill value is
-byte-replicable (via `strategy::byte_replicable_fill_byte`), `None` for a
-`Elided` `fill_elision` buffer that skips the fill entirely. Codegen reads that field
-(`aggregates/array/{repeat,fill}.rs`) to pick the memset-vs-loop fill path
-instead of re-deriving byte-replicability from the value — the array
-counterpart of the CONV-001 stamp discipline. The `ArrayRepeat` path is
-dispatched on the stamped strategy in `aggregates/array/repeat.rs`. The
-single-object class `*Alloc` variants default to `LibcUnzeroed` /
-`SharedAlloc` / `ArenaBump` and lower through `lower_alloc` as
-described below.
+A stdlib handle class's `new` carries no strategy: codegen recognises the class by type (`alloc/heap.rs::heap_alloc`) and calls its native `_new`.
 
-A `NewArray` is stamped `ArenaBump` when it is frame-confined and no frame slot
-holds its shape: a count known only at run time, or a region past
-`STACK_ALLOC_BYTES_MAX`. A `NewArray` held by a `Shared<T[]>` takes `SharedAlloc`
-whatever its size.
+Thresholds come from `axle_common::limits`; the classifier is `alloc_routing/strategy.rs` (`decide_new_array`).
+
+**A stack-placed buffer** reserves an entry-block slot for its `[capacity|length]` header and data (`mem/frame_buffer.rs`). `drop_insertion` asks the same classifier and files no release.
+
+**Zeroing.** Above the huge threshold a `NewArray` takes `HugeZeroed` while its `data_init` is `Zeroed` and `HugeUnzeroed` once `unzeroed_alloc` stamped it `Unzeroed`. Codegen clears the data itself only when the tier does not (`HirAllocStrategy::zeroes_on_allocation`).
+
+**Count check.** `NewArray` also gets an `ArrayCountCheck`: `None` for a count proven non-negative (a literal, or an interval read later by `array_count_check_downgrade`), else `RequireNonNegative`. The runtime guard rejects only negative counts: zero is a valid empty buffer.
+
+**Fill byte.** For `ArrayRepeat` the pass also stamps `fill_byte : Option<u8>` (`byte_replicable_fill_byte`), `None` for an `Elided` `fill_elision` buffer. Codegen reads it (`aggregates/array/{repeat,fill}.rs`) to choose memset or loop.
+
+Single-object class `*Alloc` variants default to `LibcUnzeroed` / `SharedAlloc` / `ArenaBump`.
 
 ## Codegen dispatch
 
@@ -92,45 +75,33 @@ whatever its size.
 | `SharedAlloc` | `alloc/heap.rs` (`lower_alloc(AllocKind::Shared)` → `emit_shared_alloc`) | `axle_shared_alloc` (returns payload ptr; 16 B header is runtime-internal) |
 | `HeapAlloc` | `alloc/heap.rs` | `malloc` (single-object class); large array allocations route to `__axle_runtime_huge_alloc` via the stamped `HirAllocStrategy`, see "Array allocation strategy" above |
 
-All four share a common tail (`alloc/heap.rs::lower_alloc`):
+### The common tail of `lower_alloc`
 
-1. Allocate storage
-2. `emit_memset_zero` — skipped when `read::class::needs_zero_init` is false
-   (`axle_codegen_lowering/src/read/class/policy.rs`). That function reads sema's
-   `HirProgram::requires_zero_init` map, keyed by the allocated `TypeId` and
-   stamped by the `hir_analyses::zero_init` pass from each constructor's
-   `HirFunction.ctor_inits_all`; an absent key reads as `true` (memset required). The array-allocation paths
-   use a separate `fill_elision` stamp (`ArrayRepeat`) or `data_init` stamp
-   (`NewArray`) flipped by
-   [`hir_passes::unzeroed_alloc`](../../sema/transforms/overview.md) when a
-   following loop overwrites every element.
-3. `construct_into` runs the constructor and stamps the RTTI `TypeId`. It
-   calls `call_ctor` (user-defined constructor or default). The call is
-   **skipped** when the node carries
-   [`CtorDisposition::InlinedAtSite`](/crates/0-base/axle_hir_core/src/verdict/class/ctor.rs)
-   — sema's `ctor_inline` pass already spliced the constructor body in as
-   explicit statements at the site (the owned-graph arena promotion), so
-   re-invoking it would double-construct; the alloca / zero-init / RTTI
-   stamp still run. An arena site reads the same disposition off
-   `HirArenaAllocation::ctor`, which the promotion copies from the heap node.
+All four tiers share it (`alloc/heap.rs::lower_alloc`):
+
+1. Allocate storage.
+2. `emit_memset_zero`, skipped when `read::class::needs_zero_init` is false.
+3. `construct_into` runs the constructor (`call_ctor`) and stamps the RTTI `TypeId`.
+
+**Zero-fill** (`read/class/policy.rs`) reads `HirProgram::requires_zero_init`, stamped by `hir_analyses::zero_init` from each constructor's `HirFunction.ctor_inits_all`; an absent key means memset. Arrays use a separate `fill_elision` (`ArrayRepeat`) or `data_init` (`NewArray`) stamp, flipped by [`unzeroed_alloc`](../../sema/transforms/overview.md) when a following loop overwrites every element.
+
+**The constructor call is skipped** when the node carries [`CtorDisposition::InlinedAtSite`](/crates/0-base/axle_hir_core/src/verdict/class/ctor.rs): `ctor_inline` already spliced the body in, and re-invoking would double-construct. Allocation, zero-fill and RTTI stamp still run. An arena site reads it off `HirArenaAllocation::ctor`.
 
 ## Per-variant detail
 
 ### Stack
 
-```
+```text
 alloca [T x 1] in entry-block
   → @llvm.lifetime.start right after the alloca
   → @llvm.lifetime.end on each clean function exit
 ```
 
-Allocas always live in the entry block, not in intermediate blocks, so that
-LLVM's `mem2reg` can promote them to registers. The lifetime markers are emitted
-in `alloc/stack.rs`. Their scope is the whole function, not the binding's block.
+Allocas live in the entry block so LLVM's `mem2reg` can promote them. The lifetime markers (`alloc/stack.rs`) cover the whole function, not the binding's block.
 
 ### Arena
 
-```
+```text
 inline fast-path:
    cursor = load @axle_arena_cursor
    if cursor + size <= load @axle_arena_chunk_end:
@@ -142,17 +113,11 @@ inline fast-path:
        if p == null: (abort: "arena allocation: out of memory")
 ```
 
-The slow call goes through the same checked-allocation door as `malloc`, so a
-refused chunk aborts instead of handing the constructor a null to store
-through.
-
-The rewind happens at the enclosing function's exit, and at each iteration of a
-loop whose body proves its arena values stay inside the iteration. See
-[`../tiers/arena.md`](../tiers/arena.md).
+The slow call goes through the same checked-allocation door as `malloc`, so a refused chunk aborts instead of handing the constructor a null. The rewind happens at the function's exit, and per iteration of a loop whose body proves its arena values stay inside it ([`arena.md`](../tiers/arena.md)).
 
 ### Shared
 
-```
+```text
 axle_shared_alloc(sizeof T)
   → 16 B header (strong=1, size=sizeof T) written by the runtime
   → returned ptr points at the payload, not the header
@@ -164,7 +129,7 @@ See [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md).
 
 ### Heap
 
-```
+```text
 emit_struct_malloc(T)         ; the shared choke point: malloc's abi::runtime_fn row, plus align + dereferenceable_or_null
 ```
 
@@ -174,12 +139,7 @@ allocator — that path is taken only by large **array** allocations
 
 ## Sema → codegen contract
 
-Sema's [`hir_passes::escape`](../../sema/transforms/escape-promote.md)
-pass picks the tier by rewriting the `HirExprKind` variant
-(`HeapAlloc` → `StackAlloc` when the value doesn't escape;
-`HeapAlloc` → `ArenaAlloc` for a value that still escapes its block but
-stays confined to the frame). Codegen never re-derives the decision — it
-reads the variant and emits the matching allocation site.
+[`hir_passes::escape`](../../sema/transforms/escape-promote.md) picks the tier by rewriting the variant: `HeapAlloc` becomes `StackAlloc` when the value does not escape, or `ArenaAlloc` when it leaves its block but not its frame. Codegen reads the variant and never re-derives it.
 
 The orthogonal binding-storage axis (does the **binding** live as an
 SSA value or as an entry-block alloca?) is decided by
@@ -188,12 +148,7 @@ stored on `HirParameter.slot_class` / `HirLocal.slot_class`.
 
 ## Below the routing — the recycler
 
-Routing ends at a symbol; the symbol is not always the global allocator. Two of
-the destinations above interpose a thread-local, size-classed LIFO before it: a
-`Shared<T>` block (`axle_shared_cache_alloc` / `_free`) and a string buffer
-(`axle_string_pool_alloc` / `_free`). Neither is a routing decision — sema
-stamped the tier, and the recycler only changes where that tier's blocks come
-from. See [`block-cache.md`](block-cache.md).
+A symbol is not always the global allocator: a `Shared<T>` block (`axle_shared_cache_alloc` / `_free`) and a string buffer (`axle_string_pool_alloc` / `_free`) go through a thread-local, size-classed LIFO first. That is not a routing decision: sema stamped the tier, and the recycler only changes where its blocks come from ([`block-cache.md`](block-cache.md)).
 
 ## Centralisation
 

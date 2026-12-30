@@ -1,0 +1,13 @@
+@inline(never) fn made(i : i64) : i64[] { let a = new i64[6]; for (j of 0..6) { a[j] = i + j; } return a; }
+struct Line { pub src : i64[]; }
+struct Deep { pub line : Line; }
+enum Word { None, Full(i64[]) }
+@inline(never) fn wrap(s : i64[]) : Line { return Line { src: s }; }
+@inline(never) fn build(i : i64) : Line { let t = made(i); return wrap(t); }
+@inline(never) fn check(i : i64) : i32 {
+  let c = build(i);
+  let a = made(i + 500000); let b = made(i + 600000);
+  let same = (c.src[2]) == i + 2;
+  return same && a.length + b.length > 0 ? 0 : 1;
+}
+fn main() : i32 { var bad = 0; for (i of 0..200) { bad = bad + check(i as i64); } println("bad ${bad}"); return 0; }

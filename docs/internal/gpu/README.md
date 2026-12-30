@@ -2,10 +2,21 @@
 
 > **SPEC ONLY — NOT IMPLEMENTED.** No code in `crates/` provides this. Read it for intent; never cite it as shipped behaviour.
 
-**What this page covers.** The intent of GPU compute in Axle, the vocabulary
-the five pages of this folder share, the host-to-device flow they describe
-together, what exists in the compiler, and the questions the design still
-leaves open. Read it first; the other pages are the detail.
+**What.** The intent of GPU compute in Axle, the vocabulary the five pages of this
+folder share, and the host-to-device flow they describe together.
+**Why.** To record the design before any code exists.
+**How to read it.** **Nothing here is implemented.** Start from the question.
+
+## Start from the question
+
+| Question | Page |
+|---|---|
+| What would a programmer write? | [`annotation.md`](annotation.md) |
+| What may a kernel body not do? | [`kernel-restrictions.md`](kernel-restrictions.md) |
+| Which symbols and which handle table at run time? | [`runtime-abi.md`](runtime-abi.md) |
+| How is a kernel compiled and embedded? | [`fat-binary.md`](fat-binary.md) |
+| In which order would it be built? | [`phases.md`](phases.md) |
+| Does any of it exist today? | [Status](#status) |
 
 ## Status
 
@@ -22,9 +33,10 @@ What does exist, and is only the ground the design would stand on:
 | `Future<T>` handle and `await` | one `i64` handle space; `await` lowers to `axle_await` | the model `gpu_enqueue` would reuse |
 | Target-machine door | `build_machine` in `crates/3-codegen/axle_codegen_llvm_kernel/src/machine/target.rs` | the in-process way to build a back-end machine; see the NVPTX gap in [`fat-binary.md`](fat-binary.md) |
 
-The `gpu` strings in `crates/` are not GPU compute. They are a port feature
-name in a test of `crates/0-base/axle_common/src/target/identity.rs`, and doc examples
-and walker fixtures that spell `@GPU` in `crates/0-base/axle_ast/`.
+The `gpu` strings in `crates/` are not GPU compute:
+
+- a port feature name in a test of `crates/0-base/axle_common/src/target/predicate.rs`;
+- doc examples and walker fixtures that spell `@GPU` in `crates/0-base/axle_ast/`.
 
 ## Intent
 

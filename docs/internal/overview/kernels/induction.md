@@ -14,7 +14,7 @@ loops, arrays or traps: keys are the caller's own opaque values.
 | Module | Carries | Kernel guarantees | Caller must guarantee | Consumers |
 |---|---|---|---|---|
 | `poly` (`Poly`, `Monomial`) | sparse integer polynomial over opaque keys; `add` / `sub` / `scale` / `mul` / `shl` | equal polynomials compute equal machine values at every width; every operation is checked and answers `None` past `COEFF_BOUND`, `MAX_TERMS` or `MAX_DEGREE` | a key denotes a value the loop does not write | `axle_sema_facts::loops::canon`, `axle_sema_passes::hir_analyses::loops::loop_bounds_hoist::groups` |
-| `recurrence` (`Recurrence`, `LevelId`) | `invariant + Σ stride_l · j_l` with literal strides | a product of two moving values is refused (`None`); opposite strides cancel | the counter `j_l` is the iteration number of the level it names | `axle_sema_facts::loops::canon` (builds the recurrences from HIR) |
+| `recurrence` (`Recurrence`, `LevelId`) | `invariant + Σ stride_l · j_l` with literal strides | `mul` refuses (`None`) two moving values, or a moving one times a non-constant invariant; opposite strides cancel | the counter `j_l` is the iteration number of the level it names | `axle_sema_facts::loops::canon` (builds the recurrences from HIR) |
 | `span` (`wrap_exact_limit`, `admit`, `span_width`) | when one precheck over the reached span is exact in wrapping arithmetic, and the ceiling it must also hold | `admit` refuses a depth past `MAX_DEPTH`, a stride or window past `STRIDE_BOUND` / `WINDOW_BOUND`, or a width outside `2..=64`; `span_width` names the narrowest exact width | one signed width for the whole index; the precheck is taken before the nest and the accesses are the group's members | `axle_sema_passes::hir_analyses::loops::loop_bounds_hoist::groups` (`precheck`, `width_of`), `axle_sema_passes::hir_passes::loops::auto_vectorize::bounds` |
 
 ```
@@ -42,7 +42,7 @@ overflowed, because `+`, `−` and a literal `·` are ring operations. With
   The first iteration has no predecessor; there `base ∈ [−L, L)` and a window
   of at most `L` give the same cases.
 
-The claim is tested exhaustively on four bits in `span`'s own tests.
+Guard: the tests of `crates/2-sema/axle_sema_kernel/src/induction/span.rs` check the claim exhaustively on four bits.
 
 What it needs of the consumer is one signed width for the whole index. A narrow value extended into a wider sum is not its residue, and an unsigned wrap lands inside the buffer instead of below it.
 
@@ -70,6 +70,13 @@ that is an exact integer (an induction, a place) has no width and no ceiling at 
   the induction, so "one lane per iteration at a literal offset" is a property of
   the algebra ([`vectorize.md`](vectorize.md)).
 
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| An index whose stride is itself a moving value (a product of two recurrences) | Refused by design. The covered range would be a product of two unknowns, which `wrap_exact_limit` does not bound. | A coverage argument for a product range, before `Recurrence::mul` accepts it. |
+| Strides or windows past `STRIDE_BOUND` or `WINDOW_BOUND` | Refused with `SpanRefusal::Bound`. The `i128` headroom in `admit` depends on those bounds. | A new headroom argument in `span::admit`, before either bound is raised. |
+
 ## See also
 
 - [`../kernels.md`](../kernels.md) — the kernels overview
@@ -78,10 +85,3 @@ that is an exact integer (an induction, a place) has no width and no ceiling at 
 - [`../../sema/typing/bounds-analysis.md`](../../sema/typing/bounds-analysis.md) — the bounds analyses that consume the precheck
 - [`../../codegen/lowering/loops.md`](../../codegen/lowering/loops.md) — the codegen transcription of the precheck
 - `crates/2-sema/axle_sema_kernel/src/induction/` — `poly.rs`, `recurrence.rs`, `span.rs`
-
-## Limits / Uncabled
-
-| Item | State | Where it would plug in |
-|---|---|---|
-| An index whose stride is itself a moving value (a product of two recurrences) | Refused by design. The covered range would be a product of two unknowns, which `wrap_exact_limit` does not bound. | A coverage argument for a product range, before `Recurrence::mul` accepts it. |
-| Strides or windows past `STRIDE_BOUND` or `WINDOW_BOUND` | Refused with `SpanRefusal::Bound`. The `i128` headroom in `admit` depends on those bounds. | A new headroom argument in `span::admit`, before either bound is raised. |

@@ -1,10 +1,19 @@
 # Heap (owned)
 
-The default path for `new T(...)` that's neither stack-promoted nor arena-scoped. Deterministic cleanup via dtor / `free`.
+**What.** The default tier for `new T(...)` that is neither stack-promoted nor arena-scoped, with deterministic cleanup by destructor and `free`.
 
-**Why this tier exists.** An object that escapes its frame and is not shared
-needs storage that outlives the call. A heap block owned by one binding gives
-that, and the binding's scope exit frees it exactly once.
+**Why.** An object that escapes its frame and is not shared needs storage outliving the call: a block owned by one binding, freed exactly once at its scope exit.
+
+**How to read it.** The route table first, then codegen, the zero-fill elision, dynamic arrays and the free path.
+
+## In the code
+
+| Step | File (under `crates/`) | Entry point |
+|---|---|---|
+| Strategy | `2-sema/axle_sema_passes/src/hir_analyses/memory/alloc_routing/` | `decide_new_array` |
+| Emission | `3-codegen/axle_codegen_lowering/src/alloc/heap.rs` | `allocate_storage`, `emit_struct_malloc` |
+| Array guards | `3-codegen/axle_codegen_lowering/src/mem/` (`new_array.rs`, `array_alloc_guards.rs`, `array_size.rs`) | `emit_checked_alloc`, `CountBound` |
+| Buffer release | `3-codegen/axle_codegen_lowering/src/alloc/` (`tier_resolver.rs`, `array_free.rs`) | `emit_buffer_free`, `free_dynamic_array_buffer` |
 
 ## When an object lands on the owned heap
 
@@ -22,13 +31,14 @@ buffer. Each row names the decider and the release that pairs with the allocator
 | Object or buffer | Who decides | Allocator | Released by |
 |---|---|---|---|
 | `new T(...)` (`HeapAlloc`) | sema default; escape analysis left it on the heap | `malloc` through `emit_struct_malloc` (never the huge tier) | `T::__dtor` if the class has one, then `free` |
-| stdlib handle class (`StdlibFfiHandle`) | sema | the class's native `_new`, an `i64` registry handle, no struct | depends on the class |
+| `new T(...)` of a stdlib handle class | codegen, by type (`alloc/heap.rs::heap_alloc`) | the class's native `_new`, an `i64` registry handle, no struct | depends on the class |
 | `T[N](v)` below 2 MiB, not stack-stamped | `alloc_routing` (`LibcUnzeroed` / `LibcZeroed`) | `malloc` / `calloc` | `free` (`DropArray` with `free_size: None`) |
 | `T[N](v)` at or above 2 MiB | `alloc_routing` (`HugeUnzeroed` / `HugeZeroed`) | `__axle_runtime_huge_alloc` / `_calloc` | `__axle_runtime_huge_free(base, size)` |
-| `new T[n]` on the heap | `alloc_routing::strategy::decide_new_array` plus `DataInit` | `malloc` / `calloc`, or the huge pair above 2 MiB; `[capacity \| length]` header | `free` or huge free; a dynamic `T[]` binding goes through `free_dynamic_array_buffer` |
+| `new T[n]` on the heap | `decide_new_array` plus `DataInit` | `malloc` / `calloc`, or the huge pair above 2 MiB; `[capacity \| length]` header | `free` or huge free; a dynamic `T[]` binding goes through `free_dynamic_array_buffer` |
+| `new T[n]` frame-confined scalars | `decide_new_array`: `StackAlloca`, or `ArenaBump` when the count is dynamic or past the frame cap | entry-block slot, or arena bump | none: frame pop or arena rewind (no release is filed; never grown) |
 | string buffer | the string recycler, not `HirAllocStrategy` | `axle_string_pool_alloc` | `axle_string_free` → `axle_string_pool_free` |
 
-```
+```text
  new T(...) ──► sema: HeapAlloc (default, escape left it heap)
       │
       ▼ codegen: alloc/heap.rs::allocate_storage(Heap)
@@ -40,7 +50,7 @@ buffer. Each row names the decider and the release that pairs with the allocator
 
 ## Codegen pipeline
 
-```
+```text
 HirExprKind::HeapAlloc(...) → AllocKind::Heap → emit_struct_malloc (libc::malloc)
                                               + emit_memset_zero (unless ctor_inits_all)
                                               + construct_into (constructor call and RTTI tag)
@@ -70,7 +80,7 @@ The same pass reaches `let arr = new T[n];` over a plain scalar. The count must 
 `HirExprKind::NewArray(HirNewArray)` for `new T[count]`.
 
 - Heap, by default.
-- A constant-count buffer of plain scalars that only its own frame reaches is placed in the frame by sema (`HirAllocStrategy::StackAlloca`, with no allocator call and no release; see [`dynamic-arrays.md`](dynamic-arrays.md) §"The frame-resident buffer").
+- A buffer of plain scalars that only its own frame reaches leaves this tier: the frame when the count is constant and small ([frame-resident](dynamic-arrays.md#the-frame-resident-buffer)), else the arena ([arena-resident](dynamic-arrays.md#the-arena-resident-buffer)).
 
 Everything below describes the heap buffer.
 
@@ -123,14 +133,11 @@ When the constant total byte size is >= 2 MiB, routing stamps `HirAllocStrategy:
 
 ## String buffers do not take this path
 
-A `string`'s backing buffer (`[ i64 len | bytes | NUL ]`) is an owned-heap
-allocation that reaches neither `malloc` nor `free`. Both ends go through the
-string-buffer recycler: `marshal::alloc_string_uninit` — the single owner of the
-layout, which `alloc_string`, `alloc_string_raw` and `AxleString::build` all
-funnel through — calls `axle_string_pool_alloc`, and `axle_string_free`, the
-single drop path codegen emits, calls `axle_string_pool_free`. Codegen's inlined
-clone fast path duplicates the *formula*, not the allocator, so it calls the same
-pool symbol.
+A `string`'s backing buffer (`[ i64 len | bytes | NUL ]`) is an owned-heap allocation that reaches neither `malloc` nor `free`.
+
+Both ends go through the string-buffer recycler: `marshal::alloc_string_uninit` — the single owner of the layout, which `alloc_string`, `alloc_string_raw` and `AxleString::build` all funnel through — calls `axle_string_pool_alloc`, and `axle_string_free`, the single drop path codegen emits, calls `axle_string_pool_free`.
+
+Codegen's inlined clone fast path duplicates the *formula*, not the allocator, so it calls the same pool symbol.
 
 That is not a micro-optimisation on a rare path: string buffers are this
 language's allocation volume, and they are small and short-lived, so the pool
@@ -156,10 +163,4 @@ rather than aborting, so `AxleString::build` can raise `IllegalStateException`.
 |---|---|---|
 | Dynamic `T[]` binding or field released by a per-value tier | The release recovers the size from the header and asks the mapping registry at run time. No static stamp can say which allocator served the buffer. | Kept as is. A per-value tier would need the registry consulted at every store. |
 | Overflow trap on a dynamic count with no proven ceiling | Kept. The checked arithmetic costs two intrinsics and a branch. | A `range` ceiling recorded for the count node, which `CountBound::AtMost` then reads. |
-| Heap class with a user `drop()` that forgets a field | The explicit body owns its class's fields, and nothing auto-frees a field it skips. | A lint or a synthesised field release that runs beside the explicit body. |
 
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `NewArray` is heap, "except" a constant-count scalar buffer placed in the frame; the routes table lists only malloc, calloc and huge for `new T[n]` | A frame-confined scalar buffer whose count is dynamic, or past the frame-slot cap, is bumped in the arena (`ArenaBump`), files no release, and is never grown | missing | `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/alloc_routing/strategy.rs` (`decide_new_array`, `lives_in_arena`) |

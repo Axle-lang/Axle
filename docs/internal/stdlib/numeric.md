@@ -21,7 +21,7 @@ There is **no `Math` class**. The module is the archetype of the [surface conven
 
 ### The method surface
 
-Each operation with a natural receiver resolves through the primitive-method tables (`axle_hir_core::tables::primitive_methods::NUMERIC_METHODS`) onto a top-level `__`-prefixed free function declared in this module. The receiver's type decides the width, so one idea carries one name: `n.abs()` answers for `i32` and `i64` alike, and `x.abs()` for `f64`.
+Each operation with a natural receiver resolves through the primitive-method tables (`axle_hir_core::tables::primitive_methods::NUMERIC_METHODS`) onto a top-level `__`-prefixed free function. The math ones are declared in this module; `toHex`, `toBin` and `toOct` are the text module's ([`text.md`](text.md)). The receiver's type decides the width, so one idea carries one name: `n.abs()` answers for `i32` and `i64` alike, and `x.abs()` for `f64`.
 
 | Receiver | Methods | Result |
 |---|---|---|
@@ -57,7 +57,13 @@ Guard: `tests/samples/compile_pass/numeric/f32_round_to_int_matches_f64.axle` pi
 
 `min` and `max` on `f64` answer `b` when either operand is `NaN`. That is the comparison's answer, not a choice: `a < b` is false whenever a NaN is involved, so the fall-through returns `b`. The two argument orders are therefore not interchangeable.
 
-On the unsigned widths, `min` and `max` compare with the **unsigned** ordering, selected from the receiver's type. A `u64` above `i64::MAX` orders above every value. The unsigned widths carry no `abs`: an unsigned value has no sign to strip, and a row that returned its argument would be a method that lies. `tests/samples/compile_pass/integers/unsigned_width_methods.axle` locks this, including the `u64` case that a signed formatter would render negative.
+On the unsigned widths, `min` and `max` compare with the **unsigned** ordering, selected from the
+receiver's type. A `u64` above `i64::MAX` orders above every value.
+
+The unsigned widths carry no `abs`: an unsigned value has no sign to strip, and a row that returned
+its argument would be a method that lies.
+`tests/samples/compile_pass/integers/unsigned_width_methods.axle` locks this, including the `u64`
+case that a signed formatter would render negative.
 
 `absChecked` throws `ArithmeticException` on the type's minimum, where the plain `abs` wraps. Like `abs`, it carries no width suffix, because the receiver's type decides.
 
@@ -102,7 +108,7 @@ What has no single natural receiver stays a free function, reached as `math::…
 | `atan2(y, x)` | `(f64, f64) : f64` | two arguments, neither the subject |
 | `hypot(x, y)` | `(f64, f64) : f64` | the same |
 | `sinCos(x)` | `(f64) : (f64, f64)` | a paired result, not an answer about `x` |
-| `absF32(x)` | `(f32) : f32` | `f32` is not a receiver the dispatcher admits |
+| `absF32(x)` | `(f32) : f32` | the free form of `x.abs()` on an `f32`, kept beside the method |
 | `i32Min()` / `i32Max()` / `i64Min()` / `i64Max()` | `() : i32` / `() : i64` | a type's bound, not a value's |
 | `u32Max()` / `u64Max()` | `() : u32` / `() : u64` | the same, for the unsigned widths |
 | `f64Min()` / `f64Max()` | `() : f64` | the smallest positive normal, and the largest finite value |
@@ -111,11 +117,14 @@ What has no single natural receiver stays a free function, reached as `math::…
 **An `f32` method computes in single precision.** Each transcendental of an `f32` (`sin`, `cos`,
 `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `exp`, `ln`, `log2`, `log10`, `pow`, `cbrt`)
 binds the `f`-suffixed libm routine (`sinf`, `powf`, …) declared in `std/ffi/libm`, not the `f64`
-method between two conversions. The result is the single-precision routine's, which can differ
-in its last bit from `(x as f64).sin() as f32`. The symbols are listed in
-`axle_common::abi::libm_symbol::ERRNO_ONLY`, so sema claims no memory effect for them and LLVM
-may merge or hoist the calls. `sqrt`, `floor`, `ceil`, `trunc` and `abs` still go through the
-`f64` method: the operation is exact, and LLVM narrows it back to one `f32` instruction.
+method between two conversions.
+
+The result is the single-precision routine's, which can differ in its last bit from
+`(x as f64).sin() as f32`. The symbols are listed in `axle_common::abi::libm_symbol::ERRNO_ONLY`, so
+sema claims no memory effect for them and LLVM may merge or hoist the calls.
+
+`sqrt`, `floor`, `ceil`, `trunc` and `abs` still go through the `f64` method: the operation is
+exact, and LLVM narrows it back to one `f32` instruction.
 
 The bounds are free functions rather than constants because Axle has no type-associated constant to hold them (see Limits).
 

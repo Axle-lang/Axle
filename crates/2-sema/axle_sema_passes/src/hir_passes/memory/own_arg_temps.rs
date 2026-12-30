@@ -1067,16 +1067,16 @@ fn main() : i32 { return chain() - 3; }
         )
     }
 
-    /// Only a method's first argument is a receiver; the same cast handed to a
-    /// plain function is a lent view whose handle someone else holds.
+    /// `read(*make())`: the handle a plain function is lent the object of has no
+    /// other name to be released under.
     #[test]
-    fn test_bind_args_does_not_look_under_a_function_argument_cast() {
+    fn test_bind_args_names_the_handle_under_a_function_argument() {
         let make = a_call(Vec::new(), shared_ty());
         let mut call = a_method_call(
             HirCallTarget::Function(FunctionId::new(0)),
             payload_of(make),
         );
-        assert!(bind(&mut call).is_empty());
+        assert_eq!(bind(&mut call).len(), 1);
     }
 
     // ── constructor arguments, read from the front end ──────────────────

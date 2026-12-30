@@ -1,26 +1,30 @@
 # Value-range analysis — bounds-check & div-guard elision
 
-**This page covers** the family of guard-elision analyses that run before the
-relational pass: what each tier proves, the order they run in, and the loop
-precheck tier (`loop_bounds_hoist`) that complements them. The mechanism of each
-analysis lives in the sub-pages listed under [Pages](#pages).
+**What.** The guard-elision analyses that run before the relational pass, and
+the loop precheck tier (`loop_bounds_hoist`) that complements them.
 
-A **guard** is the check the compiler emits in front of a runtime operation that
-can fail: an array index that must stay inside the array, or a signed division
-whose divisor must not be `0` or `-1`. A **stamp** is the field sema writes on
-the HIR node to record its verdict. The guard is emitted unless the stamp says
-`Elided`.
+**Why.** A runtime safety guard is dead when sema can prove the fact it checks.
 
-Every analysis here shares one idea: **a runtime safety guard is dead when sema
-can prove the fact it checks**. Each stamps that proof on the HIR and lets codegen
-drop the guard — *sema decides, codegen transcribes* (CONV-001). Codegen never
-re-derives anything: it reads a field and either emits the guard or does not.
+**How to read it.** The terms and the rule, then the sub-pages, the order, the two
+premise sections and the precheck tier.
 
-> Every stamp on this page is optimisation-only — a pass that never runs, or
-> cannot prove its case, leaves the guard in place, which is correct, just
-> unoptimised (see [soundness](value-range/range.md#soundness)).
+| Term | Meaning |
+|---|---|
+| guard | the check emitted in front of an operation that can fail: an index outside the array, or a signed division by `0` or `-1` |
+| stamp | the field sema writes on the HIR node to record its verdict; the guard is emitted unless it says `Elided` |
 
----
+- Each analysis stamps its proof on the HIR; codegen reads the field and emits
+  the guard or not, never re-deriving it (CONV-001).
+- Every stamp here is optimisation-only: a pass that never runs, or cannot prove
+  its case, leaves the guard in place
+  ([soundness](value-range/range.md#soundness)).
+
+| Question | Section |
+|---|---|
+| Which tier proves my guard? | [which proof reaches which guard](#which-proof-reaches-which-guard) |
+| Why is a division still guarded inside a loop? | [position-independent facts](#position-independent-facts-before-the-motion-rows) |
+| Why is a bounded store refused (E0820)? | [declared windows](#declared-windows--a-premise-and-its-proof) |
+| Why is a runtime-bound loop still guarded? | [`loop_bounds_hoist`](#complement--loop_bounds_hoist) |
 
 ## Pages
 
@@ -65,7 +69,8 @@ transforms:  … ─► peephole_cleanup ─► div_guard ─► licm ─► cse
 
 analyses:    len_source ─► field_len ─► index_signedness ─► scalar_signedness
              ─► range ─► bounds_dom ─► bounds_redundancy
-             ─► template_body ─► realloc_idiom ─► relational ─► … ─► positive_range
+             ─► template_body ─► realloc_idiom ─► callee_writes ─► relational
+             ─► … ─► positive_range
              ─► … ─► loop_bounds_hoist
 ```
 
@@ -83,7 +88,7 @@ the code-motion rows and hand them a division that cannot trap. Every row that r
 | `bounds_redundancy` | `range`, `index_signedness` | reads `range`'s stamps and the lower-bound witness `relational::proven_nonneg_locals` |
 | `positive_range` | `range` | reads the intervals `range` fills (`crates/2-sema/axle_sema_passes/src/hir_analyses/arithmetic/positive_range.rs`) to recover the variable divisors `div_guard` refused. It folds into the plan `div_guard` wrote, and that row sits in the transform table, so no `requires` here can name it: phase order holds the position and `whole_order`'s tests pin it |
 | `index_signedness` | — | runs *before* `range`, so an interval is no source for it: it classifies an index from the literal seed and from the declared window of a bounded slot the body never writes (`index_signedness/window_seed.rs`), both premises that need no interpretation. What `range` proves about an index or a range bound is filed in `nonneg_values` for the passes after it |
-| `loop_bounds_hoist` (optional) | `template_body`, `len_source`, `termination`, `may_throw_post_fault`, `trait_dispatch_rows` | runs late, so the length it hoists against is already stamped and a callee is admitted on its final exception set and termination proof; a trait call is admitted on the bodies of its dispatch rows |
+| `loop_bounds_hoist` (optional) | `template_body`, `len_source`, `termination`, `may_throw_post_fault`, `trait_dispatch_rows`, `callee_writes_final` | runs late, so the length it hoists against is already stamped and a callee is admitted on its final exception set and termination proof; a trait call is admitted on the bodies of its dispatch rows |
 
 ---
 
@@ -105,13 +110,13 @@ slots are premises": `BoundedSlots::of(&HirFunction)` answers a `LocalId` or `Pa
 its window, and refuses (`None`) a slot the body writes or takes the address of
 (`binding_writes` counts `&x`), a window with `lo > hi`, and an id declared twice. It is
 recomputed per function and never persisted, because inlining and instantiation renumber
-the ids a stored copy would be keyed by. Four readers share it:
+the ids a stored copy would be keyed by. Three rows read the windows, and `loop_unroll` reads the ceiling `trip_count` derives:
 
 | Reader | What it reads the window for |
 |---|---|
 | `div_guard` (transform row, before `licm`) | a divisor read whose window floor is `>= 1` proves both the zero and the `INT_MIN / -1` fault impossible |
 | `trip_count` | a `for` bound that is a premise slot gives `HirTripCount::AtMost(ceiling)` through `axle_interval::trip_ceiling`; never an exact count, and an empty range clamps to one header visit |
-| `auto_vectorize` (`LaneSpan::is_profitable`) | a ceiling under `AUTOVEC_MIN_TRIP_COUNT` leaves the loop scalar |
+| `loop_unroll` (`decide.rs`, through the `trip_count` stamp) | a ceiling under `AUTOVEC_MIN_TRIP_COUNT` stamps `NoVectorize` |
 | `index_signedness` (`window_seed`) | a window floor `>= 0` makes an index read non-negative |
 
 What `range` proves stays where it is, after the motion rows, and raises its
@@ -181,13 +186,14 @@ whose address is taken, not a machine or carried body, and a result only when th
 cannot raise — and codegen states them as LLVM `range` attributes
 ([`attrs-param.md`](../../codegen/optimization/attrs-param.md#range-on-a-bounded-integer-sema-owned-stamp-one-linkage-gate-here)).
 
-Limits: a guard on a field does not narrow it (only a bounded field's declared
-window is read); a bounded parameter or
-result of an `extern` declaration or an `extern "C"` export is refused (**E0822**)
-because a foreign caller is not held to the window; `as i32<0..28>` is refused
-(**E0821**), since a cast would skip the proof. A tail expression of another integer
-type that widens into the result's base is widened first, then held to the window
-like an explicit `return`.
+Window refusals and limits:
+
+| Case | Outcome |
+|---|---|
+| a guard on a field | does not narrow it; only a bounded field's declared window is read |
+| a bounded parameter or result of an `extern` declaration or `extern "C"` export | **E0822**: a foreign caller is not held to the window |
+| `as i32<0..28>` | **E0821**: a cast would skip the proof |
+| a tail expression of another integer type that widens into the result's base | widened first, then held to the window like an explicit `return` |
 
 ---
 

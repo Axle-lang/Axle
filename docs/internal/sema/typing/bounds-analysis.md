@@ -1,18 +1,31 @@
 # Bounds analysis — `bounds/infer` + `bounds/propagate`
 
+**What.** How the compiler decides, for one `arr[i]`, whether the runtime bounds
+guard survives, and if not which tier removed it.
+
+**Why.** A guard is dropped only on a proof, so every tier answers with a
+verdict that says who proved it.
+
+**How to read it.** The elision pipeline is the map and the tier table names each
+proof. The hoist is the only part that **emits** a check, so read its premises
+before trusting it.
+
 `hir_builder/bounds/` infers half-open `[lo, hi)` ranges on integral values and
-propagates them through the flow, producing the first bounds-guard verdict for
-every `arr[i]`.
+propagates them through the flow, producing the **first verdict** for every
+`arr[i]`. The half-open convention is the `0..n` for-of form's. Later analyses
+may upgrade that verdict; none may downgrade it. The kernel interval domain it
+narrows through is closed: `IntRange::to_interval` and `from_interval` are the
+only place the two meet.
 
-- The half-open convention is the `0..n` for-of form's.
-- The kernel interval domain it narrows through is closed. `IntRange::to_interval`
-  and `from_interval` are the only place the two meet.
-- Five later analyses may upgrade that verdict; none may downgrade it.
+## In the code
 
-**What this page answers:** for one `arr[i]`, does the runtime bounds guard
-survive, and if not, which tier removed it. **How to read it:** the elision
-pipeline below is the map; the tier table names each proof; the hoist section is
-the only part that emits a check, so read its premises before trusting it.
+| Question | File (under `crates/2-sema/`) | Entry point |
+|---|---|---|
+| First verdict | `axle_sema_lowering/src/hir_builder/bounds/mod.rs` | `check_index_access` |
+| Ranges and narrowing | `axle_sema_lowering/src/hir_builder/bounds/` | `infer_range`, `propagate_from_condition` |
+| Schedule of the later tiers | `axle_sema_passes/src/hir_analyses/schedule_bounds.rs` | `bounds_rows`, `fault_rows` |
+| Interval and dominance tiers | `axle_sema_passes/src/hir_analyses/bounds/` | `range`, `bounds_dom`, `bounds_redundancy`, `relational` |
+| Preheader hoist | `axle_sema_passes/src/hir_analyses/loops/loop_bounds_hoist/` | `loop_bounds_hoist::run` |
 
 ## What it produces
 
@@ -34,24 +47,27 @@ The three policy values name different reasons for the same absence of a guard:
 apart: the compiler never claims a bound it did not prove.
 
 The stamp is a `Stamped<BoundsCheckPolicy>`: the policy, the system that
-concluded it (`PassId`) and the rule (`Reason`). Every elision system writes
-through one door per node shape, `HirIndexExpr::set_check` and
-`HirLValue::set_index_check`, and the protocol is `Stamped::concluded`: the
-stamp is replaced whole only when the policy moves, so `Checked` becomes
-`Elided` and nothing else changes. No system can reclassify a `Waived` access as
-proven or put a removed guard back, and the **first** system to prove an access
-is the one it names.
+concluded it (`PassId`) and the rule (`Reason`).
 
-One withdrawal exists, and it is not an elision system's. Lowering's
-`SymbolicLengthGuard` proof under `for (i of 0..arr.length)` assumes the header
-reads `arr.length` again on every turn; when the body may rebind `arr`,
-`hir_passes::loops::for_of_range_end` binds the end once and puts that guard
-back through `HirIndexExpr::withdraw_symbolic_length_proof` /
+Every elision system writes through one door per node shape,
+`HirIndexExpr::set_check` and `HirLValue::set_index_check`, and the protocol is
+`Stamped::concluded`: the stamp is replaced whole only when the policy moves, so
+`Checked` becomes `Elided` and nothing else changes.
+
+No system can reclassify a `Waived` access as proven or put a removed guard
+back, and the **first** system to prove an access is the one it names.
+
+One withdrawal exists, and it is not an elision system's.
+
+Lowering's `SymbolicLengthGuard` proof under `for (i of 0..arr.length)` assumes
+the header reads `arr.length` again on every turn; when the body may rebind
+`arr`, `hir_passes::loops::for_of_range_end` binds the end once and puts that
+guard back through `HirIndexExpr::withdraw_symbolic_length_proof` /
 `HirLValue::withdraw_index_symbolic_length_proof`
-(`Stamped::without_symbolic_length_proof`), which refuse every other stamp. It
-runs ahead of every analysis, so no proof has been seeded from the withdrawn
-elision. The rule:
-[the range-end page](../checks/range-and-double-await.md).
+(`Stamped::without_symbolic_length_proof`), which refuse every other stamp.
+
+It runs ahead of every analysis, so no proof has been seeded from the withdrawn
+elision. The rule: [the range-end page](../checks/range-and-double-await.md).
 
 | Writer | `by` | `why` |
 |---|---|---|
@@ -104,6 +120,7 @@ towards *emitting* a check, never towards dropping one.
 | 2 | `hir_analyses::bounds_dom` | an identical guard already ran on every path to the access | a region walk threading a `(base, index)` signature set as a `ScopeStack` branch bracket — no CFG is built |
 | 3 | `hir_analyses::bounds_redundancy` | an earlier dominating access on the same base already covers a narrower offset | a real dominator tree over the CFG (`DomTree::from_preds`) |
 | 4 | `hir_analyses::relational` | a difference-relation chain between variables | the kernel difference-bound domain |
+| 4 | `relational` / `fault_lower` | a `recv.f(i) ?? d` read proven in bounds, rewritten to the unchecked access | the same proof, on container accessors |
 | 5 | `hir_analyses::loop_bounds_hoist` | one preheader precheck per access group replaces the per-iteration guards — any index affine in the nest's counters, cursors and derived locals | the loop structure |
 
 ## Tier 0 — what `infer` and `propagate` know
@@ -116,21 +133,28 @@ towards *emitting* a check, never towards dropping one.
 | `0..N` loop induction variable | `[0, N)` |
 | `if (i < 10)` then-branch | narrows `i` to `[lo, 10)` |
 | the right operand of `a && b` / `a \|\| b` | narrowed by `a`'s truth / falsity |
-| `x & C`, `C` a non-negative constant | `[0, C+1)` for **any** `x` — masking clears the high bits |
-| a `const` binding's initialiser | the initialiser's range, at every later read |
-| a `let` binding's initialiser, when no write in the body can reach the name | the same |
+| `x & m`, either operand provably `≥ 0` | bounded by that operand, for **any** other one |
+| `for (i of L..arr.length)`, `L ≥ 0` literal | `i ≥ L` and the symbolic `i < arr.length` |
+| a `let` binding's initialiser | the initialiser's range, at every later read |
+| a `var` binding's initialiser, when no write in the body can reach the name | the same |
 
 ### Ranges an operation propagates
 
+The arithmetic lives in the kernel interval domain, reached through
+`axle_sema_facts::int::transfers`.
+
 | Operation | Propagated range |
 |---|---|
-| `a + b` | `[a.lo + b.lo, a.hi + b.hi)`, with overflow check |
-| `a * b` | monotone when both signs are known, else `[-MAX, MAX]` |
-| `a % b` | `[0, b.hi)` when `a >= 0` and `b > 0` |
+| `a + b`, `a - b`, `a * b`, `x << k` | the maths interval, or unknown when it does not fit the result type (`fit_or_top`) |
+| `a / b` | the quotient of the endpoints when `b` excludes zero, confined like `+` |
+| `a % b` | the remainder's bound: its magnitude is below `\|b\|` and it follows the sign of `a` |
+| `x & m` | bounded by whichever operand is provably `≥ 0` |
+| `x \| y`, `x ^ y` | the all-ones cover of two non-negative operands |
 
 The AND-mask rule is why `arr[i & (N-1)]` against an `N`-slot array elides
 regardless of `i`. Its variable-mask analogue (`x & self.mask` against a runtime
-buffer) is not a constant and needs the relational class-invariant path below.
+buffer) is not a constant bound and needs the relational class-invariant path
+below.
 
 ### What a range is keyed on
 
@@ -156,18 +180,17 @@ reason: `a && b` reaches `b` only where `a` held, `a || b` only where it did not
 
 ### How long a range survives
 
-The last two rows of the first table are the only ones that survive past the
-statement that created them, and the condition on the second is what makes that
-sound.
+The binding-initialiser rows are the only ones that survive past the statement
+that created them, and the condition on the `var` row is what makes that sound.
 
 - The walk runs **once, forwards**. A write invalidates the binding's range where
   the walk meets it, which is after every read it has already lowered, and a loop
   back edge puts a read before a write that has already run.
-- A `const` cannot be written at all.
-- A `let` is asked of the AST before the walk starts (`hir_builder::rebound`,
+- A `let` cannot be written at all.
+- A `var` is asked of the AST before the walk starts (`hir_builder::rebound`,
   `Rebind::Never`: no assignment, no compound, no `++`, no `&x` anywhere names it),
   so a binding that carries a range has no second value for a back edge to bring.
-- Every other `let` carries none.
+- Every other `var` carries none.
 
 ### `&x` and the address of a part
 
@@ -183,8 +206,12 @@ or one field's real address, and no fact reachable here is stated about either.
 | Component | Why the element address cannot hurt it |
 |---|---|
 | the scope | it keys lengths on bindings |
-| `range::eval` | answers `Interval::top()` for every `Index` read except one from a **sealed table** (`sealed_tables`, see [`../analyses/value-range/range.md`](../analyses/value-range/sealed-tables.md)). That fact is a property of the whole function body, not a scope fact, and `&arr[i]` is one of the occurrences that unseals the table, so the pointer cannot move a cell under it. |
+| `range::eval` | answers `Interval::top()` for every `Index` read except one from a **sealed table** (below) |
 | `bounds_dom` | its signature has no element leaf (`Base` and `Idx` bottom out at `Local` / `Param` / literal), which is also why its `target_invalidates` lets an element store through |
+
+The **sealed table** (`sealed_tables`, [`sealed-tables.md`](../analyses/value-range/sealed-tables.md))
+is a property of the whole function body, not a scope fact. `&arr[i]` is one of
+the occurrences that unseals it, so the pointer cannot move a cell under it.
 
 A fact keyed on an element or a field *value* **in the scope** — an interval for
 `arr[i]`, a length read out of a field — makes this a hole the moment it lands.
@@ -194,8 +221,7 @@ at the store.
 ### Who reads the range
 
 Both readers are the same range: bounds-check elision, and the narrowing-cast
-refusal in `hir_builder::expr::coerce::type_ops`. That is why widening the rule to
-a `let` closed a diagnostic gap without a new analysis.
+refusal in `hir_builder::expr::coerce::type_ops`, so one rule serves both.
 
 ## What is guarded, by receiver kind
 
@@ -211,13 +237,15 @@ static array, `Header` for a dynamic one, and `Unknown` for a heap pointer at
 lowering. The `len_source` pass later replaces `Unknown` with `Const(N)` when the
 declaring local records a count, which is how a `new T[16]` buffer gets its length.
 
-`check_index_access` reads the *receiver type* only, which is not `Array{Static}`
-for a heap buffer or a dynamic `T[]`. For a dynamic `T[]` it adds one thing from
-the scope: a symbolic `i < length(arr)` bound, when `proves_len_bound` holds. It
-never reads the header. Any other receiver is stamped `Checked`, so a heap buffer
-or dynamic array without that proof keeps its guard out of lowering. Codegen acts
-on the stamp rather than trusting the header blindly. Those accesses are the ones
-tiers 1–4 exist to reach.
+`check_index_access` reads the *receiver type* only, which is not
+`Array{Static}` for a heap buffer or a dynamic `T[]`. For a dynamic `T[]` it
+adds one thing from the scope: a symbolic `i < length(arr)` bound, when
+`proves_len_bound` holds. It never reads the header.
+
+Any other receiver is stamped `Checked`, so a heap buffer or dynamic array
+without that proof keeps its guard out of lowering. Codegen acts on the stamp
+rather than trusting the header blindly. Those accesses are the ones tiers 1–4
+exist to reach.
 
 ## Why the harder tiers are shaped as they are
 
@@ -330,14 +358,17 @@ Two things, both written by `loop_bounds_hoist::groups::flip`:
 - on the **root** of its index — past the widenings that keep its value — the
   overflow claim `loop_bounds_hoist::exactness` derives.
 
-The precheck proves the formed value lies in `[0, L)`, but its argument is modular:
-the value equals the true one *modulo* the width, so a wrapped sum can land in range
-(`-120 - 20` is `116` in 8 bits) and the range alone licenses no verdict. The operands'
-signs do, for a signed type only: an unsigned sum that wrapped (`254 + 3` is `1` in 8 bits)
-lands in the covered range with both operands `≥ 0`, so no sign argument reaches it. The
-verdict is `ArithFit::Proven` or `ProvenBothWays` on the node's `OverflowSafety`
-([`value-range/arith-fit.md`](../analyses/value-range/arith-fit.md)); codegen reads it as
-`nsw` on a signed type.
+The precheck proves the formed value lies in `[0, L)`, but its argument is
+modular: the value equals the true one *modulo* the width. A wrapped sum can land
+in range (`-120 - 20` is `116` in 8 bits), so the range alone licenses no verdict.
+
+The operands' signs do, for a signed type only. An unsigned sum that wrapped
+(`254 + 3` is `1` in 8 bits) lands in the covered range with both operands `≥ 0`,
+so no sign argument reaches it.
+
+The verdict is `ArithFit::Proven` or `ProvenBothWays` on the node's
+`OverflowSafety` ([`value-range/arith-fit.md`](../analyses/value-range/arith-fit.md));
+codegen reads it as `nsw` on a signed type.
 
 | Expression | Result `≥ 0` and… | Proven for |
 |---|---|---|
@@ -380,13 +411,15 @@ fields.
 | a place the body rebinds (the array itself, any enclosing field, or the root binding) | refused | each moves the array out from under the access |
 | a root declared inside the body | refused | it does not exist at the preheader |
 
-A binding is rebound only under its own name, but a field is not: two receivers may
-be one object (`sum(p, p)` binds both parameters to it), so `b.samples = short`
-shrinks the array `a.samples[i]` reads. A field store is therefore recorded against
-the storage it reaches — the root class of the receiver's hierarchy and the field's
-index in the flattened layout, which a base and a subclass view share
-(`loop_bounds_hoist::writes`) — and a key is invalidated when any link of its chain
-names that storage, through whichever receiver.
+A binding is rebound only under its own name, but a field is not: two receivers
+may be one object (`sum(p, p)` binds both parameters to it), so
+`b.samples = short` shrinks the array `a.samples[i]` reads.
+
+A field store is therefore recorded against the storage it reaches — the root
+class of the receiver's hierarchy and the field's index in the flattened layout,
+which a base and a subclass view share (`loop_bounds_hoist::writes`) — and a key
+is invalidated when any link of its chain names that storage, through whichever
+receiver.
 
 The same record answers for a store whose receiver no key names (`(*p).data = x`):
 its storage is known even when its owner is not, so the store invalidates exactly
@@ -497,11 +530,13 @@ cross-variable guards that a per-value interval cannot: `i < n` and `n ≤ a.len
 compose to `i < a.length` on a runtime-length `a`.
 
 A guarded access that falls through its trap is itself a source of that premise:
-after `a[n] = v`, `n < a.length` holds for the rest of the path. The access's own
-guard is the source: the record is taken only from a guard that emits a trap, so an
-elided or waived access, or one whose length has no source, establishes nothing
-(`hir_analyses/bounds/relational/graph/cfg/access_fact.rs`,
-[`../analyses/relational/dataflow.md`](../analyses/relational/dataflow.md) for the dataflow that carries it).
+after `a[n] = v`, `n < a.length` holds for the rest of the path.
+
+The access's own guard is the source: the record is taken only from a guard that
+emits a trap, so an elided or waived access, or one whose length has no source,
+establishes nothing (`hir_analyses/bounds/relational/graph/cfg/access_fact.rs`,
+[`../analyses/relational/dataflow.md`](../analyses/relational/dataflow.md) for
+the dataflow that carries it).
 
 It also runs a two-stage class-invariant engine for the SwissTable hot loop
 (`self.keys[h & self.mask]`):
@@ -526,34 +561,19 @@ That interprocedural discharge is *complete* rather than merely sound because an
 unmarked method's rung makes the class's own methods the only possible call sites.
 Full design: [`../analyses/relational.md`](../analyses/relational.md).
 
-## Limits
-
-- **The policy is decided from the receiver type, not the value.** A heap buffer or
-  dynamic `T[]` gets no tier-0 proof even when the index is obviously in range,
-  because `check_index_access` never inspects the header. Recovering those is tiers
-  1–4's whole purpose, and anything they cannot prove keeps its guard.
-- **Tiers 1–4 only ever write `Checked → Elided`.** None of them can introduce a
-  guard, so a bug in one loses an optimisation rather than admitting an
-  out-of-bounds access, and an un-run or gated-out pass is safe by construction.
-- **Tier 5 is the exception, and the one to read carefully.** It emits a preheader
-  precheck, so its failure mode is a trap on a correct program, not a missing trap
-  on an incorrect one.
-- **Dominance is path-local.** Any conditional node resets the dominator set, so a
-  guard inside an `if` never covers one after it. This is deliberate: proving
-  otherwise needs the merge reasoning tiers 1 and 4 provide.
-- **Class invariants need a rebinding-method survey.** The inference tier is only as
-  complete as the set of methods it verifies against; a container whose private
-  rebind is reachable from outside its own class would break the positivity
-  discharge. The ladder is what rules that out, so the two are coupled.
-- **`range_check` is a different concern.** It gates non-`Range<T>` for-of iterables
-  (E0517), not index bounds. The name collision is unfortunate.
-
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Tier-0 proof for a dynamic `T[]` from its `[ capacity \| length ]` header | not made: `check_index_access` reads the receiver type, never the header | tiers 1–4 carry this today; a header-aware fact would enter `hir_builder/bounds/mod.rs` |
-| Positivity discharge for a class whose rebinding setter is reachable from outside the class | the discharge needs every incoming edge to be enumerated; an unenumerated edge leaves the invariant unproven | the call-graph survey in `hir_analyses/bounds/relational/container/positivity_discharge.rs` |
+| Tier-0 proof for a heap buffer or dynamic `T[]` from its `[ capacity \| length ]` header | not made: `check_index_access` reads the receiver type, never the header, so tiers 1–4 carry it and an unproven access keeps its guard | a header-aware fact in `hir_builder/bounds/mod.rs` |
+| Positivity discharge for a class whose rebinding setter is reachable from outside the class | the discharge needs every incoming edge enumerated; the method's rung is what rules an outside edge out, so the two are coupled | the call-graph survey in `hir_analyses/bounds/relational/container/positivity_discharge.rs` |
+| Dominance across a conditional node | path-local by design: any conditional node resets the set | the merge reasoning of tiers 1 and 4 |
+| `range_check` | a different concern despite the name: it gates non-`Range<T>` for-of iterables (E0517) | |
+
+**Which way the tiers are conservative.** Tiers 1–4 only write `Checked →
+Elided`, so a bug or an un-run pass loses an optimisation and admits no
+out-of-bounds access. Tier 5 is the exception: it emits a precheck, so its
+failure mode is a trap on a correct program.
 
 ## See also
 

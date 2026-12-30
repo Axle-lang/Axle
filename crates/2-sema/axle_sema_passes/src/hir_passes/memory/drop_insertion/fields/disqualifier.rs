@@ -292,7 +292,7 @@ impl HirVisit for FieldDisqualifier<'_> {
         }
         if let HirExprKind::StructInit(init) = &expr.kind {
             for fld in &init.fields {
-                if !self.is_judged_part(&fld.value) {
+                if !self.take_judged_part(&fld.value) {
                     self.disqualify_escaping(&fld.value);
                 }
             }

@@ -1,0 +1,12 @@
+struct Line { pub src : i64[]; }
+enum Word { None, Nums(i64[]) }
+@inline(never) fn made(i : i64) : i64[] { let a = new i64[6]; for (j of 0..6) { a[j] = i + j; } return a; }
+class Base { pub kept : Word; Base(s : i64[]) { self.kept = Word::Nums(s); } }
+class Mid extends Base { Mid(s : i64[]) { super(s); } }
+class Sub extends Mid { Sub(i : i64) { let t = made(i); super(t); } }
+@inline(never) fn check(i : i64) : i32 {
+  let c = new Sub(i);
+  let a = made(i + 500000); let b = made(i + 600000);
+  return (match (c.kept) { Word::Nums(x) => x[2], _ => 0, }) == i + 2 && a[0] + b[0] > 0 ? 0 : 1;
+}
+fn main() : i32 { var bad = 0; for (i of 0..200) { bad = bad + check(i as i64); } println("bad ${bad}"); return 0; }

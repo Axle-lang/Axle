@@ -1,9 +1,11 @@
 # `self_tail_call` — tail-recursion elimination (TRE)
 
-**Tail-recursion elimination** turns a function that calls itself in tail position
-into a loop. A call is in tail position when its result is returned unchanged,
-so nothing remains to do in the caller once it returns. The recursion then needs
-one stack frame per call, and the loop needs one frame in total.
+**What.** **Tail-recursion elimination** turns a self-call in tail position (its
+result returned unchanged) into a loop.
+
+**Why.** The recursion needs one stack frame per call; the loop needs one in total.
+
+**How to read it.** The before/after, then eligibility and the rewrite.
 
 Module: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/self_tail_call/` (`mod.rs`
 driver, `transform.rs` per-function decision, `eligibility.rs` gates,
@@ -71,11 +73,13 @@ the rewrite, which works on `return` statements, would not see the self-call.
 
 ## Eligibility (all required)
 
-- Function kind is `Free` or `StaticMethod` (no implicit `self`).
+- Function kind is `Free` or `StaticMethod` (no implicit `self`), and it is not a
+  machine.
 - The body has no tail-expression result after that normalisation.
 - **Every parameter is shadowable** (`is_tre_shadowable`). Reassigning its
-  shadow each iteration must be a plain value copy. A by-value scalar always
-  qualifies. So does a non-owning parameter (`!OwnershipKind::retains_argument()`),
+  shadow each iteration must be a plain value copy. The parameter must be passed
+  by value (`ParamPassing::ByValue`, not through an address). A by-value scalar
+  then qualifies. So does a non-owning parameter (`!OwnershipKind::retains_argument()`),
   because the callee never had to release the referent. The gate reads the
   ownership, not the type: a class-typed parameter is spelled `HeapOwned(User(..))`
   whether it is borrowed or owned. An `own` parameter that is not a scalar is
@@ -90,8 +94,8 @@ A tail self-return is rewritable only at the function **top level** or inside
 `if` branches. The rewrite does not descend into a loop, because a `continue`
 there would target the wrong loop.
 
-It does not descend into `try`,
-`synchronized` or `defer` either, because turning `return` into `continue` would
+It does not descend into a bare block,
+`try`, `synchronized` or `defer` either, because turning `return` into `continue` would
 skip the finalisation those constructs run.
 
 A self-call that does not qualify is
@@ -127,10 +131,8 @@ stop" answer is the same.
 A reader who sees a hang from an already non-terminating program should not take
 it for a regression from this pass.
 
-## Not wired
-
-The cases this pass does not handle are listed in the Limits / Uncabled section
-at the end of this page.
+Guard: `tests/samples/compile_pass/optimize/tre_owned_body_local.axle`, and the
+unit tests under `loops/self_tail_call/`.
 
 ## Pipeline placement
 

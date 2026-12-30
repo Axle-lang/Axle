@@ -1,0 +1,39 @@
+// EXPECT_ERROR: E0513
+// A slot of a local array holds the card `spare` still owns. Giving it to `holder` from
+// there would leave two owners, as giving `spare.card` itself would.
+
+class Card {
+    pub value : i32;
+
+    Card(value : i32) {
+        self.value = value;
+    }
+}
+
+class Spare {
+    pub card : Card;
+
+    Spare() {
+        self.card = new Card(1);
+    }
+}
+
+class Holder {
+    pub card : Card;
+
+    Holder() {
+        self.card = new Card(5);
+    }
+}
+
+fn move_over(mut holder : Holder, spare : Spare) : void {
+    let cards = [spare.card];
+    holder.card = cards[0];
+}
+
+fn main() : i32 {
+    var holder = new Holder();
+    let spare = new Spare();
+    move_over(mut holder, spare);
+    return holder.card.value + spare.card.value;
+}

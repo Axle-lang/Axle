@@ -7,7 +7,7 @@ use crate::stmt::HirBlock;
 impl HirBlock {
     /// Whether some statement of `self`, at any depth, is a loop.
     pub fn holds_loop(&self) -> bool {
-        self.any_stmt(|stmt| Probe::found_when(stmt.kind.as_loop().is_some()))
+        self.any_stmt(|stmt| Probe::found_when(stmt.kind.is_loop()))
     }
 }
 

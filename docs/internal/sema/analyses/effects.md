@@ -2,16 +2,35 @@
 
 Effects are the facts sema proves about a function body before codegen emits an LLVM attribute or a post-call check. Each question has its own page under [`effects/`](effects/).
 
-**What.** Five questions, each stamped on its own field: whether an exception can leave a function ([`may-throw`](effects/may-throw.md)), what memory it touches ([`purity`](effects/purity.md)), whether its loops and calls provably return ([`termination`](effects/termination.md)), which branches are cold ([`cold-fn`](effects/cold-fn.md)), and which strings the FFI surface hands over as owned ([`ffi-string-ownership`](effects/ffi-string-ownership.md)). Two further pages cover a call gate that is read rather than stamped ([`stable-callees`](effects/stable-callees.md)) and the owned-string producer fact that feeds the last one ([`returns-owned-string`](effects/returns-owned-string.md)).
+**What.** The facts sema proves about a function body before codegen emits an
+LLVM attribute or a post-call check, each on its own field.
 
-**Why.** Codegen emits a post-call failure poll only where a call may raise, and LLVM attributes (`memory(...)`, `mustprogress`) are only sound when sema has proven them. A wrong "no effect" deletes a poll or a loop; a wrong "effect" only costs speed. The conservative direction is fixed per analysis, and each page says which way it errs.
+**Why.** Codegen emits a post-call failure poll only where a call may raise, and
+attributes (`memory(...)`, `mustprogress`) are only sound when sema proved them. A
+wrong "no effect" deletes a poll or a loop; a wrong "effect" only costs speed.
 
-**How to read it.** Start from the question you have, then from the table to the page. Each analysis makes one body walk per function to collect a seed and the static callees, then a kernel fixpoint propagates the summary over the call graph.
+**How to read it.** Start from your question, then go to the page. Each analysis
+makes one body walk per function to collect a seed and the static callees, then a
+kernel fixpoint propagates the summary over the call graph.
+
+## Start from the question
+
+| Question | Page | If the proof fails |
+|---|---|---|
+| Why is there a poll after this call? | [may-throw](effects/may-throw.md) | the poll stays |
+| Why no `memory(...)` or `nofree`? | [purity](effects/purity.md) | `Unknown`, no attribute |
+| What may a callee write in my memory? | [callee-writes](effects/callee-writes.md) | `Anything` |
+| Why did the hoist refuse a call in the loop? | [stable-callees](effects/stable-callees.md) | the loop keeps its guard |
+| Why no `mustprogress`? | [termination](effects/termination.md) | no attribute |
+| Why is this branch not laid out cold? | [cold-fn](effects/cold-fn.md) | no hint |
+| Who frees a `String` from a native? | [returns-owned-string](effects/returns-owned-string.md), [ffi-string-ownership](effects/ffi-string-ownership.md) | the buffer leaks, never a double free |
+
+## The stamps
 
 | Page | Fact it stamps | Who reads it |
 |---|---|---|
 | [`effects/may-throw.md`](effects/may-throw.md) | `HirFunction::escapes` (an `ErrorMask`), asked through `HirFunction::may_throw()` and `HirProgram::may_throw_for`; `HirTryCatchStmt::rethrow` | codegen post-call poll and catch dispatch; `ctor_init`, `branch_outline`, `licm`; `stable-callees` |
-| [`effects/purity.md`](effects/purity.md) | `HirProgram::purity` (`PurityInfo`: `MemoryEffect`, `no_free`, `no_sync`) | codegen `memory(...)` attribute; `inline_decision` |
+| [`effects/purity.md`](effects/purity.md) | `HirProgram::purity` (`PurityInfo`: `MemoryEffect`, `no_free`, `no_sync`) | codegen `memory(...)` attribute; `licm`, `nofree`, `field_inline`, the callee-write summary |
 | [`effects/callee-writes.md`](effects/callee-writes.md) | `HirFunction::writes_when_called` (a `CalleeWrites`), from `axle_sema_facts::call::writes::summarise` | the readers of what a call writes in its caller's memory |
 | [`effects/stable-callees.md`](effects/stable-callees.md) | none: read inside `loop_bounds_hoist` off `HirFunction::writes_when_called` | the `loop_bounds_hoist` call gate only |
 | [`effects/termination.md`](effects/termination.md) | `HirProgram::termination` (`TerminationInfo`: `will_return`, `must_progress`) | codegen `mustprogress`; the `stable-callees` gate |
@@ -19,7 +38,9 @@ Effects are the facts sema proves about a function body before codegen emits an 
 | [`effects/returns-owned-string.md`](effects/returns-owned-string.md) | `HirFunction::returns_owned_string` | `string_acquire`, `ffi_string_ownership` |
 | [`effects/ffi-string-ownership.md`](effects/ffi-string-ownership.md) | `HirLocal::owns_ffi_string` | codegen scope-exit `axle_string_free` |
 
-The diagram shows which analysis feeds which. Arrows point from a producer to its reader.
+## Which analysis feeds which
+
+Arrows point from a producer to its reader.
 
 ```text
 HIR bodies ──walk──▶ seed + callees ──fixpoint──▶ stamp
@@ -39,5 +60,5 @@ HIR bodies ──walk──▶ seed + callees ──fixpoint──▶ stamp
 ## See also
 
 - [`effects/may-throw.md`](effects/may-throw.md), [`effects/purity.md`](effects/purity.md), [`effects/callee-writes.md`](effects/callee-writes.md), [`effects/stable-callees.md`](effects/stable-callees.md), [`effects/termination.md`](effects/termination.md), [`effects/cold-fn.md`](effects/cold-fn.md), [`effects/returns-owned-string.md`](effects/returns-owned-string.md), [`effects/ffi-string-ownership.md`](effects/ffi-string-ownership.md).
-- [`tail-call-inline.md`](tail-call-inline.md): `inline_decision` consumes purity.
+- [`tail-call-inline.md`](tail-call-inline.md): `tail_call` reads `may_throw`.
 - [`../../codegen/optimization/attrs-fn.md`](../../codegen/optimization/attrs-fn.md): attribute emission.

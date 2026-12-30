@@ -1,23 +1,36 @@
 # `borrow_escape` — E0513 borrows are second-class
 
-**What this page covers.** The check that stops a `borrowed` / `mut` reference
-from outliving the call that lent it: the escape positions it refuses, what it
-exempts and why, and what it leaves open.
+**What.** The check that stops a `borrowed` / `mut` reference from outliving the
+call that lent it.
 
-It closes the dangling-borrow hole **without region inference**. A borrow is
-*second-class*: valid only for the duration of the call. The flow lattice
-(`flow/`) tracks consume / use-after-free *within* a function and does no
-lifetime analysis, so a borrow that **escapes the frame** — returned, stored
-into a field, an array element, or through a pointer — would outlive its owner
-with no diagnostic. This check forbids those positions outright: only `own` and
-`Shared<T>` may outlive the call.
+**Why.** Axle does no region inference: a borrow is *second-class*, valid only for
+the call. The flow lattice (`flow/`) tracks consume and use-after-free within one
+function and does no lifetime analysis, so an escaping borrow would outlive its
+owner silently. Only `own` and `Shared<T>` may outlive the call.
 
-**Entry / exit.** Entry: the HIR is built and ownership-annotated. Exit: every
-escape of a reference-typed `borrowed`/`mut` binding — `return <borrow>`, the
-implicit return of a function-body tail expression (`fn f() : Box { b }`), or a
-store into a field / array element / through a pointer (`obj.f = b`,
-`arr[i] = b`, `*p = b`, and the compound forms) — has surfaced E0513, and so has
-every such store of an owning field read out of one.
+**How to read it.** The escape positions first, then what is exempt, then what
+stays open.
+
+## When it runs and what it refuses
+
+```text
+ HIR built, ownership-annotated
+        │
+        ▼
+ ownership::check, per user function:
+   mutate ─► flow ─► borrow_escape ─► lent_result ─► launch_borrow ─► receiver_move ─► ...
+        │
+        ▼
+   E0513 on every escape of a reference-typed borrowed / mut binding
+```
+
+| Escape | Forms |
+|---|---|
+| return | `return b`, or the function body's tail expression (`fn f() : Box { b }`) |
+| store into a field, element, pointer or the caller's value | `obj.f = b`, `arr[i] = b`, `*p = b`, `out = b` for a `mut out`, and the compound forms |
+| store inside a literal, or behind a choice | `obj.pair = (b, 1)`, `obj.f = c ? b : made()` |
+| store of an owning field read out of a borrow | the same store positions |
+| gift of what a call hands back of a borrow | `obj.f = held(b)`, `eat(held(b))`, `new Box(b.get())`: [behind a call](#behind-a-call) |
 
 A return position that is itself control flow in value position
 (`return cond ? a : b`, a `match` / `if` / `??` whose branches are borrows, a
@@ -25,41 +38,50 @@ value block) is destructured into its branches by
 `HirExpr::for_each_value_out`: each branch is a return position, so a borrow
 laundered through a conditional is caught, including a block-bodied `match` arm.
 
-A sibling rule covers the concurrency escape, **E0509**. `spawn(&local)` is
-refused where the call is lowered (`hir_builder::expr::dispatch::concurrency`).
-A borrowed object handed to a launch (`spawn`, `Thread::run`, `Thread::create`)
-is refused by `launch_borrow.rs`, which tracks the same borrows as this check
-plus the receiver `self`: a borrowed parameter, a field of it, or a local bound
-to either. The task must co-own the object as a `Shared<T>` or be handed it
-`own`; a scalar, a `string`, a struct value and a stdlib handle are not objects
-here.
+**The concurrency sibling is E0509.**
+
+- `spawn(&local)` is refused where the call is lowered
+  (`hir_builder::expr::dispatch::concurrency`).
+- A borrowed object handed to a launch (`spawn`, `Thread::run`,
+  `Thread::create`) is refused by `launch_borrow.rs`. It tracks this check's
+  borrows plus the receiver `self`: a borrowed parameter, a field of it, or a
+  local bound to either.
+- The task must co-own the object as a `Shared<T>` or be handed it `own`. A
+  scalar, a `string`, a struct value and a stdlib handle are not objects here.
 
 ## Where it lives
 
 | Piece | Location |
 |---|---|
 | The check | `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/borrow_escape.rs` |
+| The check behind a call | `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/lent_result.rs` |
+| Which results are lent | `crates/2-sema/axle_sema_facts/src/ownership/retention/lent_results.rs` (`LentResults`) |
+| Which operands are given away | `crates/2-sema/axle_sema_facts/src/ownership/retention/given.rs` (`OwnershipFacts::values_given_by`) |
 | Store-target classifier | `crates/2-sema/axle_sema_facts/src/ownership/values/escape.rs` (`EscapeKind::of_store`) |
 | Values a control-flow form yields | `crates/0-base/axle_hir/src/expr/project.rs` (`HirExpr::for_each_value_out`) |
 | Reference-type predicate | `HirType::is_escapable_ref` (`axle_hir_core/src/ty/classify/ownership.rs`) |
 | Inert-value-type predicate | `HirProgram::is_inert_value_ty` / `is_inert_value_type` (`axle_hir/src/program/model/value_types/owned_resource.rs`) |
 
-`ownership::check` runs it per user function, after `mutate` and `flow`, and
-skips a `carried_body` generic (checked at the stdlib build). It rides `HirVisit`
-(the light pattern, like `closeable_check`). The store-target half is decided by
-`EscapeKind::of_store`, which the check reads rather than re-deriving; a `Local` /
-`Param` target is an in-frame rebind and is safe.
+`ownership::check` skips a `carried_body` generic (checked at the stdlib build).
+The check rides `HirVisit` (the light pattern, like `closeable_check`). The
+store-target half is decided by `EscapeKind::of_store`; a `Local` / `Param`
+target is an in-frame rebind and is safe.
 
-The alias tracking is `ownership/place_aliases.rs`, shared with E0765 and E0509
-(see [`ownership.md`](ownership.md#the-places-a-transfer-is-charged-to)):
-`borrow_locals` grows in source order and is not cleared at a branch exit, so an
-alias established inside one branch stays marked for the rest of the body (only a
-reassignment `r = <non-borrow>` on a path that cannot be skipped clears it), and
-a loop body is walked again until its bindings settle, so an alias bound at the
-end of the body reaches a `return` at its start. This is sound *only* because a
-`LocalId` is minted once per `let` and never reused across scopes within a
-function, so two distinct source bindings never collide on the same id. A
-`debug_assert!` in `check_function` pins it against a slot-reuse pass.
+### How aliases of a borrow are tracked
+
+`ownership/place_aliases.rs`, shared with E0765 and E0509
+([`ownership.md`](ownership.md#the-places-a-transfer-is-charged-to)):
+
+- `borrow_locals` grows in source order and is not cleared at a branch exit, so
+  an alias made in one branch stays marked for the rest of the body.
+- Only a reassignment `r = <non-borrow>` on a path that cannot be skipped clears
+  it.
+- A loop body is walked again until its bindings settle, so an alias bound at the
+  end reaches a `return` at its start.
+
+This is sound *only* because a `LocalId` is minted once per `let` and never reused
+in a function. A `debug_assert!` in `check_function` pins it against a slot-reuse
+pass.
 
 ## What it flags (E0513)
 
@@ -131,6 +153,78 @@ its elements or its payload (`HirExpr::values_put_in_place`). Each is judged on 
 A part of the caller's value put back into it, `p = Pair { a: p.a, b: made() }`, gains no second owner and is
 accepted.
 
+## Behind a call
+
+A function may hand back an object that still belongs to its argument. The caller reads the result as it would
+read the field: it may look at it or return it, and may not give it to a new owner.
+
+```text
+ fn held(s : Spare) : Card { return s.card; }
+
+ h.one = s.card       the field itself                 E0513, borrow_escape
+ h.one = held(s)      the same object, behind a call   E0513, lent_result
+ h.one = made(s)      a new object                     accepted
+```
+
+**Which results are lent.** `LentResults` answers for every function and every input, the receiver being input 0.
+Each `return` is followed back to where its value was read from, and the functions it calls are solved together:
+
+```text
+ return s.card ───────────────────────► input 0
+ return c ? s.card : new Card(1) ─────► input 0, or nothing
+ let c = s.card; return c ────────────► c ──► input 0
+ return held(s) ──────────────────────► held, input 0 ──► s ──► input 0
+ return s.cards[0] ───────────────────► input 0, a slot
+```
+
+**An object or a slot.** `LentPart` says which one the result is, and each may go to different places. A slot whose
+object is stored elsewhere is left out of its array's releases. A callee releases the object while the slot still
+names it:
+
+| `s` is borrowed | Stored: `h.one = x` | Taken: `eat(x)`, `new Box(x)`, `super(x)` |
+|---|---|---|
+| `held(s)`, which returns `s.card` | E0513 | E0513 |
+| `first(s)`, which returns `s.cards[0]` | accepted, as `h.one = s.cards[0]` is | E0513 |
+| `s.cards[0]` itself | accepted | E0504, by the ownership flow |
+
+| Question | Answer |
+|---|---|
+| Which way does it err? | towards *not lent*: a program is refused only where a `return` was read and leads to the argument |
+| Two functions that only return each other's result? | neither lends: the least fixpoint starts from nothing |
+| A native function? | what the stdlib build declared of its result |
+| A trait call? | lent when one of the bodies it may run lends |
+| An `own` argument? | never lent: the function gives what it owned |
+
+**Which operands are given away.** `values_given_by` lists them once, for this check and for `receiver_move`:
+
+| Site | Given |
+|---|---|
+| `eat(x)`, `h.put(x)` | the arguments the callee takes |
+| `new Box(x)`, `super(x)` | the arguments the constructor takes |
+| `h.one = x`, `a[i] = x` | the value stored |
+
+**Whose object.** The refusal is for an object the *caller* owns: a parameter that is not `own`, or the receiver.
+An object that belongs to a local is left to `drop_insertion`, which withholds the release of the owner.
+
+**An array of the function.** A slot of it may hold a lent object: the array carries what its slots are given, and
+is judged where it goes. `return [held(s)];` leaves each object to its holder, and `h.cards = [held(s)];` is E0513.
+What a slot gives back is judged like a call's result, whoever filled the slot:
+
+```text
+ let a = [s.card];
+ h.one = a[0];                   E0513: `s` still owns the card
+ h.one.v = a[0].v;               a look
+ let b = a;  b[0] = held(s);     E0513: `a` and `b` name one array, so the store is judged at once
+```
+
+**What is put back.** A part of the value a store replaces gains no second owner, and is accepted:
+
+```text
+ let first = self.head;
+ self.head = first.after();      the old head is replaced by what followed it
+ self.spare = first.after();     E0513: the list still holds it
+```
+
 ## Exemptions (keep it non-breaking)
 
 1. **The receiver `self` is never a borrow binding here.** `self` is
@@ -180,7 +274,7 @@ accepted.
    asks a different question (is this parameter a pointer nobody keeps)
    and must keep its own answer.
 
-## Limits
+## What stays open
 
 An *indirect* escape — a borrow behind a `Cast` — is not tracked (the check does not peel through derived
 expressions, by design: under-report rather than risk a false positive).
@@ -212,6 +306,8 @@ Two further edges are left out on purpose:
 | `compile_fail/ownership/{return_borrow,store_borrow_in_field,let_alias_of_borrow_returned,store_field_of_borrow_in_field}.axle` | E0513 |
 | `compile_fail/ownership/{return_borrow_via_match_block_tail,s08_return_borrow_ternary}.axle` | E0513 through a conditional / block-bodied branch |
 | `compile_fail/ownership/{borrowed_param_stored_inside_a_tuple,borrowed_param_stored_inside_an_enum,borrowed_tuple_stored_over_a_mut_param}.axle` | E0513 for what a literal holds, and for a store over the caller's value |
+| `compile_fail/ownership/{an_accessor_result_of_a_borrowed_object_is_stored,an_accessor_result_of_self_is_given_away}.axle` | E0513 behind a call |
+| `compile_pass/ownership/an_accessor_result_is_read_and_a_new_object_is_stored.axle` | a look at a lent result, and the gift of a new object |
 | `compile_pass/memory/a_value_stored_over_a_mut_parameter_is_the_callers.axle` | a name of the callee stored there is released once, by the caller |
 | `compile_fail/ownership/store_owning_struct_in_field.axle` | the boundary of the value-type exemption (a `struct` carrying a `string` is still gated) |
 | `compile_pass/ownership/{copy_value_field_out_of_a_borrow,nullable_shared_field_of_a_borrow_stored}.axle` | the two edges of the owning-field rule: a scalar field stores freely, a `Shared<T> \| null` field is co-owned rather than refused |

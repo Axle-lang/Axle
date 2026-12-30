@@ -114,11 +114,7 @@ mod tests {
     }
 
     fn field_of(receiver: HirExpr, slot: FieldSlot) -> HirExpr {
-        node(HirExprKind::Field(HirFieldExpr::new(
-            Box::new(receiver),
-            slot.index,
-            slot.origin,
-        )))
+        node(HirExprKind::Field(HirFieldExpr::of_slot(slot, receiver)))
     }
 
     fn local() -> HirExpr {

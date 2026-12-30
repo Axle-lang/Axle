@@ -40,12 +40,8 @@ The canonical symbol names are pinned in `axle_common::abi::stdlib_text`, for ex
 | `__stringHashCode(s)` (31-polynomial string hash) | hash | `(string) : i32` | — |
 | `__stringRepeat(s, n)` (`""` when `n <= 0`) | repeat | `(string, i32) : string` | — |
 
-> The symbol names were checked against `axle_common::abi::stdlib_text`, and the
-> trim, case, blank and repeat rows match their declarations in
-> `axle/text/text.axle`.
->
-> **Unverified:** the substring throws and the `-1` answer of `__stringCharAt`
-> were not traced to their bodies.
+The substring targets raise for a negative or out-of-range bound, and
+`__stringCharAt` answers `-1` for one (`axle/text/text.axle`).
 
 `__stringHashCode`, `__stringEquals`, `__stringEqualsIgnoreCase` and `__stringCompare` read their operands' byte length through the `byteLength` property. That property lowers to a pure-LLVM header read: `gep -8`, a `load i64`, and a mask that clears `STRING_STATIC_LEN_TAG`. It does not call the `strByteLen` FFI shim (`std/ffi/libc/cstr`).
 
@@ -126,7 +122,12 @@ fn join(parts : string) : string {
 
 Pure Axle, with no native shim. This module holds what the primitive method surface cannot reach.
 
-**Decimal parsing, decimal rendering and `f64` classification are not here.** They are methods on the value (`s.toI32()`, `v.toString()`, `x.isNaN()`), and the type bounds are `std/numeric/math` free functions (`math::i32Min()` and the like). Nothing in this module duplicates them. No fieldless `I32`, `I64`, `F64` or `Bool` class holds them, because each would be a class with no field, which the [surface convention](surface-convention.md) does not admit.
+**Decimal parsing, decimal rendering and `f64` classification are not here.** They are methods on
+the value (`s.toI32()`, `v.toString()`, `x.isNaN()`), and the type bounds are `std/numeric/math`
+free functions (`math::i32Min()` and the like). Nothing in this module duplicates them.
+
+No fieldless `I32`, `I64`, `F64` or `Bool` class holds them, because each would be a class with no
+field, which the [surface convention](surface-convention.md) does not admit.
 
 The `char` value operations (`c.toI32()`, `c.isDigit()`, `c.toUpperCase()`, …) are methods on the value too. They resolve through `primitive_methods` onto the `__char*` free functions in this module. The `Char` facade's method bodies delegate to those same functions, so the two spellings answer identically.
 
@@ -163,7 +164,7 @@ Why the encoding is read rather than `v != v` is argued in [`numeric.md`](numeri
 
 ### `class Char`
 
-A facade for the same reason: `char` is not a receiver the dispatcher admits. It bridges `char`, a 32-bit Unicode scalar value, and the plain `i32` codepoint form that `string`'s per-character surface (`charAt`, `appendChar`) already uses.
+A facade for the producers and bounds: the value operations are methods on the `char` itself. The class bridges `char`, a 32-bit Unicode scalar value, and the plain `i32` codepoint form that `string`'s per-character surface (`charAt`, `appendChar`) already uses.
 
 `toI32` and `fromI32` are a same-width reinterpretation, since `char` and `i32` are both 4-byte stack slots and a `char`'s storage is its codepoint.
 
@@ -175,7 +176,12 @@ Every other method composes on the existing Unicode-aware `string` primitives (c
 | `parse(s)` (`s` must hold exactly one character) | `(string) : char` | `ParseException` |
 | `min` (`U+0000`) / `max` (`U+10FFFF`) | `() : char` | — |
 
-The value operations are methods on the receiver. Each delegates to the same `__char*` free function the facade calls: `c.toI32()`, `c.toString()`, `c.isDigit()` (ASCII `'0'` to `'9'`), `c.isWhitespace()` (Unicode, via `string.isBlank()`), `c.toUpperCase()` and `c.toLowerCase()`. The Unicode fold leaves the character unchanged when the fold would change the character count, as with German `ß`. The `Char::` spellings stay reachable and answer identically.
+The value operations are methods on the receiver. Each delegates to the same `__char*` free function
+the facade calls: `c.toI32()`, `c.toString()`, `c.isDigit()` (ASCII `'0'` to `'9'`),
+`c.isWhitespace()` (Unicode, via `string.isBlank()`), `c.toUpperCase()` and `c.toLowerCase()`.
+
+The Unicode fold leaves the character unchanged when the fold would change the character count, as
+with German `ß`. The `Char::` spellings stay reachable and answer identically.
 
 Neither class needs a compiler-side `char`, `i32` or `f32` FFI boundary. `f32` lowers to a real LLVM type with existing `as`-cast support, and the `char`-to-`i32` bridge is the same reinterpretation idiom the IEEE bit-pattern constants use. Sema has no dedicated cast rule for either.
 
@@ -209,8 +215,7 @@ A `Pattern` is compiled once and reused. A `Matcher` walks one input. It holds i
 
 ## `std/text/csv`
 
-An RFC 4180 single-row parser. A field comes back byte for byte (a non-ASCII field round-trips through `csvEncode`), and `csvEncode` quotes a field holding `,`, `"`, `
-` or ``.
+An RFC 4180 single-row parser. A field comes back byte for byte (a non-ASCII field round-trips through `csvEncode`), and `csvEncode` quotes a field holding `,`, `"`, `\n` or `\r`.
 
 | fn | sig | throws |
 |---|---|---|
@@ -353,4 +358,3 @@ Both fold every UTF-8 byte of the string, not one per codepoint.
 |---|---|---|
 | `hashString(s)` as a public hash | Deterministic across runs because its key is zero, so it is not HashDoS-safe. Use the seeded backend for a map. | A seeded public variant in `axle/text/hashing.axle`. |
 | `uuidV4` for security | Not a cryptographic source, by design. | A CSPRNG-backed generator in the runtime, behind a separate function. |
-| `__stringSubstring` and the other lowering rows | The symbol names are pinned. The row signatures are not each re-checked (see the note above). | Re-check each row against its lowering in `axle_codegen_lowering/src/builtins/strings.rs`. |

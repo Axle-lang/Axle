@@ -10,6 +10,7 @@ pub mod collections;
 pub(crate) mod ctor_check;
 pub(crate) mod ownership_verbs;
 pub(crate) mod shared_array;
+pub(crate) mod shared_object;
 pub mod struct_literal;
 pub(crate) mod value_gestures;
 

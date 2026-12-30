@@ -102,9 +102,22 @@ No keyword marks a function that waits. The card of a function, on its declarati
 
 The absence of a line is not a promise: over a program with errors, a call that did not resolve may hide a wait.
 
-On a `spawn`, the card says whether the task keeps a stack while it waits, and why. The reason is the `StackReason` of the frame form.
+On a `spawn` of a pooled task, the card says whether it keeps a stack while it waits:
 
-The facts come from `axle_sema_facts::call::suspending`: `SuspendingFrames` for who waits, `first_wait` for the first cause in evaluation order. They are derived at the first hover that asks, and kept with the analysis. The editor stops before `machine_lowering`, which has the last word on a wait inside a `catch` or a `match` guard, so the line names that exception. See [`../concurrency/spawn-backing.md`](../concurrency/spawn-backing.md).
+| Case | Line |
+|---|---|
+| the launched function is a native wait with a twin | **No stack** · the task is only a wait |
+| it never waits (and the report is clean) | **Runs on a stack** to its end |
+| it needs one | **Keeps a stack** while it waits, with the `StackReason` of the frame form |
+| it suspends as a machine | **No stack while it waits** |
+
+The facts come from `axle_sema_facts::call::suspending`: `SuspendingFrames` for who waits,
+`first_wait` for the first cause in evaluation order. They are derived at the first hover that asks,
+and kept with the analysis.
+
+The editor stops before `machine_lowering`, which has the last word on a wait inside a `catch` or a
+`match` guard, so the line names that exception. See
+[`../concurrency/spawn-backing.md`](../concurrency/spawn-backing.md).
 
 ## Memory
 
@@ -115,6 +128,9 @@ For a local or a parameter, `Binding::memory_section` says who holds the value:
 | **Owned** · released at the end of its scope, unless it is given away | the type is `own` |
 | **Shared** · released when its last holder lets go | `Shared<T>` |
 | **Weak** · does not keep the value alive | `Weak<T>` |
+| **Scoped** · released with everything else its scope made | the type is of the arena tier |
+| **Borrowed** · its owner releases it | a borrow type |
+| **Raw pointer** · nothing tracks it, nothing releases it | `ptr` |
 | **Borrowed**, **Borrowed as `mut`**, **Taken with `own`** | how a parameter came in |
 | **Reassigned** in this function | the body writes the binding |
 

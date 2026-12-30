@@ -153,14 +153,18 @@ groups, no `extern` layout.
 
 What the two share is the **body**: fields, methods, a constructor, a
 destructor. `Declaration::class_body` borrows that part out of either as a
-`ClassBody { name, base, traits, members }`, and every pass whose subject *is*
-the body takes the view rather than one of the two nodes — `preregister_ids`
-(through `reserve_member`), the field layouts, the method tables, the
-inheritance graph, the port surface, the stdlib pre-discovery, the `pub static`
-fields `record_exports` publishes to a dependent crate. Matching one variant
-there is how a pass stops seeing the other without a word: a reader that
-matches `Class` alone never publishes an exception's `pub static` constants to
-a dependent crate.
+`ClassBody { name, base, traits, members }`.
+
+Every pass whose subject *is* the body takes the view rather than one of the two
+nodes:
+
+- `preregister_ids` (through `reserve_member`), the field layouts and the method tables;
+- the inheritance graph, the port surface and the stdlib pre-discovery;
+- the `pub static` fields `record_exports` publishes to a dependent crate.
+
+Matching one variant there is how a pass stops seeing the other without a word: a
+reader that matches `Class` alone never publishes an exception's `pub static`
+constants to a dependent crate.
 
 What is not shared has its own door: `class_def` and `exception_def`, both in
 `type_def/class.rs`, call `lower_shared_body`, then each states what
@@ -191,30 +195,37 @@ would answer two rules wrongly for anything declared below its use:
   silently wrong program, not a bad diagnostic.
 
 What a reservation does **not** carry is contents, and that half is held by
-`HirProgram::resolved_def`, which returns `None` for one. Every predicate that
-folds over a definition's fields or variants answers the permissive way on an
-empty collection — `.iter().all(…)` over nothing is `true` — so a reservation
-must not reach the fold at all. `is_tag_only_enum` would call a
-payload-*bearing* enum a scalar with nothing to release (a leak), and
-`is_inert_value_type`, whose own doc calls a wrong `true` a double free, would
-call anything inert. Both ask through `resolved_def` and answer `false` on a
-reservation: not resolved yet is not *known* inert.
+`HirProgram::resolved_def`, which returns `None` for one.
+
+Every predicate that folds over a definition's fields or variants answers the
+permissive way on an empty collection (`.iter().all(…)` over nothing is `true`),
+so a reservation must not reach the fold at all:
+
+| Predicate on a reservation, read naively | Consequence |
+|---|---|
+| `is_tag_only_enum` | a payload-*bearing* enum is called a scalar with nothing to release: a leak |
+| `is_inert_value_type` | anything is called inert, and its own doc calls a wrong `true` a double free |
+
+Both ask through `resolved_def` and answer `false` on a reservation: not resolved
+yet is not *known* inert.
 
 A **kind** question needs no such care and stays on `HirProgram` — the
 reservation carries the kind, so the answer is true.
 
 ## What pass 2 records, and why the kind is part of it
 
-A call site asks the placeholder two questions, not one: *how many
-arguments does this take* and *does it take a receiver*. The second is
-`HirFunctionKind` — `finish_method_call`
+A call site asks the placeholder two questions, not one: *how many arguments does
+this take* and *does it take a receiver*.
+
+The second is `HirFunctionKind`. `finish_method_call`
 (`expr/dispatch/calls/method/finish.rs`) reads `kind.is_static_method()` to
-decide whether to synthesise one — so leaving it at the `Free` default
-until pass 3 makes every `static fn` read as an instance method for as
-long as it is undeclared. A call written above the declaration is then
-lowered with a receiver in front of the user arguments, and the mismatch
-surfaces as `E0006`, one argument too many,
-against the callee, whose count is the one correct number in sight.
+decide whether to synthesise a receiver.
+
+Left at the `Free` default until pass 3, every `static fn` would read as an
+instance method while it is undeclared: a call written above the declaration
+gets a receiver in front of the user arguments, and the mismatch surfaces as
+`E0006`, one argument too many, against the callee whose count is the one
+correct number in sight.
 
 So pass 2 stamps the kind from the same descriptor the arity comes from
 (`SignatureDesc::kind`, via `member_kind`), mirroring what
@@ -262,13 +273,18 @@ resolves each leaf against that crate's export table (E0036 / E0028). Everything
 else is classified against the standard library.
 
 **Classification** (`pre_passes/use_tree.rs`, `classify_use_bindings`) splits a
-tree's leaves into module aliases and symbol imports. A leaf whose joined path
-matches a stdlib module exactly, or is a strict prefix of one, is a **module**
-alias; anything else is a **symbol**. Short spellings resolve first through
-`stdlib_metadata::canonical_module_path`, which derives the alias from the
-module list rather than tabulating it: a written `std/<stem>` maps to the single
-module under `std/` whose last segment is `<stem>` (so `std::math` reaches
-`std/numeric/math`), and stays unresolved when the stem is ambiguous.
+tree's leaves in two:
+
+| Leaf | Becomes |
+|---|---|
+| its joined path matches a stdlib module exactly, or is a strict prefix of one | a **module** alias |
+| anything else | a **symbol** |
+
+Short spellings resolve first through `stdlib_metadata::canonical_module_path`,
+which derives the alias from the module list rather than tabulating it. A written
+`std/<stem>` maps to the single module under `std/` whose last segment is
+`<stem>` (so `std::math` reaches `std/numeric/math`), and stays unresolved when
+the stem is ambiguous.
 
 A `SymbolImport` carries three fields, and the third is the reason it is a type
 rather than a pair: `alias`, `name`, and **`written_module`** — the module path
@@ -283,15 +299,19 @@ primitive-method tables resolve to (`__f64Sqrt`, `__stringTrim`) out of the user
 namespace, so the gate is what makes that claim true rather than conventional.
 
 **The path check** (`register_refusals::stdlib_path_holds`) asks
-`StdlibMetadata::resolve_import`: the symbol must be exported by the module
-named exactly, or by any module below it. A miss is
-[E0756](../../errors/codes/types-and-members.md#stdlib-import-paths-e0756), in
-one of two spellings — `import_not_under_path` when `symbol_home` finds the
-symbol elsewhere, `import_names_nothing` when nothing declares it. Three cases
-pass through untouched: a non-`std` root (checked where it is understood), an
-empty metadata blob (no library to be absent from), and a name that
-`resolves_as_member` finds as a class member, which the call site diagnoses
-better (E0002).
+`StdlibMetadata::resolve_import`: the symbol must be exported by the module named
+exactly, or by any module below it. A miss is
+[E0756](../../errors/codes/types-and-members.md#stdlib-import-paths-e0756), in one
+of two spellings:
+
+- `import_not_under_path` when `symbol_home` finds the symbol elsewhere;
+- `import_names_nothing` when nothing declares it.
+
+Three cases pass through untouched:
+
+- a non-`std` root (checked where it is understood);
+- an empty metadata blob (no library to be absent from);
+- a name `resolves_as_member` finds as a class member, which the call site diagnoses better (E0002).
 
 A leaf that survives all of this reaches `register_import_binding`, which
 competes it against the function / type / global / import namespaces (E0003 on a

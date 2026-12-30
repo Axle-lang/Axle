@@ -1,6 +1,11 @@
 //! Expression-level walker for the ownership lattice.
 
-use axle_hir::expr::{Binding, HirArraySegment, HirExpr, HirExprKind, HirLValue};
+use axle_diagnostics::Span;
+
+use axle_hir::expr::{
+    Binding, HirArraySegment, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, HirMatchType,
+    HirSpawn,
+};
 
 use axle_sema_facts::cfg::unwind;
 
@@ -42,6 +47,125 @@ fn rmw_target_key(lv: &HirLValue) -> Option<BindingKey> {
     Binding::stored_by(lv).map(BindingKey::of_root)
 }
 
+/// A call: its arguments are read, then what it takes over is gone.
+///
+/// An object passed whole (a receiver is the first argument) may be refilled by the
+/// callee, so what was released by hand inside it is no longer known to be gone. The side
+/// that errs is a missed diagnostic, never a refused program.
+fn walk_call(t: &mut Tracker<'_>, call: &HirCallExpr, expr: &HirExpr, state: &mut State) {
+    for arg in &call.args {
+        walk_expr(t, arg, state);
+    }
+    apply_call_consume(t, call, &expr.ty, expr.span, state);
+    t.release_element_views(call, expr.span, state);
+
+    for root in call.args.iter().filter_map(element_root_of) {
+        state.forget_dropped_places(root);
+    }
+}
+
+/// `share x` consumes `x`: the operand is read, then its binding becomes `Consumed`, so a
+/// later read is refused. A refused operand was never the function's to give, so its
+/// binding is left as it was: one misuse, one diagnostic.
+fn walk_share(t: &mut Tracker<'_>, shared: &HirExpr, at: Span, state: &mut State) {
+    walk_expr(t, shared, state);
+    match TransitionRight::for_share(t, shared, state) {
+        TransitionRight::Refused => return,
+        TransitionRight::Held => {}
+    }
+    if let Some(key) = shared.as_place().and_then(key_of) {
+        let gift = Gift {
+            at,
+            value: shared.span,
+            new_owner: NewOwner::Releases,
+        };
+        share_binding(t, key, gift, state);
+    }
+}
+
+/// `unshare s` consumes `s`: the decrement it runs **is** the drop of this handle's
+/// reference.
+///
+/// On the unique branch the object comes back as `own T`; on the contended one the
+/// reference is released and the answer is `None`. Either way the handle is gone: a later
+/// read is refused, and no second release is owed at the scope's end. A refused operand
+/// held a reference that was not the function's to release, so its binding is left.
+fn walk_unshare(t: &mut Tracker<'_>, handle: &HirExpr, at: Span, state: &mut State) {
+    walk_expr(t, handle, state);
+    match TransitionRight::for_unshare(t, handle, state) {
+        TransitionRight::Refused => return,
+        TransitionRight::Held => {}
+    }
+    if let Some(key) = handle.as_place().and_then(key_of) {
+        if !charge_scrutinee_owned_binder(t, key, at, state) {
+            state.set(key, BindingState::Consumed { at });
+        }
+    }
+}
+
+/// A `match`: each arm walks its own copy of the state, and the copies meet after it, so a
+/// value consumed in one arm is `MaybeConsumed` past the merge.
+fn walk_match(t: &mut Tracker<'_>, choice: &HirMatch, at: Span, state: &mut State) {
+    walk_expr(t, &choice.scrutinee, state);
+
+    let mut posts = Vec::with_capacity(choice.arms.len());
+    for arm in &choice.arms {
+        let mut arm_state = state.clone();
+        if let Some(guard) = &arm.guard {
+            walk_expr(t, guard, &mut arm_state);
+        }
+        walk_branch_body(t, &arm.body, &mut arm_state);
+        posts.push(arm_state);
+    }
+    if let Some(merged) = meet_all(posts) {
+        *state = merged;
+    }
+
+    // A moving arm has taken the scrutinee's payload out of its union slot: every later
+    // read of the local must be refused.
+    note_scrutinee_payload_move(t, choice, at, state);
+}
+
+/// A `match type`: one arm survives instantiation. The arms meet as those of a `match` do;
+/// the discriminant is a type, so there is no scrutinee and no guard.
+fn walk_match_type(t: &mut Tracker<'_>, choice: &HirMatchType, state: &mut State) {
+    let mut posts = Vec::with_capacity(choice.arms.len());
+    for arm in &choice.arms {
+        let mut arm_state = state.clone();
+        walk_branch_body(t, &arm.body, &mut arm_state);
+        posts.push(arm_state);
+    }
+    if let Some(merged) = meet_all(posts) {
+        *state = merged;
+    }
+}
+
+/// `new T(args)` runs a constructor without being a `Call`, so the transfer its parameters
+/// perform is applied here. The arguments come first: a read of a dead binding is reported
+/// at the read, not at the allocation that follows it.
+fn walk_allocation(t: &mut Tracker<'_>, allocation: &HirExpr, args: &[HirExpr], state: &mut State) {
+    for arg in args {
+        walk_expr(t, arg, state);
+    }
+    let taken = t.facts.allocation_ctor_args(allocation);
+    apply_constructor_consume(t, taken, allocation.span, state);
+}
+
+/// A launch that gives an argument up keeps it past the caller's frame. A binder handed
+/// over that way is the same second owner a call would create, and the enum's teardown
+/// still runs here.
+fn walk_launch(t: &mut Tracker<'_>, launch: &HirSpawn, at: Span, state: &mut State) {
+    walk_expr(t, &launch.call, state);
+    for (index, arg) in launch.launch_args().iter().enumerate() {
+        if !launch.arg_handover(index).frame_gives_up() {
+            continue;
+        }
+        if let Some(key) = arg.as_place().and_then(key_of) {
+            charge_scrutinee_owned_binder(t, key, at, state);
+        }
+    }
+}
+
 pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) {
     match &expr.kind {
         // Addresses a place and consumes the address on the spot: nothing is
@@ -54,28 +178,15 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         HirExprKind::Param(id) => {
             check_readable(t, BindingKey::Param(*id), expr.span, state);
         }
-        HirExprKind::Call(c) => {
-            // Walk args first so reads on the args (themselves Local/
-            // Param) get checked against the entry state.
-            for a in &c.args {
-                walk_expr(t, a, state);
-            }
-            apply_call_consume(t, c, &expr.ty, expr.span, state);
-            t.release_element_views(c, expr.span, state);
-            // An object passed whole (a receiver is the first argument) may be
-            // refilled by the callee, so what was released by hand inside it is
-            // no longer known to be gone. The side that errs is a missed
-            // diagnostic, never a refused program.
-            for a in &c.args {
-                if let Some(root) = element_root_of(a) {
-                    state.forget_dropped_places(root);
-                }
-            }
-        }
+        HirExprKind::Call(call) => walk_call(t, call, expr, state),
         HirExprKind::Assign(a) => {
             walk_expr(t, &a.value, state);
             apply_store_consume(t, &a.target, &a.value, expr.span, state);
-            apply_lvalue_write(&a.target, state);
+            // A store that rebinds the name it is written through lands in the
+            // object the name held before, so the field it names now is not refilled.
+            if !a.rebinds_a_name_of_its_target() {
+                apply_lvalue_write(&a.target, state);
+            }
             if let Some(binding) = rmw_target_key(&a.target) {
                 dependents::rebind(t, binding, Some(&*a.value), state);
             }
@@ -105,48 +216,9 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
             walk_expr(t, inner, state);
         }
-        HirExprKind::ShareOwned(inner) => {
-            // `share x` consumes `x`: walk the inner read, then transition the
-            // binding to `Consumed` so a later read surfaces the use-after-move
-            // diagnostic. A refused operand was never the function's to give,
-            // so its binding is left as it was: one misuse, one diagnostic.
-            walk_expr(t, inner, state);
-            match TransitionRight::for_share(t, inner, state) {
-                TransitionRight::Refused => {}
-                TransitionRight::Held => {
-                    if let Some(key) = inner.as_place().and_then(key_of) {
-                        let gift = Gift {
-                            at: expr.span,
-                            value: inner.span,
-                            new_owner: NewOwner::Releases,
-                        };
-                        share_binding(t, key, gift, state);
-                    }
-                }
-            }
-        }
-        HirExprKind::TryUnwrapShared(u) => {
-            let inner = &u.inner;
-            // `unshare s` consumes `s`: the speculative
-            // `axle_refcount_decrement` IS the drop of this handle's
-            // reference. On the unique branch ownership is recovered as
-            // `own T`; on the contended branch the reference is released
-            // and `None` is returned. Either way the handle is gone, so
-            // a later read surfaces use-after-move (E0501) and
-            // drop-insertion must not emit a second scope-exit release. A
-            // refused operand held a reference that was not the function's to
-            // release, so its binding is left as it was.
-            walk_expr(t, inner, state);
-            match TransitionRight::for_unshare(t, inner, state) {
-                TransitionRight::Refused => {}
-                TransitionRight::Held => {
-                    if let Some(key) = inner.as_place().and_then(key_of) {
-                        if !charge_scrutinee_owned_binder(t, key, expr.span, state) {
-                            state.set(key, BindingState::Consumed { at: expr.span });
-                        }
-                    }
-                }
-            }
+        HirExprKind::ShareOwned(shared) => walk_share(t, shared, expr.span, state),
+        HirExprKind::TryUnwrapShared(unshared) => {
+            walk_unshare(t, &unshared.inner, expr.span, state);
         }
         // `downgrade s` / `upgrade w` READ their operand
         // without consuming it (the source `Shared` / `Weak` stays live);
@@ -220,24 +292,10 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
                 walk_expr(t, p, state);
             }
         }
-        // `new T(args)` runs a constructor without being a `Call`, so the
-        // transfer its parameters perform has to be applied here. Walking the
-        // args first keeps a read of an already-dead binding reported at the
-        // read, not at the allocation that follows it.
-        HirExprKind::StackAlloc(a) | HirExprKind::HeapAlloc(a) | HirExprKind::SharedAlloc(a) => {
-            for arg in &a.args {
-                walk_expr(t, arg, state);
-            }
-            let args = t.facts.allocation_ctor_args(expr);
-            apply_constructor_consume(t, args, expr.span, state);
-        }
-        HirExprKind::ArenaAlloc(a) => {
-            for arg in &a.args {
-                walk_expr(t, arg, state);
-            }
-            let args = t.facts.allocation_ctor_args(expr);
-            apply_constructor_consume(t, args, expr.span, state);
-        }
+        HirExprKind::StackAlloc(alloc)
+        | HirExprKind::HeapAlloc(alloc)
+        | HirExprKind::SharedAlloc(alloc) => walk_allocation(t, expr, &alloc.args, state),
+        HirExprKind::ArenaAlloc(alloc) => walk_allocation(t, expr, &alloc.args, state),
         HirExprKind::NewArray(m) => walk_expr(t, &m.count, state),
         HirExprKind::StructInit(s) => {
             for f in &s.fields {
@@ -263,64 +321,11 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         }
         HirExprKind::ArrayRepeat { value, .. } => walk_expr(t, value, state),
         HirExprKind::Block(b) => walk_block(t, b, state),
-        HirExprKind::Match(m) => {
-            walk_expr(t, &m.scrutinee, state);
-            // Branch-clone per arm and meet the post-states so a
-            // consume in one arm is widened to MaybeConsumed
-            // across the merge — same shape and arm-local hygiene as
-            // If / Ternary.
-            let posts: Vec<State> = m
-                .arms
-                .iter()
-                .map(|arm| {
-                    let mut arm_state = state.clone();
-                    if let Some(g) = &arm.guard {
-                        walk_expr(t, g, &mut arm_state);
-                    }
-                    walk_branch_body(t, &arm.body, &mut arm_state);
-                    arm_state
-                })
-                .collect();
-            if let Some(out) = meet_all(posts) {
-                *state = out;
-            }
-            // A moving arm has taken the scrutinee's payload out of its union
-            // slot: every later read of the local must be refused.
-            note_scrutinee_payload_move(t, m, expr.span, state);
-        }
-        HirExprKind::MatchType(m) => {
-            // Mutually-exclusive type branches (only one survives
-            // instantiation); meet the post-states like `Match`, but the
-            // discriminant is a type so there is no scrutinee or guard.
-            let posts: Vec<State> = m
-                .arms
-                .iter()
-                .map(|arm| {
-                    let mut arm_state = state.clone();
-                    walk_branch_body(t, &arm.body, &mut arm_state);
-                    arm_state
-                })
-                .collect();
-            if let Some(out) = meet_all(posts) {
-                *state = out;
-            }
-        }
+        HirExprKind::Match(choice) => walk_match(t, choice, expr.span, state),
+        HirExprKind::MatchType(choice) => walk_match_type(t, choice, state),
         HirExprKind::ArrayLen(l) => walk_expr(t, &l.receiver, state),
         HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) => walk_expr(t, inner, state),
-        HirExprKind::Spawn(spawn) => {
-            walk_expr(t, &spawn.call, state);
-            // A launch that gives an argument up keeps it past the caller's
-            // frame; a binder handed over that way is the same second owner a
-            // call would create, and the enum's teardown still runs here.
-            for (index, arg) in spawn.launch_args().iter().enumerate() {
-                if !spawn.arg_handover(index).frame_gives_up() {
-                    continue;
-                }
-                if let Some(key) = arg.as_place().and_then(key_of) {
-                    charge_scrutinee_owned_binder(t, key, expr.span, state);
-                }
-            }
-        }
+        HirExprKind::Spawn(launch) => walk_launch(t, launch, expr.span, state),
         HirExprKind::Await(a) => walk_expr(t, &a.future, state),
         HirExprKind::HandleIsDone(wait) => {
             walk_expr(t, &wait.handle, state);

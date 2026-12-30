@@ -88,7 +88,7 @@ use self::walk::ParamCaptureWalk;
 /// so both keep their exact previous behaviour.
 ///
 /// A consumer that can *prove* a particular callee does not keep the
-/// argument passes its own policy through [`captured_params_with`]. The proof
+/// argument passes its own policy to [`captured_params_policy`]. The proof
 /// is the consumer's to make and to justify, because it is the consumer that
 /// pays for a wrong one.
 pub type ArgIsReadThrough<'a> = &'a dyn Fn(PassedArgument<'_>) -> bool;
@@ -325,30 +325,10 @@ pub fn captured_params(body: &HirBlock, self_id: Option<ParamId>) -> HashSet<Par
     captured_params_policy(body, self_id, CapturePolicy::default())
 }
 
-/// [`captured_params`] with a caller-supplied verdict on call arguments — the
-/// one position where a consumer holding a retention proof can say more than
-/// "assume the callee keeps it".
+/// [`captured_params`] under `policy`, which states every relaxation in one place.
 ///
-/// Everything else is unchanged, including the backstop: a bare parameter
-/// reaching the generic descent is still captured, so a policy that clears a
+/// A bare parameter reaching the generic descent is still captured: a policy that clears a
 /// call argument narrows exactly that argument and nothing else.
-pub fn captured_params_with(
-    body: &HirBlock,
-    self_id: Option<ParamId>,
-    arg_is_read_through: ArgIsReadThrough<'_>,
-) -> HashSet<ParamId> {
-    captured_params_policy(
-        body,
-        self_id,
-        CapturePolicy {
-            arg_is_read_through,
-            ..CapturePolicy::default()
-        },
-    )
-}
-
-/// [`captured_params`] under a full [`CapturePolicy`] — the one entry point the
-/// other two are spellings of, so every relaxation is visible in one place.
 pub fn captured_params_policy(
     body: &HirBlock,
     self_id: Option<ParamId>,
@@ -699,6 +679,7 @@ mod tests {
             HirStmtKind::SuperCall(HirSuperCall {
                 args: vec![],
                 base_ctor: Some(FunctionId::new(1)),
+                ..Default::default()
             }),
             sp(),
         );
@@ -716,6 +697,7 @@ mod tests {
             HirStmtKind::SuperCall(HirSuperCall {
                 args: vec![],
                 base_ctor: Some(FunctionId::new(1)),
+                ..Default::default()
             }),
             sp(),
         );
@@ -739,6 +721,7 @@ mod tests {
             HirStmtKind::SuperCall(HirSuperCall {
                 args: vec![],
                 base_ctor: None,
+                ..Default::default()
             }),
             sp(),
         );
@@ -757,6 +740,7 @@ mod tests {
             HirStmtKind::SuperCall(HirSuperCall {
                 args: vec![param(3)],
                 base_ctor: Some(FunctionId::new(1)),
+                ..Default::default()
             }),
             sp(),
         );
@@ -772,11 +756,20 @@ mod tests {
             axle_hir_core::verdict::SpawnRuntime::OsThread,
         )));
         let body = HirBlock::new(vec![expr_stmt(launch)], sp());
-        let cap = captured_params_with(&body, None, &|_| true);
+        let cap = captured_when_calls_read_through(&body);
         assert!(
             cap.contains(&ParamId::new(0)),
             "the task reads the parameter after return"
         );
+    }
+
+    /// The capture of `body` when no callee keeps an argument.
+    fn captured_when_calls_read_through(body: &HirBlock) -> HashSet<ParamId> {
+        let policy = CapturePolicy {
+            arg_is_read_through: &|_| true,
+            ..CapturePolicy::default()
+        };
+        captured_params_policy(body, None, policy)
     }
 
     /// The same policy still clears a plain call argument, so the launch arm is
@@ -784,7 +777,7 @@ mod tests {
     #[test]
     fn test_captured_params_read_through_policy_still_clears_a_plain_call() {
         let body = HirBlock::new(vec![expr_stmt(call_with(vec![param(0)]))], sp());
-        let cap = captured_params_with(&body, None, &|_| true);
+        let cap = captured_when_calls_read_through(&body);
         assert!(!cap.contains(&ParamId::new(0)));
     }
 

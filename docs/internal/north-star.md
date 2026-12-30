@@ -1,10 +1,10 @@
 # Axle — the north-star surface
 
-**What this page is.** The coherent *target* surface of the language: the
-decisions that shape every construct, and, for each one, whether the compiler
-on this branch already declares it. Its purpose is to tell an
-intended-but-unbuilt construct from a shipped one before you read a design
-page or write a sample.
+**What.** The coherent *target* surface of the language: the decisions that shape
+every construct and, for each, whether the compiler declares it.
+
+**Why.** To tell an intended-but-unbuilt construct from a shipped one before you
+read a design page or write a sample.
 
 **What it is not.** It does not describe syntax in detail. The shipped surface,
 construct by construct, is [`language.md`](language.md) and its pages under
@@ -48,12 +48,14 @@ hoisted to a top-level function and becomes a first-class function value
 (`HirExprKind::FnValue`). A lambda capturing **by-value scalars** or a
 **`Shared<T>` handle** becomes a real closure (`HirExprKind::Closure`, a
 `{ code, env }` pair that codegen builds in `axle_codegen_lowering::closures`). The
-lowering lives in `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/lambda.rs`.
-A lambda that references `self`, or a nested capturing
-closure, is rejected with **E0700**. A capture of an owning or non-scalar value
-is rejected with **E0731**. A capture that writes back is rejected with
-**E0733**. A capturing closure that crosses a `spawn` or lives across an
-`await` is rejected with **E0734**.
+lowering is `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/lambda.rs`.
+
+| Refused | Code | Where |
+|---|---|---|
+| a lambda that references `self`, or a nested capturing closure | **E0700** | `reject_capture` in `lambda_capture.rs` |
+| a capture of an owning or non-scalar value | **E0731** | `reject_capture` |
+| a capture that writes back | **E0733** | `reject_capture` |
+| a capturing closure crossing a `spawn` or living across an `await` | **E0734** | `hir_checks/concurrency/closure_capture.rs` |
 
 ## Shipped, and documented in detail
 
@@ -78,14 +80,7 @@ Each one, with the reason it is blocked, is listed in
 |---|---|---|
 | `extension X : Tr wraps C` (transparent newtype adding a trait impl to a foreign type) | Design-only. Blocked on an ownership gap in the trait-impl model. | Parser keyword, then sema trait-impl registration and the ownership checks. |
 | `open trait` (externally extensible contract) | Design-only. | Parser and `axle_ast` trait declaration, then trait conformance in `hir_checks`. |
-| Fat-pointer trait dispatch | Design-only, and not on the current plan. A trait-typed receiver is a thin pointer, dispatched through a `__type_id` tag in the object header. A primitive, struct or enum reaching a trait is boxed into a synthesised class (`trait_box_synth`), which gives it that header. | Codegen trait dispatch (`axle_codegen_lowering/src/expr/trait_dispatch.rs`) would take a fat pointer if a design needs one. |
+| Fat-pointer trait dispatch | Design-only, and not on the current plan. A trait-typed receiver is a thin pointer, dispatched through a `__type_id` tag in the object header. A primitive, or a `struct` / `enum` whose fields are all value primitives, reaching a trait is boxed into a synthesised class (`trait_box_synth`), which gives it that header. A value owning a `string` or another resource is not boxed. | Codegen trait dispatch (`axle_codegen_lowering/src/expr/trait_dispatch.rs`) would take a fat pointer if a design needs one. |
 | Postfix `!` capture into a `Result`-like value (`expr!`) | Reserved surface. The parser rejects a trailing `!` with a signposted message (`ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED`). No `Result<T, E>` or `Option<T>` value type is synthesised. | Parser postfix expressions, then a carrier type in sema. |
 | `where` clause, `where T: … { … }` conditional method group | Design-only. The `when` block is the shipped form. | Sema generics bounds, beside the `<T: A + B>` check (E0601). |
 | `ArrayList<Job>` and `own` elements: a by-value owned class element in a stdlib collection | Design-only. A class with a destructor or an owned heap field is refused by E0604; the per-element teardown and the move-only readers are open. `Shared<T>` elements are the shipped route. | `crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/` element ownership and the stdlib collection bodies. |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Limits row: a primitive, struct or enum "reaching a trait is boxed" | Coercion boxes a struct or enum only when every field is a copy-safe scalar; a `string` and resource-owning values are never boxed | wrong | `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/traits/trait_box/mod.rs` (`classify`, `is_copy_safe_value`) |
-| Closures paragraph: "The lowering lives in `lambda.rs`" | The E0700, E0731 and E0733 refusals are decided in `reject_capture` in `lambda_capture.rs`; E0734 is a separate concurrency pass | missing | `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/lambda_capture.rs` (`reject_capture`), `crates/2-sema/axle_sema_passes/src/hir_checks/concurrency/closure_capture.rs` |

@@ -1,71 +1,106 @@
 # Bulk idioms — a loop that became one memset or memcpy
 
-**What.** How `ArrayFill`, `ArrayCopy` and `ArrayMove` statements lower to `@llvm.memset`, `@llvm.memcpy` and `memmove`: the loop sema recognised is replaced by one bulk call.
+**What.** How the `ArrayFill`, `ArrayCopy` and `ArrayMove` statements lower to `@llvm.memset`, `@llvm.memcpy` and `@llvm.memmove`.
 
-**Why.** A fill or copy loop pays a branch and an index per element. The bulk call pays once. The rewrite is only sound when every operand of the original loop is evaluated exactly once and the bounds the loop would have checked are still checked, so codegen gives each operand one door.
+**Why.** A fill or copy loop pays a branch and an index per element, and the bulk call pays once. It is sound only when every operand of the loop is evaluated once and no out-of-range access the loop would have stopped goes unchecked.
 
-**How.** Sema's `hir_passes::array_idioms` recognises the pattern and stamps the shape. `loops/bulk.rs` reads the stamps and emits the call. `loops/bulk_bounds.rs` emits the checked range of a copy.
+**How to read it.** Sema recognises the loop and stamps the statement ([`array-idioms.md`](../../sema/transforms/array-idioms.md)); codegen reads the stamps and never inspects a loop body.
 
-## Who decides what
+## In the code
 
-| Statement | Stamped by sema | Codegen emission |
+Codegen files are under `crates/3-codegen/axle_codegen_lowering/src/`.
+
+| Step | File | Entry point |
 |---|---|---|
-| `ArrayFill` | `fill_byte: FillByte` | `@llvm.memset`, with a constant or a runtime byte |
-| `ArrayCopy` | `lower_mode: ArrayBulkMode`, `bounds: BulkBounds` | `@llvm.memcpy.inline` or `@llvm.memcpy`, after the checked range |
-| `ArrayMove` | the shift shape | `memmove` over one buffer at two offsets |
+| Recognise the loop (sema) | `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/array_idioms/` | `recognise.rs` |
+| Pick the copy mode (sema) | `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/array_idioms/recognise.rs` | `pick_bulk_mode` |
+| Lower the statement | `loops/bulk.rs` | `lower_array_fill`, `lower_array_copy`, `lower_array_move` |
+| Trap a checked copy | `loops/bulk_bounds.rs` | `trap_outside` |
+| Emit and drop the value caches | `ctx/llvm_helpers.rs` | `memset_buffer`, `memcpy_buffer`, `memmove_buffer` |
+| Raw intrinsic | `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/mem/memory.rs` | `memset`, `memcpy`, `memmove` |
 
-Codegen inspects no source shape. It reads the variant and the stamp.
+## Which statement becomes which call
 
-## Fill bytes
+| Statement | Source shape | Stamps read | Emission |
+|---|---|---|---|
+| `ArrayFill` | `dst[i] = v` | `fill_byte` | `@llvm.memset` |
+| `ArrayCopy` | `dst[i] = src[i]`, distinct buffers | `lower_mode`, `bounds` | `@llvm.memcpy.inline` or `@llvm.memcpy` |
+| `ArrayMove` | `a[i + d] = a[i + s]`, `d < s`, one buffer | `dst_offset`, `src_offset` | `@llvm.memmove` |
 
-| `FillByte` | Lowering |
+`d < s` is the direction in which the loop's sequential order equals a `memmove`.
+
+### The fill byte
+
+| `FillByte` | Operand |
 |---|---|
-| `Const(b)` | a constant `i8` passed to the memset |
-| `Runtime(expr)` | reserved for a single-byte element. `expr` is lowered once and normalised to an `i8`: a `bool` zero-extends, an `i8` is used as it is |
+| `Const(b)` | a constant `i8` |
+| `Runtime(expr)` | single-byte elements only: `expr` lowered once, a `bool` zero-extended, an `i8` as it is |
 
-## Copy modes
+### The copy mode
 
 | `ArrayBulkMode` | Emission |
 |---|---|
-| `Inline { bytes }` | `@llvm.memcpy.inline` with a fixed load and store sequence |
-| `RuntimeIntrinsic` | `@llvm.memcpy`, the form left to LLVM's heuristics |
+| `Inline { bytes }` | `@llvm.memcpy.inline`, a fixed load and store sequence |
+| `RuntimeIntrinsic` | `@llvm.memcpy`, the form left to LLVM |
 
-Sema chooses `Inline` when the total byte count is a literal in
-`1..=MEMCPY_INLINE_MAX_BYTES` (`axle_common::limits`). Codegen does not compare
-the count to that constant: it reads the mode.
+Sema picks `Inline` only when **both bounds are literals**, the element size is known and the byte total is in `1..=MEMCPY_INLINE_MAX_BYTES` (`axle_common::limits`). Codegen does not compare the count to that constant.
+
+## The steps of a copy
+
+```text
+ ArrayCopy
+   │
+   ├─ 1. element size and ABI alignment          one proof covers both buffers
+   ├─ 2. dst and src buffer pointers             mem::receiver_base_ptr, once each
+   ├─ 3. lower_range_bounds ──► (lo, count)      each bound once, count clamped
+   ├─ 4. bounds == Checked ──► trap_outside      may stop the program
+   ├─ 5. same SSA pointer  ──► return            overlapping memcpy is undefined
+   ├─ 6. scale_extent ──► (start bytes, total bytes)
+   └─ 7. Inline ──► memcpy.inline   |   RuntimeIntrinsic ──► memcpy
+```
+
+Step 4 runs before step 5, so a copy onto its own buffer still traps on an out-of-range span.
+
+A fill runs steps 1, 2 (one buffer), 3 and 6, then `memset`. A move runs 1, 2, 3, offsets each side by its own constant, then `memmove`.
+
+A runtime-bounded fill therefore looks like this (value names illustrative):
+
+```llvm
+%count = sub i64 %hi, %lo
+%nonneg = icmp sge i64 %count, 0
+%n = select i1 %nonneg, i64 %count, i64 0
+%start = mul i64 %lo, 4
+%total = mul i64 %n, 4
+%dst = getelementptr inbounds i8, ptr %arr, i64 %start
+call void @llvm.memset.p0.i64(ptr align 4 %dst, i8 0, i64 %total, i1 false)
+```
+
+A literal range folds `%start` and `%total` to constants, and a zero start emits no `getelementptr`.
 
 ## Every operand is lowered exactly once
 
-The rewrite replaces a loop whose header evaluated `lo`, `hi` and the receiver
-once with one bulk call. Each operand therefore has one door, and a second door
-would pay twice for the same expression.
+The loop header evaluated `lo`, `hi` and the receiver once, so each has **one door**.
 
-| Operand | The one door | What a second evaluation costs |
+| Operand | The door | What a second evaluation costs |
 |---|---|---|
-| `range.lo`, `range.hi` | `lower_range_bounds` | a repeated side effect, and a length that can disagree with the buffer's own size |
-| the receiver | `mem::index::receiver::receiver_base_ptr` | a repeated side effect, and a second refusal that replaces the first |
+| `range.lo`, `range.hi` | `lower_range_bounds` | a repeated side effect, and a length that disagrees with the buffer |
+| the receiver | `mem::receiver_base_ptr` | a repeated side effect, and a second refusal replacing the first |
 
-`lower_range_bounds` widens each bound by its own type's signedness, computes
-`hi - lo` (plus one for an inclusive range), and clamps the result to
-`max(count, 0)`. A reversed dynamic range (`hi < lo`) ran the original loop zero
-times.
+`lower_range_bounds` does three things:
 
-As a length, a negative `i64` is a span of about `2^63` elements, so the
-clamp is what keeps the zero-iteration reading. Sema's `array_idioms` proves that
-a span fits the buffer but does not gate the runtime case.
+1. widens each bound by its own type's signedness;
+2. computes `hi - lo`, plus one for an inclusive range;
+3. clamps to `max(count, 0)`.
 
-`scale_extent` turns the element pair into a byte view. It folds to constants only
-when the start is non-negative and the count is strictly positive, because a
-reversed literal range would fold to a huge unsigned memset. Otherwise it emits
-real multiplies. `ArrayMove` scales the same pair twice, once per side, since its
-source and destination are one buffer at two offsets.
+The clamp matters because a reversed range (`hi < lo`) ran the loop zero times, while a negative `i64` length reads as a multi-exabyte span. Sema does not gate the runtime-bounds case.
+
+`scale_extent` folds to constants only for a non-negative start and a strictly positive count, so a reversed literal range never folds to a huge unsigned `memset`.
 
 ## The checked range of a copy
 
-A copy stamped `BulkBounds::Checked { dst_len, src_len }` tests its range before
-it copies (`bulk_bounds::trap_outside`). The test is:
+A copy stamped `BulkBounds::Checked { dst_len, src_len }` tests the whole span before it copies:
 
-```
+```text
 copies  = count > 0
 below   = lo < 0
 past_d  = count > dst_len - lo
@@ -73,47 +108,22 @@ past_s  = count > src_len - lo
 bad     = copies && (below || past_d || past_s)     ; trap when true
 ```
 
-`lo + count` is never formed, so the test cannot wrap.
+- `lo + count` is never formed, so the test cannot wrap.
+- The reported index is the one the loop would have stopped at, against the shorter length.
+- A side whose length source is `Unknown` had no guard in the loop: it takes the other side's length.
+- With both sides unknown, nothing is emitted.
 
-The reported index is the
-one the loop would have stopped at, measured against the shorter length. When
-only one side has a known length, the unknown side takes the known one, so one
-expression tests both. When neither side has one, nothing is emitted.
+A copy stamped `Proven` emits no check. A fill and a move carry no check at all: sema rewrites them only when the span fits the buffer, and otherwise keeps the guarded scalar loop.
 
-## The memcpy, step by step
-
-```
-arr[lo..hi] = src[lo..hi]        (recognised by sema, one statement)
-   │
-   ├─ resolve dst and src buffer pointers    (each once)
-   ├─ lower_range_bounds → (lo, count)       (each bound once, count clamped)
-   ├─ checked? → trap_outside(lo, count)     (a zero count makes the test false: nothing fires)
-   ├─ same SSA buffer? → nothing             (llvm.memcpy over overlap is UB)
-   ├─ scale_extent → (start_bytes, total_bytes)
-   └─ ArrayBulkMode:
-        Inline { bytes }  → memcpy.inline (align from the element type)
-        RuntimeIntrinsic  → memcpy(dst+start, src+start, total)
-```
-
-The alignment comes from the element's ABI alignment. Both buffers carry the same
-element type, so one proof covers both.
-
-## Reading the code
-
-| Question | Where |
-|---|---|
-| Which statement lowers to which call | `loops/bulk.rs`, `emit_memcpy_for_range` and the fill path |
-| Where a bound is evaluated | `lower_range_bounds`, `scale_extent` in `loops/bulk.rs` |
-| The checked range | `loops/bulk_bounds.rs`, `trap_outside` |
-| The inline threshold | `axle_common::limits::MEMCPY_INLINE_MAX_BYTES` |
-
-## See also
-
-- [`loops.md`](loops.md) — the loop shapes the idiom replaces
-- [`memory/array-layout.md`](memory/array-layout.md) — the element size and alignment every extent is a view of
-- [`../../sema/transforms/array-idioms.md`](../../sema/transforms/array-idioms.md) — the recognition and the stamps
-- [`../optimization/overview.md`](../optimization/overview.md) — the LLVM intrinsic emitters the bulk calls use
+Guard: `crates/3-codegen/axle_codegen_lowering/src/loops/bulk_bounds_tests.rs`, and the tests module of `loops/bulk.rs`.
 
 ## Limits / Uncabled
 
 None recorded on this page.
+
+## See also
+
+- [`loops.md`](loops.md) — the loop shapes the idiom replaces
+- [`memory/array-layout.md`](memory/array-layout.md) — element size and alignment
+- [`../../sema/transforms/array-idioms.md`](../../sema/transforms/array-idioms.md) — the recognition and the stamps
+- [`../optimization/overview.md`](../optimization/overview.md) — the LLVM intrinsic emitters

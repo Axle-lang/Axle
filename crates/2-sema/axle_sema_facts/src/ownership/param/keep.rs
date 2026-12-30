@@ -141,6 +141,15 @@ impl Keep {
         }
     }
 
+    /// Whether anything says the argument is kept, an unfollowed value included: a caller
+    /// that forwards its own parameter here inherits "not proven dead" with the rest.
+    pub(crate) fn may_be_kept(self) -> bool {
+        match self {
+            Keep::Nothing => false,
+            Keep::Unfollowed | Keep::Retained | Keep::Sole => true,
+        }
+    }
+
     /// The rung a parameter's declaration keeps its argument at.
     ///
     /// `own` transfers a value the callee then holds alone. A strong-refcounted
@@ -268,6 +277,9 @@ fn guard() : void {}
     #[test]
     fn test_keep_retains_only_what_is_proven_kept() {
         assert!(!Keep::Nothing.retains());
+        assert!(!Keep::Unfollowed.retains());
+        assert!(!Keep::Nothing.may_be_kept());
+        assert!(Keep::Unfollowed.may_be_kept());
         assert!(Keep::Retained.retains());
         assert!(Keep::Sole.retains());
     }

@@ -17,7 +17,7 @@ read by the emitter of that node:
 ```text
 index_signedness  ──▶ HirIndexExpr.idx_signedness / HirRangeBinary.signedness  ──▶ mem::index::gep, loops::range::plan
 scalar_signedness ──▶ ArithBinary / CmpBinary / BitBinary / Cast .signedness   ──▶ ops::arith and the cast emitters
-nonneg_params     ──▶ HirProgram.nonneg_values (added entries)                 ──▶ ops::arith (udiv / urem / lshr)
+nonneg_params     ──▶ DivFacts.lhs_range / rhs_range (+ HirProgram.nonneg_values) ──▶ ops::div_guard::plan (udiv / urem / lshr)
 ```
 
 ## The stamps at a glance
@@ -27,13 +27,22 @@ nonneg_params     ──▶ HirProgram.nonneg_values (added entries)            
 | `index_signedness` | `HirIndexExpr.idx_signedness`, `HirLValue::Index.idx_signedness` | `hir_analyses::arithmetic::index_signedness` | `mem::index::gep::widen_index` | `zext` (known non-negative) or `sext` |
 | `index_signedness` (range) | `HirRangeBinary.signedness: RangeSignedness` | `hir_analyses::arithmetic::index_signedness` | `loops::range::compare::RangeCompare::reading_of`, `loops::range::latch::InductionNuw::of` | unsigned or signed bound compare, and whether the induction step may carry `nuw` |
 | `scalar_signedness` | `signedness: ScalarSignedness` on `HirArithBinary`, `HirCmpBinary`, `HirBitBinary`, `HirCastExpr` | `hir_analyses::arithmetic::scalar_signedness` | the arithmetic and cast emitters | `udiv` or `sdiv`, `ult` or `slt`, `lshr` or `ashr`, `zext` or `sext` |
-| `nonneg_params` | added entries in `HirProgram.nonneg_values` | `hir_analyses::arithmetic::nonneg_params` | `ops::arith` (the same table as `range`) | the division operands of a callee are non-negative |
+| `nonneg_params` | `DivFacts.lhs_range` / `rhs_range` on the callee's divisions, plus entries in `HirProgram.nonneg_values` | `hir_analyses::arithmetic::nonneg_params` (through `range`'s stamping) | `ops::div_guard::plan` reads the node ranges; only sema reads the table | the division operands of a callee are non-negative |
 
 Three places carry no node stamp and read the signedness of the type that owns
 the answer: compound targets, range patterns and the arithmetic reuse cache.
 They are tabled in
 [`../../../codegen/optimization/const-div.md`](../../../codegen/optimization/const-div.md),
 section "Signedness of an integer operation".
+
+## In the code
+
+| Step | File | Entry point |
+|---|---|---|
+| index and range stamp | `crates/2-sema/axle_sema_passes/src/hir_analyses/arithmetic/index_signedness/run.rs` | `run` |
+| scalar stamp | `crates/2-sema/axle_sema_passes/src/hir_analyses/arithmetic/scalar_signedness.rs` | `run` |
+| parameter seeding | `crates/2-sema/axle_sema_passes/src/hir_analyses/arithmetic/nonneg_params/tours.rs` | `run` |
+| division plan in codegen | `crates/3-codegen/axle_codegen_lowering/src/ops/div_guard.rs` | `plan` |
 
 ## `index_signedness`
 
@@ -50,10 +59,14 @@ Codegen picks `zext` or `sext` for the GEP index, and an unsigned or signed comp
 for the range, from the stamp. The pass runs in two steps per function:
 
 1. `index_signedness/nonneg.rs::compute_nonneg_locals` collects the set of locals known
-   to be non-negative. The set holds a literal initialised to a non-negative value, a
-   `for-of` induction over a non-negative range, and a local with no later mutating
-   write. The `for-of` seed requires a literal `lo` that is itself `>= 0`; a range
-   whose `lo` is not a literal seeds nothing.
+   to be non-negative: a **seed** that no **write** demotes.
+
+   | Seed | Condition |
+   |---|---|
+   | a `let` | initialised from a literal `>= 0` |
+   | a `for-of` induction over `lo..hi` | `lo` is a literal `>= 0`; any other `lo` seeds nothing |
+
+   Any later write of the local, `&x` included, removes the seed.
 2. `index_signedness/stamp.rs::stamp_block` walks the body and writes the variant on
    each index and range node. The walk uses the canonical `HirVisitMut`, so it reaches
    write-path index targets too. `arr[i] = …` gets the same stamp as a read `arr[i]`.
@@ -61,22 +74,27 @@ for the range, from the stamp. The pass runs in two steps per function:
    reassignment made through an lvalue index target.
 
 **Non-negative by type or by proof.** An index or a range endpoint is non-negative
-by the set, by its type, or by the declared window of the slot it reads:
-`index_signedness/window_seed.rs::WindowNonneg` holds the bounded locals and parameters
-whose window floor is `>= 0` and that the body neither writes nor takes the address of
-(`i32<0..28>`), deposited into the one reader like the literal seed. The window is a
-premise every store into the slot paid for; a slot written or address-taken is left out
-because an address is the one channel that skips the store check. The pass runs before
-`range`, so no interval is a source here, and the window set feeds the stamp only, not
-`nonneg_locals`. A value of an unsigned type is `≥ 0` whatever the set says. Reading it signed is a wrong answer, not a slower one. A range whose `lo`
-and `hi` are both non-negative is stamped `BothNonNeg`, and codegen then uses the
-unsigned predicate. Otherwise it is `MixedSigned`.
+when any of these says so:
+
+| Witness | Detail |
+|---|---|
+| the set above | literal seeds |
+| its type | a value of an unsigned type is `≥ 0`; reading it signed is a wrong answer, not a slower one |
+| the slot's declared window | `index_signedness/window_seed.rs::WindowNonneg`: bounded locals and parameters (`i32<0..28>`) whose floor is `>= 0` and that the body neither writes nor takes the address of |
+
+The window is a premise every store into the slot paid for. A written or
+address-taken slot is left out: an address is the one channel that skips the store
+check. The window set feeds the stamp only, not `nonneg_locals`, and the pass runs
+before `range`, so no interval is a source here.
+
+A range whose `lo` and `hi` are both non-negative is stamped `BothNonNeg` and
+codegen uses the unsigned predicate. Otherwise it is `MixedSigned`.
 
 The set is never mirrored onto `HirLocal` or into codegen's `EmitState`. The only
 durable output is the per-node variant that codegen reads.
 
-**The set is a seed, not the witness.** `HirFunction::nonneg_locals` serves the
-introspection tools. Every analysis that asks whether a local is `>= 0` calls
+**The set is a seed, not the witness.** `HirFunction::nonneg_locals` records the set, and only
+the HIR fingerprint reads the field back. Every analysis that asks whether a local is `>= 0` calls
 `relational::proven_nonneg_locals`, which unions these literal seeds with the
 relational proof; none reads the stamped set (see
 [`relational/invariants.md`](../relational/invariants.md)).
@@ -118,25 +136,39 @@ The witness comes from the pure `HirType::scalar_signedness`
 
 - arithmetic and comparison read their `unified_ty`;
 - a bitwise node reads its **left** operand, since a shift count does not join the type;
-- a cast reads its **source** operand type;
+- a cast reads its **source** operand type, except a float-to-integer cast, whose float source says
+  nothing, so it reads the **target**;
 - a SIMD `Vec` answers by its lane, so `u32x8 >> n` is `Unsigned` exactly as `u32 >> n` is.
 
-The pass rides the canonical `HirVisitMut`. It runs late in the analyses phase, after
-every transform that synthesises an arithmetic, comparison or cast node (`const_fold`,
-`cse`, `licm`, `auto_vectorize`, and so on), so those nodes are stamped too. The
-three-way peephole fold (`hir_passes/numeric/peephole/three_way.rs`) relies on exactly
-that. The `CmpBinary` it synthesises carries a `Default` signedness and no derivation
-of its own, so this analysis is its only producer. The order crosses two tables, and no
-`requires` edge can express it, so the `whole_order` test pins `peephole_cleanup` ahead
-of `scalar_signedness` by position.
+An `enum` operand's type does not say its signedness, so a cast from an enum takes
+the **backing type's** signedness, collected from the type table (`E::B = 200` on a
+`u8` enum must not arrive as `-56`).
 
-The stamp is **mandatory**, not an optimisation. `u8` through `u64` are ordinary
-scalar types, so the stamp chooses a real instruction at every integer node. A node the
-pass does not reach keeps the `Signed` default, and codegen then sign-extends an
-unsigned value. Skipping the pass is not a lost fold: `4000000000 / 2` would answer
-`-147483648`. The IR stays well-formed, so nothing downstream fails. For that reason the
-pass has **no `analyses_run` bit**. Every consumer reads the stamp off the node. The
-pass is verified through the emitted instruction, by
+**Other writers.** Two transforms write a signedness while they rewrite a node, and the
+analysis restates it afterwards:
+
+| Transform | What it writes |
+|---|---|
+| `hir_passes/numeric/peephole/narrow.rs` | the source signedness of a folded truncation chain |
+| `hir_passes/memory/ptr_offset.rs` | `idx_signedness` of the index node it builds |
+
+**When it runs.** Late in the analyses phase, after every transform that synthesises
+an arithmetic, comparison or cast node (`const_fold`, `cse`, `licm`,
+`auto_vectorize`, and so on).
+
+- The three-way peephole fold (`hir_passes/numeric/peephole/three_way.rs`) relies
+  on this: its `CmpBinary` carries a `Default` signedness, so this analysis is its
+  only producer.
+- The order crosses two tables, which no `requires` edge can express, so the
+  `whole_order` test pins `peephole_cleanup` ahead of `scalar_signedness`.
+
+**The stamp is mandatory, not an optimisation.** `u8` to `u64` are ordinary scalar
+types, so the stamp chooses a real instruction at every integer node. An unreached
+node keeps `Signed`, and codegen sign-extends an unsigned value: `4000000000 / 2`
+would answer `-147483648` in well-formed IR, so nothing downstream fails.
+
+So the pass has **no `analyses_run` bit**: every consumer reads the stamp off the
+node. It is verified through the emitted instruction, by
 [`unsigned_repr_widening.axle`](/tests/samples/compile_pass/enums/unsigned_repr_widening.axle),
 which returns the tag it declared and not its sign-extended reading.
 
@@ -150,9 +182,11 @@ An interprocedural extension of the `range` stamp `HirProgram.nonneg_values`
 stays signed. That means `sdiv`, `srem`, and the sign-correcting `/2` sequence
 (`ashr …, 63; lshr …, 63; add; ashr …, 1`). `nonneg_params` seeds a fully-visible
 function's integer parameters — a free function or a method alike — with the join of their proven call-site argument
-intervals. It then re-runs the `range` interpretation on the callee body. The internal
-operands become provably non-negative, so codegen's division lowering (`ops::div_guard::proven_nonneg`) picks `udiv`, `urem`
-and the bare `lshr` for a `/2`, exactly as it does for an intraprocedural operand.
+intervals. It then re-runs the `range` interpretation on the callee body, in stamping mode.
+
+The internal operands become provably non-negative, and the node carries it in
+`DivFacts.lhs_range` / `rhs_range`. `ops::div_guard::plan` then picks `udiv`, `urem`
+and the bare `lshr` for a `/2`, as it does for an intraprocedural operand.
 
 A parameter the body assigns, updates or takes the address of is never seeded: the
 seed describes the value on entry, and the interpreter reads `Param` as that seed for
@@ -160,7 +194,7 @@ the whole body (`range::collect::collect_rewritten_params`).
 
 The same tour also publishes the conditional return summaries of free functions and
 class methods (`shared/return_summary.rs`, see
-[`../value-range/range.md`](../value-range/return-summaries.md)),
+[`../value-range/return-summaries.md`](../value-range/return-summaries.md)),
 including when there is no seed to apply.
 
 The pass runs after `range`, which fills the call-argument intervals it reads, and after
@@ -172,9 +206,10 @@ The same re-interpretation also refreshes `HirProgram.loop_guard_ranges`
 guard operands tightened there, and `short_trip` turns them into a `NoVectorize`
 (see [`loops-and-calls.md`](loops-and-calls.md)).
 
-| Stamps onto | Field | Effect |
+| Writes | Through | Read by |
 |---|---|---|
-| a callee's internal `Div` and `Mod` operand nodes | added `HirNodeId → Interval` entries in `HirProgram.nonneg_values`, written through `extend_nonneg_values` | codegen picks `udiv`, `urem` or `lshr` |
+| `DivFacts.lhs_range` / `rhs_range` of each re-interpreted division | `range::carry::div_operands` | `ops::div_guard::plan`: `udiv`, `urem`, `lshr` |
+| `HirNodeId → Interval` entries of `HirProgram.nonneg_values` | `extend_nonneg_values` | sema only: `positive_range`, `assume_utility`, later tours |
 
 **Soundness.** The default is "parameter not seeded", which keeps the signed lowering,
 and that is always correct. A wrong seed is a silent miscompile, because `udiv` on a

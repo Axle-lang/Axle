@@ -121,3 +121,74 @@ fn test_object_view_that_leaves_keeps_the_object() {
         assert!(!releases_what_it_displaces("replace", user), "{user}");
     }
 }
+
+/// The object a choice stores on each turn: the field would release at the next turn
+/// what the name still gives it.
+#[test]
+fn test_object_view_a_name_chosen_on_each_turn_keeps_the_replaced_object() {
+    let stored = |value: &str| {
+        let fill = format!(
+            "fn fill(mut h : Holder, c : bool) : i32 {{
+    let t = make(1);
+    for i of 0..3 {{ h.part = {value}; }}
+    return 0;
+}}"
+        );
+        releases_what_it_displaces("fill", &fill)
+    };
+    assert!(stored("c ? make(2) : make(3)"));
+    assert!(!stored("c ? t : make(3)"));
+    assert!(!stored("c ? make(2) : (c ? make(3) : t)"));
+}
+
+/// How many objects `run`, a method of a list running `body`, releases.
+fn released_by_run(body: &str) -> usize {
+    let source = format!(
+        "class Node {{ pub v : i32; pub next : Node | null;
+    Node(v : i32) {{ self.v = v; self.next = null; }}
+    @inline(never) pub fn after(self) : Node | null {{ return self.next; }} }}
+fn make(v : i32) : Node {{ return new Node(v); }}
+@inline(never) fn eat(own n : Node) : i32 {{ return n.v; }}
+@inline(never) fn look(n : Node) : i32 {{ return n.v; }}
+class List {{ pub head : Node; pub spare : Node | null;
+    List() {{ self.head = new Node(1); self.spare = null; }}
+    pub fn run(mut self, c : bool) : i32 {{ {body} }} }}
+fn main() : i32 {{ var l = new List(); return l.run(true); }}"
+    );
+    let program = tests::analyze_code_uninlined(&source);
+    tests::count_stmts(&program, "List.run", |kind| {
+        matches!(kind, HirStmtKind::DropOwnedObject { .. })
+    })
+}
+
+/// The field now holds what the old object held: releasing the old one under the name
+/// that read it would free both.
+#[test]
+fn test_object_view_a_part_put_in_the_field_leaves_the_replaced_object_alone() {
+    let bodies = [
+        "let first = self.spare; if (first != null) { self.spare = first.next; } return 0;",
+        "let first = self.spare; if (first != null) { let n = first.next; self.spare = n; } return 0;",
+        "let first = self.spare; if (first == null) { return 0; } let v = first.v; self.spare = first.next; return v;",
+        "let first = self.spare; if (first != null) { if (c) { self.spare = first.next; } } return 0;",
+        "let first = self.spare; if (first != null) { self.spare = first.after(); } return 0;",
+        // A second name of the old object gave the part.
+        "let first = self.spare; let twin = first; if (twin != null) { self.spare = twin.next; } return 0;",
+    ];
+    for body in bodies {
+        assert_eq!(released_by_run(body), 0, "{body}");
+    }
+}
+
+/// A name that only looked at the old object releases it once the field holds another.
+#[test]
+fn test_object_view_a_name_that_gave_no_part_releases_the_replaced_object() {
+    let bodies = [
+        "let first = self.head; self.head = make(2); return first.v;",
+        "let first = self.head; self.head = make(first.v); return 0;",
+        "let first = self.head; self.head = new Node(look(first)); return first.v;",
+        "let first = self.head; let n = first.next; self.head = make(2); return n?.v ?? first.v;",
+    ];
+    for body in bodies {
+        assert_eq!(released_by_run(body), 1, "{body}");
+    }
+}

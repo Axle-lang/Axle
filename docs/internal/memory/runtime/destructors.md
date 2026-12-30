@@ -10,12 +10,25 @@ every resource to an owner whose life has a known end.
 a socket or a lock needs its release at a known point. The compiler therefore
 inserts every release on each exit edge of the scope that owns it.
 
-**How.** Sema decides which binding owes a release and what kind of release it owes,
-and stamps the decision on the HIR. `hir_passes::memory::drop_insertion` places the
-release statements.
+**How to read it.** This page is a router: find the question under [Pages](#pages) or [Who releases what](#who-releases-what-automatically).
 
-Codegen transcribes them, and runs the few steps that have no HIR form on the exit
-path. Nothing in codegen re-derives which release a value owes.
+Sema decides which binding owes a release and of what kind, and `drop_insertion` places the release statements. Codegen transcribes them and runs the few exit-path steps with no HIR form; it never re-derives which release a value owes.
+
+```text
+ synth_destructors ─► class `__dtor`          (what a teardown releases)
+ drop_insertion    ─► release statements      (when a scope releases)
+                              │
+                              ▼
+ codegen: alloc/free, scope exit ─► runtime calls (free, refcount, arena rewind)
+```
+
+## In the code
+
+| Step | Path (under `crates/`) |
+|---|---|
+| Destructor synthesis | `2-sema/axle_sema_passes/src/hir_passes/memory/synth_destructors/` |
+| Release placement | `2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/` |
+| Emission | `3-codegen/axle_codegen_lowering/src/alloc/` (`free.rs`, `dtor.rs`, `array_free.rs`) |
 
 ## Pages
 

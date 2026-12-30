@@ -1,15 +1,38 @@
 # The decision journal — what a pass concluded, and what it refused
 
-## What, why, how
+**What.** A queryable log of every verdict sema passes reach: what they applied
+and what they refused.
 
-Every sema pass decides, for each site it looks at, either to **apply** a
-rewrite or stamp, or to **decline** because a premise is missing. Only the
-applied decisions show up in the HIR. A declined one leaves a field at its
-default, and a default looks the same as a pass that never ran.
+**Why.** Only applied decisions show up in the HIR. A declined one leaves a field
+at its default, which looks the same as a pass that never ran.
 
-The journal makes both outcomes queryable. Passes file a `Decision` to a
-thread-local log while sema runs. Two tools read that log: `axle_why` answers
-"why was this not done", and `axle build --emit=decisions` writes the whole log.
+**How to read it.** Question to section:
+
+| Question | Where |
+|---|---|
+| What is in an entry? | [The record](#the-record) |
+| Which passes file verdicts? | [Two tiers](#two-tiers-and-why-neither-subsumes-the-other) |
+| Why is a value never released? | [The releases nobody files](#the-releases-nobody-files) |
+| Why did a change not show as a change? | [What the fingerprint claims](#what-the-fingerprint-does-and-does-not-claim) |
+
+Passes file a `Decision` to a thread-local log while sema runs. `axle_why` answers
+"why was this not done" from it, and `axle build --emit=decisions` writes it whole.
+
+```text
+ sema pass ──record()──► thread-local journal ──► axle_why / axle_trace / axle_own
+ PassObserver ──────────►        │             └─► --emit=decisions
+                                 └───────────────► --emit=checks (verdicts per access)
+```
+
+| Step or question | File | Entry point |
+|---|---|---|
+| The entry types | `crates/2-sema/axle_sema_decisions/src/entry/` | `Decision`, `Subject`, `Outcome` |
+| Filing and recording | `crates/2-sema/axle_sema_decisions/src/recorder.rs` | `record` |
+| Refusals and their repair | `crates/2-sema/axle_sema_decisions/src/blocker/` | `Blocker`, `what_would_unblock` |
+| Per-pass observation | `crates/2-sema/axle_sema_passes/src/pass/watch.rs` | `PassObserver` |
+| Change fingerprint | `crates/0-base/axle_hir/src/integrity/fingerprint.rs` | `hash_program` |
+| Guard inventory output | `crates/6-tools/axle_cli/src/pipeline/checks.rs` | `Inventory` |
+
 
 A journal entry has this shape (illustrative, not a captured output):
 
@@ -55,43 +78,49 @@ pub enum Outcome {
 }
 ```
 
-`Blocker` is the added vocabulary and the point of the whole module: the mirror
-of `Reason`. Its variants name the missing premise, for example
-`IndexNotProvenNonNegative`, `NoRecognisedLengthAccessor`, `DivisorNotLiteral`
-and `BodyTooLarge`. Each answers `what_would_unblock()` (`crates/2-sema/axle_sema_decisions/src/blocker/repair.rs`)
-with one imperative line. For a refusal a reader can act on that line is the
-premise to supply; an answer that only restates the question sends them back to
-the pass's source, which is the trip the journal exists to save.
+`Blocker` is the point of the whole module: the mirror of `Reason`. Its variants
+name the missing premise, for example `IndexNotProvenNonNegative`,
+`NoRecognisedLengthAccessor`, `DivisorNotLiteral` and `BodyTooLarge`.
+
+| `Blocker` question | Answered by |
+|---|---|
+| What would unblock it? | `what_would_unblock()` (`crates/2-sema/axle_sema_decisions/src/blocker/repair.rs`): one imperative line naming the premise to supply |
+| Is there a premise at all? | `Blocker::repair_class()` (`crates/2-sema/axle_sema_decisions/src/blocker/classify.rs`), an exhaustive `match`, so a new variant cannot compile unclassified |
+| Listing order | refusals that point at a premise come first (`Outcome::names_missing_premise`, through `Blocker::points_at_a_premise()`) |
 
 A refusal that is a choice or a dead end (`ObligationNeverPosed`,
-`ProvenButNothingWouldUseIt`, `NothingToDo`, `LoadReadsTheRawSlot`, and the
-others whose line opens with `nothing —`) has no premise to supply, and says so
-in that line. `Blocker::repair_class()`
-(`crates/2-sema/axle_sema_decisions/src/blocker/classify.rs`) decides it with an
-exhaustive `match` over the enum, so a new variant cannot compile unclassified;
-the repair text is prose, and a test over `Blocker::ALL` fails when a line's
-opening and its class disagree. A listing puts the refusals that point at a
-premise first, which is what `Outcome::names_missing_premise` asks through
-`Blocker::points_at_a_premise()`.
+`ProvenButNothingWouldUseIt`, `NothingToDo`, `LoadReadsTheRawSlot`, and the others
+whose line opens with `nothing —`) has no premise to supply, and says so. The
+repair text is prose, and a test over `Blocker::ALL` fails when a line's opening
+and its class disagree.
 
 **A verdict names its node.** A per-site verdict filed with `node: None` cannot
 be reached by `axle_why fn:<name>`, which is the query a reader actually types.
 A verdict about a whole function (inlining) names the function instead, and the
 `fn:` query matches on either.
 
-**Three read surfaces, one log.** The MCP tools (`axle_why`, `axle_trace`, and
-`axle_own` for why a binding keeps no release) query it, `axle build --emit=decisions` writes it whole, and `axle build --emit=checks`
-reads it from the other end. All must open the recorder themselves — `record`
-writes nothing while none is live — which the CLI does around the analysis, the
-only phase that files (`EmitKind::reads_the_journal`).
+### Three read surfaces, one log
 
-**The check inventory starts from the guards.** `--emit=checks` walks the
-bodies codegen emits and prints every guard the program keeps in two sections.
-The walk (`HirProgram::walk_emitted_bodies`, `crates/0-base/axle_hir/src/query/inventory/emitted_bodies.rs`)
-hands each node to `HirProgram::indexed_accesses` and `HirProgram::guard_sites`
-with a `BodyPosition` (the function and the loops around the node), and drops
-only template bodies. Unreached bodies are dropped earlier, by the pipeline
-(`UnreachedBodies::Dropped` for `EmitKind::Checks`).
+| Surface | What it does |
+|---|---|
+| `axle_why`, `axle_trace`, `axle_own` (MCP) | query the log; `axle_own` asks why a binding keeps no release |
+| `axle build --emit=decisions` | writes it whole |
+| `axle build --emit=checks` | reads it from the other end, per access |
+
+Every surface must open the recorder itself: `record` writes nothing while none is
+live. The CLI opens it around the analysis, the only phase that files
+(`EmitKind::reads_the_journal`).
+
+### The check inventory starts from the guards
+
+`--emit=checks` walks the bodies codegen emits and prints every guard the program
+keeps, in two sections.
+
+- The walk is `HirProgram::walk_emitted_bodies` (`crates/0-base/axle_hir/src/query/inventory/emitted_bodies.rs`).
+- It hands each node to `HirProgram::indexed_accesses` and `HirProgram::guard_sites`
+  with a `BodyPosition` (the function and the loops around the node).
+- It drops only template bodies. The pipeline drops unreached bodies earlier
+  (`UnreachedBodies::Dropped` for `EmitKind::Checks`).
 
 The text is written by `crates/6-tools/axle_cli/src/pipeline/checks.rs`, from
 four small types:
@@ -169,19 +198,19 @@ and `crates/2-sema/axle_sema_passes/src/hir_passes/`; a search for
 files from one of them. `tail_call_post_fault` is the second row of the
 `tail_call` hook.
 
-The other tier costs nothing per pass: `PassObserver` (`axle_sema_kernel::pass`)
-sits on the loops that drive the schedules — the analyses
+The other tier costs nothing per pass. `PassObserver` (`axle_sema_kernel::pass`)
+sits on the loops that drive the schedules: the analyses
 (`hir_analyses::schedule`) and the two transform schedules
-(`hir_passes::transforms_schedule`) — and reports, for **every one of them**,
-whether it ran, was gated out of this pipeline, or ran and left every decision
-field as it found it. `axle_sema_passes::pass::watch` is the implementation; the
-kernel stays language-agnostic because it never inspects `U`, the caller
-supplies the fingerprint (R-09, `check_l0_purity.sh`).
+(`hir_passes::transforms_schedule`). For **every row** it reports whether the pass
+ran, was gated out of this pipeline, or ran and left every decision field as it
+found it.
 
-A pass that runs **outside** a schedule is not covered: the observer sits at
-the loop that drives a table, so a statement in the driver reaches the journal
-as a timing row with no verdict. That is one more reason a pass is a row, which
-`check_pass_is_scheduled.sh` holds.
+- `axle_sema_passes::pass::watch` is the implementation.
+- The kernel stays language-agnostic: it never inspects `U`, the caller supplies
+  the fingerprint (R-09, `check_l0_purity.sh`).
+- A pass that runs **outside** a schedule is not covered: a statement in the
+  driver reaches the journal as a timing row with no verdict. So a pass is a row,
+  which `check_pass_is_scheduled.sh` holds.
 
 No count of the schedule appears here. The observer's coverage is *every
 scheduled pass, by construction*; a number written down beside it is a second
@@ -202,34 +231,30 @@ not a rule, and `Conservative` means nothing was proven. `Outcome::applied()` is
 true for it, so a consumer that counts concluded passes needs no second case;
 `--emit=decisions` renders it as `changed-program` with no parenthesised token.
 
-Consumers separate the tiers on `Subject::PassEffect`. The subject is a closed
-enumeration rather than a string at each producer, because a misspelled axis
-files a verdict no query returns and no reader misses — an empty answer is a
-legitimate answer everywhere else in this tool. `Decision::pass` stays a string,
-since the schedule table is the single source of those names and a parallel enum
-would be a second one to drift against; what holds it is a test asserting every
-recorded name is a row the schedule actually ran.
+Consumers separate the tiers on `Subject::PassEffect`.
 
-**Where to hook.** At the point a pass *considered a site and concluded* —
-recording where it never had a site at all reports the absence of an opportunity
-as a refusal. The one exception is a pass that skips a whole function up front
-(`len_source`), where the skip is itself the answer a reader needs. Prefer one
-hook where the verdict lands over one per exit. A pass with several `return`
-paths and one place where its value is stamped is hooked at the stamp, which
-covers every path by construction.
+- `Subject` is a closed enumeration: a misspelled axis would file a verdict no
+  query returns, and an empty answer is legitimate everywhere in this tool.
+- `Decision::pass` stays a string, since the schedule table is the single source
+  of pass names. A test asserts every recorded name is a row the schedule ran.
 
-**One hook at the verdict covers the paths *through* the walk, not the paths
-that never enter it.** `loop_bounds_hoist` files a verdict per access from the
-walk that rewrites the guards — which runs only on a loop that passed every
-soundness gate. A loop rejected *at* a gate recorded nothing, and the pass was
-absent from the journal exactly where it was the one that decided: a reader
-asking why a counted loop kept its per-iteration guard saw `range` and
-`bounds_dom` decline, which they also do on the same loop when the hoist
-succeeds. A gate that returns before the stamping walk needs its own hook, filed
-once for the region and anchored at the term the reader has to change (the
-loop's bound). It is filed only for a loop whose *shape* qualified: a loop that
-was never a hoist candidate is not a missing premise, and reporting one for
-every loop in the program buries the refusals someone asked for.
+### Where to hook a new verdict
+
+| Rule | Detail |
+|---|---|
+| Hook where the pass **considered a site and concluded** | recording where there never was a site reports a missing opportunity as a refusal |
+| Exception | a pass that skips a whole function up front (`len_source`): the skip is the answer |
+| One hook at the verdict beats one per exit | several `return` paths, one stamping point: hook the stamp, which covers every path |
+| A gate that returns **before** the walk needs its own hook | one hook at the verdict covers only the paths through the walk |
+
+`loop_bounds_hoist` is the case for the last rule. It files a verdict per access
+from the walk that rewrites guards, which runs only on a loop that passed every
+soundness gate. A loop rejected at a gate would be absent from the journal where
+the pass was the one that decided.
+
+So the gate files its own line, once for the region, anchored at the loop bound
+(the term the reader has to change). It files only for a loop whose **shape**
+qualified: a loop that was never a candidate is not a missing premise.
 
 ### The releases nobody files
 
@@ -270,8 +295,7 @@ files no refusal.
 ### What a function does with its inputs
 
 A caller frees what it was handed back, or an object it built, only on the
-callee's word. `Subject::InputFlow` files the word that is missing, once per
-function, on the function:
+callee's word. `Subject::InputFlow` files the missing word once per function:
 
 | Pass | Refused when | `Blocker` |
 |---|---|---|
@@ -296,11 +320,12 @@ A body with nothing to say files nothing.
 
 ### The allocation tier
 
-`escape_promote` files one `AllocationTier` line per heap allocation it meets,
-for each of its two stages. The stack stage files `ProvenNonEscaping`, or the
-refusal `EscapesFrame` / `HandleClassHasNoStorage`. The arena stage then files
-its own verdict for every allocation the stack left on the heap, with a detail
-that starts with "the arena":
+`escape_promote` files one `AllocationTier` line per heap allocation and per stage:
+
+1. the stack stage files `ProvenNonEscaping`, or the refusal `EscapesFrame` /
+   `HandleClassHasNoStorage`;
+2. the arena stage files its own verdict for every allocation the stack left on
+   the heap, with a detail that starts with "the arena".
 
 | verdict | when |
 |---|---|
@@ -317,13 +342,14 @@ filed as reassigned into an escaping name, or held by an escaping container.
 
 ### The tier of an array buffer
 
-`alloc_routing` files the tier of every `new T[n]` and every `T[N](v)` it
-stamps, and no other pass files a line for the node. The classifiers
-(`decide_new_array`, `decide_array_repeat`) are pure: the scope-exit release asks
-them too, before the router runs, so a classifier that recorded would file one
-allocation once per question. The router calls
-`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/alloc_routing/journal.rs`
-after each stamp, and the line's `detail` names the tier and the count guard.
+`alloc_routing` files the tier of every `new T[n]` and `T[N](v)` it stamps, and no
+other pass files a line for the node.
+
+- The classifiers (`decide_new_array`, `decide_array_repeat`) are pure: the
+  scope-exit release asks them too, before the router runs, so a recording
+  classifier would file one allocation once per question.
+- The router calls `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/alloc_routing/journal.rs`
+  after each stamp, and the line's `detail` names the tier and the count guard.
 
 | allocation | verdict | when |
 |---|---|---|
@@ -358,32 +384,22 @@ refused as well as what they stamped.
 | `refcount_balance` | `AliasRefcountPair`, one per alias binding of an earlier `Shared<T>` local, at its function | `AliasHeldBySource` | `AliasRepointed`, `AliasSourceRepointed`, `AliasReadMoreThanOnce`, `AliasNotReadAsProjectionReceiver`, `AliasSourceReadByConsumer` |
 | `thread_locality` | `RefcountAtomicity`, one per refcount site | `ProvenThreadConfined` | `EscapesFrame`, `OpenWorld` |
 
-The first premise that failed is the one filed, in the order a reader would
+The **first premise that failed** is the one filed, in the order a reader would
 repair them, so a refusal never hides behind one that is cheaper to fix.
-`ParameterRetainsReference` carries the **channel** in its `detail` — returned,
-stored, passed on to a call, moved into a spawned task, captured, address taken,
-copied into a local. The channel is `capture_channels`
-(`axle_sema_facts::ownership::param::capture`), recorded by the same walk that
-answers `captured_params`, beside the verdict and never consulted to reach it, so
-the keys of the one are exactly the set of the other. `ArgumentNotStable` names
-the shape of the first argument that was not a place the caller keeps (a fresh
-allocation, a call result, a computed value, read through a field or not) and the
-caller it sits in.
+
+What each refusal adds in its `detail`:
+
+| Refusal | Detail | Source |
+|---|---|---|
+| `ParameterRetainsReference` | the **channel**: returned, stored, passed on to a call, moved into a spawned task, captured, address taken, copied into a local | `capture_channels` (`axle_sema_facts::ownership::param::capture`), recorded by the walk that answers `captured_params` and never consulted to reach the verdict |
+| `ArgumentNotStable` | the shape of the first argument that is not a place the caller keeps (fresh allocation, call result, computed value, read through a field or not) and the caller | the same pass |
+| `EscapesFrame` on a refcount site | why the class escapes: a `spawn` / `Thread.run` launch argument, the signature of a launched body, an `extern "C"` signature, or an `Owner.field` edge through a shared or weak handle | the first cause per class, recorded while seeding (`thread_locality/cause.rs`); worded only while a recorder is live |
 
 The alias verdict is `axle_sema_facts::ownership::rc::alias_pair_verdicts`, which
-returns the reason with the answer; `refcount_balance` stamps
-`HirLocal::refcount_pair_is_net_zero` from it and files the journal line from the
-same value, so the two cannot be two derivations. The facts crate returns data
-and has no part in the journal.
-
-`EscapesFrame` on a refcount site says *why the class escapes*: the `spawn` /
-`Thread.run` launch whose argument holds it, the signature of the body a launch
-runs, the `extern "C"` signature that may hand it to a thread the program cannot
-see, or the `Owner.field` edge through a shared or weak handle that closed it
-over. The pass records the first cause per class while seeding
-(`thread_locality/cause.rs`); the seeds and the closure still only add to the
-escaping set, so the cause is bookkeeping beside the verdict and the sentences are
-worded only while a recorder is live.
+returns the reason with the answer. `refcount_balance` stamps
+`HirLocal::refcount_pair_is_net_zero` and files the journal line from the same
+value, so the two cannot diverge. The facts crate returns data and takes no part
+in the journal.
 
 ### A refused whole-program summary
 
@@ -395,10 +411,9 @@ its `detail`.
 
 ### What the fingerprint does and does not claim
 
-`axle_hir::integrity::hash_program` is the whole of it, and it lives in `axle_hir`
-beside the definitions rather than in this crate: a consumer one crate away
-cannot notice that a table was added to `HirProgram`, and would go on reporting
-the pass that fills it as inert.
+`axle_hir::integrity::hash_program` is the whole fingerprint. It lives in
+`axle_hir` beside the definitions: a consumer one crate away cannot notice a table
+added to `HirProgram`, and would report the pass that fills it as inert.
 
 **A decision is stamped at four levels, and the walk reaches all four.**
 
@@ -409,30 +424,27 @@ the pass that fills it as inert.
 | function | `HirFunction::uses_arena` | `hash_function_facts` |
 | program | `HirProgram::discharged_faults` | `hash_side_tables` |
 
-The expression row is exhaustive over the *stamped* surface, not merely over the
-nodes a walk visits. A write site carries a verdict of its own — bounds policy,
-count source, index signedness, byte claim — proved against the store rather
-than against a load, and it lives on a `HirLValue`, a shape no expression walk
-reaches: `for_each` reads it through the `Assign` / `Compound` / `IncDec`
-payload. Every kind that carries a decision is paired with the fields it
-carries, from `Index::check` to a call's per-argument ranges and unwind cleanups.
-A field left out is a stamp the dump does not print and the observer does not
-hash — the pass that wrote it reported as having changed nothing.
+The **expression row is exhaustive over the stamped surface**, not only over the
+nodes a walk visits.
 
-The last is not a curiosity. A side table keyed by node, function or type is the
-shape a decision takes whenever its *absence* has to mean the unoptimised
-answer: an un-run analysis leaves the table empty, and empty is the guard kept
-and the zero-fill emitted. That safety is bought by writing the decision nowhere
-a body walk can see it — so an expression-only fingerprint reports `tail_call`
-and `zero_init` as inert on the programs they changed, and the tool that exists
-to say which pass did that says nobody did.
+- A write site carries its own verdict (bounds policy, count source, index
+  signedness, byte claim), proved against the store. It lives on a `HirLValue`,
+  which no expression walk reaches: `for_each` reads it through the `Assign` /
+  `Compound` / `IncDec` payload.
+- Every kind that carries a decision is paired with the fields it carries, from
+  `Index::check` to a call's per-argument ranges and unwind cleanups. A field left
+  out is a stamp neither printed nor hashed.
+
+The **program row** is not a curiosity. A side table keyed by node, function or
+type is how a decision is stored when its *absence* must mean the unoptimised
+answer: an un-run analysis leaves it empty, which keeps the guard and the
+zero-fill. No body walk sees it, so an expression-only fingerprint would report
+`tail_call` and `zero_init` as inert.
 
 **Each struct is taken apart by pattern, with no `..` arm.** A field added to
 `HirProgram`, `HirFunction` or `HirLocal` breaks that file until someone
-classifies it — the same guardian as an exhaustive dispatcher (CONV-003), and
-the same reason the expression enumeration is exhaustive over `HirExprKind`.
-The alternative is an annotated dump silent about a stamp and an observer blind
-to the pass that writes it.
+classifies it (CONV-003, the same guardian as an exhaustive dispatcher). The
+expression enumeration is exhaustive over `HirExprKind` for the same reason.
 
 **A few fields are excluded, and the exclusions are the point.**
 

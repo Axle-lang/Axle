@@ -4,27 +4,34 @@
 being compiled nor the library that emits the code: the scoped caches, the
 dense id map, the release walk above a floor, the builtin router.
 
-**Why.** They were inside the LLVM kernel, where nothing stopped one from
-reaching for an LLVM value. The crate has no dependency, so a mechanism that
-needs one does not compile here.
+**Why.** A mechanism written here cannot reach for an LLVM value: the crate has
+**no dependency**, so one that needs it does not compile.
 
-**How.** `axle_codegen` wires both crates. The LLVM kernel does not read this
-one, and this one cannot read the LLVM kernel.
+**How.** `axle_codegen_lowering` wires both this crate and the LLVM kernel.
+Neither kernel depends on the other. The crate's layer is L3.
 
-```
-              axle_codegen  (reads the HIR, decides nothing)
+```text
+           axle_codegen_lowering  (reads the HIR, decides nothing)
                  │                         │
                  ▼                         ▼
-      axle_codegen_kernel            axle_codegen_llvm_kernel
-      no dependency                inkwell, and nothing else of LLVM's
-      ├── caches                   ├── ir, regions, bounds, types …
-      ├── unwinding                └── module, machine
+      axle_codegen_kernel       axle_codegen_llvm_kernel
+      no dependency             inkwell, and the mechanism half of axle_common
+      ├── caches                ├── ir, regions, bounds, types …
+      ├── unwinding             └── module, machine
       └── dispatch
 ```
 
-The guard: `check_layers.sh` refuses an edge from this crate to the LLVM
-kernel, to `inkwell`, to `axle_common` and to the HIR; `check_l0_purity.sh`
-holds its sources to no Axle name.
+Guard: `tools/watchdogs/check_layers.sh` refuses an edge from this crate to the
+LLVM kernel, to `inkwell`, to `axle_common` and to the HIR;
+`tools/watchdogs/check_l0_purity.sh` holds its sources to no Axle name.
+
+## In the code
+
+| Namespace | File under `crates/3-codegen/axle_codegen_kernel/src/` | Consumer in `crates/3-codegen/axle_codegen_lowering/src/` |
+|---|---|---|
+| `caches` | `dense_map.rs`, `scoped_cache.rs` | `ctx/emit_state.rs`, `ctx/cache/block_cache_state.rs` |
+| `unwinding` | `unwind.rs` | `ctx/scope_stacks.rs`, `ctx/cleanup_chain.rs`, `exceptions/caught_object.rs` |
+| `dispatch` | `builtins.rs` | `builtins/table.rs`, `builtins/call.rs` |
 
 ## What belongs here
 
@@ -36,7 +43,7 @@ not: its shape is the instruction set's, and it stays in the LLVM kernel.
 | Namespace | Holds |
 |---|---|
 | `caches` | `DenseMap`, `BlockScoped` / `FnScoped`, `ScopedCacheSet` |
-| `unwinding` | `Floor`, `Pending`, `Termination` |
+| `unwinding` | `Floor`, `Pending` |
 | `dispatch` | `BuiltinDispatcher`, `Arity`, `LowerFn` |
 
 The keys a cache is looked up by (`SsaId`, `LlvmTypeId`) are LLVM identities
@@ -60,6 +67,8 @@ A detached set is the re-entrancy bound. While it runs, an exit emitted from ins
 
 A floor at or past the length is an empty `Pending`. The first error ends the walk and is returned.
 
+Guard: `crates/3-codegen/axle_codegen_kernel/src/tests/unwind.rs`.
+
 ## `scoped_cache` — scope-tagged memoisation
 
 Scope-tagged value caches, invalidated without a hand-kept list. A back-end memoises SSA values it has materialised, and each cache is valid only within a scope.
@@ -70,9 +79,11 @@ Hand-written, that is one `.clear()` per cache at every invalidation point, enum
 
 A cache wrapped in `BlockScoped` / `FnScoped` states its scope where the field is declared, and `ScopedCacheSet` is asked instead of a list being recited.
 
+Guard: `crates/3-codegen/axle_codegen_kernel/src/tests/scoped_cache.rs`, and the rotation test in `crates/3-codegen/axle_codegen_lowering/src/ctx/cache/block_caches.rs`.
+
 One list survives: the `add` calls that build the set. It is the one that can be *counted*. `live_entries` and `registered` turn "is every cache wired in" into a number, so the test asserts an equality rather than walking a third enumeration of field names.
 
-`axle_codegen`'s `BlockCaches` is the consumer. A cache that is not a map, such as an `Option`, is counted like the others, so no enumeration of maps can leave it out.
+`BlockCaches`, in `axle_codegen_lowering`, is the consumer. A cache that is not a map, such as an `Option`, is counted like the others, so no enumeration of maps can leave it out.
 
 ## `builtins` — routing a builtin id to its lowering
 
@@ -87,4 +98,4 @@ and what each lowers to stay with the back end that registers them.
 
 - [`../kernels.md`](../kernels.md) — the kernels overview
 - [`ir-builder.md`](ir-builder.md) — the LLVM kernel
-- `crates/3-codegen/axle_codegen_kernel/src/` — implementation
+- [`../../codegen/pipeline/dispatch/routing.md`](../../codegen/pipeline/dispatch/routing.md) — the builtin routing table that uses `BuiltinDispatcher`

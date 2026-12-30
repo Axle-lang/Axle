@@ -1,0 +1,10 @@
+@inline(never) fn made(n : i32) : string { return "a value long enough to be on the heap ${1000000 + n}"; }
+class Box { pub v : i32; pub name : string; Box(v : i32) { self.v = v; self.name = "n"; } drop() { self.v = -9; } }
+enum E { A(Box), C }
+@inline(never) fn mk(n : i32) : Box { return new Box(n); }
+@inline(never) fn twin(b : Box) : Box { return new Box(b.v + 1); }
+@inline(never) fn show(b : Box) : string { return "<${b.v}"; }
+class Hold { pub b : Box; pub bs : Box[]; Hold(n : i32) { self.b = mk(n); self.bs = new Box[1]; self.bs[0] = mk(n); } @inline(never) fn get(self) : Box { return self.b; } @inline(never) fn fresh(self) : Box { return mk(self.b.v); } }
+enum W { A(Box[]), N }
+@inline(never) fn f(n : i32) : Box { let h = new Hold(n); return match h.b { o => twin(o), }; }
+fn main() : i32 { var bad = 0; for (i of 0..500) { let r = f(i); if (!(r.v == i + 1)) { bad = bad + 1; } } println("bad ${bad}"); return 0; }

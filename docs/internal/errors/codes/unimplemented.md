@@ -12,13 +12,36 @@ that raises it and a sample that holds it.
 
 | Code | Trigger | Status | Emitted by | Sample |
 |---|---|---|---|---|
-| E0700 | A lambda that references `self`, or is itself a nested capturing closure: the one lambda shape still rejected outright. Any other lambda lowers: a non-capturing one hoists to a plain function (`HirExprKind::FnValue`), and one capturing only by-value scalars or `Shared<T>` hoists to a closure (`HirExprKind::Closure` + `EnvCapture`). The capture-shape rejections on that path are E0731, E0733 and E0734. | PARTIAL | `error/msg/unsupported.rs` (`lambda_not_implemented`), `hir_checks/unsupported_features.rs` | `compile_fail/functions/closure_capture_self.axle` |
+| E0700 | A lambda that references `self`, or a nested capturing closure ([note](#which-lambdas-lower)) | PARTIAL | `error/msg/unsupported.rs` (`lambda_not_implemented`), `hir_checks/unsupported_features.rs` | `compile_fail/functions/closure_capture_self.axle` |
 | E0792 | A function with a `mut` parameter held by value (struct, tuple, `T[N]`), which takes the caller's value by address, named as a function value. A call through a function value knows a signature of types, not how each argument is passed. | LIVE | `error/msg/unsupported.rs` (`by_address_function_as_value`), `hir_checks/unsupported_features.rs` | `compile_fail/functions/by_address_function_as_value.axle` |
 | E0704 | Not a slot. `ErrorCode` has no variant for it, and the number is not allocated. It once named an `unset(x)` placeholder; `unset` is not a keyword. | NOT A SLOT | — | — |
 | E0705 | A type declaration (`class`, `exception`, `struct`, `enum`, `trait`, type alias) inside a function body, or a `use`, variable declaration or destructuring binding where a body statement cannot hold one. Only a nested `fn` is lifted to a top-level item. | LIVE | `error/msg/unsupported.rs` (`nested_type_not_implemented`, `declaration_not_allowed_here`), raised by `hir_builder/stmt/nested.rs` and `hir_builder/stmt/mod.rs` | `compile_fail/unsupported/nested_type_in_body.axle` |
 | E0707 | Raw-pointer operation outside `unsafe`: a dereference of a `ptr<T>`, or an `i64 ↔ ptr<T>` cast. | ENFORCED | `error/msg/memory.rs` (`raw_ptr_op_outside_unsafe`); gates in `hir_builder/expr/access_grp/pointer_ops.rs` (deref) and `hir_builder/expr/coerce/type_ops.rs` (casts) | `compile_fail/unsafe/deref_read_outside_unsafe.axle`, `compile_fail/unsafe/cast_to_ptr_outside_unsafe.axle` |
 | E0708 | `getUnchecked` / `setUnchecked`, or an unchecked word access (`getU32BEUnchecked`, …), outside `unsafe`. | ENFORCED | `error/msg/memory.rs`; `hir_builder/expr/dispatch/calls/intrinsics/unchecked_index.rs` | `compile_fail/unsafe/unchecked_index_outside_unsafe.axle`, `compile_fail/unsafe/word_access_unchecked_outside_unsafe.axle` |
-| E0709 | A trait-typed field (`source : Trait`) whose trait has a genuine class declarer. The field storage lowers to a plain object pointer, but the ownership qualifier is dropped in lowering, so a class object stored there would leak. A boxed value field (a primitive, a `struct` or an `enum` coerced into the trait) is memory-safe and compiles. The non-field positions are released: a trait-typed local, return value and `own` parameter take `DropTraitObject`, and a local `Trait[]` is walked per slot. | ENFORCED | `hir_checks/traits/trait_field_gate.rs`, which tells a box from a class with `HirProgram::trait_box_rows` | none yet (see Limits) |
+| E0709 | A trait-typed field (`source : Trait`) whose trait has a genuine class declarer ([note](#why-a-trait-typed-field-is-refused)) | ENFORCED | `hir_checks/traits/trait_field_gate.rs` | none yet (see Limits) |
+
+### Which lambdas lower
+
+E0700 is the one lambda shape still rejected outright. Every other lambda lowers:
+
+| Lambda | Hoisted to |
+|---|---|
+| non-capturing | a plain function (`HirExprKind::FnValue`) |
+| capturing only by-value scalars or `Shared<T>` | a closure (`HirExprKind::Closure` + `EnvCapture`) |
+
+The capture-shape rejections on that path are E0731, E0733 and E0734.
+
+### Why a trait-typed field is refused
+
+The field storage lowers to a plain object pointer and the ownership qualifier is
+dropped in lowering, so a class object stored there would leak.
+
+- A boxed value (a primitive, `struct` or `enum` coerced into the trait) is
+  memory-safe and compiles; `HirProgram::trait_box_rows` tells a box from a class.
+- Non-field positions are released: a trait-typed local, return value and `own`
+  parameter take `DropTraitObject`, and a local `Trait[]` is walked per slot.
+
+## Reserved names and the unsafe gate
 
 Two things are reserved at the declaration as well as at the call.
 
@@ -58,8 +81,3 @@ in [`../../sema/checks/unsafe-gate.md`](../../sema/checks/unsafe-gate.md).
 |---|---|---|
 | E0704 | No variant. The number is free to claim, but only by adding the variant first. | `error/code.rs`, with a factory and a sample. |
 | E0709 has no `compile_fail` sample | The shape needs a source that declares a class implementing a trait and stores it in a trait-typed field. | A `compile_fail` sample for the trait-typed owned field. |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|

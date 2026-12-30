@@ -1,10 +1,18 @@
 # Effects — cold functions and cold arms
 
-Two advisory layout facts: whether a user function is cold, and which arm of a user `if` is always cold. Both are LLVM layout hints. A miss forgoes a hint and never changes a result.
+**What.** Two advisory layout facts: whether a user function is cold, and which
+arm of a user `if` is always cold.
 
 **Why.** An error-reporting helper that never returns normally, and an `if` arm that always throws, belong on the unlikely side of the branch layout.
 
-**How to read it.** The function half is purely syntactic and needs no fixpoint. The arm half runs after the cold set is finished, so transitive coldness is visible to it.
+**How to read it.** Both are LLVM layout hints: a miss forgoes a hint and never
+changes a result. The function half is purely syntactic; the arm half runs after
+the cold set is finished.
+
+| Fact (field on `HirProgram`) | Written by | Read by | If unproven |
+|---|---|---|---|
+| `cold_functions: HashSet<FunctionId>` | `cold_fn` | `functions/declare.rs` (`DeclaredAttrs::with_cold`), never on a native or the program entry | no `cold` attribute |
+| `cold_if_arms: HashMap<HirNodeId, ColdArm>` | `cold_fn` | `stmt/if_stmt.rs` (`BranchProfile::UserColdArm`) | no `!prof` weight |
 
 Index: [`../effects.md`](../effects.md). Sibling pages: [may-throw](may-throw.md), [purity](purity.md).
 
@@ -19,41 +27,34 @@ Computes two advisory layout facts.
 - its body leaves via `throw` on **every** path (an error-reporting helper that never
   returns normally).
 
-It is stored on `HirProgram::cold_functions: HashSet<FunctionId>`.
-
 The classifier scans statements for the first guaranteed exit:
 
 - a `throw` is cold;
 - a `return` or any non-throw divergence is not cold;
 - fall-through is not cold.
 
-An `if`/`else` is cold only when both arms are. This is computed with an **empty** cold
-set (purely syntactic `throw`), so this half needs no fixpoint. Codegen files the LLVM
-`cold` attribute into the declaration's attribute plan (`functions/declare.rs`,
-`DeclaredAttrs::with_cold`).
+An `if`/`else` is cold only when both arms are. This half is computed with an
+**empty** cold set (purely syntactic `throw`), so it needs no fixpoint.
 
 **Per-`if` cold-arm hints.** For every user `if`, the page records which single arm is
-provably always-cold. An arm is always-cold when, on every path, it leaves via `throw`
+provably always-cold. The function's leading fault guard marks its then-arm cold. Otherwise
+an arm is always-cold when, on every path, it leaves via `throw`
 **or** unconditionally calls a `cold_functions` member. The transitive case includes a
 branch whose tail expression is a bare `fail(...)`.
 
-It is stored on `HirProgram::cold_if_arms: HashMap<HirNodeId, ColdArm>`, keyed by the
-condition node. Codegen's `stmt::if_stmt` lowering reads it to attach a `!prof`
-`branch_weights` node (`BranchProfile::UserColdArm`).
-
-This is computed *after* the cold set is finished, so the transitive rule sees it.
-`Neither` (both or no arm cold) stamps nothing.
-
-Both stamps are advisory — a miss only forgoes a layout hint, never
-affects correctness.
+The stamp is keyed by the condition node. It is computed *after* the cold set is
+finished, so the transitive rule sees it. `Neither` (both or no arm cold) stamps
+nothing.
 
 **Not recomputed after the analyses-phase rewrites.** Both run before
 `fault_lower`, `accessor_coalesce` and `narrowing_roundtrip`, and nothing checks
 them against the rewritten bodies, by design: a stale verdict misplaces a layout
-hint and changes no result. The facts computed in the same window that a
-miscompile rides on are held instead — `tail_call_post_fault` recomputes the tail
-sites, and `axle_sema/tests/stamp_freshness.rs` holds `ctor_inits_all` and
-`no_free` to the final bodies.
+hint and changes no result.
+
+Facts in the same window that a miscompile rides on are held instead:
+`tail_call_post_fault` recomputes the tail sites, and
+`axle_sema/tests/stamp_freshness.rs` holds `ctor_inits_all` and `no_free` to the
+final bodies.
 
 ## The journal: what is cold, and what nearly was
 

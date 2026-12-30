@@ -1,0 +1,15 @@
+class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() { print("d${self.v} "); } }
+class Grid { pub a : Node[]; Grid(own a : Node[]) { self.a = a; } }
+@inline(never)
+fn two(own a : Node, own b : Node) : Node[] { let r = new Node[2]; r[0] = a; r[1] = b; return r; }
+@inline(never)
+fn made(v : i32) : Node { return new Node(v); }
+@inline(never)
+fn bad(c : i32) : i32 !Exception { if (c == 1) { throw Exception("m"); } return 4; }
+@inline(never)
+fn risky(c : i32) : Node !Exception { return new Node(bad(c)); }
+@inline(never)
+fn look(a : Node[]) : i32 { return a[0].v; }
+@inline(never)
+fn job(c : i32) : i32 !Exception { let n = new Grid(two(c == 0 ? made(5) : new Node(6), risky(c))); return n.a[0].v; }
+fn main() : i32 { for i of 0..2 { try { println("${job(i as i32)}"); } catch e : Exception { println("caught"); } } return 0; }

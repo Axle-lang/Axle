@@ -9,11 +9,15 @@ to drop, but it lives only as long as the call. A shared block costs an atomic
 count and lives as long as any owner. The compiler picks the cheapest tier that
 still covers the object's real lifetime.
 
-**How to read this page.** The first table gives each tier's routing decision,
-allocator and release. The decision path shows how sema picks a tier, and the
-lifecycle diagram follows one allocation from the HIR variant to its release. The
-alignment section states the one guarantee every tier shares. The per-tier pages
-(linked below) hold the mechanism.
+**How to read it.** [The table](#the-tiers-at-a-glance) gives routing, allocator and release per tier; [the decision path](#how-the-tier-is-picked) shows how sema picks; the per-tier pages hold the mechanism.
+
+## In the code
+
+| Step | Path (under `crates/`) |
+|---|---|
+| Stack and arena promotion | `2-sema/axle_sema_passes/src/hir_passes/memory/escape/` |
+| Array tier | `2-sema/axle_sema_passes/src/hir_analyses/memory/alloc_routing/` |
+| Codegen dispatch | `3-codegen/axle_codegen_lowering/src/alloc/` |
 
 ## The tiers at a glance
 
@@ -26,7 +30,7 @@ alignment section states the one guarantee every tier shares. The per-tier pages
 
 The HIR carries one variant per tier:
 
-```
+```text
 HirExprKind::StackAlloc(HirAllocation)
 HirExprKind::ArenaAlloc(HirArenaAllocation)
 HirExprKind::HeapAlloc(HirAllocation)
@@ -44,7 +48,7 @@ Codegen dispatches via [`../runtime/allocator-routing.md`](../runtime/allocator-
 4. The arena sub-pass rewrites a `HeapAlloc` that survived step 3 to `ArenaAlloc` when a frame-escape fixpoint shows that every path to it stays inside the frame and ends in a scope-only position. A loop body whose allocations are provably iteration-local also gets a per-iteration mark and rewind. See [`arena.md`](arena.md).
 5. *Not implemented:* long-lived containers auto-promoting their elements to `Shared<T>`. The user opts in with `Shared<T>` or `share new T(...)`.
 
-```
+```text
                        new T(...)  /  T[N]  /  new T[n]
                                 │
                 share new T(...)?  ── yes ──▶ HirExprKind::SharedAlloc
@@ -74,12 +78,12 @@ Codegen dispatches via [`../runtime/allocator-routing.md`](../runtime/allocator-
 node, tiered by `decide_new_array`: the heap by default, a frame slot for a
 constant-count buffer of plain scalars that only its own frame reaches, and the
 arena (`ArenaBump`) for a confined buffer no frame slot holds (see
-[`dynamic-arrays.md`](dynamic-arrays.md) §"The frame-resident buffer"). Full
+[`dynamic-arrays.md`](dynamic-arrays.md#the-frame-resident-buffer)). Full
 detail on each arrow: [`../ownership/escape-analysis.md`](../ownership/escape-analysis.md).
 
 ## Lifecycle of one allocation
 
-```
+```text
  sema (decides)                 codegen (transcribes)                 runtime / LLVM              release
  ──────────────                 ─────────────────────                 ──────────────              ───────
  StackAlloc               ──►   allocate_storage(Stack)          ──►   alloca (entry block)   ──►  frame pop
@@ -93,36 +97,24 @@ detail on each arrow: [`../ownership/escape-analysis.md`](../ownership/escape-an
 
 ## Alignment
 
-The `malloc`-family tiers hand back storage aligned to 16 bytes, and that is the
-only guarantee: `malloc`, the huge tier, and the payload after a `Shared` or
-dynamic-array header. `limits::ALLOCATION_ALIGN` names that guarantee.
-`SHARED_ALLOC_ALIGN` is asserted equal to it in
-`crates/0-base/axle_common/src/limits.rs`.
+**The only guarantee is 16 bytes**, from `malloc`, the huge tier and the payload after a `Shared` or dynamic-array header (`limits::ALLOCATION_ALIGN`; `SHARED_ALLOC_ALIGN` is asserted equal in `crates/0-base/axle_common/src/limits.rs`).
 
-The huge tier's `mmap` in practice returns page-aligned storage, but no emitted
-claim may rely on that (see [`huge-alloc.md`](huge-alloc.md)).
+- The huge tier's `mmap` returns page-aligned storage in practice, but no emitted claim may rely on it ([`huge-alloc.md`](huge-alloc.md)).
+- Arena chunks are 16-aligned (`ARENA_ALIGN`) and each object is rounded to its own ABI alignment, so an arena address claims nothing beyond that.
+- A type may ask for more (a SIMD `f64x4` asks 32) and is placed all the same.
 
-The arena bump is a separate case. Its chunks are 16-aligned (`ARENA_ALIGN`), and
-it rounds each object to its own ABI alignment, so an arena address claims
-nothing beyond that.
-
-A type may ask for more. A SIMD lane asks for its width, 32 bytes for an
-`f64x4`, and is placed in that storage all the same. So emitted code never
-claims more than 16 about an address:
+So emitted code never claims more than 16 about an address:
 
 - the kernel caps the alignment on every load, store and memory intrinsic, and on every `align` attribute (`claimable_align` in `crates/3-codegen/axle_codegen_llvm_kernel/src/annotate/attributes/align.rs`);
 - a claim of 32 would let LLVM pick an aligned move, which faults on that storage from `-O2` on;
 - a stack slot or a global that really is 32-aligned loses the claim and nothing else, since an aligned and an unaligned move cost the same on the targets Axle emits for.
 
-The ceiling is stated twice because it is two facts, in the two layers that own
-them. R-09 keeps Axle's out of the kernel.
+The ceiling is stated twice because it is two facts in two layers (R-09 keeps Axle's out of the kernel):
 
 - `MAX_CLAIMABLE_ALIGN` is the back end's: the fundamental alignment of the 64-bit targets it emits for, which is what any general-purpose allocator returns.
 - `limits::ALLOCATION_ALIGN` is Axle's: what its own tiers are built to meet.
 
-`attrs/pointee.rs` is the one layer that sees both, and asserts them equal at
-compile time. Were the kernel's the higher, an access through an arena or
-header-backed address would claim alignment that tier never gave it.
+`attrs/pointee.rs` sees both and asserts them equal at compile time: a higher kernel value would claim alignment no tier gave.
 
 Honouring the type's alignment instead would change every allocator and every
 matching free (Windows frees an aligned block only through `_aligned_free`), for
@@ -156,5 +148,3 @@ Guards:
 |---|---|---|
 | Automatic promotion of long-lived container elements to `Shared<T>` | Not implemented. The user opts in with `Shared<T>` or `share new T(...)`. | A sema analysis over collection lifetimes, feeding `SharedAlloc`. |
 | A type's own alignment above 16 bytes | Not honoured by any tier. Emitted code claims at most 16 about an address it did not place on the stack. | A change to every allocator and every matching free, not to the claim cap. |
-| `new T[n]` in the arena | Not an arena candidate. A dynamic array is heap-tier, or a frame slot when its count is constant, its elements are plain scalars and only its own frame reaches it. | The promoter's kind filter in `hir_passes/memory/escape/`. |
-| `new T[k]` frame slot for a buffer handed to a callee | Not placed in the frame: a buffer named beyond indexing stays heap, though a borrowing callee could not keep it. | A per-callee retention proof in `hir_passes/memory/escape/frame_confinement.rs`, as `collect_escaped_block` already does for `HeapAlloc`. |

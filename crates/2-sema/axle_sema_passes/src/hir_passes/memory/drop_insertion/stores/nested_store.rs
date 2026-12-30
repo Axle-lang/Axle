@@ -259,16 +259,34 @@ fn made() : Holder { return new Holder(); }
         settled
     }
 
-    /// The type of each name the pass gave a part of a place, by its first word.
-    fn names_given_in(body: &str) -> Vec<String> {
+    /// The part of a place a name was given to.
+    #[derive(Debug, PartialEq, Eq)]
+    enum NamedPart {
+        /// What the place is reached through.
+        Object,
+        Index,
+        Other,
+    }
+
+    impl NamedPart {
+        fn of(ty: &HirType) -> Self {
+            match ty {
+                HirType::HeapOwned(_) => Self::Object,
+                HirType::I32 => Self::Index,
+                _ => Self::Other,
+            }
+        }
+    }
+
+    /// The parts the pass gave a name, in the order it met them.
+    fn names_given_in(body: &str) -> Vec<NamedPart> {
         let source = format!("{PRELUDE}fn run() : i32 {{\n{body}\nreturn 0;\n}}");
         let program = tests::analyze_code_uninlined(&source);
         tests::user_fn(&program, "run")
             .locals
             .iter()
             .filter(|local| local.name == naming::store_target_name(local.id))
-            .map(|local| format!("{:?}", local.ty))
-            .map(|ty| ty.split(['(', ' ']).next().unwrap_or_default().to_string())
+            .map(|local| NamedPart::of(&local.ty))
             .collect()
     }
 
@@ -370,7 +388,7 @@ if (true) { a = new Node(3); }";
     fn test_nested_stores_a_field_of_a_struct_names_the_object_that_holds_it() {
         let body = "var t = new Table(); read(t.row.node = copied((t = new Table()).row.node));";
         assert_eq!(settled(body), yields(2));
-        assert_eq!(names_given_in(body), ["HeapOwned"]);
+        assert_eq!(names_given_in(body), [NamedPart::Object]);
     }
 
     /// The index runs a call, so it is named; the array is a name already.
@@ -378,7 +396,7 @@ if (true) { a = new Node(3); }";
     fn test_nested_stores_a_computed_index_is_named_then_read_back() {
         let body = "let xs = new Node[2]; read(xs[next()] = new Node(2));";
         assert_eq!(settled(body), yields(1));
-        assert_eq!(names_given_in(body), ["I32"]);
+        assert_eq!(names_given_in(body), [NamedPart::Index]);
     }
 
     /// A `T[N]` and the rows in it are values: only the index is named.
@@ -387,7 +405,7 @@ if (true) { a = new Node(3); }";
         let body = "var rows = [Row { node: new Node(1) }];
 read(rows[next()].node = new Node(2));";
         assert_eq!(settled(body), yields(1));
-        assert_eq!(names_given_in(body), ["I32"]);
+        assert_eq!(names_given_in(body), [NamedPart::Index]);
     }
 
     /// The store writes the object `h` named before its value moved `h`.
@@ -396,7 +414,7 @@ read(rows[next()].node = new Node(2));";
         let body = "var h = new Holder(); var other = new Holder();
 read(h.node = copied((h = other).node));";
         assert_eq!(settled(body), yields(2));
-        assert_eq!(names_given_in(body), ["HeapOwned"]);
+        assert_eq!(names_given_in(body), [NamedPart::Object]);
     }
 
     /// The value moves the index of the row, so the first index is named.
@@ -405,7 +423,7 @@ read(h.node = copied((h = other).node));";
         let body = "var rows = [Row { node: new Node(1) }, Row { node: new Node(2) }]; var i = 0;
 read(rows[i].node = new Node(i = 1));";
         assert_eq!(settled(body), yields(1));
-        assert_eq!(names_given_in(body), ["I32"]);
+        assert_eq!(names_given_in(body), [NamedPart::Index]);
     }
 
     /// A place already reached through names is given none.

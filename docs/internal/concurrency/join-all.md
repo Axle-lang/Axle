@@ -19,10 +19,15 @@ the coroutine machinery, so there is no second state machine to maintain.
 
 ## 1. Overview
 
-`Future::all(futures)` joins a
-`Future<T>[]` into **one storable `Future<T[]>` handle** — mint it now,
-store it in a variable, pass it as an argument, return it from a function,
-await it whenever convenient, exactly like any other `Future<T>`:
+`Future::all(futures)` joins a `Future<T>[]` into **one storable `Future<T[]>`
+handle**. Mint it now, store it, pass it, return it, await it later, exactly like
+any other `Future<T>`:
+
+| Step | Code |
+|---|---|
+| Lower | `axle_sema_lowering`, `calls::intrinsics::future_all::build_join_create` |
+| Emit | `crates/3-codegen/axle_codegen_lowering/src/concurrency/join/` |
+| Run | `crates/4-runtime/axle_runtime/src/concurrency/coro/join.rs` |
 
 ```axle
 fn worker(x : i32) : i32 { sleep(1); return x + 1; }
@@ -64,24 +69,20 @@ from a plain coroutine-backed handle at the type level: both are
 
 ### 2.1 The mint — `HirExprKind::JoinCreate`
 
-`Future::all(futures)` lowers to a new **mint-only** HIR node,
-`JoinCreate { futures, elem_result }`, analogous to `CoroCreate` (a machine
-awaited inside another): it registers something in the task table and returns a handle,
-but is **not itself a suspension**.
+`Future::all(futures)` lowers to a **mint-only** HIR node,
+`JoinCreate { futures, elem_result }`. Like `CoroCreate` it registers a row in
+the task table and returns a handle, and is **not itself a suspension**.
 
-Its `futures` field is `Future::all`'s
-operand, normalised to a **materialised heap `Future<T>[]`** via array
-spread's single-spread `ArrayConcat` (`[ ...operand ]`) so a literal, a `Static`
-array, or an existing `Dynamic` variable are all handled uniformly.
+| Field of `HirJoinCreate` | Holds | Writer |
+|---|---|---|
+| `futures` | the operand, normalised to a **heap `Future<T>[]`** by a single-spread `ArrayConcat` (`[ ...operand ]`) | `hir_builder` |
+| `elem_result` | `T`, so codegen does not re-derive it (CONV-001) | `hir_builder` |
+| `collected` | `Owned` when every child is a visible launch proven to hand its value over, else `Borrowed`; not persisted | `drop_insertion` (`set_collected`) |
+| `elem_drop` | how the collector releases a `T` it will not hand on | `hir_analyses::memory::join_release` |
 
-`elem_result` is `T`, set by sema so codegen's eventual narrow doesn't
-have to re-derive it (CONV-001).
-
-The element's release is a second stamp,
-`HirJoinCreate::elem_drop`, written by `hir_analyses::memory::join_release` once no
-later pass can substitute a type into `elem_result` — the mint leaves it `None`,
-and the analysis overwrites it unconditionally, so a node reloaded from a
-serialised program cannot keep a stale release.
+`join_release` runs once no later pass can substitute a type into `elem_result`.
+It overwrites `elem_drop` unconditionally, so a node reloaded from a serialised
+program cannot keep a stale release.
 
 `JoinCreate`'s codegen is three files, one phase each:
 
@@ -128,12 +129,11 @@ The collector slot reaches the runtime through a **frame-teardown descriptor**
 fields, `JoinCollector` (kind `SLOT_DROP_JOIN_STATE`) here — so no raw
 discriminant is spelled outside that one enum.
 
-It is what releases a join that never reaches a terminal step: an expired
-`.timeout(ms)` drops it while it waits for a child (`CoroTask::is_waiting_join`).
-A join runs no code of the program, so nothing is cut short, and the values it
-collected do not wait for the slowest child. `teardown_coro_frame`
-(`concurrency/thread/spawn_args.rs`) walks the descriptor and drops the collector,
-whose `Drop`:
+It releases a join that never reaches a terminal step: an expired `.timeout(ms)`
+drops it while it waits for a child (`CoroTask::is_waiting_join`). A join runs no
+code of the program, so nothing is cut short, and the collected values do not wait
+for the slowest child. `teardown_coro_frame` (`concurrency/thread/spawn_args.rs`)
+walks the descriptor and drops the collector, whose `Drop`:
 
 - gives up on every child it has not collected;
 - releases every value it has;
@@ -189,7 +189,7 @@ a second time.
 A status that folded to a constant would mean the step stopped being a runtime
 call, and is refused (`msg::JOIN_STEP_GUARD_FOLDED`).
 
-The narrowing in step 3 is `join_narrow.rs`, split out because it is the one
+The narrowing in step 3 is `join/narrow.rs`, split out because it is the one
 phase about *converting values* rather than about which state the machine is
 in. `axle_join_results` exposes an `i64[count]` buffer — every child
 result carried through the uniform 64-bit coroutine slot — and the walk is a
@@ -246,16 +246,16 @@ to `i+1`. Because the ordinary top-level `run_one_round` resumes *every*
 runnable coroutine each round, all children still progress concurrently
 even though they are *collected* in array order.
 
-The **first** child (by
-index) that settles
-exceptionally — or is missing / the wrong verb, an unreachable case in a
-well-typed program — decides the outcome; every other child is still
-driven to a terminal state, and its outcome is discarded: a value it produced
-is released through the element's `SlotDropKind`, since the awaiter receives
-the exception and not the array. Confirmed by the
-`future_all_throws_first.axle` sample: the *slower* child (index 0)
-wins over the *faster* one (index 1) because array order, not settle
-order, decides.
+**The first child by index that settles exceptionally decides the outcome**, even
+if a later child failed sooner. (A missing or wrong-verb child counts too, which
+a well-typed program cannot reach.)
+
+- Every other child is still driven to a terminal state.
+- Its outcome is discarded: a value it produced is released through the element's
+  `SlotDropKind`, since the awaiter receives the exception and not the array.
+
+Guard: `future_all_throws_first.axle`, where the slower child (index 0) wins over
+the faster one (index 1).
 
 A losing exception is **discarded**, not leaked: `axle_join_step` calls
 `StashedException::discard` on every failure that is not the first by array
@@ -430,6 +430,12 @@ its own distinct E0739.
 **`tests/samples/compile_fail/concurrency/`**
 - `future_all_not_array.axle` (`await Future::all(5)`) → E0738.
 - `future_all_wrong_elem.axle` (`await Future::all(xs)` over an `i32[]`) → E0738.
+- `future_all_twice.axle` (the same array joined twice) → E0510.
+
+`compile_pass` also holds `future_all_result_owns_its_objects.axle` (the joined
+array owns and destroys each object once) and
+`future_all_boxed_element_with_arena_mark.axle` (a struct element in a frame with
+arena objects).
 
 ---
 
@@ -447,10 +453,12 @@ its own distinct E0739.
   slot (not a per-resume entry alloca a suspension would drop). The binding
   therefore survives an `await` inside the handler. Covered by
   `compile_pass/concurrency/catch_in_a_waiting_body_reads_the_exception.axle`.
-- **Handle-buffer double-consume** — if a user *also* awaits an individual
-  element of the source array after passing it to `Future::all`, that
-  double-consumes the element future at run time. Not statically caught
-  (E0510 tracks single handles, not array elements); a non-goal.
+- **Handle-buffer double-consume is caught by E0510.** `Future::all` consumes the
+  array's element handles, so a second join of the same array, and an `await`
+  of an element after a join, are both refused. The verdict is a *must*
+  analysis: it fires only when every path reaching the second consumption has
+  drained the handle. Guard: `tests/samples/compile_fail/concurrency/future_all_twice.axle`
+  and `test_double_await_all_emits_e0510`.
 
 ---
 

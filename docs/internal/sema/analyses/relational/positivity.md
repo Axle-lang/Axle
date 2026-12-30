@@ -6,6 +6,18 @@
 
 **How.** `positivity_invariants` assumes the floor at every method entry and discharges it at every call site that rebinds the field.
 
+| In the code | File (under `bounds/relational/container/`) | Entry point |
+|---|---|---|
+| the fixpoint and the `>= 1` proof | `positivity.rs` | `positivity_invariants`, `expr_ge_one` |
+| the call-site half | `positivity_discharge.rs` | `all_call_sites_discharge` |
+| the local-definition half | `positivity_local.rs` | `every_written_value` |
+
+| Field | Written by | Proves | Read by | If the proof fails |
+|---|---|---|---|---|
+| `(κ0, Field(cap), -1)` edge in the class invariant | `positivity.rs` | `cap >= 1` at every method entry and exit | the invariant consumers ([invariants.md](invariants.md)) | no floor, so every masked index keeps its check |
+
+It runs inside the `relational` row, as a stage of the class-invariant derivation.
+
 The SwissTable **read** path proves `cap >= 1` locally. `get` and `containsKey`
 probe under `while (probed < self.cap)`, and `probed >= 0` gives `cap >= 1`, hence
 `mask == cap - 1 >= 0`.

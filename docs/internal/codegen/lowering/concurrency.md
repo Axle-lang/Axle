@@ -8,6 +8,19 @@
 
 `axle_codegen_lowering/src/concurrency/` — lowering of `spawn fn(args)` → `Future<T>`, a stackful task. `Thread::run` and `Thread::create` share its argument block and thunk and differ only in the door they call ([`spawn-doors.md`](spawn-doors.md)). The coroutine frame of a machine, and the verbs that consume its handle, are in [`coroutine-await.md`](coroutine-await.md).
 
+## In the code
+
+Files are under `crates/3-codegen/axle_codegen_lowering/src/`.
+
+| Step | File | Entry point |
+|---|---|---|
+| `spawn` | `concurrency/launch/spawn.rs` | `spawn_expr` |
+| Thunk the runtime calls | `concurrency/launch/thunk.rs` | `build_thunk` |
+| Pack a result into 64 bits | `concurrency/abi64_map.rs` | `abi64_encoding_of` |
+| What each argument owes the worker | `concurrency/launch/handover.rs`, `handed_release.rs` | `raise_co_owned` |
+| Release a discarded result | `concurrency/launch/discard.rs` | `release_discarded` |
+| `await` | `concurrency/await_op.rs` | `await_expr` |
+
 ## Task world — `spawn` lowering
 
 ```axle
@@ -43,16 +56,11 @@ let t : Future<i32> = spawn computeFn(42, "hello");
 
 ### No fence before the launch
 
-The argument block reaches another thread only through the runtime's own
-publication: a peer carrier takes a task from the injector's mutex-guarded
-queue (`axle_runtime::injector`), an OS thread starts after its block is
-written, and a task filed in this thread's own table runs on this thread. Each
-orders the stores before it, and every launch door's `memory` summary is
-unbounded (`runtime_attrs/catalogue.rs`), so the compiler cannot sink a store
-past the call either. A fence of codegen's own would order nothing the
-publication does not.
+The argument block reaches another thread only through the runtime's own publication: a peer carrier takes a task from the injector's mutex-guarded queue (`axle_runtime::injector`), an OS thread starts after its block is written, and a task filed in this thread's own table runs on this thread.
 
-```
+Each orders the stores before it, and every launch door's `memory` summary is unbounded (`runtime_attrs/catalogue.rs`), so the compiler cannot sink a store past the call either. A fence of codegen's own would order nothing the publication does not.
+
+```text
  parent stack                           │  the task's stack (thunk::build_thunk)
 ─────────────────────────────────────── │ ───────────────────────────────────
  evaluate args                          │
@@ -79,14 +87,11 @@ value from then on, so the block would only stay pinned for the task's life.
 
 ### The task owns its arguments for its whole run
 
-A task outlives the statement that launched it, and may outlive the frame. An
-argument the frame releases at its scope exit would be released under the
-task, so every argument carries an `ArgHandover`, stamped on the `Spawn` node
-by the escape pass (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/handover/fate.rs`) and read by two
-consumers: `drop_insertion`, which withholds the frame's release of what the
-task takes (`moved_out`), and codegen (`concurrency/launch/handover.rs`), which
-raises and releases. One stamp, so the frame and the worker cannot disagree
-about who releases.
+A task outlives the statement that launched it, and may outlive the frame.
+
+An argument the frame releases at its scope exit would be released under the task, so every argument carries an `ArgHandover`, stamped on the `Spawn` node by the escape pass (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/handover/fate.rs`) and read by two consumers: `drop_insertion`, which withholds the frame's release of what the task takes (`moved_out`), and codegen (`concurrency/launch/handover.rs`), which raises and releases.
+
+One stamp, so the frame and the worker cannot disagree about who releases.
 
 | Argument | Handover | Frame | Worker, once the target returns |
 |---|---|---|---|
@@ -146,15 +151,11 @@ Which way each refusal runs:
   releases nothing for a transferred local — the frame's release is withheld
   for the whole function: a leak on that path, never a second release.
 
-A `RootTransferred` argument is still a borrow when the target runs; what moves
-is the object it was read out of. The argument block therefore carries one extra
-slot per such argument after the target's own, holding the chain's root
-(the local the stamp names, read by `HirSpawn::handed_roots`; sema derives it with
-`HirExpr::field_chain`, codegen never walks the argument). The thunk calls the
-target with the leading values only, and the one release body of
-`handed_release.rs` — shared with the refused-launch reclaim — runs the root's
-release from the trailing slot, so a refused launch gives it back too. The
-slot's type and handover are part of the thunk's cache key.
+A `RootTransferred` argument is still a borrow when the target runs; what moves is the object it was read out of.
+
+The argument block therefore carries one extra slot per such argument after the target's own, holding the chain's root (the local the stamp names, read by `HirSpawn::handed_roots`; sema derives it with `HirExpr::field_chain`, codegen never walks the argument).
+
+The thunk calls the target with the leading values only, and the one release body of `handed_release.rs` — shared with the refused-launch reclaim — runs the root's release from the trailing slot, so a refused launch gives it back too. The slot's type and handover are part of the thunk's cache key.
 
 The struct is the one release that needs an address: a destructor takes its
 receiver by pointer, and the worker holds the struct as a value, so it is
@@ -168,15 +169,9 @@ type and each argument's handover. Two launch sites agreeing on all of them
 share one body; two that differ in any — a lent argument and a handed one —
 get two, since one body would release a lent value or leak a handed one.
 
-`ProgramCodegen::shared_function` finds the body for the key or emits it, and
-the releases, the reclaims and the array drops of a frame go through the same
-door. It emits under a per-function `EmitState` of its own
-(`ProgramCodegen::emit_under_fresh_state` swaps it in and restores the
-launching frame's after; the join-resume machine and the closure adapter ride
-the same door — [`state-carriers.md`](../pipeline/state-carriers.md)): the
-frame's arena cursor slot, load caches and lifetime slots belong to another
-function, and a runtime call or an entry slot emitted against them would name
-that function's values from inside this one.
+`ProgramCodegen::shared_function` finds the body for the key or emits it, and the releases, the reclaims and the array drops of a frame go through the same door.
+
+It emits under a per-function `EmitState` of its own (`ProgramCodegen::emit_under_fresh_state` swaps it in and restores the launching frame's after; the join-resume machine and the closure adapter ride the same door — [`state-carriers.md`](../pipeline/state-carriers.md)): the frame's arena cursor slot, load caches and lifetime slots belong to another function, and a runtime call or an entry slot emitted against them would name that function's values from inside this one.
 
 ### A task's value nobody consumes
 
@@ -218,18 +213,15 @@ carrier the task runs on, not the spawning frame's.
 
 ### The three thunk bodies — `SpawnKind`
 
-`thunk::build_thunk` unpacks the args struct the same way for all three,
-diverges on the stamped `SpawnKind` for what the target produces
-(`ThunkValue`: a native value, or a coroutine's already-widened `i64`), then
-settles that value by the node's stamped `HirSpawn::result` (`ResultFate`)
-before the common `ret` tail. The argument block was already freed right after
-unpacking, before the target runs:
+`thunk::build_thunk` unpacks the args struct the same way for all three, diverges on the launch's `SpawnKind` (`Function`, `Constructor`, `Machine`; the thunk's own `ThunkTarget` names the last one `MachineOnAStack`) for what the target produces (`ThunkValue`: a native value, or a coroutine's already-widened `i64`), then settles that value by the node's stamped `HirSpawn::result` (`ResultFate`) before the common `ret` tail.
+
+The argument block was already freed right after unpacking, before the target runs:
 
 | `SpawnKind` | Body |
 |---|---|
 | `Function(target)` | plain `call` |
 | `Constructor(ConstructorLaunch)` | `ConstructorLaunch::emit` (malloc + memset + tag + ctor, then the failed-constructor release) |
-| `MachineOnAStack(MachineSite)` | `coro_create::start_coroutine` on the task's own stack, then `axle_coro_await` to completion; the value is already the widened `i64` |
+| `Machine(MachineSite)` | `coro_create::start_coroutine` on the task's own stack, then `axle_coro_await` to completion; the value is already the widened `i64` |
 
 The `MachineOnAStack` value needs no second widening: the `await` that
 consumes the task narrows it against the same `T` the coroutine widened.
@@ -251,16 +243,11 @@ destructor, a stdlib handle). A walk:
   `i64` index it is.
 - The thunk cache key carries the release and the type that sizes it.
 
-`widen_value_to_i64` boxes a result whose `Abi64Encoding` projection says it
-needs a box — a `Tuple`, an `Array`, a non-handle `User` — through
-`axle_spawn_args_alloc`. A target sema stamped as able to raise is widened by
-`widen_behind_a_raise_check`, which guards the box by an `axle_has_exception()` poll
-(`exceptions::post_call_check::poll_raised`, the one emission of that poll the
-post-call check also rides): with a throw pending the runtime discards the
-return value, so boxing would orphan the allocation — that path returns `i64 0`
-instead. Every other encoding goes straight through `widen_value_to_i64`. Whether a box is
-needed is the projection's answer, never the type's shape: a stdlib handle
-class is a `User` type whose value already *is* the `i64` registry handle.
+`widen_value_to_i64` boxes a result whose `Abi64Encoding` projection says it needs a box — a `Tuple`, an `Array`, a non-handle `User` — through `axle_spawn_args_alloc`.
+
+A target sema stamped as able to raise is widened by `widen_behind_a_raise_check`, which guards the box by an `axle_has_exception()` poll (`exceptions::post_call_check::poll_raised`, the one emission of that poll the post-call check also rides): with a throw pending the runtime discards the return value, so boxing would orphan the allocation — that path returns `i64 0` instead.
+
+Every other encoding goes straight through `widen_value_to_i64`. Whether a box is needed is the projection's answer, never the type's shape: a stdlib handle class is a `User` type whose value already *is* the `i64` registry handle.
 
 #### The discarded value's release — `concurrency/launch/discard.rs`
 
@@ -296,16 +283,11 @@ proven to hand its caller ownership of the value. Stamped `None` instead:
 A tuple that owns a part is a struct by then
 ([`owning-tuples.md`](../../sema/transforms/owning-tuples.md)) and takes the struct's release.
 
-A `Thread` entry's `T[]`, destructor-bearing struct or stdlib handle result is
-released by the walk `DiscardedRelease::Walked` names, and so is an owned
-object the entry took through `own` and handed back. Of these, a task's value is
-released only when it is a `T[]`.
-A handle's release is not a `free`: its value is an `i64` registry index, so the
-walk carries a `HandedRelease::Handle` and the worker calls the class's native
-`__release` — the same call `drop_insertion` stamps at a handle local's scope
-exit — rather than freeing a number. A handle stays uncovered as a shape
-`SlotDropKind` names (`of_value` refuses a handle class), which is why it rides
-`Walked` like a `T[]`.
+A `Thread` entry's `T[]`, destructor-bearing struct or stdlib handle result is released by the walk `DiscardedRelease::Walked` names, and so is an owned object the entry took through `own` and handed back. Of these, a task's value is released only when it is a `T[]`.
+
+A handle's release is not a `free`: its value is an `i64` registry index, so the walk carries a `HandedRelease::Handle` and the worker calls the class's native `__release` — the same call `drop_insertion` stamps at a handle local's scope exit — rather than freeing a number.
+
+A handle stays uncovered as a shape `SlotDropKind` names (`of_value` refuses a handle class), which is why it rides `Walked` like a `T[]`.
 
 Each leaks rather than frees storage another owner holds, or frees through the
 wrong primitive.
@@ -337,6 +319,8 @@ A non-throwing constructor keeps the thunk free of the poll. A discarded result
 (`Thread`) already selects null on the raised path, so it never frees the same
 object twice.
 
+Guard: `crates/3-codegen/axle_codegen_lowering/src/concurrency/contract_tests.rs`, `launch/handover_tests.rs`, `launch/discard_tests.rs` and `crates/6-tools/axle_cli/tests/integration/launch_argument_ir.rs`.
+
 ## See also
 
 - [`../../concurrency/spawn-backing.md`](../../concurrency/spawn-backing.md) — which
@@ -356,4 +340,10 @@ object twice.
 
 ## Limits / Uncabled
 
-None recorded on this page.
+Each item is a leak, never a second release.
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| An `own` parameter whose launch is not its only appearance, or sits in a loop | released by nobody | the handover stamp, `escape/handover/` |
+| A `Lent` `string` launch argument | its scope-exit free is withheld | `ffi_string_ownership` reading the handover |
+| An `Abandoned` stdlib handle | its registry entry stays | a proof of which task is last |

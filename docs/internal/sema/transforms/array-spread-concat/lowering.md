@@ -19,8 +19,8 @@ source            parser                  sema                           codegen
 
 | Stage | Crate | What changes |
 |---|---|---|
-| Lexer | `axle_lexer` | `#[token("...")] DotDotDot` in `token.rs`; logos' longest match makes it win over `..=` and `..` |
-| Parser | `axle_parser` | `parse_array_element` (`expressions/prefix.rs`) wraps a `...`-prefixed element in `ExpressionKind::Spread`; `+` and `.concat` need no parser change |
+| Lexer | `axle_lexer` | the `"..." => DotDotDot` row of `token.rs`; logos' longest match makes it win over `..=` and `..` |
+| Parser | `axle_parser` | `parse_array_element` (`expressions/array_literal.rs`) wraps a `...` element in `ExpressionKind::Spread`; `expressions/prefix.rs` parses a misplaced one so sema can refuse it |
 | AST | `axle_ast` | `ExpressionKind::Spread(Box<Expression>)` |
 | AST to HIR | `axle_sema_lowering` | `HirExprKind::ArrayConcat { segments, strategy, copy_inc, atomicity }` and `HirArraySegment` (`axle_hir/src/expr/payloads/alloc.rs`) |
 | Check | `axle_sema_lowering` | E0735, E0736, E0737 and E0001 are raised by `build_array_concat` and the spread routing |
@@ -106,7 +106,8 @@ The literal lowerer in `hir_builder/expr/mem/collections.rs` works in two modes.
 3. With **at least one** spread, the lowerer builds an `ArrayConcat` (always
    dynamic):
    - the element type `elem` is the first segment that has one: a `One`'s
-     type, or a spread source's `source.ty.array_element()`;
+     type, or the element of a spread source (`array_source_elem`, which
+     accepts `T[]` and a `new T[n]` buffer, and refuses `ptr<T>` and `string`);
    - **homogeneity** (E0001, `array_heterogeneous`): a plain element must be
      assignable to `elem`, with numeric widening; a spread source must have
      **exactly** `elem` as its element type, because a bulk copy cannot widen
@@ -224,7 +225,7 @@ capacity header, so it is tier-agnostic.
 
 An `ArrayConcat` initialiser produces an owned dynamic array. The drop plan
 for an array buffer is computed by `classify_array_buffer_init` in
-`alloc_routing/strategy.rs`, which the scope-exit pass reads. A concat result
+`alloc_routing/release_plan.rs`, which the scope-exit pass reads. A concat result
 is a header-bearing libc buffer, so its plan frees at `ptr - ARRAY_HEADER_SIZE`,
 like `new T[n]`.
 
@@ -290,7 +291,7 @@ The three codes are declared with `def_error!` in
 | Code | Factory | Message and hint, as declared |
 |---|---|---|
 | E0735 | `spread_outside_array_literal(span)` | "`...` spreads an array only inside `[ … ]`"; hint: write `[...values]`, or drop the `...` to use the array itself |
-| E0736 | `spread_operand_not_array(found, span)` | "a spread / `+` / `.concat` needs an array; `<found>` is not `T[]`" |
+| E0736 | `spread_operand_not_array(found, span)` | "Joining or spreading needs an array, but this value is `<found>`"; hint: use a `T[]`, or write `[value]` |
 | E0737 | `array_copy_owned_element(elem, span)` | "Cannot copy `<elem>[]`: the copy and the original would both release the same elements"; hint: store `Shared<…>` elements |
 
 E0001 (`array_heterogeneous`) is reused for an element-type mismatch.
@@ -306,7 +307,9 @@ E0001 (`array_heterogeneous`) is reused for an element-type mismatch.
 - `spread_empty.axle` — `[ ...empty ]` yields a zero-length `T[]`.
 - `spread_shared.axle` — a `Shared<Node>[]` spread, run under the compile-and-run corpus. The refcount balance is the assertion: a double free or a leak fails it.
 - `spread_string_borrowed.axle` — a `string[]` spread; both arrays are freed without a double free of the shared payloads.
-- `spread_rvalue_shared.axle` — a spread over a `Shared` rvalue. The sample's contents were not read.
+- `spread_rvalue_shared.axle` — spreads of call results returning `Shared<Node>[]`, run 100 times: each fresh source is freed once.
+- `concat_chained_rvalue.axle` — a chained concat with a fresh inner operand frees the intermediate buffer.
+- `concat_fresh_plain_shared_element_freed.axle` — a fresh plain `Shared` element is destructed exactly once.
 
 ### `tests/samples/compile_fail/arrays/`
 
@@ -325,13 +328,13 @@ E0001 (`array_heterogeneous`) is reused for an element-type mismatch.
 
 ### Unit tests
 
-Names follow `test_<unit>_<scenario>_<expected>` (CONV-032). The unit tests cover
-the routing (spread gives `ArrayConcat`, a dynamic literal with no spread gives
-`HeapArrayInit`, a static one gives `ArrayInit`), the three rejections, and the
-array branch of `route_add`. 
+| File | What it holds |
+|---|---|
+| `axle_codegen_lowering/src/aggregates/array/concat.rs` | the emitted IR: store order, spread loops, header length, the per-slot increment |
+| `axle_sema_passes/src/hir_analyses/memory/thread_locality/stamp.rs` | the atomic or plain shape of `copy_inc` |
 
-> **Unverified:** no unit test named for the routing or `route_add` cases was
-> located; the three rejections are covered by the `compile_fail` samples above.
+The sema routing and the rejections are held by the invariants and the
+`compile_fail` samples above.
 
 ---
 
@@ -343,11 +346,11 @@ and the guard that would catch its regression:
 | Piece | Location | Guard |
 |---|---|---|
 | `...` token | `axle_lexer/src/token.rs` | lexer operator tests |
-| `Spread` expression and parse | `axle_ast`, `axle_parser/src/expressions/prefix.rs` | parser tests |
+| `Spread` expression and parse | `axle_ast`, `axle_parser/src/expressions/array_literal.rs` | parser tests |
 | `ArrayConcat` and `HirArraySegment` | `axle_hir/src/expr/payloads/alloc.rs` | exhaustive HIR walkers; `hir_dump` |
-| Sema lowering and checks | `hir_builder/expr/mem/array_concat.rs`, `collections.rs`, `binary/dispatch.rs`, `dispatch/calls/method.rs` | the `compile_fail` samples; unit tests |
+| Sema lowering and checks | `hir_builder/expr/mem/array_concat.rs`, `collections.rs`, `binary/dispatch.rs`, `dispatch/calls/method.rs` | the `compile_fail` samples; `invariants.rs` |
 | Allocation tier | `hir_analyses/memory/alloc_routing/strategy.rs` | the alloc-routing tests |
-| Drop plan | `alloc_routing/strategy.rs::classify_array_buffer_init` | the run corpus |
+| Drop plan | `alloc_routing/release_plan.rs::classify_array_buffer_init` | the run corpus |
 | Codegen | `axle_codegen_lowering/src/aggregates/array/concat.rs` | the IR tests; the run corpus |
 | Stamps | `copy_inc`, `atomicity` | `array_concat_copy_inc_iff_shared_element` |
 
@@ -391,3 +394,4 @@ Two alternatives were rejected:
 | Spread or concat of an owned non-shared element | Rejected with E0737; a copy would give two owners of one object | `classify_copy_inc` in `expr/mem/array_concat.rs` |
 | Trait-object element as a concat operand | Copied as a pointer with `copy_inc: None`; its box is leaked, not freed per slot | `is_heapable_elem` in `expr/mem/collections.rs`, and `ArrayElementCleanup::classify` |
 | In-place `push` / `append` | Not built; `+` and `.concat()` are the only building operations | the array-method arm beside `concat` in `expr/dispatch/calls/method.rs` |
+| Empty `[]` into a dynamic `Shared<U>[]` slot | Stays a static `ArrayInit` of length 0, with no header: the element is not heapable and there is nothing to bind | `finish_array` in `expr/mem/collections.rs` |

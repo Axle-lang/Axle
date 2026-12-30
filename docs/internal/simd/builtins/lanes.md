@@ -45,7 +45,7 @@ Pulls the scalar in lane `k` out of a vector.
 - **Sema**: `vector_builtins/lane.rs::build_lane_extract`, the one builder both
   spellings share. The index form `v[k]` is sugar for `v.lane(k)`, intercepted
   in `mem::collections::index_access` before the array path.
-- **Codegen**: `vector_builtins/extract.rs::lower_extract`.
+- **Codegen**: `vector_builtins/lanes/extract.rs::lower_extract`.
 
 ## `Insert` — `v.withLane(k, x)`
 
@@ -57,7 +57,7 @@ original `v` is an unchanged SSA value.
   (`type_matches_scalar`, **E0716** on mismatch). A bare integer literal adopts
   the lane type when it fits.
 - **Sema**: `vector_builtins/lane.rs::build_lane_insert`.
-- **Codegen**: `vector_builtins/insert.rs::lower_insert`.
+- **Codegen**: `vector_builtins/lanes/insert.rs::lower_insert`.
 
 ## See also
 

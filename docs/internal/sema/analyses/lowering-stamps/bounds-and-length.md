@@ -17,6 +17,16 @@ consumers listed below.
 | `len_source` | where an indexed access reads its element count | `len_source` on `HirIndexExpr` and `HirLValue::Index` | `hir_analyses::length::len_source` (completing the lowering stamp) |
 | `field_len` | the same, for a receiver rooted at a **field** | the same field, on accesses `len_source` left at `Header` | `hir_analyses::length::field_len` |
 | `trip_count` | how many times a loop runs | `trip_count` on the loop payloads' `HirLoopMeta` | `hir_analyses::loops::trip_count` |
+| [entry counts](#a-parameters-count) | what length an array parameter has on entry | `HirFunction::entry_buffer_counts` | `hir_analyses::length::entry_counts` |
+
+| Question | Section |
+|---|---|
+| Why is a guard still loading the header? | [`len_source`](#len_source--where-an-indexed-access-reads-its-element-count), [`field_len`](#field_len--the-same-completion-one-level-up) |
+| Why is a re-bound buffer's count refused? | [the declared count door](#the-declared-count--one-read-door) |
+| Why is a loop's weight the default? | [`trip_count`](#trip_count) |
+
+If a proof fails, the access keeps the header load or stays unguarded as `Unknown`
+says below, and a loop keeps the default weight.
 
 The two length stamps form one chain, and the order is load-bearing:
 
@@ -30,13 +40,17 @@ Array type ─▶ HirLenSource ─▶ (completed from the ─▶ (Const(n) for a
 
 ## `len_source` — where an indexed access reads its element count
 
-Two stages, because the answer has two sources and only one of them is visible
-at lowering.
+`len_source` has two stages, because the answer has two sources and only one is
+visible at lowering.
 
 | Stamps onto | Field | Variants |
 |---|---|---|
 | `HirIndexExpr`, `HirLValue::Index` | `len_source: HirLenSource` | `Const(n)` / `Header` / `Unknown` |
 | a vector `load` / `store` / `storeCompressed` call (`CallEffect`) | `buffer_len: HirLenSource`, not persisted | `Const(n)` / `Unknown` — the lanes are unchecked, so a header answer guards nothing |
+| a checked bulk copy (`HirStmtKind::ArrayCopy`) | `dst_len` / `src_len` of `BulkBounds::Checked` | as for an index access: the copy stands for the guards of the loop it replaced |
+
+A vector access that guards each lane keeps the count its rewrite gave it. A gather is seeded by
+`hir_passes::idioms::gather_literal`, the other writer of `buffer_len`.
 
 ### Stage 1 — lowering
 
@@ -57,11 +71,13 @@ allocation that never had a header.
 
 ### Stage 2 — the `len_source` analysis
 
-A heap buffer allocated with a constant count (`new T[16]`, `T[16](v)`)
-carries that count on its **declaring local** (`HirLocal::static_buf_count`),
-not on its type. The pass folds the count into the access when the receiver is
-a bare `Local`. A field, index or call receiver has no declaring
-local to consult and keeps the stamp its type gave it.
+A heap buffer allocated with a constant count (`new T[16]`, `T[16](v)`) carries
+that count on its **declaring local** (`HirLocal::static_buf_count`), not on its
+type.
+
+The pass folds the count into the access when the receiver is a bare `Local`. A
+field, index or call receiver has no declaring local and keeps the stamp its type
+gave it.
 
 The fold depends on one more question: **does the body re-bind that local?**
 `static_buf_count` is written once, from the declaring initialiser, and nothing
@@ -205,18 +221,21 @@ fields are same-typed enums, so a swap would be silent.
 
 ### Why the completion stops at the guard
 
-The pass writes the two index surfaces and nothing else. `HirArrayLen` keeps its
-lowering-time stamp, and no declaring local's count is folded into `arr.length`.
-A guard and a `.length` read want different numbers from the same buffer. The
-guard wants the largest index the allocation admits. The read wants the value the
-program observes.
+The count is completed for the surfaces that guard: index reads and targets, unchecked vector
+lanes, and checked bulk copies. `arr.length` is completed only where a header load would be unsafe
+to leave, on the two shapes above.
 
-So on one buffer with a literal count, `a[i]` can carry `Const(n)` while `a.length`
-carries `Header`. They are two different lengths, not an oversight. Folding the
-second to match the first would widen what `.length` promises. Codegen's
-`array_len` mirrors the asymmetry: only `Const(n)` short-circuits, and every other
-source loads. Reading a length is not the same risk as trusting one. `arr.length`
-on a receiver with no header is already a malformed program, whereas a guard that
+| Receiver of `.length` | Stamp after the pass |
+|---|---|
+| frame-resident `new T[k]`, or an array-literal local, never re-bound | `Const(n)` |
+| any other local, a parameter, a field | its lowering stamp |
+
+A guard and a `.length` read want different numbers from the same buffer. The guard wants the
+largest index the allocation admits, the read wants the value the program observes. So on one
+heap buffer with a literal count, `a[i]` can carry `Const(n)` while `a.length` carries `Header`.
+
+Codegen's `array_len` mirrors this: only `Const(n)` short-circuits, and every other source loads.
+`arr.length` on a receiver with no header is already a malformed program, whereas a guard that
 reads the wrong length silently admits an out-of-bounds access.
 
 ### Guards
@@ -243,11 +262,9 @@ against declines with `NoRecognisedLengthAccessor`.
 |---|---|---|
 | every user function body in the program | `len_source` on a field-rooted access, `Header` → `Const(n)` | `Optimise` |
 
-The count it folds is a property of the **class**, not of an instance. A field
-whose every assignment in the whole program allocates the same compile-time count
-has that count in every object that will ever exist. So no reasoning about which
-object a receiver denotes is needed. That is what makes the rule a scan rather
-than a dataflow.
+The count it folds is a property of the **class**, not of an instance: a field
+whose every assignment in the program allocates the same compile-time count has
+that count in every object. So the rule is a scan, not a dataflow.
 
 ### The count a constructor parameter supplies
 
@@ -423,18 +440,19 @@ The readers:
 
 | Reader | Reads | Does with `Rebound` |
 |---|---|---|
-| `len_source` | `BufferCounts::with_declarations` (see below) | downgrades the access to `Header`, never `Unknown`, because the buffer still has a header |
-| `hir_passes::loops::auto_vectorize` | `BufferCounts::trusted`, the `Trusted` map | keeps the bounds precheck the vector lanes owe |
-| `hir_passes::idioms::array_idioms` | `BufferCounts::trusted` | settles no fill, copy or same-array move on the count |
+| `len_source` | `BufferCounts::of_function_with` (see below) | downgrades the access to `Header`, never `Unknown`, because the buffer still has a header |
+| `hir_passes::loops::auto_vectorize` | `BufferCounts::of_function` | keeps the bounds precheck the vector lanes owe |
+| `hir_passes::idioms::array_idioms` | `BufferCounts::trusted`, the `Trusted` map | settles no fill, copy or same-array move on the count |
+| `hir_analyses::length::entry_counts` | `BufferCounts::of_function_with` over each caller | grants nothing for that argument |
+| `hir_analyses::length::field_len` (`local_count.rs`) | `BufferCounts::with_declarations` | reads no count from the local |
 
-`len_source` reads the field plus the frame-resident and array-literal counts it
-reads off the declarations.
+`len_source` and `entry_counts` add to the field the frame-resident and array-literal counts
+they read off the declarations.
 
 ### A parameter's count
 
-`BufferCounts::of_function` adds the count a split-off function's one caller
-passes for an array parameter (`HirFunction::entry_buffer_counts`, written by the pass that moves a loop out
-into a function of its own, and by `entry_buffer_counts`, below). The door
+`BufferCounts::of_function` adds the count every caller passes for an array parameter
+(`HirFunction::entry_buffer_counts`, written by `entry_buffer_counts`, below). The door
 answers it through `receiver_count` for a `Local` or a `Param` read alike, with
 the same two answers and the same refusal: the count is the argument at entry, so
 a body that re-binds the parameter or takes its address answers `Rebound`.
@@ -479,6 +497,12 @@ overrun.
 
 Bounds how many times a loop runs, so the back-edge `!prof` weight follows a proven
 fact instead of a fixed guess.
+
+| Writer of `trip_count` | What it writes |
+|---|---|
+| `hir_analyses::loops::trip_count` | the four shapes below |
+| `hir_analyses::bounds::range` (`counter.rs`) | a tighter bound on a `for-of`, from the intervals |
+| `hir_analyses::loops::short_trip` | the bound of a counting `while` the guard intervals prove, short enough to matter or not |
 
 | Stamps onto | Field | Variants |
 |---|---|---|
@@ -577,9 +601,9 @@ below. The alternative is the unclassified default.
 Everything else stays `Unknown`: `do-while`, C-style `for`, a `for-of` over a
 runtime bound, and any `while` whose growth, step or start is unproven. A counting
 `while` bounded only by an *interval* (a parameter seeded by its call sites) is not
-a `trip_count` fact either: `trip_count` runs before the intervals exist, so the
-interval case is `hir_analyses::loops::short_trip`'s, which refines the unroll
-directive instead (see [`loops-and-calls.md`](loops-and-calls.md)). `Unknown` is
+a proof of this pass: `trip_count` runs before the intervals exist, so the
+interval case is `hir_analyses::loops::short_trip`'s, which also refines the unroll
+directive (see [`loops-and-calls.md`](loops-and-calls.md)). `Unknown` is
 exactly the weight every loop carried before the stamp existed, so a prover that
 gives up forfeits a refinement and never misstates one.
 
@@ -620,28 +644,9 @@ per-statement visit cannot see.
 
 ## Limits / Uncabled
 
-**Constructor-parameter counts under a stdlib build**
-
-- **State:** withheld by design: a stdlib class can be built from another module,
-  so no module-scoped walk sees every site.
-- **Where it would plug in:** a whole-program construction-site enumeration at
-  user-build time, which `constructors::collect` already runs for user programs.
-
-**`field_len` on a `SafeField` receiver (`obj?.f[i]`)**
-
-- **State:** not stamped: the null-guarded lowering is a different shape.
-- **Where it would plug in:** `hir_analyses::length::field_len::stamp`, if the
-  null-guarded branch is given its own field proof.
-
-**`trip_count` on `do-while`, C-style `for`, and a `for-of` over a runtime bound**
-
-- **State:** `Unknown` by design: nothing in those shapes bounds the exit test.
-- **Where it would plug in:** a prover per shape in
-  `hir_analyses::loops::trip_count`.
-
-**`mul_induction` bound**
-
-- **State:** loose by design, not exact: an upper bound, saturated at the
-  unclassified default.
-- **Where it would plug in:** a tighter bound would need an exact per-iteration
-  model of the induction.
+| Item | State | Where it would plug in |
+|---|---|---|
+| Constructor-parameter counts under a stdlib build | withheld by design: a stdlib class can be built from another module, so no module-scoped walk sees every site | a whole-program construction-site enumeration at user-build time, which `constructors::collect` runs for user programs |
+| `field_len` on a `SafeField` receiver (`obj?.f[i]`) | not stamped: the null-guarded lowering is a different shape | `hir_analyses::length::field_len::stamp`, given its own field proof |
+| `trip_count` on `do-while`, C-style `for`, `for-of` over a runtime bound | `Unknown` by design: nothing in those shapes bounds the exit test | a prover per shape in `hir_analyses::loops::trip_count` |
+| `mul_induction` bound | loose by design: an upper bound, saturated at the unclassified default | an exact per-iteration model of the induction |

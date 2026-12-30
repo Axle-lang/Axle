@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 9
+// ALLOC_BALANCED
+// A local array may hold cards their owners keep: reading them through a slot or a loop
+// gives nothing away, and each owner still releases its own.
+
+class Card {
+    pub value : i32;
+
+    Card(value : i32) {
+        self.value = value;
+    }
+}
+
+class Spare {
+    pub card : Card;
+
+    Spare(value : i32) {
+        self.card = new Card(value);
+    }
+}
+
+fn held(spare : Spare) : Card {
+    return spare.card;
+}
+
+fn total(left : Spare, right : Spare) : i32 {
+    let cards = [held(left), right.card];
+    var sum = cards[0].value;
+    for (card of cards) {
+        sum += card.value;
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    let left = new Spare(2);
+    let right = new Spare(5);
+    println(total(left, right));
+    return 0;
+}

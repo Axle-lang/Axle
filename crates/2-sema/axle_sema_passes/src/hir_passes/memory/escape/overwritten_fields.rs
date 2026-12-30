@@ -92,9 +92,10 @@ impl<'a> BodyWrites<'a> {
         }
     }
 
-    /// Whether `write` is the first plain store to its field of an object this
-    /// body constructs; records it so a second store is not.
-    fn is_construction(&mut self, write: &FieldWrite<'_>) -> bool {
+    /// Record `write` as the first plain store to its field of an object this body
+    /// constructs, `false` when it is anything else: a second store to the field, or a
+    /// write to an object built elsewhere.
+    fn records_first_store(&mut self, write: &FieldWrite<'_>) -> bool {
         let Some(object) = self.constructed_by(write) else {
             return false;
         };
@@ -116,7 +117,7 @@ impl HirVisit for BodyWrites<'_> {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let Some(write) = expr.field_write() {
-            if !self.is_construction(&write) {
+            if !self.records_first_store(&write) {
                 self.pairs.insert(write.slot());
             }
         }

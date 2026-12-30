@@ -1,10 +1,14 @@
 # `exception_check` + `return_type` — E0005 / E0001 + return type compat
 
-**What this page covers.** The exception-coverage walk and the return-type
-check. Every exception a call may raise must be caught by an enclosing `try` or
-declared in the caller's `!` set. A `return` must produce a value the declared
-return type accepts. Both rules are needed because codegen trusts sema's
-verdict: an uncovered throw would unwind past a frame that owns no cleanup for it.
+**What.** The exception-coverage walk (E0005) and the return-type check (E0001).
+
+**Why.** Codegen trusts sema's verdict: an uncovered throw would unwind past a
+frame that owns no cleanup for it.
+
+**How to read it.** Every exception a call may raise is caught by an enclosing
+`try` or declared in the caller's `!` set; a `return` produces a value the
+declared return type accepts. Both run as rows of
+`pipeline/checks_schedule.rs` (`exception_check`, `return_type`).
 
 ```text
 call site ──► callee's `!` set ──► covered by a catch frame?  ── yes ──► OK
@@ -19,39 +23,31 @@ call site ──► callee's `!` set ──► covered by a catch frame?  ──
 ## `exception_check.rs` — E0005 / E0001
 
 The walk lives in `crates/2-sema/axle_sema_passes/src/hir_checks/exceptions/exception_check.rs`.
-It is a `HirVisit` walk. For each call whose callee declares a thrown type `X`
-in its `HirFunction::throws` set (`HirCallTarget::Function`, `Method`, or
-`Constructor`), it verifies the call is either:
-- Inside a `try { } catch e : X { }` whose catch clause covers `X` (the class or an ancestor), or
-- Inside a function whose own `!` error set (lowered to `HirFunction::throws`) lists `X`.
+It is a `HirVisit` walk. A call whose callee declares a thrown type `X`
+(`HirFunction::throws`) must be either:
 
-Otherwise it reports **E0005**. `Builtin`, `Indirect`, and `Import` targets
-carry no error set, so they are not gated.
+- inside a `try { } catch e : X { }` whose clause covers `X` (the class or an
+  ancestor), or
+- inside a function whose own `!` set lists `X`.
 
-A `new Foo(args)` is an allocation expression, not a
-`HirCallTarget::Constructor`, so the walk also resolves the constructor
-of every `HeapAlloc` / `StackAlloc` / `SharedAlloc` / `ArenaAlloc` site
-(via `resolve_alloc` in `crates/2-sema/axle_sema_facts/src/call/resolution/resolve.rs`)
-and runs the same coverage check
-against the ctor's `!` set. Without this a constructor's checked
-exception would be silently bypassed at every `new` site.
+Otherwise it is **E0005**. Each kind of call site finds its `!` set differently:
 
-A `super(args)` inside a derived constructor is a statement
-(`HirStmtKind::SuperCall`) carrying the base constructor sema resolved at
-lowering, so the walk checks that ctor's `!` set at the `super` site the
-same way. A derived constructor that relays a base ctor's checked
-exception must therefore catch it or declare it, like any other caller —
-otherwise the relay is the one unattested throw site in the program, and
-`may_throw` (which reads the same edge) would be the only thing standing
-between it and a skipped poll.
+| Site | Where the `!` set comes from |
+|---|---|
+| `HirCallTarget::Function`, `Method`, `Constructor` | the callee's `HirFunction::throws` |
+| `new Foo(args)` (`HeapAlloc` / `StackAlloc` / `SharedAlloc` / `ArenaAlloc`) | the constructor, resolved by `resolve_alloc` (`crates/2-sema/axle_sema_facts/src/call/resolution/resolve.rs`) |
+| `super(args)` (`HirStmtKind::SuperCall`) | the base constructor resolved at lowering |
+| `HirCallTarget::TraitMethod` | the trait contract on `HirTypeDef::Trait`, read by `check_trait_method_throws`, checked by `check_throws_set` |
+| `Builtin`, `Indirect`, `Import` | none: not gated |
 
-A call through a **trait-typed receiver** (`HirCallTarget::TraitMethod`)
-has no single static callee, but the trait *contract* declares the method's
-`!` set — the union every declarer must honour. `check_trait_method_throws`
-reads the contract's `throws` off `HirTypeDef::Trait` and runs the same
-coverage check (`check_throws_set`, shared with the direct-call / `new` paths),
-so an exception cannot cross a trait-typed call unhandled even though the
-concrete body is selected only at runtime by `__type_id`.
+Why the alloc and `super` sites are walked:
+
+- **`new`** is not a `HirCallTarget::Constructor`; without it a constructor's
+  checked exception would be bypassed at every `new`.
+- **`super`**: otherwise the relay is the one unattested throw site, and only
+  `may_throw` would stand between it and a skipped poll.
+- **Trait calls** select the body at run time by `__type_id`, so the contract's
+  set (the union every declarer honours) is what must be covered.
 
 A `throw f()` is one uncovered requirement when `f` itself declares the thrown
 class: the call arm reports it at the call's span and `check_throw` stays
@@ -120,10 +116,12 @@ let the raise through its frame — its caller declared it. The residual hole
 is a received handle the callee stores on the heap and that a third
 function, after the caller returned, consumes: no binding traces it there.
 
-The `finally` block is walked with its own catch frame (`hir_checks/exceptions/exception_check.rs`); the runtime order is documented in `codegen/lowering/exceptions.md` (`axle_codegen_lowering/src/exceptions/finally.rs`).
+### `finally` runs outside the protected region
 
-A `finally` block is walked **after** the enclosing try's catch frame
-is popped: the finally runs outside the protected region, so a
+The runtime order is in `codegen/lowering/exceptions.md`
+(`axle_codegen_lowering/src/exceptions/finally.rs`). A `finally` block is walked
+**after** the enclosing try's catch frame is popped: it runs outside the
+protected region, so a
 `throw` (or a call to a throwing callee) inside it must be covered by an
 **outer** catch or the function's own `!` error set — otherwise it is
 **E0005**, exactly as if it sat after the whole `try`/`catch`. A copy of the
@@ -283,4 +281,3 @@ fn returnsString() : string {
 |---|---|---|
 | A received handle that the callee stores on the heap and a third function consumes after the caller returned | not traced: no binding follows the handle there | `hir_checks/concurrency/handle_origins.rs` |
 | `Builtin`, `Indirect` and `Import` call targets | carry no error set, so they are not gated | `exception_check.rs`, once those targets carry a `!` set |
-| Sema-side ordering of the `finally` walk | not confirmed by an excerpt | `hir_checks/exceptions/exception_check.rs`, `finally` arm |

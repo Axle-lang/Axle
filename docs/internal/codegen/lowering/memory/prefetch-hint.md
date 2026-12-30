@@ -6,6 +6,14 @@
 
 **How.** Sema decides which gathers qualify and names the address (`hir_passes::loops::gather_prefetch`). `mem/prefetch.rs` compares the table's size with `__axle_llc_bytes()`, a runtime query, and emits the hint under that guard. The query is called once per function, from the entry block.
 
+## In the code
+
+Files are under `crates/3-codegen/axle_codegen_lowering/src/`.
+
+| Step | File | Entry point |
+|---|---|---|
+| `Prefetch` | `mem/prefetch.rs` | `lower` |
+
 ## What sema decided and what codegen does
 
 | Sema decided | Codegen reads | Codegen decides |
@@ -18,7 +26,7 @@
 
 ## The emitted shape
 
-```
+```text
   %bytes = <stamped length> * sizeof(elem)
   %llc   = call i64 @__axle_llc_bytes()        ; in the entry block, once per function
   br (%bytes >= %llc), prefetch.hint, prefetch.cont
@@ -51,12 +59,11 @@ It returns `i64::MAX` when the size cannot be established. That answer makes
 `table_bytes >= llc` false for every table, so the hint is suppressed rather than
 misapplied. The runtime caches the answer after its first probe.
 
-`AXLE_LLC_BYTES` overrides the answer. The corpus-wide `opt_floor_equivalence`
-runs each binary without the override, so the size test weighs the sample's table
-against the runner's real cache and takes the suppressed path. The
-`gather_prefetch_opt` tests force the override over a fixed set of named gather
-samples, at `-O0`, `-O1` and `-O2`, so both sides of the guard run whatever the
-host cache is.
+`AXLE_LLC_BYTES` overrides the answer. The corpus-wide `opt_floor_equivalence` runs each binary without the override, so the size test weighs the sample's table against the runner's real cache and takes the suppressed path.
+
+The `gather_prefetch_opt` tests force the override over a fixed set of named gather samples, at `-O0`, `-O1` and `-O2`, so both sides of the guard run whatever the host cache is.
+
+Guard: `crates/6-tools/axle_cli/tests/gather_prefetch_opt.rs`.
 
 ## Reading the code
 

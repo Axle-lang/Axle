@@ -11,16 +11,17 @@ while bodies are emitted.
 **How.** Read the diagram below top to bottom; each pass is a Rust function, and
 the sections that follow describe each one.
 
-`ProgramCodegen::compile(hir)` (`axle_codegen_lowering/src/ctx/program_codegen.rs`)
+`ProgramCodegen::compile` (`axle_codegen_lowering/src/ctx/compile_passes.rs`)
 runs three passes on the immutable HIR. Errors **accumulate** across
 passes — a single bad type declaration does not hide later
 function-signature errors. The declaration passes (1 + 2) both run
 before any bail; body emission (pass 3) is reached only when both
 declaration passes are clean.
 
-It is driven from `Compiler::compile_module` (`compiler/pipeline.rs`).
-`Compiler::compile_module` lowers the HIR to a module. `prepare_user_module`
-(`compiler/pipeline.rs`) wraps it and works on the result in this order:
+`prepare_user_module` (`compiler/pipeline.rs`) drives the module build.
+
+- It admits the target (`admit_target`), then calls `prepare_admitted_module`.
+- That function lowers the HIR (`lower_admitted_module`, the three passes) and then works on the module in this order:
 
 1. pin the target triple, then the relocation flags (`machine::pin_reloc_flags`);
 2. fold in the extra bitcode blobs by need (`fold_foreign_code`; the CLI passes
@@ -28,7 +29,7 @@ It is driven from `Compiler::compile_module` (`compiler/pipeline.rs`).
    hot leaves ([`bitcode-fold.md`](bitcode-fold.md));
 3. when allocation counting is on, redirect the allocator symbols;
 4. prune dead externals;
-5. when stdlib bitcode was merged, internalize and run a standalone `globaldce`
+5. when stdlib bitcode was merged, internalize, hold the vector math kernels, and run a standalone `globaldce`
    at every level, so no dead stdlib body reaches the pass pipeline or object
    emit;
 6. stamp the stack probe (`post_link::stamp_stack_probes`) on every definition
@@ -62,7 +63,7 @@ tables itself, verifies the module, runs the pass pipeline, and only then
 publishes the blob. A blob is therefore verified at its source module, not as a
 downstream `merge_bitcodes` `Invalid record`.
 
-```
+```text
 ProgramCodegen::compile(hir)
         │
         ▼
@@ -95,6 +96,16 @@ A bad type declaration in pass 1 does not hide a bad function signature in
 pass 2 — both run to completion before either error set is inspected; only a
 clean pair of declaration passes reaches pass 3, since body emission indexes
 `mcg.functions` by the frozen `FunctionId` table pass 2 built.
+
+## In the code
+
+| Step | File | Entry point |
+|---|---|---|
+| Run the three passes | `crates/3-codegen/axle_codegen_lowering/src/ctx/compile_passes.rs` | `compile` |
+| Pass 1, types | `crates/3-codegen/axle_codegen_lowering/src/types/decl_types.rs` | `declare_all` |
+| Pass 2, signatures | `crates/3-codegen/axle_codegen_lowering/src/functions/declare.rs` | `declare` |
+| Pass 3, bodies | `crates/3-codegen/axle_codegen_lowering/src/functions/emit_body.rs` | `emit_body` |
+| Post-link and verify | `crates/3-codegen/axle_codegen/src/compiler/pipeline.rs` | `prepare_admitted_module` |
 
 ## Pass 1 — declare types
 
@@ -133,26 +144,24 @@ builds `constructors`, `class_bases` and `class_by_name` for `new`,
 
 ## Pass 3 — emit bodies
 
-`functions::emit_body` runs for each function that carries a body. Pass 3 skips
-native declarations (`extern "C"` symbols implemented in Rust), generic
-template bodies, which sema stamps with `is_template_body`
-(`units::emits_a_body`), a function sema stamped unreached, whose body it
-dropped ([`reach`](../../sema/transforms/reach.md)), and any body another codegen unit owns
-(`opts.unit.bodies`). Pass 2 still declared every signature of a skipped body,
-so a call to it lowers against a `declare` the linker resolves.
+`functions::emit_body` runs for each function that carries a body.
+
+Pass 3 skips native declarations (`extern "C"` symbols implemented in Rust), generic template bodies, which sema stamps with `is_template_body` (`units::emits_a_body`), a function sema stamped unreached, whose body it dropped ([`reach`](../../sema/transforms/reach.md)), and any body another codegen unit owns (`opts.unit.bodies`).
+
+Pass 2 still declared every signature of a skipped body, so a call to it lowers against a `declare` the linker resolves.
 
 1. Create the entry block and bind parameters (`bind_params`)
 2. Dispatch the body through the exhaustive `stmt::dispatcher` / `expr::dispatcher`
    (see [`dispatch.md`](dispatch.md))
 3. Run the `emit_function_exit` chain (`exit/clean.rs`) on every clean exit edge:
-   the active `finally` bodies; then `cleanup::steps::emit`, which runs the
+   `cleanup::steps::emit`, which runs the
    pending cleanups (`synchronized` unlocks), the owned-FFI-string frees, the
    frees of caught exception objects, and the arena rewind; then the profiler
    exit hook; then the alloca-lifetime closes; then the terminator (`ret` /
    `unreachable`, or `__axle_exit` for `main`).
 
-A source `defer` is not a step of the chain: `hir_passes::drop_insertion` has
-already written its body into the HIR ahead of the exit, interleaved with the
+A source `defer` and a `finally` are not steps of the chain: `hir_passes::drop_insertion` has
+already written their bodies into the HIR ahead of the exit, interleaved with the
 scope's releases.
 
 ## The IR kernel — `cg.ir()`
@@ -167,16 +176,9 @@ Its doors, the φ type-state, the element-address proof and the regions are in
 
 Expr/stmt dispatchers have **no** wildcard arm on `HirExprKind` / `HirStmtKind` / `HirCallTarget`. Adding a HIR variant breaks codegen compilation until handled.
 
-A statement kind sema rejects upstream (`NestedItem::Type` → E0705) returns an
-`internal_err` at its dispatcher arm — unreachable in a sema-clean compile,
-firing only on a bypassed check; one sema lowers away contributes no arm at all —
-`try (r : T = …) { … }` is desugared while lowering, so the HIR holds no
-statement kind for it. Genuinely-unsupported
-shapes that slip through (e.g.
-`CastKind::Downcast` without RTTI, `HirCallTarget::Import`) return
-`CodegenError::Unsupported { feature }` at their site; the `axle_internal_lint`
-rule `unsupported-ratchet` holds the count of those sites to a baseline. Every
-path is explicit, never silent.
+A statement kind sema rejects upstream (`NestedItem::Type` → E0705) returns an `internal_err` at its dispatcher arm — unreachable in a sema-clean compile, firing only on a bypassed check; one sema lowers away contributes no arm at all — `try (r : T = …) { … }` is desugared while lowering, so the HIR holds no statement kind for it.
+
+Genuinely-unsupported shapes that slip through (e.g. `CastKind::Downcast` without RTTI, `HirCallTarget::Import`) return `CodegenError::Unsupported { feature }` at their site; the `axle_internal_lint` rule `unsupported-ratchet` holds the count of those sites to a baseline. Every path is explicit, never silent.
 
 ## See also
 

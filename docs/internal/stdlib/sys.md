@@ -58,8 +58,9 @@ what its contract says.
 
 `sleep` is the runtime's `__axle_sleep`, and it is declared `@wait(parks)`: a
 task parks on a timer its carrier settles (`wait::sleep_in_task`), so the other
-tasks sharing the thread keep running through the pause. A plain frame has
-nothing else to run and sleeps its thread (`ffi/os_sleep.rs`).
+tasks sharing the thread keep running through the pause. A plain frame whose
+thread carries tasks runs that thread's loop until the deadline, and one with
+nothing to run sleeps its thread (`ffi/os_sleep.rs`).
 
 A non-positive duration is a no-op. Its suspend form is `__timer`
 (`axle_timer_create`), which a machine awaits and `spawn sleep(ms)` becomes.
@@ -105,9 +106,12 @@ reads.
 | `programName()` (argv[0]) | `() : string` | — |
 | `getEnv(key)` / `envOrDefault(key, fallback)` | `(string) : string` / `(string, string) : string` | — |
 | `hasEnv(key)` | `(string) : bool` | — |
-| `setEnv(key, value)` / `unsetEnv(key)` | `(string, string) : void` / `(string) : void` | — |
+| `setEnv(key, value)` / `unsetEnv(key)` | `(string, string) : void` / `(string) : void` | `IllegalStateException`, once a thread exists |
 | `pid()` / `parentPid()` | `() : i64` | — |
 | `abort()` (SIGABRT) | `() : void` | — |
+
+`argc`, `hasEnv`, `pid` and `parentPid` are prelude entries, reachable bare
+(`axle/prelude.toml`).
 
 **Everything above is pure Axle except `setEnv` and `unsetEnv`.**
 
@@ -149,14 +153,15 @@ The two that stay native, and why:
   `IllegalStateException` naming the rule a caller can satisfy — so there is
   one latch and not two.
 
-`chdir` is Axle over `axle_rt_chdir`, whose Windows arm calls
-`SetCurrentDirectoryW`. It could not be a libc binding for
-the reason the environment could not — the narrow `_chdir` renders its
-argument through the process code page, so a directory whose name carries
-anything outside it addresses the wrong path or none. The seam answers only
-whether the move happened, so the raise names what was asked rather than
-inventing one of the three reasons (no such directory, not a directory, no
-permission) the platform does not distinguish.
+`chdir` is Axle over `axle_rt_chdir`, whose Windows arm calls `SetCurrentDirectoryW`.
+
+It could not be a libc binding for the reason the environment could not — the narrow `_chdir`
+renders its argument through the process code page, so a directory whose name carries anything
+outside it addresses the wrong path or none.
+
+The seam answers only whether the move happened, so the raise names what was asked rather than
+inventing one of the three reasons (no such directory, not a directory, no permission) the platform
+does not distinguish.
 
 ### `class ProcessBuilder`
 
@@ -204,13 +209,15 @@ On unix the handle names the pid only while it is
 unreaped — the wait blocks in `waitid(WNOWAIT)` and reaps under the lock a
 kill reads — and on Windows it is a share of the process handle.
 
-`close()` is pure Axle delegating to `destroy()` — the two are the same act,
-and a second FFI symbol for it would be a second place that could stop being
-true. It releases the *resource* and never the registration: the handle stays
-valid afterwards so `exitValue()` still answers, which is what makes the
-idempotence the `Closeable` contract promises true rather than merely stated.
-The registration is handed back by `__release`, stamped once by
-`drop_insertion` at the owning scope's exit.
+`close()` is pure Axle delegating to `destroy()` — the two are the same act, and a second FFI symbol
+for it would be a second place that could stop being true.
+
+It releases the *resource* and never the registration: the handle stays valid afterwards so
+`exitValue()` still answers, which is what makes the idempotence the `Closeable` contract promises
+true rather than merely stated.
+
+The registration is handed back by `__release`, stamped once by `drop_insertion` at the owning
+scope's exit.
 
 ### The spawn seam
 
@@ -279,14 +286,15 @@ Minimal argv parser.
 | `argHasOption(name)` | `(string) : bool` |
 | `argFirstPositional()` (-1 if none) | `() : i32` |
 
-**Pure Axle**, over two `axle_rt_arg_*` shims. Only the *split* of a command
-line into arguments diverges per OS — Windows hands a process one UTF-16 string
-rather than a vector, and only `GetCommandLineW` reads it without loss — so that
-one question is resolved in the runtime (`/proc/self/cmdline`, `_NSGetArgv`, or
-the runtime's own parser over `GetCommandLineW`) and everything above it is
-Axle: the two spellings of a flag, the two spellings of an option, the
-first-positional walk. The vector is captured once, so a lookup is a walk over
-it rather than a syscall.
+**Pure Axle**, over two `axle_rt_arg_*` shims.
+
+Only the *split* of a command line into arguments diverges per OS — Windows hands a process one
+UTF-16 string rather than a vector, and only `GetCommandLineW` reads it without loss — so that one
+question is resolved in the runtime (`/proc/self/cmdline`, `_NSGetArgv`, or the runtime's own parser
+over `GetCommandLineW`) and everything above it is Axle: the two spellings of a flag, the two
+spellings of an option, the first-positional walk.
+
+The vector is captured once, so a lookup is a walk over it rather than a syscall.
 
 An argument is read whole, whatever its length: the scratch buffer doubles until
 it fits, as `getEnv`'s does. The value after `--name=` is cut
@@ -308,20 +316,20 @@ environment plus a string join; what varies per OS is *which* variables carry
 the convention, and that is a value — `match target::os`, whose arms all
 typecheck everywhere — rather than a declaration gated to one target.
 
-The five directory lookups are **total** and answer `""` when the host names no
-convention: a caller has no better default to offer than the convention itself.
-A variable set to the *empty* string counts as unset throughout — it names no
-directory, so it must not shadow the fallback behind it — and a value is read
-through `std/sys/process::getEnv`, which grows its buffer up to
-`ENV_VALUE_MAX_BYTES`; past that the value reads as unset rather than cut,
+The five directory lookups are **total** and answer `""` when the host names no convention: a caller
+has no better default to offer than the convention itself.
+
+A variable set to the *empty* string counts as unset throughout — it names no directory, so it must
+not shadow the fallback behind it — and a value is read through `std/sys/process::getEnv`, which
+grows its buffer up to `ENV_VALUE_MAX_BYTES`; past that the value reads as unset rather than cut,
 because a cut path names a different directory.
 
-`tempDir` is the environment order `GetTempPathW` itself consults (`TMP`,
-`TEMP`, `USERPROFILE`) or `$TMPDIR` else `/tmp`, rather than a call into that
-entry point; unlike `GetTempPathW` it carries **no trailing separator**.
-`currentExe` is the one surface that keeps the four `PathRefusal` reasons apart,
-because it throws and so has an exception to carry the reason in;
-`std/sys/sysinfo::exePath` folds all four onto `""`.
+`tempDir` is the environment order `GetTempPathW` itself consults (`TMP`, `TEMP`, `USERPROFILE`) or
+`$TMPDIR` else `/tmp`, rather than a call into that entry point; unlike `GetTempPathW` it carries
+**no trailing separator**.
+
+`currentExe` is the one surface that keeps the four `PathRefusal` reasons apart, because it throws
+and so has an exception to carry the reason in; `std/sys/sysinfo::exePath` folds all four onto `""`.
 
 The separator is `std::sys::fileSeparator`, not a second copy of the same fact,
 and the `i64 → ptr` decay goes through `std::text::addrAsPtr`, which is the one
@@ -331,7 +339,21 @@ host's own spelling — which is what a caller hands straight back to the OS.
 
 ## `std/system/log`
 
-Leveled stderr logger. Process-wide minimum level (AtomicI32 gate so below-threshold calls short-circuit before formatting). A line is composed whole — timestamp, level, message and terminator — and written in one `fwrite` through `axle_runtime::diag::eprint_bytes`, so two threads logging at the same moment cannot interleave inside a line and nothing is truncated. The stamp is milliseconds since the epoch, not a calendar rendering: the raw figure still sorts lexicographically, which is what a log reader wants of it. Level is the `enum LogLevel as i32 { TRACE=0, DEBUG=10, INFO=20, WARN=30, ERROR=40 }`; `setLevel`, `getLevel` and `isEnabled` are pure-Axle facades over the `i32` `extern "C" fn __…Raw` shims, unwrapping the discriminant with `level as i32`. `trace` through `error` bind their native directly and take the message as a `string`.
+Leveled stderr logger. Process-wide minimum level (AtomicI32 gate so below-threshold calls
+short-circuit before formatting).
+
+A line is composed whole — timestamp, level, message and terminator — and written in one `fwrite`
+through `axle_runtime::diag::eprint_bytes`, so two threads logging at the same moment cannot
+interleave inside a line and nothing is truncated.
+
+The stamp is milliseconds since the epoch, not a calendar rendering: the raw figure still sorts
+lexicographically, which is what a log reader wants of it.
+
+Level is the `enum LogLevel as i32 { TRACE=0, DEBUG=10, INFO=20, WARN=30, ERROR=40 }`; `setLevel`,
+`getLevel` and `isEnabled` are pure-Axle facades over the `i32` `extern "C" fn __…Raw` shims,
+unwrapping the discriminant with `level as i32`.
+
+`trace` through `error` bind their native directly and take the message as a `string`.
 
 | fn | sig |
 |---|---|
@@ -351,11 +373,11 @@ Leveled stderr logger. Process-wide minimum level (AtomicI32 gate so below-thres
 
 > `username()` is pure Axle over the inherited environment: it reads `$USER`, then `$LOGNAME`, then `$USERNAME` in turn (via `std/sys/process::getEnv`), returning `""` when none is set.
 
-The whole module is **pure Axle**, including the two queries whose OS API
-diverges. Those are `@target`-selected *declarations* rather than one body
-branching at run time: the Windows arm calls an entry point no unix has and vice
-versa, so neither could typecheck against the other's world. Each binds the
-symbol it needs beside the one function that calls it, because a `@target`-gated
+The whole module is **pure Axle**, including the two queries whose OS API diverges. Those are
+`@target`-selected *declarations* rather than one body branching at run time: the Windows arm calls
+an entry point no unix has and vice versa, so neither could typecheck against the other's world.
+
+Each binds the symbol it needs beside the one function that calls it, because a `@target`-gated
 declaration cannot be re-exported through a target-agnostic `use`.
 
 > `cpuCount()` is `GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)` on Windows and `sysconf(_SC_NPROCESSORS_ONLN)` on unix — the logical processors the OS reports **online**, and deliberately not narrowed by the affinity mask or the cgroup quota. It therefore over-reports inside a container or under `taskset`: a pool sized from it holds more workers than there are cores, which is a scheduling cost and never a correctness one. Never below `1`. The `_SC_` number is per-kernel, so it is a `@target`-selected value rather than a shared constant.

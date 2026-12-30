@@ -1,0 +1,9 @@
+class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() { println("drop ${self.v}"); } }
+struct Pack { node : Node; }
+class Hold { pub node : Node; Hold(v : i32) { self.node = new Node(v); } }
+@inline(never)
+fn eat(own p : Hold) : i32 { return p.node.v; }
+@inline(never)
+fn eatp(own p : Pack) : i32 { return p.node.v; }
+fn part(c : bool) : Node { var o = new Hold(1); if (c) { eat(own o); o = new Hold(2); }  let n = o.node; o = new Hold(3); return n; }
+fn main() : i32 { let a = part(true); let b = part(false); println("${a.v} ${b.v}"); return 0; }

@@ -41,6 +41,7 @@ pub fn module_to_binary(context, module, target, output) -> Result<(), CodegenEr
 pub fn module_to_binary_with_cpu(module, cpu: TargetCpu, opt, plan: &BinaryEmitPlan) -> Result<(), CodegenError>
 pub fn module_to_binary_with_machine(module, machine, plan: &BinaryEmitPlan) -> Result<(), CodegenError>
 pub fn ir_to_binary(ir: &str, target, output) -> Result<(), CodegenError>
+pub fn objects_to_binary(plan: &BinaryEmitPlan, write_objs) -> Result<(), Vec<CodegenError>>
 
 // Everything the object → executable half needs, other than the
 // module and how to codegen it.
@@ -60,14 +61,9 @@ pub(crate) enum MachineSource<'a> {
 pub(crate) struct ObjectEmit<'a> { file_type, machine: MachineSource<'a>, prof }
 ```
 
-`module_to_binary*` emits the object into a scratch dir then drives the
-linker ([`linker.md`](linker.md)). Both go through `objects_to_binary`, which
-owns the scratch dir and links whatever object files were written into it — one
-here, one per unit on the split path ([`codegen-units.md`](codegen-units.md)). `BinaryEmitPlan` groups the five
-values both halves need; `reloc` is the reason it is a plan rather than
-five positionals — a built `Machine` exposes no getter for its
-relocation model, yet the linker needs it to decide `-no-pie`, so both
-ends must read one field rather than two arguments that can drift.
+`module_to_binary*` emits the object into a scratch dir then drives the linker ([`linker.md`](linker.md)). Both go through `objects_to_binary`, which owns the scratch dir and links whatever object files were written into it — one here, one per unit on the split path ([`codegen-units.md`](codegen-units.md)).
+
+`BinaryEmitPlan` groups the five values both halves need; `reloc` is the reason it is a plan rather than five positionals — a built `Machine` exposes no getter for its relocation model, yet the linker needs it to decide `-no-pie`, so both ends must read one field rather than two arguments that can drift.
 
 `module_to_binary_with_machine`
 reuses the pass pipeline's machine so the pass run and the
@@ -83,15 +79,11 @@ crate that reaches LLVM's own `write_to_file`. The LLVM kernel function verifies
 the module and *then* writes it, and returns the two durations rather than
 letting a caller run one without the other.
 
-The pairing is the point. `write_to_file` accepts an invalid module: it writes
-an object, the linker accepts that object, the build is green, and the first
-sign is the produced program misbehaving — or, as the LLVM kernel's own guard shows,
-LLVM's backend faulting inside the write. A rule spelled "every emit path must
-verify" has nothing to check, because a path that reached the backend on its own is
-exactly the path with no `verify` line to find. So the gate is on the call:
-`axle_internal_lint`'s `object-emit-outside-door` rule rejects
-`.write_to_file(` anywhere but the LLVM kernel's `emit.rs`, in both the inline and
-the rustfmt-split shape.
+The pairing is the point. `write_to_file` accepts an invalid module: it writes an object, the linker accepts that object, the build is green, and the first sign is the produced program misbehaving — or, as the LLVM kernel's own guard shows, LLVM's backend faulting inside the write.
+
+A rule spelled "every emit path must verify" has nothing to check, because a path that reached the backend on its own is exactly the path with no `verify` line to find.
+
+So the gate is on the call: `axle_internal_lint`'s `object-emit-outside-door` rule rejects `.write_to_file(` anywhere but the LLVM kernel's `emit.rs`, in both the inline and the rustfmt-split shape.
 
 The split-binary path does not write through the pass pipeline's machine:
 each unit goes through the same door, so a build of two or more codegen units is
@@ -136,22 +128,15 @@ pub enum TargetCpu { Generic, Native }   // default: Generic
 - `Native` — `machine::host_cpu()`'s name + features, so
   tight loops light up AVX2 / SSE4 / etc.
 
-The build's **default** CPU is neither: it is the effective target's portable
-baseline (`axle_codegen_llvm_kernel::machine::baseline_cpu` — `x86-64-v2` / `generic`), stamped per
-function at every level and carried into the pass machine's CPU string. It
-never names the build machine, so a binary built at `-O3` on one host still
-runs on another. An explicit `--target-cpu` / `--target-features`
-(`Compiler::with_target_cpu_attrs`) names its own axis and overrides that
-default; `--target-cpu native` (`Compiler::with_native_tuning`) is the one way
-back to the host CPU, and it is honoured only on a host target. Every
-`-O ≥ 2` artefact — the linked binary and `--emit=asm|object` alike — is
-written through that pass machine (`MachineSource::Shared`), so the
-`TargetCpu` enum need not carry the flags; its `Native` variant is reached
-only where a level below `-O2` rebuilds a machine on the emit path, and a
-machine rebuilt as `Native` there would not do: a function whose attributes
-name only a CPU takes its features from the machine, so `--target-cpu x86-64-v3`
-on an AVX-512 host would emit AVX-512 into a binary meant for AVX2. Priority
-per axis: explicit flag > the baseline-or-host default.
+The build's **default** CPU is neither: it is the effective target's portable baseline (`axle_codegen_llvm_kernel::machine::baseline_cpu` — `x86-64-v2` / `generic`), stamped per function at every level and carried into the pass machine's CPU string.
+
+It never names the build machine, so a binary built at `-O3` on one host still runs on another.
+
+An explicit `--target-cpu` / `--target-features` (`Compiler::with_target_cpu_attrs`) names its own axis and overrides that default; `--target-cpu native` (`Compiler::with_native_tuning`) is the one way back to the host CPU, and it is honoured only on a host target.
+
+Every `-O ≥ 2` artefact — the linked binary and `--emit=asm|object` alike — is written through that pass machine (`MachineSource::Shared`), so the `TargetCpu` enum need not carry the flags; its `Native` variant is reached only where a level below `-O2` rebuilds a machine on the emit path, and a machine rebuilt as `Native` there would not do: a function whose attributes name only a CPU takes its features from the machine, so `--target-cpu x86-64-v3` on an AVX-512 host would emit AVX-512 into a binary meant for AVX2.
+
+Priority per axis: explicit flag > the baseline-or-host default.
 
 An explicit CPU name is refused before any machine exists when it is no
 processor of the target architecture
@@ -162,31 +147,19 @@ processor of the target architecture
 | Does the value read as one processor name? | empty; holding whitespace or a comma; a CPU feature (`avx512`, `+avx2` — a bare prefix family such as `avx*` / `sse*` / `fma*`, which no processor name starts with) |
 | Does the architecture have that processor? | a name absent from its table (`haswel`, `Haswell`: LLVM compares exactly), answered with the closest known name; an x86 processor with no 64-bit mode (`pentium4`) |
 
-LLVM's C API lists no processors and LLVM ends the process on an unknown one,
-so the names are held in `crates/3-codegen/axle_codegen_llvm_kernel/src/machine/processors.rs`: the ones `llc -mcpu=help`
-prints for the linked LLVM. A test emits an object for every row, so a name
-LLVM does not know cannot stay in a table; a name LLVM gains is added there.
-A triple outside the two architectures is checked for spelling only. The host's own
-CPU name (`machine::host_cpu`) is admitted on the host's architecture even when the
-table lacks it, because the `native` path hands LLVM's own answer to `build_machine`
-and a table older than the linked LLVM must not refuse the machine the compiler runs on;
-any other unlisted name stays refused.
+LLVM's C API lists no processors and LLVM ends the process on an unknown one, so the names are held in `crates/3-codegen/axle_codegen_llvm_kernel/src/machine/processors.rs`: the ones `llc -mcpu=help` prints for the linked LLVM.
 
-An explicit `--target-features` string is refused the same way, entry by entry
-(`Features::refusal_of`, in `crates/3-codegen/axle_codegen_llvm_kernel/src/machine/features.rs`), because LLVM answers an
-unknown feature with a warning on stderr and builds the machine without it: the
-program loses the instructions it was asked for and the build says nothing.
-Each entry carries a sign, has no whitespace around it, and names a feature the
-target defines in the spelling the target defines it: a capitalised name is
-`Unknown`, with the lowercase feature offered. A value starting with `-`
-(`--target-features -avx2`) is a value, not an option.
+A test emits an object for every row, so a name LLVM does not know cannot stay in a table; a name LLVM gains is added there. A triple outside the two architectures is checked for spelling only.
 
-The shape of an entry is one grammar, `FeatureEntry::parse`
-(`crates/0-base/axle_common/src/target/feature_entry.rs`). The refusal reads it, and so do the
-readers that derive capabilities from the same string (`SimdCapabilities`,
-`enabled_features`), which skip an entry it rejects: the entry the user is
-refused for is the entry the planner ignores, and whitespace is never forgiven
-by one reader and passed through to LLVM by another.
+The host's own CPU name (`machine::host_cpu`) is admitted on the host's architecture even when the table lacks it, because the `native` path hands LLVM's own answer to `build_machine` and a table older than the linked LLVM must not refuse the machine the compiler runs on; any other unlisted name stays refused.
+
+An explicit `--target-features` string is refused the same way, entry by entry (`Features::refusal_of`, in `crates/3-codegen/axle_codegen_llvm_kernel/src/machine/features.rs`), because LLVM answers an unknown feature with a warning on stderr and builds the machine without it: the program loses the instructions it was asked for and the build says nothing.
+
+Each entry carries a sign, has no whitespace around it, and names a feature the target defines in the spelling the target defines it: a capitalised name is `Unknown`, with the lowercase feature offered. A value starting with `-` (`--target-features -avx2`) is a value, not an option.
+
+The shape of an entry is one grammar, `FeatureEntry::parse` (`crates/0-base/axle_common/src/target/feature_entry.rs`).
+
+The refusal reads it, and so do the readers that derive capabilities from the same string (`SimdCapabilities`, `enabled_features`), which skip an entry it rejects: the entry the user is refused for is the entry the planner ignores, and whitespace is never forgiven by one reader and passed through to LLVM by another.
 
 | Fault | Entry | Offered |
 |---|---|---|
@@ -196,42 +169,26 @@ by one reader and passed through to LLVM by another.
 | `MissingSign` | a known feature with no `+` or `-` (`avx2`) | `+avx2` |
 | `Unknown` | no feature of that name on this architecture (`+avx512`, `+avx22`, `+neon` on x86), a doubled sign (`++avx2`) or a capitalised name (`+AVX2`) | the features the entry is the start of (`avx512f`, `avx512bw`, …), else the nearest spelling (looked up lower-cased), with the sign the user wrote |
 
-The names are not held here.
-`crates/3-codegen/axle_codegen_llvm_kernel/feature_shim.cpp` reads the table the
-target's own backend was built from (`MCSubtargetInfo`), the one thing LLVM's C
-API does not list, so a feature the linked LLVM gains is accepted with no table
-to update and a name it does not define cannot sit in one.
-`Compiler::admit_target` runs `check_target_cpu` and `check_target_features` at
-the head of `compile_hir_to_binary`, before the runtime archives are looked
-for, so a refusal does not depend on which archives the machine has built, and
-at the head of `compile_module` and `prepare_user_module`; a split build asks it
-once before its codegen units fan out, so one refusal is one diagnostic and no
-worker builds a machine to repeat it.
+The names are not held here. `crates/3-codegen/axle_codegen_llvm_kernel/feature_shim.cpp` reads the table the target's own backend was built from (`MCSubtargetInfo`), the one thing LLVM's C API does not list, so a feature the linked LLVM gains is accepted with no table to update and a name it does not define cannot sit in one.
+
+`Compiler::admit_target` runs `check_target_cpu` and `check_target_features` at the head of `compile_hir_to_binary`, before the runtime archives are looked for, so a refusal does not depend on which archives the machine has built, and at the head of `compile_module` and `prepare_user_module`; a split build asks it once before its codegen units fan out, so one refusal is one diagnostic and no worker builds a machine to repeat it.
 
 `axle_codegen::target_features` is the one door to the table, so the refusal and
 the `help` listing read the same set. The refusal is worded by
 `msg::invalid_target_features`.
 
-`--target`, `--target-cpu` and `--target-features` each take `help` in place of
-a value (`axle_common::target::OPTION_HELP_VALUE`): the CLI prints the triples,
-the processors of the target (`Processors::names`, plus `native`
-(`axle_common::target::NATIVE_CPU`) only when the target is the host, since host
-tuning is refused on a cross target), or the features of its backend with LLVM's
-description of each, and builds nothing. A listing is written to a locked stdout
-and a closed pipe (`| head`) ends it quietly. A value is otherwise
-learnt by getting it wrong.
+`--target`, `--target-cpu` and `--target-features` each take `help` in place of a value (`axle_common::target::OPTION_HELP_VALUE`): the CLI prints the triples, the processors of the target (`Processors::names`, plus `native` (`axle_common::target::NATIVE_CPU`) only when the target is the host, since host tuning is refused on a cross target), or the features of its backend with LLVM's description of each, and builds nothing.
+
+A listing is written to a locked stdout and a closed pipe (`| head`) ends it quietly. A value is otherwise learnt by getting it wrong.
 
 Two names mean "no tuning", and both live in `machine::target`: `GENERIC_CPU` is the
 explicit `generic` model an object is emitted for, and `UNNAMED_CPU` (empty) is the
 baseline of the triple's architecture, the key of the machines that only run
 target-independent passes and so skip the processor table.
 
-`Compiler::check_target_cpu`
-runs at the head of `compile_module`, the door of every user-facing compile, so
-a build below `-O2` (no machine built from the name; LLVM meets it only as a
-function attribute) is refused as well; `build_machine` repeats the check as a
-safety net for a caller that bypasses the compiler. The refusal is
-`TargetMachineError::InvalidCpuName`, worded by `msg::invalid_target_cpu`.
+`Compiler::check_target_cpu` runs at the head of `compile_module`, the door of every user-facing compile, so a build below `-O2` (no machine built from the name; LLVM meets it only as a function attribute) is refused as well; `build_machine` repeats the check as a safety net for a caller that bypasses the compiler.
+
+The refusal is `TargetMachineError::InvalidCpuName`, worded by `msg::invalid_target_cpu`.
 
 ## Optimization level
 
@@ -268,23 +225,17 @@ and nothing for a static one; the stamp is idempotent across the repeated pins o
 compile performs, because a module flag is write-once and a second write is
 what `verify()` rejects.
 
-Target registration is triple-aware — `machine::ensure_backends_for`,
-`Once`-guarded per triple family: native-only init for the host (cheap), the
-x86-64 + AArch64 pair only when the triple is not the host's. `build_machine`
-calls it first thing, so every path that reaches a machine — the object emit,
-the pass pipeline, and `pin_to_triple` through its layout probe — registers
-what it needs without a caller remembering to. The split build calls it once
-up front as well, to keep that process-global `Once` uncontended across the
-worker threads.
+Target registration is triple-aware — `machine::ensure_backends_for`, `Once`-guarded per triple family: native-only init for the host (cheap), the x86-64 + AArch64 pair only when the triple is not the host's.
+
+`build_machine` calls it first thing, so every path that reaches a machine — the object emit, the pass pipeline, and `pin_to_triple` through its layout probe — registers what it needs without a caller remembering to.
+
+The split build calls it once up front as well, to keep that process-global `Once` uncontended across the worker threads.
 
 ### The layout is pinned before the first instruction, from the target
 
-`axle_codegen_lowering::ctx::module_target::pin` installs the triple **and** the data
-layout on the empty module, reading `CodegenOptions::target` (filled from
-`Compiler::effective_target`; `None` means the host). That ordering is not
-a preference: LLVM reads the ABI alignment of a load or store from the data
-layout *at the moment the instruction is created*, so a layout installed
-afterwards changes the header and nothing else.
+`axle_codegen_lowering::ctx::module_target::pin` installs the triple **and** the data layout on the empty module, reading `CodegenOptions::target` (filled from `Compiler::effective_target`; `None` means the host).
+
+That ordering is not a preference: LLVM reads the ABI alignment of a load or store from the data layout *at the moment the instruction is created*, so a layout installed afterwards changes the header and nothing else.
 
 So the pin cannot read the host. A layout taken from the host under a cross-compiled
 triple gives an x86 layout (`f80` is x86's alone, as are the `p270`/`p271`

@@ -65,7 +65,7 @@ converts as the scalar `as` does:
 | float → integer | toward zero, clamped to the range, `NaN` → `0`, a negative value into an unsigned lane → `0` | `llvm.fptosi.sat` / `fptoui.sat` by the **target's** signedness |
 | `f32` ↔ `f64` | widened exactly, narrowed to nearest | `fpext` / `fptrunc` (kernel `lanes_float_resize`) |
 
-Codegen (`vector_builtins/convert.rs::lower_convert`): picks the row
+Codegen (`vector_builtins/lanes/convert.rs::lower_convert`): picks the row
 by the two lane kinds; between integer lanes, `sext` / `zext` / `trunc`, or
 nothing at an equal width.
 

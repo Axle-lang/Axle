@@ -6,7 +6,9 @@
 
 **How.** Each row is projected onto the LLVM kernel plan and stamped when the symbol is declared, whichever door declared it.
 
-`axle_codegen_lowering/src/optimization/attrs/runtime_attrs/` — a keyed table of pre-defined LLVM attributes for each runtime fn declaration, in three files: `catalogue.rs` holds the column struct and the rows, `plan.rs` the projection onto the LLVM kernel plan and the three entry points that apply it (its suite is `plan_tests.rs`), `mod.rs` the wiring. The table is the one file under `axle_codegen_lowering/src/` the length gate exempts — it has no cohesion boundary to cut at — and keeping the code out of it is what stops that exemption covering anything but rows.
+`axle_codegen_lowering/src/optimization/attrs/runtime_attrs/` — a keyed table of pre-defined LLVM attributes for each runtime fn declaration, in three files: `catalogue.rs` holds the column struct and the rows, `plan.rs` the projection onto the LLVM kernel plan and the three entry points that apply it (its suite is `plan_tests.rs`), `mod.rs` the wiring.
+
+The table is the one file under `axle_codegen_lowering/src/` the length gate exempts — it has no cohesion boundary to cut at — and keeping the code out of it is what stops that exemption covering anything but rows.
 
 **Three entry points:**
 
@@ -15,16 +17,11 @@
 - `apply_if_readonly_query(types, symbol, fn_val)` — stamps onto a native `@link(symbol = …)` FFI declaration **only** when its row has `memory == MemoryEffect::ReadOnly`. A catalogued native whose row is allocator-shaped (`malloc` / `calloc` / `free`, …) is not reached here at all: `functions::declare` (see [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md), section "A native `@link(symbol = …)` import is the same door") declares it through `declare_runtime` before this gate runs, which stamps the row whole — `allocsize` / `alloc_family` / return-`noalias` included, because the symbol is the one external function whichever caller declares it first. This gate then only adds what the full-row declaration does not: the read-purity summary for a query the allocator path never reaches. `functions::declare` itself withholds a different set from that same shared declaration — the per-binding parameter-position plan (`with_params`) built from this one binding's own parameter types, which no other caller of the symbol agreed to.
 - `apply_if_native_producer(types, symbol, fn_val)` — the allocating-side counterpart; stamps return-`noalias` / `nofree` / `willreturn` on native `native_producer` rows (e.g. `__stringRepeat` / `__txtFormatDecimal`).
 
-All three look the row up in `plan.rs`, through the one lookup over `CATALOG`. Each projects the row onto the LLVM kernel's `FnAttrPlan` through
-`RuntimeAttrSet::plan(symbol)` and hands it to `apply_fn_plan`, the single
-site that reaches LLVM's attribute API. Two things follow. A row is testable as a
-**value** — `set.plan(sym) == FnAttrPlan { … }` needs no LLVM context and no
-printed IR to search, and it says which *position* each attribute lands on,
-which a substring search cannot. And the plan is screened whole before the
-first attribute is attached, so a row whose `allocsize` names an argument the
-declaration does not have is refused at the stamping site rather than at a
-module-wide `verify()` a hundred functions later. The three are therefore
-fallible; their callers propagate.
+All three look the row up in `plan.rs`, through the one lookup over `CATALOG`. Each projects the row onto the LLVM kernel's `FnAttrPlan` through `RuntimeAttrSet::plan(symbol)` and hands it to `apply_fn_plan`, the single site that reaches LLVM's attribute API. Two things follow.
+
+A row is testable as a **value** — `set.plan(sym) == FnAttrPlan { … }` needs no LLVM context and no printed IR to search, and it says which *position* each attribute lands on, which a substring search cannot.
+
+And the plan is screened whole before the first attribute is attached, so a row whose `allocsize` names an argument the declaration does not have is refused at the stamping site rather than at a module-wide `verify()` a hundred functions later. The three are therefore fallible; their callers propagate.
 
 ```text
 CATALOG row (catalogue.rs, keyed by axle_common::abi::symbol::*)
@@ -93,12 +90,9 @@ For `malloc` / `calloc` / `free` `TargetLibraryInfo` supplies the summary at
 this table is the only description there is, and at `-O0` no inference pass runs
 for anyone.
 
-`MemoryEffect::Unknown` is therefore the **written** refusal: it emits nothing,
-as an absent summary would, but it must be typed out, justified above its
-row, **and named in `every_row_states_a_memory_verdict_and_every_refusal_is_named`**.
-A row that keeps `Unknown` without joining that list fails the build. The same
-discipline as `Transform::tier`, whose exhaustive match forbids adding a
-transform without classifying it.
+`MemoryEffect::Unknown` is therefore the **written** refusal: it emits nothing, as an absent summary would, but it must be typed out, justified above its row, **and named in `every_row_states_a_memory_verdict_and_every_refusal_is_named`**. A row that keeps `Unknown` without joining that list fails the build.
+
+The same discipline as `Transform::tier`, whose exhaustive match forbids adding a transform without classifying it.
 
 Which way each verdict runs must be stated, because the two directions are not
 symmetric: **an under-claim is a silent miscompile** — LLVM forwards a load
@@ -124,28 +118,21 @@ the registrar, the string producers).
 
 ### A read summary is a loop-invariance claim
 
-`memory(read)` and `memory(inaccessiblemem: read)` tell LLVM that a loop which
-calls nothing that writes cannot change the call's answer — so LICM lifts the
-call into the preheader. That is sound for state only this thread moves (the
-exception slot, the arena's counts) and a miscompile for state another thread
-moves. `axle_task_is_alive` / `axle_coro_is_done(_by)` report on a task a peer
-carrier settles, so they carry `inaccessiblemem: readwrite`: with `read`,
-`while (t.isAlive()) { n = n + 1; }` was compiled to one peek and an infinite
-loop at `-O2`. The `rw` over-claim costs a fold and keeps every frame-field
-load live, since it still names no caller memory. Guarded by
-`runtime_attrs::hoist_tests`, which runs `default<O2>` over a spin loop per
-peek and asks whether the call still sits in a block the loop branches back to
-— beside the contrast that `axle_has_exception` *is* lifted from the same loop.
+`memory(read)` and `memory(inaccessiblemem: read)` tell LLVM that a loop which calls nothing that writes cannot change the call's answer — so LICM lifts the call into the preheader. That is sound for state only this thread moves (the exception slot, the arena's counts) and a miscompile for state another thread moves.
+
+`axle_task_is_alive` / `axle_coro_is_done(_by)` report on a task a peer carrier settles, so they carry `inaccessiblemem: readwrite`: with `read`, `while (t.isAlive()) { n = n + 1; }` was compiled to one peek and an infinite loop at `-O2`.
+
+The `rw` over-claim costs a fold and keeps every frame-field load live, since it still names no caller memory.
+
+Guarded by `runtime_attrs::hoist_tests`, which runs `default<O2>` over a spin loop per peek and asks whether the call still sits in a block the loop branches back to — beside the contrast that `axle_has_exception` *is* lifted from the same loop.
 
 ### What the runtime-call door reads from a row
 
-`RuntimeCall::build` flushes the arena cursor before a runtime call and reloads
-the chunk slots after it, because a callee may run user code that marks the
-arena, or swap its chunk. `plan.rs`'s `writes_nothing` — the row's `memory`
-verdict read through `MemoryEffect::writes_nothing` — lifts both for a callee
-that can do neither: the exception poll, the string header reads, the pure
-`memory(none)` helpers. An uncatalogued symbol answers `false` and keeps the
-sync. The local load cache is still dropped around every runtime call.
+`RuntimeCall::build` flushes the arena cursor before a runtime call and reloads the chunk slots after it, because a callee may run user code that marks the arena, or swap its chunk.
+
+`plan.rs`'s `writes_nothing` — the row's `memory` verdict read through `MemoryEffect::writes_nothing` — lifts both for a callee that can do neither: the exception poll, the string header reads, the pure `memory(none)` helpers. An uncatalogued symbol answers `false` and keeps the sync.
+
+The local load cache is still dropped around every runtime call.
 
 ## Fact table
 
@@ -161,19 +148,15 @@ catalogue is the stamping source, so "stamped by" is the table itself.
 
 ## What lands per symbol
 
-The table below covers the core and concurrency rows; the catalogue also holds
-the arena-finalizer helpers, the huge tier's release, the exception registrar
-and release, and the string producers. `memory` reads `—` for none of them:
+The table below covers the core and concurrency rows, and
+[the next one](#the-other-rows) the rest. `memory` reads `—` for none of them:
 every row states a verdict, and `unbounded` is the written refusal.
 
-`noreturn` is in the matrix because it is stamped, but it is **not** a catalogue
-column: `plan.rs` reads it from `abi::never_returns`, the same answer the
-runtime's own declarations are written against. `speculatable` and `noinline`
-carry no column here because one row sets either — `axle_sdiv_magic` (both) —
-and it says why above itself in `catalogue.rs`. A helper that caches into a
-static of its own is out of that set however private the static is: the first
-call stores, and `speculatable` is permission to run a call the program would
-not have run.
+`noreturn` is in the matrix because it is stamped, but it is **not** a catalogue column: `plan.rs` reads it from `abi::never_returns`, the same answer the runtime's own declarations are written against.
+
+`speculatable` and `noinline` carry no column here because one row sets either — `axle_sdiv_magic` (both) — and it says why above itself in `catalogue.rs`.
+
+A helper that caches into a static of its own is out of that set however private the static is: the first call stores, and `speculatable` is permission to run a call the program would not have run.
 
 | Symbol | nounwind | noreturn | returns_noalias | nofree | nosync | willreturn | cold | allocsize | allockind | alloc-family | memory |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
@@ -217,6 +200,22 @@ not have run.
 | `axle_join_begin` / `_step` / `_count` / `_results` | ✓ | — | — | — | — | — | — | — | — | — | **unbounded** |
 | `axle_join_finish` | ✓ | — | — | — | — | — | — | — | — | — | **unbounded** |
 
+### The other rows
+
+| Symbol | Beyond `nounwind` | memory |
+|---|---|---|
+| `__axle_runtime_huge_free` | `willreturn` | `argmem+inaccessiblemem: rw` |
+| `axle_shared_cache_alloc` | `returns_noalias`, `nofree`, `willreturn` | `inaccessiblemem: rw` |
+| `axle_shared_cache_free`, `axle_string_pool_free` | `willreturn` | `argmem+inaccessiblemem: rw` |
+| `axle_string_clone`, `axle_string_concat_n` | `returns_noalias`, `nofree`, `willreturn` | `argmem+inaccessiblemem: rw` |
+| `axle_arena_push_finalizer` | `nofree`, `willreturn` | `inaccessiblemem: rw` |
+| `axle_arena_finalizers_len` | `nofree`, `willreturn` | `inaccessiblemem: read` |
+| `axle_arena_run_finalizers_to`, `axle_coro_launch` | none | **unbounded** |
+| `axle_register_exception_class` | `cold` | `argmem+inaccessiblemem: rw` |
+| `axle_exception_free` | `willreturn`, `cold` | `argmem+inaccessiblemem: rw` |
+
+`axle_register_exception_classes`, `__axle_llc_bytes`, `axle_sdiv_magic` and the mangled stdlib text natives have rows too; the golden matrix states them.
+
 The two OS-thread launch doors, `axle_thread_spawn` (`THREAD_SPAWN`) and
 `axle_thread_create` (`THREAD_CREATE`), have no row in `CATALOG`. They are
 declared without a summary or `nounwind`, which reads as the full clobber they
@@ -245,7 +244,11 @@ catalogue stamps only the LLVM function attributes, the ordering lives in
 [`../../memory/tiers/shared-refcount.md`](../../memory/tiers/shared-refcount.md)).
 The invariants above are test-locked in `runtime_attrs::plan::tests`.
 
-Memory effects are emitted as the typed `memory(...)` attribute. The catalogue's `memory` column is mapped by `memory_effect::memory_effect_spec` onto the LLVM kernel's `MemoryEffectSpec` and rides the same `FnAttrPlan` as everything else, so it lands through `annotate::apply_fn_plan` rather than through a stamping call of its own. `MemoryEffect::ReadOnly` packs to LLVM `memory(read)`; `MemoryEffect::InaccessibleMemRead` to `memory(inaccessiblemem: read)`. The legacy single-bit `readonly` fn-enum and the `argmemonly` / `inaccessiblememonly` enums are rejected by the LLVM verifier from version 16 onwards, so none of them is emitted.
+Memory effects are emitted as the typed `memory(...)` attribute.
+
+The catalogue's `memory` column is mapped by `memory_effect::memory_effect_spec` onto the LLVM kernel's `MemoryEffectSpec` and rides the same `FnAttrPlan` as everything else, so it lands through `annotate::apply_fn_plan` rather than through a stamping call of its own.
+
+`MemoryEffect::ReadOnly` packs to LLVM `memory(read)`; `MemoryEffect::InaccessibleMemRead` to `memory(inaccessiblemem: read)`. The legacy single-bit `readonly` fn-enum and the `argmemonly` / `inaccessiblememonly` enums are rejected by the LLVM verifier from version 16 onwards, so none of them is emitted.
 
 ## Benefit
 
@@ -267,7 +270,6 @@ To add a new runtime fn:
 | item | state | where it would plug in |
 |---|---|---|
 | OS-thread launch doors (`axle_thread_spawn`, `axle_thread_create`) | no catalogue row; both get the full clobber | a `CATALOG` row in `catalogue.rs` whose verdict is justified above it, added to the list in `every_row_states_a_memory_verdict_and_every_refusal_is_named` |
-| Arena finalizer rows beyond the three in the golden matrix | catalogued, but the table above lists only the core and concurrency rows | the "What lands per symbol" table, once the rows are settled |
 
 ## See also
 

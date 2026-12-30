@@ -1,22 +1,77 @@
 # `drop_insertion`: scope-exit cleanup and the one-release ledger
 
-Module: `hir_passes/memory/drop_insertion/`. It is a mutating row of the
-blocking-check schedule (`pipeline/checks_schedule.rs`), not of the
-transform tables. It runs after `refcount_balance`, which inserts the
-reference-count increments that the releases here pair with (see
-[`overview.md`](overview.md)), and before the launch and double-await checks that
-read the cleanups it synthesises.
+**What.** `drop_insertion` gives each owned binding its release: for every heap
+value a body owns, who releases it and when.
 
-`drop_insertion` gives each owned binding its release. The pass decides, for every
-heap value a body owns, who releases it and when. Its answer is written into the
-HIR as explicit cleanup statements, so codegen emits them and never decides
-anything itself.
+**Why.** Codegen emits releases and never decides them. The answer is written into
+the HIR as explicit cleanup statements.
+
+**How to read it.** This page is the entry: the rule, the order, the module map,
+the limits. Each `drop-insertion/` sub-page answers one question.
+
+## The rule
+
+| Point | Statement |
+|---|---|
+| Ceiling | never two releases of one storage: a second claim on a backing is refused |
+| Floor | never silently none: storage acquired and released by nobody is reported when the body's ledger closes (`release_audit`) |
+| Refusal | a doubt withholds the release, so it costs a **leak**, never a double free |
+| Exception | a `HeapShared<T>` binding is *balanced*, not exactly-once: each alias keeps its `RefcountDec`, paired with the `RefcountInc` of `refcount_balance`, and the ledger never sees it |
+
+```axle
+let s = make_string();          // owned by s
+let p = Point::new();           // owned by p (a heap object)
+if (c) { return; }              // exit edge 1: release s, p
+                                // exit edge 2 (fall-through): release s, p
+```
+
+## Where it runs
+
+It is a mutating row of the blocking-check schedule
+(`pipeline/checks_schedule.rs`), not of the transform tables. The row is
+`PassTier::Lower`, so it runs at every level, and publishes `SemaFact::DropPlan`.
 
 ```text
-let s = make_string();          owned by s
-let p = Point::new();           owned by p (a heap object)
-if (c) { return; }              exit edge 1: release s, p
-……                              exit edge 2 (fall-through): release s, p
+ refcount_balance ──► drop_insertion ──┬──► shared_trait_destroy
+ (inserts the incs      (inserts the   ├──► exception_check   (a generated dtor can throw)
+  the releases          releases)      ├──► launch_check      (also requires double_await)
+  pair with)                           └──► closeable_check   (the closes it splices into exits)
+```
+
+The four rows on the right declare `requires` on it (see
+[`overview.md`](overview.md)).
+
+## What the driver does, in order
+
+`driver::run` reads the whole program under a **shared** borrow, then rewrites
+body by body under a **mutable** one. Every table is frozen before the first body
+is rewritten.
+
+1. Escape analysis must have run. If not, one diagnostic is pushed and the walk
+   leaks rather than double-frees.
+2. `ProgramFacts::of` derives each whole-program table once.
+3. The facts settle enum teardowns and stamp the program: `returns_fresh_alloc`,
+   unwind owners, caller elements, returned arrays.
+4. Each body without `carried_body` is rewritten. A body carried from a generic
+   stdlib class already holds its drop statements, so a second insertion would
+   double-free.
+5. The unwind-cleanup sets that are not empty are stamped on their raising nodes.
+
+One body goes through this:
+
+```text
+ first_store::fold_into_declarations   `let a : T[];` gets its first store as initialiser
+   ▼
+ NestedStores::settle_in               reclaimable stores become statements
+   ▼
+ HandedOnParamBinder                   an `own` param owed until it is handed on → entry local
+   ▼
+ AllocationSites / StoreSites          what the decision table must answer for
+   ▼
+ Walker::rewrite_block                 the walk inserts the cleanups
+   ▼
+ close: exits settled, door marks, hand-overs, written fields,
+        close_releases (unreleased storage), close_site_decisions
 ```
 
 ## How to read this set
@@ -60,85 +115,22 @@ owe, and the statements it emits are the release statements codegen lowers.
 `hir_passes/memory/drop_insertion/` groups by what a file answers. `mod.rs` is wiring
 and the `//!` that states the mutation window; `driver.rs` is the entry.
 
-**Folder.** `program/`
+| Folder | Answers | Files |
+|---|---|---|
+| `program/` | shared-borrow facts every body reads | `program_facts`, `program_tables`, `collectors`, `returns_fresh`, `return_paths`, `path_verdict`, `callee_returns`, `closure_env`, `join_ownership`, `owned_object`, `fresh_locals`, `enum_teardown_check`, `unwind_owners` |
+| `bindings/` | what one body's names own, give away, alias, or hold behind a flag or snapshot | `borrow_alias`, `net_zero_alias`, `moved_out`, `moved_out/`, `call_moves`, `value_positions`, `call_positions`, `departure_doors`, `departure_kinds`, `departing`, `door_marks`, `door_tally`, `beyond_use`, `transferred`, `own_params`, `own_param_binding`, `caller_owned_params`, `surrendered_scrutinees`, `parked_locals`, `partly_owned_choice`, `explicit_free`, `hand_release`, `null_start`, `sole_use_temps`, `release_by_name`, `classify`, `reclaimable_ty`, `result_names`, `drop_flags`, `flag_candidates/`, `flag_in_place`, `flag_minting`, `flag_statements`, `flagged_stores`, `split_store`, `owner_set` |
+| `ledger/` | the release vocabulary and its bookkeeping | `release` (`ReleasePlan` and the one filing door), `release/plan`, `release/inherited`, `release/lookup`, `release/vocab` (`Backed`, `Withheld`, `FieldReader`), `withheld`, `origin`, `release_order`, `release_audit`, `scope`, `rearm` (the release a store re-arms in the declaring block, behind one guard) |
+| `decision/` | the release verdict of every owned allocation and store ([`release-owner.md`](drop-insertion/release-owner.md#who-owes-a-site-the-decision)) | `facts`, `heap_site`, `journal`, `sites`, `store_sites`, `table` |
+| `walk/` | the per-function walk and its steps | `walker`, `walker_ops`, `rewrite`, `for_function`, `body_facts`, `stmt`, `loops`, `element_store`, `decl`, `bound_storage`, `callee_results`, `branch_owner`, `return_exit`, `throw_exit`, `exit_chain`, `exit_value`, `cleanup_copy`, `block_tail`, `nested_blocks`, `emit_dec`, `exit_retention`, `site_decision`, `inline_elements`, `carried_fields` |
+| `stores/` | the stores rewritten before the walk reads the body | `first_store`, `nested_store` |
+| `position/` | where a statement stands: its block and index, the store it is, the value it discards | `block_position`, `store_site`, `discarded_value` |
+| `reclaim/` | the value a reassignment supersedes (owned locals) | `aliasing`, `local_reclaim`, `local_flow`, `local_cfg`, `shared_reclaim`, `string_reclaim`, `reassign`, `alias_handoff`, `reclaim_scan`, `store_rebind`, `store_generation`, `store_transfer`, `joined_displaced`, `flow_escapes`, `exchange`, `turns/` |
+| `fields/` | the value a field store displaces, and the field a `return` takes out of its holder | `field_plan`, `field_store`, `written_fields`, `store_rule`, `accessor_views`, `disqualifier`, `whole_values`, `decline`, `snapshot`, `taken_field` |
+| `handles/` | `Future<T>` launch handles | `abandoned`, `stores`, `relaunched` |
+| `elements/` | objects held in `T[]` slots | `elem_ownership`, `elem_disqualifier`, `elem_disqualifier/`, `appearance_modes`, `array_aliases`, `taken_element`, `deferred_buffer`, `owned_array_producers`, `param_elements`, `unique_array_params`, `element_reclaim`, `reclaim_proof`, `fresh_arrays`, `reclaim_lends`, `slot_shapes`, `slot_departures`, `unrowed_kinds` |
+| `unwind/` | which `try` receives a raised class, and what each raising site replays | `still_owned`, `unwind_reach`, `unwind_stamp`, `unwind_withheld` |
 
-- **Answers.** the shared-borrow facts every body reads, computed once before
-  the first body is rewritten
-- **Files.** `program_facts`, `program_tables`, `collectors`, `returns_fresh`,
-  `return_paths`, `path_verdict`, `callee_returns`, `closure_env`, `join_ownership`,
-  `owned_object`, `fresh_locals`, `enum_teardown_check`, `unwind_owners`
-
-**Folder.** `bindings/`
-
-- **Answers.** what one body's names own, give away, alias, or hold behind a
-  flag or a snapshot
-- **Files.** `borrow_alias`, `net_zero_alias`, `moved_out`, `call_moves`,
-  `value_positions`, `call_positions`, `departure_kinds`, `departing`, `beyond_use`, `transferred`,
-  `own_params`, `caller_owned_params`, `surrendered_scrutinees`,
-  `parked_locals`, `explicit_free`, `hand_release`, `null_start`, `sole_use_temps`,
-  `release_by_name`, `classify`, `reclaimable_ty`, `result_names`, `drop_flags`,
-  `flag_candidates/`, `flag_in_place`, `flag_minting`, `flag_statements`, `flagged_stores`,
-  `split_store`, `owner_set`
-
-**Folder.** `ledger/`
-
-- **Answers.** the release vocabulary and its bookkeeping
-- **Files.** `release` (`ReleasePlan` and the one filing door), `release/plan`
-  (`ReleasePlan`), `release/inherited`, `release/lookup`, `release/vocab`
-  (`Backed`, `Withheld`, `FieldReader`), `withheld`, `release_order`,
-  `release_audit`, `acquisition`, `scope`, `rearm` (the release a store re-arms
-  in the declaring block, behind one guard)
-
-**Folder.** `decision/`
-
-- **Answers.** the release verdict of every owned allocation and store: what
-  each producer proved as kernel facts, and the one answer filed per site
-  ([`release-owner.md`](drop-insertion/release-owner.md#who-owes-a-site-the-decision))
-- **Files.** `facts`, `heap_site`, `journal`, `sites`, `store_sites`, `table`
-
-**Folder.** `walk/`
-
-- **Answers.** the per-function walk and the steps it takes
-- **Files.** `walker`, `walker_ops`, `rewrite`, `for_function`, `stmt`,
-  `element_store`, `decl`, `branch_owner`, `return_exit`, `throw_exit`,
-  `exit_value`, `block_tail`, `nested_blocks`, `discarded_value`, `first_store`, `emit_dec`, `exit_retention`,
-  `terminates`, `site_decision`, `inline_elements`, `carried_fields`
-
-**Folder.** `reclaim/`
-
-- **Answers.** the value a reassignment supersedes
-- **Files.** `aliasing`, `local_reclaim`, `local_flow`, `local_cfg`,
-  `shared_reclaim`, `string_reclaim`, `reassign`, `alias_handoff`,
-  `reclaim_scan`, `store_rebind`, `store_generation`,
-  `store_transfer`, `joined_displaced`, `flow_escapes`
-
-**Folder.** `fields/`
-
-- **Answers.** the value a field store displaces, and the field a `return` takes
-  out of its holder
-- **Files.** `field_plan`, `field_store`, `field_writers`, `written_fields`,
-  `store_rule`, `accessor_views`, `disqualifier`,
-  `whole_values`, `decline`, `snapshot`, `taken_field`
-
-**Folder.** `handles/`
-
-- **Answers.** `Future<T>` launch handles
-- **Files.** `abandoned`, `stores`
-
-**Folder.** `elements/`
-
-- **Answers.** objects held in `T[]` slots
-- **Files.** `elem_ownership`, `elem_disqualifier`, `elem_disqualifier::stores`,
-  `appearance_modes`, `array_aliases`, `taken_element`, `deferred_buffer`,
-  `owned_array_producers`, `param_elements`, `unique_array_params`,
-  `element_reclaim`, `reclaim_proof`, `fresh_arrays`,
-  `reclaim_lends`, `slot_shapes`, `unique_array_params`, `unrowed_kinds`
-
-**Folder.** `unwind/`
-
-- **Answers.** which `try` receives a raised class, and what each raising site
-  replays
-- **Files.** `unwind_reach`, `unwind_stamp`, `unwind_withheld`
+## Program-level facts
 
 - `driver.rs` computes the program-level facts under a shared borrow, then makes one
   mutable pass over the bodies.
@@ -186,6 +178,12 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 - Two folders carry the reclaim: `fields/` for owned **fields**, `reclaim/` for owned
   **locals**.
 - `elements/` carries the third: the object an **element store** displaces.
+
+## Guards
+
+Guard: unit tests in `drop_insertion/` (`tests.rs`, `awaited_tests.rs`,
+`exit_paths_tests.rs`, `outlived_names_tests.rs`) and, per topic, the tests beside
+each file. The allocation balance of the run samples holds the whole.
 
 ## Limits / Uncabled
 
@@ -280,7 +278,7 @@ chain, because something is released at the `throw`
 - **State.** The coroutine's handoff of an owned string to the exception
   recognises only a `throw` whose value is the allocation itself, so `s` loses
   its frame ownership and leaks on the paths that do not throw
-- **Where it would plug in.** the `throw_allocs` arm of
+- **Where it would plug in.** the `Throw` arm of
   `ffi_string_ownership::disqualify` and `release_nulling::ThrowHoist`, reading
   the construction through the temporary
   ([`exits.md`](drop-insertion/exits.md#where-the-value-of-an-exit-runs))

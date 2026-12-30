@@ -1,9 +1,14 @@
 # Identical-guard elision — dominance-based bounds check (`bounds_dom`)
 
-**What this page covers.** The pass that drops an `arr[i]` bounds guard when an
-identical guard already ran on every path to it: the rule, the signature that
-defines "identical", the region the proof travels through, what invalidates it,
-and why a `Header` length can be trusted.
+**What.** The pass that drops an `arr[i]` guard when an identical guard already ran on every path to it.
+
+**Why.** It proves the guard ran, not what the index is, so it reaches indices no interval can bound.
+
+**How to read it.** The rule, the region the proof travels through, invalidation, then why a `Header` length is stable.
+
+| Field | Written by | Proves | Read by | If the proof fails |
+|---|---|---|---|---|
+| `check` (`BoundsCheckPolicy`) on `HirIndexExpr` / `HirLValue::Index` | `bounds_dom` | the identical predicate already ran and did not trap | codegen `mem/index/gep.rs` | stays `Checked`: the guard is emitted |
 
 `hir_analyses/bounds/bounds_dom.rs` (the walk) and
 `hir_analyses/bounds/bounds_dom/sig.rs` (the signature algebra and the

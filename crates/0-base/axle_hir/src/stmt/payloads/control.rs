@@ -8,7 +8,7 @@ use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::MonitorExclusion;
 
-use crate::expr::{HirExpr, WithheldLevel};
+use crate::expr::{HirExpr, UnwindEdge, WithheldLevel};
 use crate::stmt::{HirBlock, HirStmt};
 
 /// `throw expr;` payload. `thrown_class` is the resolved class id
@@ -238,13 +238,18 @@ impl HirSynchronizedStmt {
 /// every site. `base_ctor` stays `Option` so a diagnostic-only path
 /// (e.g. `super(...)` outside a derived class — already E0001'd) can
 /// produce well-formed HIR with a `None` placeholder.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirSuperCall {
     pub args: Vec<HirExpr>,
     /// Resolved base-class constructor. `None` when the surrounding
     /// context has no base or the base has no `__ctor` registered;
     /// codegen falls back to the `constructors` index on that path.
     pub base_ctor: Option<FunctionId>,
+    /// What the derived constructor releases when the base one throws, stamped by
+    /// `drop_insertion`. Not persisted, as on an allocation: the list names the locals of
+    /// one frame in one build.
+    #[serde(skip)]
+    pub unwind: UnwindEdge,
 }
 
 /// Reference to a declaration that appears nested inside a block.

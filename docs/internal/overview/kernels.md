@@ -1,5 +1,11 @@
 # The kernels — language-agnostic mechanism
 
+**What.** The router to the four language-agnostic mechanism crates and their pages.
+
+**Why.** A walk, a fixpoint or a release scope written once is tested once; a second copy drifts.
+
+**How to read.** Read the ownership split, then open the page of the engine you need from the table.
+
 Four crates sit **below** every Axle domain type: `axle_interval`,
 `axle_sema_kernel`, `axle_codegen_kernel` and `axle_codegen_llvm_kernel`.
 They hold the reusable *mechanism* a compiler phase repeats. That mechanism is
@@ -19,6 +25,7 @@ The split is fixed by rule **R-09**:
 | [`kernels/graph.md`](kernels/graph.md) | Control-flow graphs (`StructuredBuilder`, `BuiltCfg` and its three invariants) and the dominance oracle: `DomTree`, `DomFrontier`, `PostDomTree`, `LoopForest`; and `Components`, the connected components of an undirected relation |
 | [`kernels/induction.md`](kernels/induction.md) | Induction algebra: `Poly`, `Recurrence` (`invariant + Σ stride · j`), the span a group of indices covers, and the wrap argument that makes one precheck exact |
 | [`kernels/domains.md`](kernels/domains.md) | The interval lattice (`axle_interval`, range analysis), the `relational` zone domain, the `bounds` obligation oracle, proof justification via `provenance` |
+| [`kernels/vectorize.md`](kernels/vectorize.md) | The loop vectorization kernel of `axle_sema_kernel::vectorize`: legality and verdicts |
 | [`kernels/annotations.md`](kernels/annotations.md) | The annotation engine: `Registry` of `Spec`s (name, sites, value shape), `resolve` — one walk yielding the values a site states and the typed `Refusal`s |
 | [`kernels/ir-builder.md`](kernels/ir-builder.md) | The LLVM kernel: `FnBuilder` with guarded IR construction, `Addr`, and the `bounds` guard that mints the `InBounds` claim |
 | [`kernels/ir-regions.md`](kernels/ir-regions.md) | The control-flow shapes: `diamond`, `counted_loop`, `cond_branch`, `fast_path`, `tag_switch`, `synth_fn`, and the `Cond` a branch may test |

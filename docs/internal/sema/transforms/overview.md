@@ -1,9 +1,30 @@
 # Transforms — pre-check vs post-check
 
-A **transform** is a sema pass that rewrites the HIR itself: it folds an
-expression, inlines a call, hoists a statement, or narrows an access to a
-shape later passes read more cheaply. Each transform is one row of a schedule
-table, and the table decides where the row runs.
+**What.** A **transform** is a sema pass that rewrites the HIR: it folds an
+expression, inlines a call, hoists a statement, or narrows an access to a shape
+later passes read more cheaply.
+
+**Why.** Every transform is one row of a schedule table, and the table decides
+where the row runs.
+
+**How to read it.** This page is the router of the transforms: find your question
+below, or follow the three tables in running order.
+
+## Start from the question
+
+| Question | Page |
+|---|---|
+| Where is a value released, and which statement? | [`drop-insertion.md`](drop-insertion.md) |
+| Why is a temporary named `own$arg$N`? | [`own-arg-temps.md`](own-arg-temps.md) |
+| Why does a tuple show up as a struct? | [`owning-tuples.md`](owning-tuples.md) |
+| Why did an object land on the stack or arena? | [`escape-promote.md`](escape-promote.md) |
+| Which storage class does a local get? | [`slot-class.md`](slot-class.md) |
+| What does `inline_trivial` / `factory_inline` splice? | [`structural.md`](structural.md), [`factory-inline.md`](factory-inline.md) |
+| Loops: hoisting, early exit, tail calls, prefetch | [`licm.md`](licm.md), [`monotonic-break.md`](monotonic-break.md), [`tail-call-tre.md`](tail-call-tre.md), [`gather-prefetch.md`](gather-prefetch.md) |
+| Arithmetic folds, CSE, array loops, spreads | [`arithmetic-folds.md`](arithmetic-folds.md), [`cse.md`](cse.md), [`array-idioms.md`](array-idioms.md), [`array-spread-concat.md`](array-spread-concat.md) |
+| State machines and launches | [`machine-lowering.md`](machine-lowering.md), [`machine-exceptions.md`](machine-exceptions.md), [`launch-checks.md`](launch-checks.md) |
+
+## The two halves
 
 The transforms are split into two halves around the blocking safety checks:
 
@@ -155,11 +176,11 @@ can disable one. Two are gated on the build: `shared_trait_call` and
 |---|---|---|---|
 | `window_proof` | `hir_analyses/bounds/range/` | First row, before `window_contract` | Withdraws each store check of a bounded slot the interval interpreter shows to hold. |
 | `payload_binder_move` | `memory/payload_binder_move.rs` | Before `ownership` | Stamps `HirLocal::binder_owns_payload` on a `match` payload binder handed to a new owner, and `payload_moved_out` on its enum scrutinee. See [`payload_binder_move`](#payload_binder_move) |
+| `own_arg_temps` | `memory/own_arg_temps.rs` | After `ownership`, before `drop_insertion` | Binds an owned rvalue in **argument position** to a fresh local, so its release lands at the scope exit. Decides nothing about ownership. See [`own_arg_temps`](#own_arg_temps) |
 | `rebound_shared_params` | `memory/rebound_shared_params.rs` | After `ownership`, before `param_rc_convention` | Moves a `Shared<T>` parameter the body stores into onto an entry binding (`var s = s;`). See [`rebound_shared_params`](#rebound_shared_params) |
 | `param_rc_convention` | `memory/param_rc_convention.rs` | After `ownership`, before `refcount_balance` | Stamps the per-parameter `Shared<T>` calling convention (`Consumes` by default, `Borrows` where proven). `refcount_balance` reads it to skip the co-ownership `RefcountInc` of a `Borrows` slot. |
 | `local_nullability` | `nullability/local_nullability.rs` | After `ownership`, before `refcount_balance` | Stamps `HirLocal::nullability`, so a local bound from a zeroed `Shared<T>` slot stays `MaybeNull`. It runs before `refcount_balance` and `drop_insertion`, whose inc and dec of one binding must carry the same null guard. See [`local-nullability.md`](local-nullability.md). |
 | `refcount_balance` | `memory/refcount_balance.rs` | After `ownership::check`, before `drop_insertion` | Inserts `RefcountInc` at every alias site of a `HeapShared` binding. See [`refcount_balance`](#refcount_balance) |
-| `own_arg_temps` | `memory/own_arg_temps.rs` | After `ownership`, before `drop_insertion` | Binds an owned rvalue in **argument position** to a fresh local, so its release lands at the scope exit. Decides nothing about ownership. See [`own_arg_temps`](#own_arg_temps) |
 | `shared_trait_call` | `dispatch/shared_trait_call.rs` | After `refcount_balance`, before `drop_insertion` | One dispatcher per `(trait, method)` replaces the per-site dispatch switch. Skipped for the stdlib module. |
 | `drop_insertion` | `memory/drop_insertion/` | After `refcount_balance`, before `exception_check` | Per-scope cleanup statements at every exit edge, filed against the storage on a one-release ledger. See [`drop-insertion.md`](drop-insertion.md). |
 | `shared_trait_destroy` | `dispatch/shared_trait_destroy.rs` | After `drop_insertion` | One release function per trait replaces the per-site teardown switch. Skipped for the stdlib module. |
@@ -250,21 +271,26 @@ exhausts the stack, so it runs at `-O0` too.
 | 3 | `peephole_cleanup` | `numeric/peephole.rs` | The pre-check peephole, run again, to fold the identities the inliner exposed. Runs before the `scalar_signedness` analysis. **Skipped by LSP** |
 | 4 | `safe_field_narrow` | `nullability/safe_field_narrow.rs` | `obj?.field` becomes `obj.field` when the receiver's static type is a non-null pointer wrapper. The result type is kept. **Skipped by LSP** |
 | 5 | `div_guard` | `crates/2-sema/axle_sema_passes/src/hir_analyses/arithmetic/div_guard.rs` | Stamps `DivGuard::ProvenPositiveDivisor` on a signed `Div` / `Mod` whose divisor the program states is positive. See [`div_guard`](#div_guard) |
-| 6 | `licm` | `loops/licm/` | Hoists loop-invariant `let`s into the pre-header. See [`licm.md`](licm.md). **Skipped by LSP** |
-| 7 | `cse` | `redundancy/cse/` | Folds a repeated pure-arithmetic subexpression into one temporary. See [`cse.md`](cse.md). **Skipped by LSP** |
-| 8 | `dce` | `redundancy/dce.rs` | Drops unused `let` bindings and unreachable statements. **Skipped by LSP** |
-| 9 | `branch_outline` | `branch_outline/` | Moves the heavy branch of a small function (a growth path's allocation and copy loop) into `<name>$tail`. `inline_decision` keeps that tail out of line, so each caller folds the test and not the loop. See [`branch-outline.md`](branch-outline.md). **Skipped by LSP** |
-| 10 | `unzeroed_alloc` | `memory/unzeroed_alloc/` | Skips the zero-fill of `let arr = T[N]` and `let arr = new T[n]` when a following loop overwrites every element; codegen then uses `malloc` (or the uninitialised huge allocator). See [`structural.md`](structural.md). |
-| 11 | `monotonic_break` | `loops/monotonic_break/` | Rewrites `for { if !flag { ... flag = true on cond ... } }` as `for { if flag break; ... }`, for a `for-of` and for a C-style `for` whose header owns its induction. See [`monotonic-break.md`](monotonic-break.md). |
-| 12 | `auto_vectorize` | `loops/auto_vectorize/` | Affine element-wise loops become a SIMD main loop plus a scalar tail. See [`../../simd/auto-vectorize.md`](../../simd/auto-vectorize.md). **Skipped by LSP** |
-| 13 | `gather_prefetch` | `loops/gather_prefetch/` | Prepends a clamped-lookahead `Prefetch` to a loop body that holds `table[index[i]]`. See [`gather-prefetch.md`](gather-prefetch.md). **Skipped by LSP** |
-| 14 | `strength_reduce` | `numeric/strength_reduce.rs` | `x * 2^k` becomes `x << k`; `Div` and `Mod` by `2^k` become a shift and a mask on a dividend proven non-negative. **Skipped by LSP**. See [`strength_reduce`](#strength_reduce) |
-| 15 | `ptr_offset` | `memory/ptr_offset.rs` | Folds `(p as i64 + k) as ptr<T>` into one in-bounds byte GEP, so codegen emits `getelementptr inbounds i8` instead of an `inttoptr` round trip that loses provenance. Carries no fact. **Skipped by LSP** |
-| 16 | `slot_class` | `memory/slot_class/` | Final storage-class annotation per binding. Runs last. See [`slot-class.md`](slot-class.md). |
+| 6 | `gather_literal` | `idioms/gather_literal.rs` | A vector list whose lanes read one fixed-size buffer becomes `VectorOp::Gather`; each lane keeps its bounds guard. |
+| 7 | `gather_addresses` | `idioms/gather_addresses.rs` | A vector list of raw-address reads becomes `VectorOp::GatherAddresses` |
+| 8 | `licm` | `loops/licm/` | Hoists loop-invariant `let`s into the pre-header. See [`licm.md`](licm.md). **Skipped by LSP** |
+| 9 | `cse` | `redundancy/cse/` | Folds a repeated pure-arithmetic subexpression into one temporary. See [`cse.md`](cse.md). **Skipped by LSP** |
+| 10 | `dce` | `redundancy/dce.rs` | Drops unused `let` bindings and unreachable statements. **Skipped by LSP** |
+| 11 | `branch_outline` | `branch_outline/` | Moves the heavy branch of a small function (a growth path's allocation and copy loop) into `<name>$tail`. `inline_decision` keeps that tail out of line, so each caller folds the test and not the loop. See [`branch-outline.md`](branch-outline.md). **Skipped by LSP** |
+| 12 | `unzeroed_alloc` | `memory/unzeroed_alloc/` | Skips the zero-fill of `let arr = T[N]` and `let arr = new T[n]` when a following loop overwrites every element; codegen then uses `malloc` (or the uninitialised huge allocator). See [`structural.md`](structural.md). |
+| 13 | `monotonic_break` | `loops/monotonic_break/` | Rewrites `for { if !flag { ... flag = true on cond ... } }` as `for { if flag break; ... }`, for a `for-of` and for a C-style `for` whose header owns its induction. See [`monotonic-break.md`](monotonic-break.md). |
+| 14 | `auto_vectorize` | `loops/auto_vectorize/` | Affine element-wise loops become a SIMD main loop plus a scalar tail. See [`../../simd/auto-vectorize.md`](../../simd/auto-vectorize.md). **Skipped by LSP** |
+| 15 | `gather_prefetch` | `loops/gather_prefetch/` | Prepends a clamped-lookahead `Prefetch` to a loop body that holds `table[index[i]]`. See [`gather-prefetch.md`](gather-prefetch.md). **Skipped by LSP** |
+| 16 | `strength_reduce` | `numeric/strength_reduce.rs` | `x * 2^k` becomes `x << k`; `Div` and `Mod` by `2^k` become a shift and a mask on a dividend proven non-negative. **Skipped by LSP**. See [`strength_reduce`](#strength_reduce) |
+| 17 | `ptr_offset` | `memory/ptr_offset.rs` | Folds `(p as i64 + k) as ptr<T>` into one in-bounds byte GEP, so codegen emits `getelementptr inbounds i8` instead of an `inttoptr` round trip that loses provenance. Carries no fact. **Skipped by LSP** |
+| 18 | `slot_class` | `memory/slot_class/` | Final storage-class annotation per binding. Runs last. See [`slot-class.md`](slot-class.md). |
 
 Per-row constraints beyond the table:
 
 - Pre-check:
+  - `object_sharing` and `param_passing` require `bound_dispatch`.
+  - `crate_symbols` requires `synth_destructors`.
+  - `result_alias` requires `retention`.
   - `string_acquire` requires `returns_owned_string` and `upsert_idiom`.
   - `returns_owned_string_after_acquire` requires `string_acquire`.
   - `materialize_temps` requires that second reading.
@@ -276,7 +302,7 @@ Per-row constraints beyond the table:
 - Post-check:
   - `const_fold_cleanup` and `safe_field_narrow` require `inline_trivial`.
   - `peephole_cleanup` requires `const_fold_cleanup`.
-  - `div_guard` requires `peephole_cleanup`.
+  - `div_guard`, `gather_literal` and `gather_addresses` require `peephole_cleanup`.
   - `licm` requires `peephole_cleanup` and `div_guard`.
   - `cse` requires `licm` and `div_guard`.
   - `dce` requires `licm` and `cse`.

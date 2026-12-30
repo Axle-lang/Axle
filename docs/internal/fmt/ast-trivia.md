@@ -1,100 +1,97 @@
-# Trivia and extents in the AST — the formatter's missing facts
+# Trivia and extents in the AST — the facts the formatter reads
 
-**What it is.** A design for moving the layout facts `axle_fmt` currently reconstructs from raw bytes — comments, blank lines, declaration extents and `// fmt:` directive ranges — into the parse, so the formatter reads them instead of rescanning the source.
+**What.** How `axle_fmt` gets the layout facts the AST does not hold: comments,
+blank lines, declaration extents and `// fmt:` directive ranges. The page also
+records the part of the design that is not built: trivia carried by the AST.
 
-**Why it matters.** Every heuristic that walks bytes to recover what the parse already knew is a place where the formatter can disagree with the parser: the blank line above a `static fn` was deleted, a field alignment crossed a doc comment, a `use` list could not wrap, and a file header lost the blank line under it.
+**Why.** Every heuristic that walks bytes to recover what the parse already knew
+is a place where the formatter can disagree with the parser.
 
-**How to use it.** Read the gap table to see which fact you need, then the phase that carries it.
+**How to read it.** Start from the question:
 
-## The gap this design closes
+| Question | Section |
+|---|---|
+| Where is each fact read from? | [Where each fact comes from](#where-each-fact-comes-from) |
+| What did the parser record on the AST? | [Extents and member spans](#extents-and-member-spans) |
+| What is left to build? | [Trivia on the program](#trivia-on-the-program-not-built) |
+| What must hold? | [Invariants](#invariants) |
 
-The table names where each fact is read from today and the phase that
-replaces it. Phase 1 has landed for the member and extent rows.
+## In the code
 
-| Fact | Read from today | Replaced by |
+| Step | File | Entry point |
 |---|---|---|
-| Comments | `Trivia` re-scans the source for `//`, `/* */`, `///` (`crates/6-tools/axle_fmt/src/comments.rs`) | Phase 2 |
-| Blank lines | `blank_lines_before` walks bytes back from a span start (`crates/6-tools/axle_fmt/src/files/source.rs`) | Phase 2 |
-| A member's start (modifiers, annotations) | the member's own `span`, opened at its first token (`crates/6-tools/axle_fmt/src/lower/decls/member_span.rs`) | Phase 1, done |
-| A verbatim item's extent | `Declaration::extent`, sliced by `crates/6-tools/axle_fmt/src/lower/layout/verbatim.rs` | Phase 1, done |
-| `// fmt: off` regions | byte ranges lifted from the comment scan (`crates/6-tools/axle_fmt/src/comments.rs`) | Phase 2 |
-| A comment's gap below it | `Comment::blank_after`, recovered at scan time (`crates/6-tools/axle_fmt/src/comments.rs`) | Phase 2 |
+| Comment spans, from the lexer | `crates/1-frontend/axle_lexer/src/trivia.rs` | `tokenize_with_trivia`, `CommentSpan` |
+| Lex, then parse, then lower | `crates/6-tools/axle_fmt/src/lib.rs` | `render` |
+| The comment cursor | `crates/6-tools/axle_fmt/src/comments/cursor.rs` | `Trivia::from_spans` |
+| One comment as re-emitted | `crates/6-tools/axle_fmt/src/comments/comment.rs` | `Comment::read` |
+| The block sitting above a construct | `crates/6-tools/axle_fmt/src/comments/neighbourhood.rs` | `leading_block_start` |
+| Blank-line count | `crates/6-tools/axle_fmt/src/files/source.rs` | `blank_lines_before` |
+| Declaration extent | `crates/0-base/axle_ast/src/declaration/mod.rs` | `Declaration::extent` |
 
-None of this is semantic. The compiler has never needed a comment, a blank
-line or a declaration's full extent, so the lexer discards comments and a
-`Declaration` span is a *marker* at its first token. The formatter rebuilds
-them — correctly, but by guessing at shapes the parse already resolved.
+## Where each fact comes from
 
-## What the parse should carry
+```text
+source ──▶ tokenize_with_trivia ──┬──▶ tokens   ──▶ parser ──▶ Program (extent, member spans)
+                                  └──▶ comments ──▶ Trivia::from_spans
+                                                        │
+                        lowering reads Program, Trivia and the source text
+```
 
-Two facts, in this order: an extent per declaration, and a trivia stream per
-program.
+| Fact | Source | State |
+|---|---|---|
+| Comment spans | the lexer, one reading of the source | built |
+| Comment text and the blank line under it | `Comment::read` slices the source; `Comment::blank_after` | built |
+| `// fmt: off` regions | `FmtOffRegion::lift` over the comments | built |
+| A member's start | the member's own `span` (`lower/decls/member_span.rs`) | built |
+| A verbatim item's extent | `Declaration::extent`, sliced by `lower/layout/verbatim.rs` | built |
+| Blank lines before a construct | `blank_lines_before` walks bytes back from a position | byte walk |
+| The comment or annotation block above a construct | `leading_block_start` reads the lines above | byte walk |
+| Trivia on the AST | `Program` has no trivia field | not built |
 
-### Phase 1 — a declaration carries its extent
+The compiler reads none of this: the lexer reports comments beside the tokens,
+and `parse` receives the tokens alone.
 
-**Done.** `Declaration` carries `extent` beside its `span` marker, and every
-*aggregate member* carries its own `span`: `FunctionDecl`, `ConstructorDecl`,
-`DestructorDecl` (the `ClassMember::Destructor` payload), each set by the
-parser from the member's first token — annotations, then modifiers, then the
-keyword — through its body.
+## Extents and member spans
 
-`crates/6-tools/axle_fmt/src/lower/decls/member_span.rs` is now three
-accessors returning `node.span.start()`. `decl_start`, `method_start`,
-`prev_boundary`, `lead_start` and their byte scanners are deleted: the
-blank-line count anchors on a real AST fact, so a member's modifiers and
-annotations are not mistaken for the end of the previous member. The
-same facts feed the sequencer's blank-line count, measured from the line
-start so a field span that opens mid-line (`pub(file) instances`) reads
-correctly.
+`Declaration` carries `extent` beside its `span` marker. The extent runs from the
+first token of the declaration to its end.
 
-### Phase 2 — the program carries its trivia
+Every aggregate member carries its own `span`, opened at its first token:
+annotations, then modifiers, then the keyword. This covers `FunctionDecl`,
+`ConstructorDecl` and `DestructorDecl`.
 
-**Not built.** `Program` carries no trivia field today, and `Trivia::scan` still
-re-reads the source. The design:
+`lower/decls/member_span.rs` is three accessors returning `node.span.start()`:
+`struct_item_start`, `enum_item_start` and `member_start`. A member's modifiers
+and annotations are therefore not mistaken for the end of the previous member.
 
-The lexer skips `//` and `/* */` comments and already emits `///` runs as `Token::DocComment`. The trivia stream reads that token rather than recording a doc comment a second time.
+## Trivia on the program (not built)
 
-It records every other comment — kind, text, byte range — into a trivia stream, together with the run of newlines between it and the previous token.
+The design moves the comment stream and the blank-line counts into the parse.
 
-The parser attaches the stream to the program as `Program.trivia`. It holds one entry per comment, in source order, each carrying `blank_lines_before` and `blank_lines_after`, and the byte range of the item it precedes.
+1. The parser attaches the stream to the program as `Program.trivia`.
+2. It holds one entry per comment, in source order: the kind, the byte range, the
+   blank lines before and after, and the item it precedes.
+3. `Trivia` reads that field, and the two byte walks become table lookups.
 
-`axle_fmt::comments::Trivia::scan` is then a read of `Program.trivia` instead
-of a second pass over the source, and `leading_block_start` /
-`blank_lines_before` become table lookups. `// fmt: off` / `fmt-ignore`
-regions are marked on the entries the lexer already sees.
-
-### Phase 3 — a lossless tree, only if Phase 2 is not enough
-
-A full CST (whitespace and comments as nodes, rustfmt/rust-analyzer style)
-would carry every fact the formatter needs and delete the whole `Trivia`
-apparatus. It is the principled endpoint, and the largest: every walker and
-every AST consumer would see the new nodes. Phase 2 is the cheaper 80 %: it
-removes the byte scanners without touching a single node the compiler walks.
+A lossless tree (whitespace and comments as nodes) would carry every fact the
+formatter needs. It is the larger endpoint: every walker and every AST consumer
+would see the new nodes.
 
 ## Invariants
 
-The properties Phase 2 must hold. Today no AST type carries trivia: the only
-trivia type is `axle_fmt`'s own `Trivia`, built from a rescan of the source.
-
-- **The compiler does not read trivia.** Sema, HIR lowering and codegen ignore
-  the parse's trivia stream (`Program.trivia` once it exists); no walker visits it; the stdlib metadata blob (positional
-  bincode) does not carry it.
-- **One scan.** The comments are collected once, where the lexer already walks
-  the bytes; nothing rescans the source text.
-- **The formatter stays a function of the text alone.** Trivia is parse data,
-  not semantic data: formatting a file never needs a resolved type or symbol.
-- **A recovering parse leaves the same trace.** A parser that recovers from an
-  error must still fill the trivia stream, so a half-typed editor buffer formats with
-  the same comment attachment as a clean file.
-
-## Risks
-
-| Risk | Mitigation |
+| Invariant | Meaning |
 |---|---|
-| Comment attachment rules are genuinely ambiguous (a comment between two items belongs to which?) | Keep the rule the formatter has today — leading / standalone granularity, trailing on the same line — and pin it with the existing `format.rs` suite |
-| `FunctionDecl` is constructed in tests and visitors | The field is part of every literal; the parser is the only production constructor |
-| A declaration's extent and a node's span diverge | The extent is only read by the formatter; the compiler keeps using the inner spans |
-| The lexer's error recovery loses trivia | Trivia is collected before an error can stop the parse, from the token stream already produced |
+| The compiler does not read trivia | Sema, lowering and codegen never see comments; the stdlib metadata blob does not carry them |
+| One reading for comments | Comments are collected by the lexer's own rules, so a string holding `//` cannot disagree |
+| The formatter is a function of the text alone | Formatting a file never needs a resolved type or symbol |
+| A source that does not lex or parse is refused | `render` returns the errors; no partial formatting |
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Trivia on the AST | Not built | `Program`, filled by `axle_parser` |
+| Blank lines and leading blocks | Recovered by byte walks | The same trivia entries |
 
 ## See also
 

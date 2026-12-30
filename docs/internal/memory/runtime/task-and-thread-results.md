@@ -8,10 +8,22 @@ argument may release it before the task reads it, or the task may return an alia
 of an object its holder still releases. Each case needs one owner for every value,
 decided before codegen runs.
 
-**How to read it.** Sema stamps each launch (`HirSpawn`, `HirJoinCreate`) with the
-release its result owes. Codegen reads the stamp on the worker or the consumer
-side. A shape with no stamped release is left alone, which leaks; it is never
-released through a guessed primitive.
+**How to read it.** Sema stamps each launch (`HirSpawn`, `HirJoinCreate`) with the release its result owes; codegen reads the stamp on the worker or consumer side. A shape with no stamp is left alone (a leak), never released through a guessed primitive.
+
+| Question | Section |
+|---|---|
+| Who releases an argument? | [Arguments](#arguments-the-task-owns-what-it-is-given) |
+| When is an awaited value released? | [Results](#results-the-value-a-task-hands-back) |
+| Nobody awaits, or a field holds the handle? | [An array nobody awaits](#an-array-nobody-awaits), [a handle held in a field](#a-handle-held-in-a-field) |
+| What about `Thread` entries? | [The value a `Thread` entry returns](#the-value-a-thread-entry-returns) |
+
+## In the code
+
+| Step | File (under `crates/`) |
+|---|---|
+| Proofs for a result | `2-sema/axle_sema_passes/src/hir_analyses/memory/launch_result/` (`proofs.rs`, `awaited.rs`, `future_fields.rs`) |
+| Abandoned results | `hir_analyses::thread_result_release` |
+| Worker-side release | `3-codegen/axle_codegen_lowering/src/concurrency/launch/discard.rs` |
 
 Related: [`destructors.md`](destructors.md) (index),
 [`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md)
@@ -88,12 +100,9 @@ Guard: `compile_pass/concurrency/array_result_nobody_awaits_is_released.axle`.
 
 ### A handle held in a field
 
-A `Future<T>` field is proven when it is written somewhere and every store into it, anywhere
-in the program, is a handle the storing function proves a launch (`FutureFieldLaunches`,
-`launch_result/future_fields.rs`). The awaiter of `holder.f` then owns the value as the
-launcher of a local handle does. One consumption: a `Future` is consumed once (E0510), and the
-holder's exit cancel of a handle already consumed releases nothing, so the awaiter is the only
-releaser.
+A `Future<T>` field is proven when it is written somewhere and every store into it, anywhere in the program, is a handle the storing function proves a launch (`FutureFieldLaunches`, `launch_result/future_fields.rs`). The awaiter of `holder.f` then owns the value as the launcher of a local handle does.
+
+One consumption: a `Future` is consumed once (E0510), and the holder's exit cancel of a handle already consumed releases nothing, so the awaiter is the only releaser.
 
 | Doubt | Answer |
 |---|---|
@@ -138,13 +147,9 @@ it on the worker right after the target returns. The release is stamped as
 | an owned object the entry took through `own` and handed back | its class destructor, then `free` (`HandedRelease::Object`), behind the exception flag |
 | a stdlib handle the entry opened | the class's `__release` (`HandedRelease::Handle`) |
 
-The release is owed only when the entry hands its caller ownership of the value:
-`hir_analyses::thread_result_release` asks `ResultProofs::launched_result_owner`, which
-rests on the callee's `returns_fresh_alloc` and `returns_owned_string`. An entry that echoes a **borrowed** `string`
-argument leaves it to the frame that passed it, so it is released once. An entry
-that took the argument through `own` hands the buffer home, and the worker frees it.
-An object argument never reaches this question: a class parameter is borrowed, and
-returning it is rejected as an escape from its owner.
+The release is owed only when the entry hands its caller ownership of the value: `hir_analyses::thread_result_release` asks `ResultProofs::launched_result_owner`, which rests on the callee's `returns_fresh_alloc` and `returns_owned_string`. An entry that echoes a **borrowed** `string` argument leaves it to the frame that passed it, so it is released once.
+
+An entry that took the argument through `own` hands the buffer home, and the worker frees it. An object argument never reaches this question: a class parameter is borrowed, and returning it is rejected as an escape from its owner.
 
 A tuple that owns a part is a struct here
 ([`owning-tuples.md`](../../sema/transforms/owning-tuples.md)), so it takes the struct's

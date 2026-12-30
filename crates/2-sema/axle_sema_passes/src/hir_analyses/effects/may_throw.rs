@@ -934,6 +934,7 @@ fn mismatched() : i32 ! Boom {
                 HirStmtKind::SuperCall(axle_hir::stmt::HirSuperCall {
                     args: vec![],
                     base_ctor: Some(base_ctor),
+                    ..Default::default()
                 }),
                 Span::dummy(),
             )],

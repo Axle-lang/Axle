@@ -58,7 +58,7 @@ branches, so it is rejected with a "split the binding into its own arm" hint.
 ## Codegen errors
 
 Codegen does not allocate `Exxxx` slots. It emits typed `CodegenError` variants,
-declared in `crates/3-codegen/axle_codegen_lowering/src/error/mod.rs`:
+declared in `crates/3-codegen/axle_codegen_lowering/src/error/codegen_error.rs`:
 
 | Variant | Trigger |
 |---|---|

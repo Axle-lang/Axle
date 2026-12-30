@@ -1,0 +1,118 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: locals -2 -1 = 0
+// EXPECTED_STDOUT: shared -2 -1 = 0
+// EXPECTED_STDOUT: one -3 -4 = 0
+// EXPECTED_STDOUT: three -6 -7 = 0
+// EXPECTED_STDOUT: defers deferred 8 -8 = 0
+// EXPECTED_STDOUT: inside inside -9 = 0
+// EXPECTED_STDOUT: locals after -2 -1 -20 = 23
+// EXPECTED_STDOUT: shared after -2 -1 -20 = 23
+// EXPECTED_STDOUT: one after 4 -4 -3 = 3
+// EXPECTED_STDOUT: three middle -6 after 7 -7 -16 -20 = 16
+// EXPECTED_STDOUT: defers after deferred 8 -8 -20 = 20
+// EXPECTED_STDOUT: inside 20 after 9 -9 -20 = 20
+// ALLOC_BALANCED
+//
+// A base constructor that throws leaves its object unbuilt, so the constructor that called
+// `super(..)` stops there: "after" is never printed on those lines. What it owned is
+// released once, newest first; what it gave to the base is the base constructor's.
+
+class Tag {
+    pub n : i32;
+    Tag(n : i32) { self.n = n; }
+    drop() { print(" -${self.n}"); }
+}
+
+fn checked(n : i32) : i32 ! Exception {
+    if (n < 0) { throw Exception("negative"); }
+    return n;
+}
+
+class Base {
+    pub tag : Tag;
+    Base(n : i32) ! Exception { let v = checked(n); self.tag = new Tag(v); }
+}
+
+class Keeper {
+    pub kept : Tag;
+    pub n : i32;
+    Keeper(own kept : Tag, n : i32) ! Exception { self.kept = kept; self.n = checked(n); }
+}
+
+class OwnsLocals extends Base {
+    pub sum : i32;
+    OwnsLocals(n : i32) ! Exception {
+        let first = new Tag(1);
+        let second = share new Tag(2);
+        super(n);
+        print(" after");
+        self.sum = first.n + second.n + self.tag.n;
+    }
+}
+
+class GivesOne extends Keeper {
+    GivesOne(n : i32) ! Exception {
+        let given = new Tag(3);
+        let stays = new Tag(4);
+        super(own given, n);
+        print(" after ${stays.n}");
+    }
+}
+
+class Middle extends Base {
+    pub mid : Tag;
+    Middle(n : i32) ! Exception {
+        let local = new Tag(6);
+        super(n);
+        print(" middle");
+        self.mid = new Tag(local.n + 10);
+    }
+}
+
+class ThreeLevels extends Middle {
+    ThreeLevels(n : i32) ! Exception {
+        let local = new Tag(7);
+        super(n);
+        print(" after ${local.n}");
+    }
+}
+
+class Defers extends Base {
+    Defers(n : i32) ! Exception {
+        let local = new Tag(8);
+        defer print(" deferred ${local.n}");
+        super(n);
+        print(" after");
+    }
+}
+
+class CatchesInside extends Base {
+    CatchesInside(n : i32) ! Exception {
+        let local = new Tag(9);
+        try { print(" ${checked(n)}"); } catch e : Exception { print(" inside"); }
+        super(n);
+        print(" after ${local.n}");
+    }
+}
+
+fn locals(n : i32) : i32 ! Exception { let o = new OwnsLocals(n); return o.sum; }
+fn locals_shared(n : i32) : i32 ! Exception { let o = share new OwnsLocals(n); return o.sum; }
+fn one(n : i32) : i32 ! Exception { let o = new GivesOne(n); return o.kept.n; }
+fn three(n : i32) : i32 ! Exception { let o = new ThreeLevels(n); return o.mid.n; }
+fn defers(n : i32) : i32 ! Exception { let o = new Defers(n); return o.tag.n; }
+fn inside(n : i32) : i32 ! Exception { let o = new CatchesInside(n); return o.tag.n; }
+
+fn every_case(n : i32) : void {
+    print("locals"); let a = locals(n) catch _ { 0; }; println(" = ${a}");
+    print("shared"); let b = locals_shared(n) catch _ { 0; }; println(" = ${b}");
+    print("one"); let c = one(n) catch _ { 0; }; println(" = ${c}");
+    print("three"); let e = three(n) catch _ { 0; }; println(" = ${e}");
+    print("defers"); let f = defers(n) catch _ { 0; }; println(" = ${f}");
+    print("inside"); let g = inside(n) catch _ { 0; }; println(" = ${g}");
+}
+
+fn main() : i32 {
+    every_case(-1);
+    every_case(20);
+    return 0;
+}

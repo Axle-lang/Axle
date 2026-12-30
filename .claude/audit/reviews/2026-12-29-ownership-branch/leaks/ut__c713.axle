@@ -1,0 +1,14 @@
+class G { pub v : i32; G(v : i32) { self.v = v; } }
+class H { pub held : Shared<G>; H() { self.held = share new G(0); } }
+class O { pub h : H; O() { self.h = new H(); } }
+class M { pub held : Shared<G> | null; M() { self.held = null; } }
+@inline(never)
+fn next() : i32 { return 1; }
+fn main() : i32 {
+  { let h : H | null = new H(); var i = 0; while (h != null && i < 3) { h.held = share new G(i); i = i + 1; } }
+  { let m : M | null = new M(); if (m != null) { m.held = share new G(1); m.held = null; } }
+  { let all : O[] = new O[2]; all[0] = new O(); all[1] = new O(); let i = 0; all[i].h.held = share new G(1); }
+  { let g : H[][] = new H[][1]; g[0] = new H[1]; g[0][0] = new H(); g[0][next() - 1].held = share new G(1); }
+  { let h : H | null = new H(); if (h == null) { return 1; } h.held = share new G(h.held.v + 1); }
+  return 0;
+}

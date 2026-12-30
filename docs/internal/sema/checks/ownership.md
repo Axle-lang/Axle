@@ -1,12 +1,24 @@
 # Ownership checks — E0281 + E0283 + E0793 + flow lattice E0501-E0506 + borrow escape E0513 + receiver move E0765 + consumed-receiver drop E0788
 
-**What this page covers.** The ownership walkers in `hir_checks/ownership/`.
-They decide who may read, move or lend a value.
+**What.** The ownership walkers in `hir_checks/ownership/`: who may read, move or
+lend a value.
 
-An `own` value has exactly one owner, and a `borrowed` or `mut` parameter is
-lent only for the duration of the call. The walkers reject a program that reads
+**Why.** An `own` value has exactly one owner, and a `borrowed` or `mut` parameter
+is lent only for the duration of the call. The walkers reject a program that reads
 a value after it moved, writes through a read-only receiver, or lets a borrow
 escape its call.
+
+**How to read it.** The file tree and table first, then one section per code. They
+run as the `ownership` row of `pipeline/checks_schedule.rs`.
+
+| Question | Section |
+|---|---|
+| Why is `mut` refused as unused (E0281)? | [E0281](#e0281--mut-parameter-never-mutated) |
+| Why is a write on a borrowed parameter refused (E0283)? | [E0283](#e0283--read-only-parameter-written) |
+| Use after move, double move, `drop` (E0501 to E0506)? | [Flow lattice](#flow-lattice-e0501-e0506) |
+| Borrow leaves the call (E0513)? | [Borrow escape](#borrow-escape-e0513-borrow_escapers) |
+| Borrowed object handed to a task (E0509)? | [Launch](#launch-of-a-borrowed-object-e0509-launch_borrowrs) |
+| Field of `self` handed on (E0765, E0788)? | [Receiver move](#receiver-move-e0765-receiver_movers) |
 
 ```text
 hir_checks/ownership/
@@ -17,11 +29,19 @@ hir_checks/ownership/
 ├── launch_borrow.rs   E0509         a borrowed object handed to a task or a thread
 ├── closeable_check/   E0511         a resource that does not reach its release on every path
 ├── borrow_escape.rs   E0513         a borrow leaves the call that lent it
+├── lent_result.rs     E0513         what a call hands back of a borrow, given to a new owner
+├── shared_view.rs     E0513         the object of a `Shared<T>`, kept through a `*`
 ├── receiver_move.rs   E0765, E0788  a field of self handed on, or returned from an own self with a drop()
 ├── place_aliases.rs                 which locals name a place somebody else owns
 ├── projection.rs                    a field projection spelled as the source wrote it
-└── loop_size.rs                     the size a loop-header fixpoint bounds its turns from
+├── loop_size.rs                     the size a loop-header fixpoint bounds its turns from
+└── final_exit/        E0001         a value the finished body releases twice
 ```
+
+`final_exit/` is not one of the rules of `ownership::check`. It runs from
+`pipeline/program_run.rs` between the last rewrite and the analyses. A second release
+is an internal error; a storage no path gives back is a line on
+`Subject::FinalRelease`.
 
 ## Sub-modules
 
@@ -32,6 +52,8 @@ hir_checks/ownership/
 | `mut_value.rs` | E0793 | A `mut` struct or tuple parameter of a function with no caller storage |
 | `flow/` | E0501-E0506 | Fixpoint walker on the binding lattice |
 | `borrow_escape.rs` | E0513 | A `borrowed`/`mut` reference binding — or an owning field read out of one — escaping its owner |
+| `lent_result.rs` | E0513 | What a function hands back of a borrowed object, given to a new owner |
+| `shared_view.rs` | E0513 | `*p` over a `Shared<T>` bound, stored, returned, thrown, given away or left to a task ([the view](../../memory/tiers/shared-refcount.md#the-object-lent-pmethod-and-readp)) |
 | `launch_borrow.rs` | E0509 | A borrowed object (parameter, receiver, a field of either, a local bound to one) handed to `spawn`, `Thread::run` or `Thread::create` |
 | `closeable_check/` | E0511 | A binding of a closeable type that does not reach its release, or hand the duty on, on every path |
 | `place_aliases.rs` | — | The one tracker of which locals name a place somebody else owns, shared by the walkers above |
@@ -73,12 +95,12 @@ write it. Each row below is one write:
 
 A callee that takes it without `mut` is no write.
 
-A call with no body counts when it stores into the parameter's buffer: a vector
-`v.store(x, i)` / `v.storeCompressed(x, i, m)` and a word store
-`setU32BE(x, …)`. No parameter list says so, so the target declares the
-position it writes through (`HirCallTarget::written_argument`, read from
-`VectorOp::written_buffer_argument` and the builtin row's `CallerWrite`), and
-`lent_arguments` adds that argument to the ones a `mut` parameter takes.
+**A call with no body counts when it stores into the parameter's buffer:**
+`v.store(x, i)`, `v.storeCompressed(x, i, m)`, `setU32BE(x, …)`. No parameter
+list says so, so the target declares the position it writes through
+(`HirCallTarget::written_argument`, read from `VectorOp::written_buffer_argument`
+and the builtin row's `CallerWrite`), and `lent_arguments` adds that argument to
+the ones a `mut` parameter takes.
 
 A lent argument is resolved through `StorageNames::reaches`, the relation E0283
 reads. It looks through casts, and a `Shared<T>` receiver reaches its callee as
@@ -320,7 +342,7 @@ Two trackers follow the locals that name something somebody else owns:
 
 | Tracker | Readers | Answers | Order of the code |
 |---|---|---|---|
-| `ownership/place_aliases.rs` (`PlaceAliases::places`) | `receiver_move` (E0765), `launch_borrow` (E0509), `borrow_escape` (E0513) | every place the local may name here | a store on one path only adds |
+| `ownership/place_aliases.rs` (`PlaceAliases::places`) | `receiver_move` (E0765), `launch_borrow` (E0509), `borrow_escape` and `lent_result` (E0513) | every place the local may name here | a store on one path only adds |
 | `flow/dependents/` | the lattice (E0502, E0504, E0506) | what the local denotes here: another name's object, a field, or storage inside one | part of the flow state, joined with it |
 
 A rebinding to anything else clears those places only when it runs on every
@@ -417,13 +439,22 @@ lent it. The flow lattice does no region inference, so a borrow that is
 *returned* or *stored into a location that outlives the call* would dangle with
 no diagnostic.
 
-`borrow_escape.rs` closes that hole by forbidding the escape positions outright:
-an explicit `return <borrow>`, the implicit tail-expression return, or a store
-into a field / array element / through a pointer (`obj.f = b`, `arr[i] = b`, `*p
-= b`) surfaces **E0513** (a value laundered through a value-position conditional
-is destructured into its branches, so each is itself a return position). The
-receiver `self` is exempt (builder-pattern `return self`), and a `Shared<T>`
-stored into a field / element is co-ownership, not an escape.
+`borrow_escape.rs` closes that hole by forbidding the escape positions, each
+surfacing **E0513** (the full account is
+[`borrow-escape.md`](borrow-escape.md)):
+
+- an explicit `return <borrow>`, or the implicit tail-expression return;
+- a store into a field, an element, through a pointer or over the caller's value
+  (`obj.f = b`, `arr[i] = b`, `*p = b`, `out = b` for a `mut out`);
+- a value laundered through a value-position conditional, destructured into its
+  branches so each is judged on its own;
+- a value stored inside a literal (`obj.pair = (b, 1)`).
+
+`lent_result.rs` refuses the same object when a function hands it back:
+`obj.f = held(b)` ([Behind a call](borrow-escape.md#behind-a-call)).
+
+The receiver `self` is exempt (builder `return self`), and a `Shared<T>` stored
+into a field or element is co-ownership, not an escape.
 
 A field read out of a borrow is a copy only when the field owns nothing.
 `m.store` of a class type, or `m.buf` of an array type, is the object `m`'s
@@ -436,19 +467,19 @@ A **return** of one stays legal — it is the getter shape the `self` exemption
 admits, answered at the caller by `drop_insertion`. `Shared<T>` / `Weak<T>`
 fields are refcounted and stay out.
 
-Which parameter types the check tracks is the exhaustive `HirType::is_escapable_ref`
-predicate, minus the value types that own nothing: `HeapOwned`, `HeapShared`,
-`HeapWeak`, `Borrow`, `ArenaRef`, `TraitObject` and `User` qualify (peeling `Nullable`), while
-every scalar, `string`, `TypeParam`, raw `Ptr`, `Tuple`, `Range` and `Vec` is
-passed by value and is excluded. A `User` value type that owns no resource at
-any depth (`HirProgram::is_inert_value_ty`) is copied into its slot, so no
-borrow addresses the caller's and `borrow_escape.rs` drops it too. Three
-exclusions are **deliberate**, enumerated (no wildcard) so they cannot be
-"fixed" into the gate: `Array` (`T[]`) — the stdlib routinely forwards and
-stores array params as an ownership transfer, governed by the four-tier / owned-
-field model, not this gate; and `Function` / `Future` — an escaping
-closure or concurrency handle is governed by capture-ownership and the handle
-model, not the second-class-borrow escape gate.
+The tracked parameter types are the exhaustive `HirType::is_escapable_ref`
+predicate, minus the value types that own nothing:
+
+| Types | Tracked | Why |
+|---|---|---|
+| `HeapOwned`, `HeapShared`, `HeapWeak`, `Borrow`, `ArenaRef`, `TraitObject`, `User` (peeling `Nullable`) | yes | references |
+| scalars, `string`, `TypeParam`, raw `Ptr`, `Tuple`, `Range`, `Vec` | no | passed by value |
+| `User` value type owning nothing at any depth (`HirProgram::is_inert_value_ty`) | no | copied into its slot |
+| `Array` (`T[]`) | no | the stdlib forwards and stores array params as ownership transfers |
+| `Function`, `Future` | no | capture ownership and the handle model govern them |
+
+The last two rows are **deliberate**, enumerated without a wildcard so they are
+not "fixed" into the gate.
 
 ## Launch of a borrowed object E0509 (`launch_borrow.rs`)
 

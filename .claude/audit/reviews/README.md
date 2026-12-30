@@ -16,6 +16,7 @@ This folder keeps only **what remains to be done**. What the code delivered disa
 | [`axle-surface-syntax-review-2026-11.md`](axle-surface-syntax-review-2026-11.md) | 5 Nov. | the long review of the surface (findings `M-`, `S-`, `X-`, `A-`, `L-`), replayed on the binary |
 | [`axle-api-incoherences-2026-11.md`](axle-api-incoherences-2026-11.md) | 5 Nov. | the short version, by example: one pair of code snippets per finding |
 | [`language-review-findings-2026-11.md`](language-review-findings-2026-11.md) | 9 Nov. | the verification of the RFC findings against the compiler: the verdict per finding, what the fixes left open, and the open items with their Limits table |
+| [`2026-12-29-ownership-branch/`](2026-12-29-ownership-branch/README.md) | 29 Dec. | not a language review: two hostile reviews of the ownership branch, their verdicts, and every program that still leaks |
 
 The annexes of 14 October have been purged of their delivered findings (iteration, generic traits) and re-verified on their perishable points; the rest has not been replayed sentence by sentence.
 

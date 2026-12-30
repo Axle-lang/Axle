@@ -16,6 +16,14 @@ how eagerly a function body should be folded into its callers.
 
 **How.** `tail_call` stamps each call node directly. `inline_decision` reads the body's statement count and its expanded count, then picks one of four hints.
 
+| Field | Written by | Proves | Read by | If the proof fails |
+|---|---|---|---|---|
+| `HirCallExpr.effect.tail_position` | `tail_call`, then `tail_call_post_fault` | nothing still needs this frame once the callee starts | `expr/calls.rs` (`allow_tail_call`) | `No`: an ordinary call |
+| `HirFunction::inline_hint` | `inline_decision` | a size tier or a structural reason to keep the body out of line | `optimization/attrs/inline_hint.rs` | `None`: LLVM's cost model decides |
+| `HirFunction::expanded_size` | `inline_decision` | the body's size after its `Always` callees land | `units.rs` partitioning | a worse-balanced partition, same program |
+
+Guard: the unit tests in `dispatch/inline_decision.rs` and `effects/tail_call.rs`.
+
 ```text
 tail_call ──▶ HirCallExpr.effect.tail_position
                      │
@@ -257,7 +265,7 @@ difference.
 
 ## See also
 
-- [`effects.md`](effects.md) — may_throw + purity (consumed by inline_decision)
+- [`effects.md`](effects.md) — `may_throw`, consumed by `tail_call`
 - [`../transforms/structural.md`](../transforms/structural.md) — `inline_trivial` transform (different: body substitution, not attribute)
 - [`../../codegen/optimization/attrs-fn.md`](../../codegen/optimization/attrs-fn.md) — attr emission
 - [`../../codegen/binary/codegen-units.md`](../../codegen/binary/codegen-units.md) — the one consumer of `expanded_size`, and why `Always`, `Hint` and small unstamped bodies are replicated into every unit rather than partitioned

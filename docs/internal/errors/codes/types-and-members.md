@@ -12,21 +12,14 @@ edit to the source and never a change the emitted code has to absorb.
 
 The codes group by the mistake a user makes:
 
-- **Mixing types** — E0001, E0019, E0037, E0038, E0815 to E0819: an operand, a
-  conversion or a division whose type does not carry the operation.
-- **Naming something that is not there** — E0002, E0014 to E0018, E0028, E0036,
-  E0756: a name, type, member or import that resolves to nothing.
-- **Constructing or reading a class or struct wrongly** — E0027, E0740, E0741,
-  E0743 to E0747, E0760, E0761, E0774, E0776: the value is built or matched in a
-  form that leaves a slot unset, reads a field the wrong way, or compares
-  aggregates.
-- **Breaking a trait or inheritance contract** — E0026, E0029 to E0033, E0040,
-  E0041, E0777, E0779 to E0786.
-- **Sharing an object wrongly** — E0031, E0034, E0039, E0789: a refcount header is
-  missing or sits on a value that has no class under it.
-- **Declaring what the compiler does not read** — E0003, E0004, E0011, E0012,
-  E0720, E0775, E0778: a name, an annotation, a visibility marker or a
-  constant that would otherwise compile as if absent.
+| Mistake | Codes | Sections |
+|---|---|---|
+| Mixing types | E0001, E0019, E0037, E0038, E0815 to E0819 | [type and shape](#type--shape-e0001-e0021), [signed mixing](#signed--unsigned-mixing-e0037), [conversions](#written-numeric-conversions-e0815e0819) |
+| Naming something that is not there | E0002, E0014 to E0018, E0028, E0036, E0756 | [cross-crate](#cross-crate-resolution-e0028-e0036), [stdlib imports](#stdlib-import-paths-e0756) |
+| Constructing, reading or printing a value wrongly | E0027, E0740, E0741, E0743 to E0747, E0760, E0761, E0774 to E0776 | [members and construction](#member-access--class-construction-e0027-e0740-e0741-e0743e0747-e0760-e0761) |
+| Breaking a trait or inheritance contract | E0026, E0029 to E0033, E0040, E0041, E0777, E0779 to E0786 | [traits](#trait-conformance-e0026-e0029-e0030), [inheritance](#inheritance-graph-e0001-subclasses-exception-e0032-cycle-e0033-multiple-bases-e0040e0041-super) |
+| Sharing an object wrongly | E0031, E0034, E0039, E0789 | [shared allocation](#shared-allocation--construction-e0031-e0034-e0039-e0789) |
+| Declaring what the compiler does not read | E0003, E0004, E0011, E0012, E0720, E0775, E0778 | [type and shape](#type--shape-e0001-e0021), [constants](#top-level-constants-e0720) |
 
 ## Type & shape (E0001-E0021)
 
@@ -41,27 +34,137 @@ fn main() : i32 {
 }
 ```
 
-| Code | Meaning | Message | Emitted by | Held by sample |
-|---|---|---|---|---|
-| E0001 | A type, shape or annotation does not fit its site; the generic code of the factories listed below | factory-specific, e.g. ``This initializer is `{initializer}`, but the variable is declared `{declared}` `` | `error::msg::{types, arith, flow, access, exception, annotation}` | `arrays/dynamic_buffer_into_a_static_field.axle` |
-| E0002 | A value-position name resolves to no binding, or a class member is imported as a free function | `` Undefined variable: `{name}` ``; `` Undefined function: `{name}` ``; the help offers the near name | `error::msg::name` (`undefined_variable`, `imported_name_is_method`) | unit test `test_call_undefined_function_reports_e0002` in `hir_builder/expr/dispatch/calls/path/free_function.rs` |
-| E0003 | A top-level name is declared twice, or a global collides with a function; a local takes the name of a parameter of its function; a subclass declares a field of its base again with another type | `` `{name}` is declared twice ``; `` `{name}` is a parameter of this function, and a local cannot take its name ``; `` `{base}` already declares `{name}`, as a `{expected}`, and this declares it as a `{found}` `` | `error::msg::name` (`duplicate_declaration`, `local_reuses_parameter_name`, `inherited_field_changes_type`), raised by `is_name_taken` and `LowerCtx::refuse_parameter_name` | `duplicate_declaration.axle`, `variables/local_takes_a_parameter_name.axle`, `classes/redeclared_field_with_another_type.axle` |
-| E0004 | An assignment or call that the declared assignability or visibility refuses: re-binding a `let` or a parameter (a `mut` struct parameter is stored whole, not re-bound), writing part of a value (struct, tuple, `T[N]`) a `let` keeps, a `readonly` field written outside its constructor, a member the rung hides | `Cannot assign to immutable variable `{name}``; `Cannot reassign the parameter `{name}``; `` `{name}` is a `let` holding a value, and this write changes it ``; `Cannot assign to readonly field `{field}` of `{class}` outside its constructor`; `Cannot access field ...`; `Cannot call ...` | `error::msg::name`, `error::msg::access`, `hir_builder/expr/access_grp/lvalue.rs` | `variables/let_is_not_reassigned.axle`, `variables/parameter_is_not_reassigned.axle`, `variables/mut_parameter_is_not_reassigned.axle`, `variables/let_struct_field_is_not_written.axle`, `variables/let_struct_mut_self_is_not_called.axle`, `variables/let_fixed_array_element_is_not_written.axle`, `classes/readonly_write_outside_ctor.axle`, `classes/method_not_visible_from_main.axle` |
-| E0005 | A call, throw or handle consumption raises an exception that is neither caught nor declared in the `!` set, or a launch handle dies unconsumed while its task declares one (`handle_exception_abandoned`) | `call to `{callee}` may raise `{exception}`, which this function neither catches nor declares` | `error::msg::exception` | `exceptions/finally_throws_unhandled.axle` |
-| E0006 | Call site with the wrong number of arguments | `` `{callee}` takes {expected}, but this call passes {found} ``, the receiver not counted; the help shows the declaration. A builtin or a function value has none to show: `This call needs {expected}, but passes {found}` | `error::msg::access` (`wrong_argument_count`) | `constructor_wrong_arity.axle` |
-| E0008 | `break` with no enclosing loop; a `break` in a loop's own test, update or `for` init counts against the loop around it | `` `break` is used outside a loop `` | `hir_checks/flow/break_continue.rs` | `break_outside_loop.axle` |
-| E0009 | Bare `return;` in a function with a non-unit return type | `` `return;` gives no value, but this function declares a return type `` | `hir_checks/flow/bare_return.rs` | `functions/bare_return_in_typed_fn.axle` |
-| E0010 | A local declared without an initialiser is read on a path where it was never assigned | `` `{name}` is read before it is assigned a value on every path `` | `hir_checks/flow/definite_assignment/` | `s08_use_before_init.axle`, `flow/match_arm_leaves_local_unassigned.axle` |
-| E0011 | An `@name` outside the closed annotation vocabulary, or an axis annotation with a missing or unknown word | `` `@{name}` is not a recognised annotation `` (hint names the closest known one) | `hir_builder/pre_passes/annotation_check.rs`, `error::msg::annotation` | `annotations/inline_unknown_word.axle` |
-| E0012 | A recognised annotation on a site it does not concern | `` `@{annotation}` does not apply to {site} `` | `error::msg::annotation` (`misplaced_annotation`) | `annotations/inline_on_a_struct.axle` |
-| E0013 | `continue` with no enclosing loop (the same scope rule as E0008) | `` `continue` is used outside a loop `` | `hir_checks/flow/break_continue.rs` | `continue_outside_loop.axle` |
-| E0014 | A type name that is not registered | ``Unknown type `{type_name}` `` | `hir_builder/ctx/diagnostics.rs` (`lookup_type_or_err`) | `classes/new_unknown_class.axle` |
-| E0015 | A method call on a type that declares no such method | `` `{type}` has no method `{method}` ``, with the near name or the methods that can be called from here; `` `{field}` is a field of `{owner}`, not a method ``; `` `{method}` cannot be called on a value of type `{param}`, a type parameter `` | `error::msg::access` (`method_not_found`) | `classes/edge_call_undefined_method.axle` |
-| E0016 | A field read or write on a type that declares no such field | `` `{type}` has no field `{field}` ``, with the near name or the fields; `` `{method}` is a method of `{owner}`, not a field ``; `` `{ty}` has no fields, so `.{field}` does not exist `` | `hir_builder/expr/access_grp/access.rs` (`resolve_field_or_error`) | `classes/edge_read_undefined_field.axle` |
-| E0017 | A `Namespace::name` path whose namespace resolves to nothing | `` No type or module named `{ns}` is in scope `` | `hir_builder/expr/leaves/scoped_path.rs` | `undefined_namespace.axle` |
-| E0018 | A call whose callee is an expression that is not a function, method or builtin | `This expression is not callable: only functions, methods and builtins can be called`; `` `{name}` has type `{ty}`, which is not a function ``; `` `{name}` is a class, and an object is created with `new` ``; `` `{name}` is a struct, and a struct is built with braces `` | `error::msg::access` (`callee_not_callable`) | `functions/call_non_callable.axle` |
-| E0019 | Integer division or modulo by a literal zero; a float divisor never raises it (IEEE-754) | `Division or modulo by zero` | `hir_builder/expr/binary/arith.rs`, `hir_builder/expr/assignment/compound.rs` (through `arith::reject_zero_divisor`), `error::msg::arith` | `division_by_zero.axle`, `functions/int_divide_assign_by_zero.axle` |
-| E0021 | A statement after an unconditional `return`, `throw`, `break` or `continue` on the same path | ``This statement can never run: it follows a `return`, `throw`, `break` or `continue` `` | `hir_builder/stmt/block.rs` (during lowering, not in `hir_checks/flow/`) | `functions/unreachable_after_return.axle` |
+| Code | Meaning | Emitted by |
+|---|---|---|
+| E0001 | A type, shape or annotation does not fit its site; the generic code of the factories listed below | `error::msg::{types, arith, flow, access, exception, annotation}` |
+| E0002 | A value-position name resolves to no binding, or a class member is imported as a free function | `error::msg::name` (`undefined_variable`, `imported_name_is_method`) |
+| E0003 | A top-level name is declared twice, or a global collides with a function; a local takes the name of a parameter of its function; a subclass declares a field of its base again with another type | `error::msg::name` (`duplicate_declaration`, `local_reuses_parameter_name`, `inherited_field_changes_type`), raised by `is_name_taken` and `LowerCtx::refuse_parameter_name` |
+| E0004 | An assignment or call that the declared assignability or visibility refuses: re-binding a `let` or a parameter (a `mut` struct parameter is stored whole, not re-bound), writing part of a value (struct, tuple, `T[N]`) a `let` keeps, a `readonly` field written outside its constructor, a member the rung hides | `error::msg::name`, `error::msg::access`, `hir_builder/expr/access_grp/lvalue.rs` |
+| E0005 | A call, throw or handle consumption raises an exception that is neither caught nor declared in the `!` set, or a launch handle dies unconsumed while its task declares one (`handle_exception_abandoned`) | `error::msg::exception` |
+| E0006 | Call site with the wrong number of arguments | `error::msg::access` (`wrong_argument_count`) |
+| E0008 | `break` with no enclosing loop; a `break` in a loop's own test, update or `for` init counts against the loop around it | `hir_checks/flow/break_continue.rs` |
+| E0009 | Bare `return;` in a function with a non-unit return type | `hir_checks/flow/bare_return.rs` |
+| E0010 | A local declared without an initialiser is read on a path where it was never assigned | `hir_checks/flow/definite_assignment/` |
+| E0011 | An `@name` outside the closed annotation vocabulary, or an axis annotation with a missing or unknown word | `hir_builder/pre_passes/annotation_check.rs`, `error::msg::annotation` |
+| E0012 | A recognised annotation on a site it does not concern | `error::msg::annotation` (`misplaced_annotation`) |
+| E0013 | `continue` with no enclosing loop (the same scope rule as E0008) | `hir_checks/flow/break_continue.rs` |
+| E0014 | A type name that is not registered | `hir_builder/ctx/diagnostics.rs` (`lookup_type_or_err`) |
+| E0015 | A method call on a type that declares no such method | `error::msg::access` (`method_not_found`) |
+| E0016 | A field read or write on a type that declares no such field | `hir_builder/expr/access_grp/access.rs` (`resolve_field_or_error`) |
+| E0017 | A `Namespace::name` path whose namespace resolves to nothing | `hir_builder/expr/leaves/scoped_path.rs` |
+| E0018 | A call whose callee is an expression that is not a function, method or builtin | `error::msg::access` (`callee_not_callable`) |
+| E0019 | Integer division or modulo by a literal zero; a float divisor never raises it (IEEE-754) | `hir_builder/expr/binary/arith.rs`, `hir_builder/expr/assignment/compound.rs` (through `arith::reject_zero_divisor`), `error::msg::arith` |
+| E0021 | A statement after an unconditional `return`, `throw`, `break` or `continue` on the same path | `hir_builder/stmt/block.rs` (during lowering, not in `hir_checks/flow/`) |
+
+**E0001**
+
+- Message: factory-specific, e.g. ``This initializer is `{initializer}`, but the variable is declared `{declared}` ``
+- Samples: `arrays/dynamic_buffer_into_a_static_field.axle`
+
+**E0002**
+
+- Message: `` Undefined variable: `{name}` ``; `` Undefined function: `{name}` ``; the help offers the near name
+- Samples: unit test `test_call_undefined_function_reports_e0002` in `hir_builder/expr/dispatch/calls/path/free_function.rs`
+
+**E0003**
+
+- Message: `` `{name}` is declared twice ``; `` `{name}` is a parameter of this function, and a local cannot take its name ``; `` `{base}` already declares `{name}`, as a `{expected}`, and this declares it as a `{found}` ``
+- Samples:
+  - `duplicate_declaration.axle`
+  - `variables/local_takes_a_parameter_name.axle`
+  - `classes/redeclared_field_with_another_type.axle`
+
+**E0004**
+
+- Message: `Cannot assign to immutable variable `{name}``; `Cannot reassign the parameter `{name}``; `` `{name}` is a `let` holding a value, and this write changes it ``; `Cannot assign to readonly field `{field}` of `{class}` outside its constructor`; `Cannot access field ...`; `Cannot call ...`
+- Samples:
+  - `variables/let_is_not_reassigned.axle`
+  - `variables/parameter_is_not_reassigned.axle`
+  - `variables/mut_parameter_is_not_reassigned.axle`
+  - `variables/let_struct_field_is_not_written.axle`
+  - `variables/let_struct_mut_self_is_not_called.axle`
+  - `variables/let_fixed_array_element_is_not_written.axle`
+  - `classes/readonly_write_outside_ctor.axle`
+  - `classes/method_not_visible_from_main.axle`
+
+**E0005**
+
+- Message: `call to `{callee}` may raise `{exception}`, which this function neither catches nor declares`
+- Samples: `exceptions/finally_throws_unhandled.axle`
+
+**E0006**
+
+- Message: `` `{callee}` takes {expected}, but this call passes {found} ``, the receiver not counted; the help shows the declaration. A builtin or a function value has none to show: `This call needs {expected}, but passes {found}`
+- Samples: `constructor_wrong_arity.axle`
+
+**E0008**
+
+- Message: `` `break` is used outside a loop ``
+- Samples: `break_outside_loop.axle`
+
+**E0009**
+
+- Message: `` `return;` gives no value, but this function declares a return type ``
+- Samples: `functions/bare_return_in_typed_fn.axle`
+
+**E0010**
+
+- Message: `` `{name}` is read before it is assigned a value on every path ``
+- Samples:
+  - `s08_use_before_init.axle`
+  - `flow/match_arm_leaves_local_unassigned.axle`
+
+**E0011**
+
+- Message: `` `@{name}` is not a recognised annotation `` (hint names the closest known one)
+- Samples: `annotations/inline_unknown_word.axle`
+
+**E0012**
+
+- Message: `` `@{annotation}` does not apply to {site} ``
+- Samples: `annotations/inline_on_a_struct.axle`
+
+**E0013**
+
+- Message: `` `continue` is used outside a loop ``
+- Samples: `continue_outside_loop.axle`
+
+**E0014**
+
+- Message: ``Unknown type `{type_name}` ``
+- Samples: `classes/new_unknown_class.axle`
+
+**E0015**
+
+- Message: `` `{type}` has no method `{method}` ``, with the near name or the methods that can be called from here; `` `{field}` is a field of `{owner}`, not a method ``; `` `{method}` cannot be called on a value of type `{param}`, a type parameter ``
+- Samples: `classes/edge_call_undefined_method.axle`
+
+**E0016**
+
+- Message: `` `{type}` has no field `{field}` ``, with the near name or the fields; `` `{method}` is a method of `{owner}`, not a field ``; `` `{ty}` has no fields, so `.{field}` does not exist ``
+- Samples: `classes/edge_read_undefined_field.axle`
+
+**E0017**
+
+- Message: `` No type or module named `{ns}` is in scope ``
+- Samples: `undefined_namespace.axle`
+
+**E0018**
+
+- Message: `This expression is not callable: only functions, methods and builtins can be called`; `` `{name}` has type `{ty}`, which is not a function ``; `` `{name}` is a class, and an object is created with `new` ``; `` `{name}` is a struct, and a struct is built with braces ``
+- Samples: `functions/call_non_callable.axle`
+
+**E0019**
+
+- Message: `Division or modulo by zero`
+- Samples:
+  - `division_by_zero.axle`
+  - `functions/int_divide_assign_by_zero.axle`
+
+**E0021**
+
+- Message: ``This statement can never run: it follows a `return`, `throw`, `break` or `continue` ``
+- Samples: `functions/unreachable_after_return.axle`
 
 ### Factories that carry E0001
 
@@ -83,9 +186,8 @@ Enum declaration, construction and pattern diagnostics are listed in the
 
 ## Abstract classes & methods (E0022-E0025) — **retired**
 
-The `abstract` keyword is not part of the language: with no virtual dispatch it only ever
-expressed a compile-time obligation, which a `trait` (RTTI-backed dispatch)
-covers strictly better. Required-method contracts go through traits
+The `abstract` keyword is not part of the language: with no virtual dispatch, a
+`trait` (RTTI-backed dispatch) covers the compile-time obligation. Required-method contracts go through traits
 (E0026, E0029, E0030); a base class with a default body that subclasses
 override is a plain `class`. The four codes have no emission site and are listed
 under [Limits / Uncabled](#limits--uncabled).
@@ -125,9 +227,8 @@ throws beyond what the trait declares fails the same way.
 An `impl Trait for Type { … }` block is validated at its declaration. One
 wrong method or a wrong target drops the whole block, and every slot it
 reserved is written with an error body so the write-once function table keeps
-no placeholder. E0779, which refused a block naming another trait than the one
-it was written in, is retired: a block is written at module level and the
-trait it names is the one it gives.
+no placeholder. E0779 is retired: a block is written at
+module level and the trait it names is the one it gives.
 
 | Code | Trigger |
 |---|---|
@@ -214,14 +315,14 @@ a trait-typed slot or a bound names its trait and is unambiguous; a bare
 
 ### E0774 — an ambiguous constructor call
 
-A class may declare several constructors, and `new C(args)` (or a subclass's
-`super(args)`) selects one by **arity first, then argument type**: the candidates
-whose parameter count equals the call's, then those whose every parameter accepts
-the corresponding argument. An argument the compiler would **widen** is assignable
-to every candidate that accepts the wider type, so `new C(n)` with `n : i32`
-against `(i32)` and `(i64)` reaches both — the call names no single constructor,
-and is refused rather than resolved by declaration order, which would run one the
-source never selected.
+A class may declare several constructors, and `new C(args)` (or a subclass's `super(args)`) selects
+one by **arity first, then argument type**: the candidates whose parameter count equals the call's,
+then those whose every parameter accepts the corresponding argument.
+
+An argument the compiler would **widen** is assignable to every candidate that accepts the wider
+type, so `new C(n)` with `n : i32` against `(i32)` and `(i64)` reaches both — the call names no
+single constructor, and is refused rather than resolved by declaration order, which would run one
+the source never selected.
 
 ```axle
 class C {
@@ -237,14 +338,16 @@ fn main() : i32 {
 }
 ```
 
-The resolution lives in one place, `hir_builder/expr/mem/ctor_check.rs`, read by
-both the `new` site and `super`. The chosen constructor is stamped on the
-allocation node (`HirAllocation::ctor_fid`), so codegen calls it rather than
-re-selecting by class. Whether an argument fits a parameter is the method
-overloads' own door (`calls::resolution::arg_compatibility`), so the null layer
-is read the same way for a constructor: `(C)` and `(C | null)` are told apart by
-an argument that may be null, and a non-null one fits both (E0774). E0774 names
-every candidate in its message.
+The resolution lives in one place, `hir_builder/expr/mem/ctor_check.rs`, read by both the `new` site
+and `super`. The chosen constructor is stamped on the allocation node (`HirAllocation::ctor_fid`),
+so codegen calls it rather than re-selecting by class.
+
+Whether an argument fits a parameter is the method overloads' own door
+(`calls::resolution::arg_compatibility`), so the null layer is read the same way for a constructor:
+`(C)` and `(C | null)` are told apart by an argument that may be null, and a non-null one fits both
+(E0774).
+
+E0774 names every candidate in its message.
 
 **Fix:** pass a value whose type selects exactly one candidate, or give the
 constructors different arities. A call where no candidate takes that many
@@ -435,14 +538,16 @@ fields to copy nor a size the allocator was told about. `share new T[n]`
 is not this case: an array operand is the allocation itself, typed as the handle
 (`share_array_allocation` in the same module).
 
-E0789 is the value-type half. `HirType::User(id)` spells a class and a struct the
-same way, and whether `id` is a value is read off its definition, which a body being
-lowers cannot see for a type declared further down, so the check runs once the type
-table is whole (`shared_value_type`). It reads the operand's *type*: a bare `User(id)`
-(or a nullable of it) is a value, while `new Rect()` is a `HeapOwned` pointer and shares
-like a class, so `Shared<Rect>` as a written type stays legal. Codegen has no lowering
-for a value operand: the refcounted block wraps an object *pointer*. Sharing a value
-type is not decided; declare the type as a `class` to share it.
+E0789 is the value-type half. `HirType::User(id)` spells a class and a struct the same way, and
+whether `id` is a value is read off its definition, which a body being lowers cannot see for a type
+declared further down, so the check runs once the type table is whole (`shared_value_type`).
+
+It reads the operand's *type*: a bare `User(id)` (or a nullable of it) is a value, while
+`new Rect()` is a `HeapOwned` pointer and shares like a class, so `Shared<Rect>` as a written type
+stays legal. Codegen has no lowering for a value operand: the refcounted block wraps an object
+*pointer*.
+
+Sharing a value type is not decided; declare the type as a `class` to share it.
 
 **Fix:** construct the value shared (`share new T(…)`), share an existing value
 (`share new Foo(…)`, which `unshare` recovers), or copy a
@@ -713,7 +818,7 @@ fn main() : i32 {
   which reads nothing.
 - **Why:** each listed field is read through the scrutinee's address, and a
   `struct` value is the aggregate itself, with no address to read through.
-- **Message:** the text of `STRUCT_PATTERN_MSG`.
+- **Message:** `` A `{ … }` pattern takes an object apart, and `{actual_ty}` is a struct ``.
 - **Held by:** `structs/struct_pattern_on_a_struct_value.axle`.
 
 **Fix:** read the fields directly, from the value.

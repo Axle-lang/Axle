@@ -42,8 +42,8 @@ question 1 is what a method on a *fieldless* value would be.
 
 ### The forbidden shape: a class with no field
 
-**A class with no field is not a namespace.** It is the shape a language
-without free functions is forced into, copied into one that has module paths.
+**A class with no field is not a namespace.** Module paths already give free
+functions a home, so such a class adds nothing.
 `class Math { static fn sqrt(x : f64) : f64 { … } }` costs a caller five
 characters on every call and buys nothing a `use std::numeric::math;` does not
 already give — and the class form cannot be a method, so the operation never
@@ -92,13 +92,13 @@ What an entry costs the user turns on whether it is a **free function** or a
   A call to `pid` is the library's however the source declares it, so `fn pid()`
   is refused where it is written (`E0003`), rather than shadowed at every call
   site.
-- A prelude **type** is a fallback, not a reservation. The prelude is injected
-  ahead of the program's declarations, so it does not offer a name the program
-  declares: `class Console` of its own is what `Console` means. A name a
-  *library* class needs in its own definition is another matter —
-  `ProcessBuilder` names `Process` — and a declaration under that one is the
-  duplicate it is. See
-  [`../sema/lowering/stdlib-class-synthesis.md`](../sema/lowering/stdlib-class-synthesis.md#a-name-the-program-declares-itself).
+- A prelude **type** is a fallback, not a reservation.
+  - The prelude is injected ahead of the program's declarations, so it does not offer a name the
+    program declares: `class Console` of its own is what `Console` means.
+  - A name a *library* class needs in its own definition is another matter — `ProcessBuilder` names
+    `Process` — and a declaration under that one is the duplicate it is.
+  - See
+    [`../sema/lowering/stdlib-class-synthesis.md`](../sema/lowering/stdlib-class-synthesis.md#a-name-the-program-declares-itself).
 
 The four bare builtins (`print`, `println`, `eprint`, `eprintln`) declare
 themselves so, on the builtin they describe: `BuiltinSpec::bare_prelude`
@@ -116,8 +116,7 @@ is accepted and outranks the builtin. See
 
 A user-defined class answers with an ordinary method. A **primitive** receiver
 has no method table to hold one, so the surface lives in the
-`axle_hir_core::tables::primitive_methods` tables: one row per `(receiver type, method
-name)`, naming a **top-level `__`-prefixed free function** and the return type
+`axle_hir_core::tables::primitive_methods` tables: one row per `(receiver type, method name)`, naming a **top-level `__`-prefixed free function** and the return type
 sema stamps on the call.
 
 Each row must name a top-level free function, and the "must" is structural
@@ -127,10 +126,10 @@ construction. A static on a class is not a reachable target, so the
 implementations are free functions and nothing delegates to a class.
 
 The receiver gate (`hir_builder::expr::dispatch::calls::method`, asking
-`primitive_methods::admits_receiver`) admits `string`, `i32`,
-`i64`, `f64`, `f32`, `char`, `bool`, and the four unsigned widths (`u8` / `u16`
-/ `u32` / `u64`) — admission is derived from the table, so a receiver is offered
-exactly when a row names it.
+`primitive_methods::admits_receiver`) admits **every integer type**, which all
+carry the intent methods (`wrappingAdd`, …), and any other receiver exactly when
+a row names it: `string`, `f64`, `f32`, `char`, `bool`. Admission is derived from
+the table, so there is no second list to update.
 
 Rows are keyed on **exact** receiver equality —
 `min` on `i32` and on `i64` are two rows — because the resolved function's own
@@ -224,7 +223,6 @@ neither spelling can be read as the other.
 - [`numeric.md`](numeric.md) — the surface this convention produced for `math`
 - [`../runtime/console.md`](../runtime/console.md) — the bare print vocabulary
 - [`../lsp/completion.md`](../lsp/completion.md) — the same tables, read for completion
-- [`../../rules/CONVENTIONS.md`](/.claude/rules/CONVENTIONS.md) §3 — the same question asked about the compiler's own code
 
 ## Limits / Uncabled
 

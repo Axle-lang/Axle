@@ -8,7 +8,7 @@
 
 use std::mem;
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, HirSpawn};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
@@ -87,23 +87,7 @@ impl HirVisit for MovedOutCollector<'_> {
     fn visit_expr_post(&mut self, expr: &HirExpr) {
         self.count_doors(expr);
         match &expr.kind {
-            HirExprKind::Prefetch(_) => {}
-            HirExprKind::Call(call) => {
-                for (index, arg) in call.args.iter().enumerate() {
-                    if !self.calls.keeps_argument(expr, index) {
-                        continue;
-                    }
-                    // A bare name is one of the moves counted below.
-                    match arg.peel_to_local() {
-                        Some(_) => self.move_what_literals_hold(arg),
-                        None => self.move_with(arg),
-                    }
-                }
-                for id in self.calls.moved_arguments(expr) {
-                    self.note_departure(id);
-                    *self.call_departures.entry(id).or_default() += 1;
-                }
-            }
+            HirExprKind::Call(call) => self.note_call_args(expr, &call.args),
 
             // `new Class(args)` at any tier: a value parameter parked in a field
             // outlives the call, so a scope-exit free of the source would
@@ -114,39 +98,8 @@ impl HirVisit for MovedOutCollector<'_> {
             | HirExprKind::SharedAlloc(_)
             | HirExprKind::ArenaAlloc(_) => self.note_ctor_args(expr),
 
-            // An argument handed to the task (or left open for it) is the
-            // worker's to release; codegen reads the same stamp.
-            HirExprKind::Spawn(spawn) => {
-                if let HirExprKind::Local(id) = spawn.call.kind {
-                    self.move_beyond_calls(id);
-                }
-                for (index, arg) in spawn.launch_args().iter().enumerate() {
-                    let handover = spawn.arg_handover(index);
-                    if let HirExprKind::Local(id) = arg.kind {
-                        if handover.frame_gives_up() {
-                            self.move_beyond_calls(id);
-                        }
-                    }
-                }
-            }
-
-            // A local moved into an enum payload is owned by the enum value and
-            // released by its `DropEnumPayload`; the escape pass keeps it
-            // heap-resident, so a scope-exit free of the source would
-            // double-free.
-            //
-            // Exception — a strong-refcounted (`Shared`) payload is co-owned,
-            // not moved: `refcount_balance` raises an inc at this `EnumCtor` and
-            // the source keeps its dec, balanced against the enum's
-            // `DropEnumPayload`; marking it moved leaks.
-            HirExprKind::EnumCtor { payload, .. } => {
-                for arg in payload {
-                    if arg.ty.is_strong_refcounted() {
-                        continue;
-                    }
-                    self.move_with(arg);
-                }
-            }
+            HirExprKind::Spawn(spawn) => self.note_launch(spawn),
+            HirExprKind::EnumCtor { payload, .. } => self.note_payload(payload),
 
             HirExprKind::ArrayInit(values) => self.move_into_slots(values),
 
@@ -221,7 +174,57 @@ impl HirVisit for MovedOutCollector<'_> {
             // source local out of this scope.
             | HirExprKind::Closure(_)
             | HirExprKind::EnvCapture(_)
+            | HirExprKind::Prefetch(_)
             | HirExprKind::Error => {}
+        }
+    }
+}
+
+impl MovedOutCollector<'_> {
+    /// The arguments `call` keeps, and the names it takes over.
+    fn note_call_args(&mut self, call: &HirExpr, args: &[HirExpr]) {
+        for (index, arg) in args.iter().enumerate() {
+            if !self.calls.keeps_argument(call, index) {
+                continue;
+            }
+            // A bare name is one of the moves counted below.
+            match arg.peel_to_local() {
+                Some(_) => self.move_what_literals_hold(arg),
+                None => self.move_with(arg),
+            }
+        }
+        for id in self.calls.moved_arguments(call) {
+            self.note_departure(id);
+            *self.call_departures.entry(id).or_default() += 1;
+        }
+    }
+
+    /// An argument handed to the task, or left open for it, is the worker's to release;
+    /// codegen reads the same stamp.
+    fn note_launch(&mut self, spawn: &HirSpawn) {
+        if let HirExprKind::Local(callee) = spawn.call.kind {
+            self.move_beyond_calls(callee);
+        }
+        for (index, arg) in spawn.launch_args().iter().enumerate() {
+            let HirExprKind::Local(given) = arg.kind else {
+                continue;
+            };
+            if spawn.arg_handover(index).frame_gives_up() {
+                self.move_beyond_calls(given);
+            }
+        }
+    }
+
+    /// An enum owns its payload and releases it with `DropEnumPayload`, so a release of the
+    /// source at its scope's end would be a second one.
+    ///
+    /// A counted payload is co-owned instead: `refcount_balance` raises a count for the
+    /// enum, and the source keeps its own to give back. Marked as moved, it would leak.
+    fn note_payload(&mut self, payload: &[HirExpr]) {
+        for value in payload {
+            if !value.ty.is_strong_refcounted() {
+                self.move_with(value);
+            }
         }
     }
 }

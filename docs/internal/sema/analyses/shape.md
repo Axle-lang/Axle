@@ -29,7 +29,7 @@ hash_key_usage ─▶ uses_hash_key       ─▶ seed draw in the entry prologue
 | `hash_key_usage` | `effects/hash_key_usage.rs` | `HirProgram::uses_hash_key` | `read::program::needs_hash_seed` |
 
 Schedule (`hir_analyses/schedule.rs`): `arena_usage` precedes `ctor_init`, which
-requires `may_throw`; `zero_init` requires `ctor_init`; `loop_shape` has no
+requires `may_throw` (the `nofree` row also requires `arena_usage`); `zero_init` requires `ctor_init`; `loop_shape` has no
 dependency; `template_body` runs before every reader of the flag, ahead of
 `realloc_idiom`; `main_signature` precedes `tail_expr`; `hash_key_usage` is the
 last row.
@@ -136,7 +136,7 @@ loop-shape fact is a field on the loop statement itself, in
 | `HirLoopMeta::vectorize_hint` | copied from the AST | `loop_unroll` |
 | `HirLoopMeta::arena_per_iteration` | `hir_analyses::loop_arena_scope` | the loop builders |
 | `HirLoopMeta::unroll_directive` | `hir_analyses::loop_unroll`, see [`lowering-stamps.md`](lowering-stamps.md) | the latch's `!llvm.loop` metadata |
-| `HirLoopMeta::trip_count` (`HirTripCount`) | `hir_analyses::trip_count` | the latch's back-edge `!prof` weight |
+| `HirLoopMeta::trip_count` (`HirTripCount`) | `hir_analyses::trip_count`, tightened to a ceiling by `range` ([range.md](value-range/range.md)) | the latch's back-edge `!prof` weight |
 
 ## `main_signature.rs`
 
@@ -232,12 +232,6 @@ whole-program analysis and the analysis scheduled;
 asserts on a running binary that the key is non-zero (it exits 5 when it is
 not).
 
-## See also
-
-- [`../../memory/tiers/arena.md`](../../memory/tiers/arena.md)
-- [`lowering-stamps.md`](lowering-stamps.md) — `loop_unroll`, `loop_arena_scope`, …
-- [`../../codegen/lowering/control-flow.md`](../../codegen/lowering/control-flow.md) — the program entry and loop lowering
-
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |
@@ -245,3 +239,9 @@ not).
 | A loop-shape classification (`Affine`, `Strided`, `RandomAccess`, `Generic`) | Not built: `loop_shape` stamps only `has_outer_continue` | No consumer planned; a new field on the loop payload if one appears |
 | A `main` that takes `args : string[]` | Refused by `hir_checks::main_present` (E0001); command-line arguments come from `std::sys::process` | Not wired into the entry signature by design |
 | A `hash_key` or `ArenaAlloc` in dead code | Counted: neither analysis has a reachability model, so the flag is set anyway | Over-approximation is the safe direction; a reachability pass would be needed to refine it |
+
+## See also
+
+- [`../../memory/tiers/arena.md`](../../memory/tiers/arena.md)
+- [`lowering-stamps.md`](lowering-stamps.md) — `loop_unroll`, `loop_arena_scope`, …
+- [`../../codegen/lowering/control-flow.md`](../../codegen/lowering/control-flow.md) — the program entry and loop lowering

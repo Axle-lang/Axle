@@ -262,7 +262,7 @@ impl ExitEscapeCollector<'_> {
             return false;
         }
         let carries_no_pointer = self.retention.facts.names_no_storage(ty) || ty.is_scalar_buffer();
-        arg.retains() || matches!(ty, HirType::Function(_)) || !carries_no_pointer
+        arg.may_be_used_later() || !carries_no_pointer
     }
 
     /// What a struct literal or an enum value hands out: each value put in it that

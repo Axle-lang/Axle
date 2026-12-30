@@ -1,18 +1,18 @@
 # SIMD builtins — every `VectorOp` variant end-to-end
 
-**What.** The 37 vector operations (`splat`, `load`, `fma`, `sum`, `shuffle`, the conversions, the lane-wise integer ops, …), each with its surface form, its sema check, its LLVM lowering and its error codes.
+**What.** The 39 vector operations (`splat`, `load`, `fma`, `sum`, `shuffle`, the conversions, the lane-wise integer ops, …), each with its surface form, its sema check, its LLVM lowering and its error codes.
 
 **Why.** Each builtin has a surface spelling, a shape rule and an LLVM target. Keeping them in one table lets a reader find which check and which emission belong to a given spelling.
 
 **How.** Every surface form becomes one `VectorBuiltin` HIR call. Sema checks it and codegen lowers it, one arm per operation.
 
-The 37 [`axle_hir_core::vector::VectorOp`] variants are organized into six pages by operation family. Each variant is documented with its surface syntax, sema arity / arg validators, codegen lowering (LLVM op or runtime trampoline), result type, and error codes.
+The 39 [`axle_hir_core::vector::VectorOp`] variants are organized into six pages by operation family. Each variant is documented with its surface syntax, sema arity / arg validators, codegen lowering (LLVM op or runtime trampoline), result type, and error codes.
 
 `HirCallTarget::VectorBuiltin { shape: VectorShape, op: VectorOp }` is
 the single HIR variant covering every SIMD op (sema's `make_vec_call`
 builds it, codegen's `vector_builtins::lower` consumes it).
 
-## Master matrix — all 37 operations
+## Master matrix — all 39 operations
 
 | Op | Surface form | Arity | Sema check | LLVM / Runtime | Result | Errors |
 |---|---|---|---|---|---|---|
@@ -46,12 +46,13 @@ builds it, codegen's `vector_builtins::lower` consumes it).
 | **Sqrt** / **Floor** / **Ceil** / **Trunc** / **Round** | `v.sqrt()` / `v.floor()` / `v.ceil()` / `v.trunc()` / `v.round()` | 1 | float lanes E0718 | `llvm.sqrt` / `floor` / `ceil` / `trunc` / `round` | `Vec<elem,L>` | E0715, E0718 |
 | **Gather** | none: built by `hir_passes::idioms::gather_literal` from a literal list whose lanes all read one fixed-size buffer | 1 + L | none: the pass builds it, no surface form reaches sema | `llvm.masked.gather`, or a load and `insertelement` per lane, each lane guarded | `Vec<elem,L>` | none |
 | **GatherAddresses** | none: built by `hir_passes::idioms::gather_addresses` from a literal list whose lanes each call a function that is one raw read | L | none: the pass builds it, no surface form reaches sema | `llvm.masked.gather` over `inttoptr` pointers, or an unaligned load and `insertelement` per lane, no guard | `Vec<elem,L>` | none |
+| **LoadInterleaved** | none: built by `hir_passes::loops::auto_vectorize` for a loop reading every member of a record | 2 | none: the pass builds it | one `load <stride*L x elem>` + de-interleaving `shufflevector`, unchecked | `Vec<elem,L>` | none |
 
 ## Pages by operation family
 
 | Page | Covers |
 |---|---|
-| [`builtins/construct-and-memory.md`](builtins/construct-and-memory.md) | **Splat**, **LiteralConstruct**, **Load**, **Store**, **StoreCompressed**, **Gather** (sema's form of a literal list that reads one buffer), **GatherAddresses** (the same for a list of raw reads) — vector construction and memory I/O |
+| [`builtins/construct-and-memory.md`](builtins/construct-and-memory.md) | **Splat**, **LiteralConstruct**, **Load**, **Store**, **StoreCompressed**, **Gather** (sema's form of a literal list that reads one buffer), **GatherAddresses** (the same for a list of raw reads), **LoadInterleaved** (the auto-vectoriser's record read) — vector construction and memory I/O |
 | [`builtins/arithmetic-and-reduction.md`](builtins/arithmetic-and-reduction.md) | **Fma**, **Sum**, **Max**, **Min** — arithmetic and horizontal reductions |
 | [`builtins/compare-and-mask.md`](builtins/compare-and-mask.md) | **Eq**, **Lt**, **Gt**, **Movemask**, **EqMovemask**, **Select**, **Shuffle**, **Permute** — comparison, masking, and permutation |
 | [`builtins/convert.md`](builtins/convert.md) | **Convert**, **Saturate**, **Reinterpret** — lane-type changes: widen, narrow, pack |
@@ -78,26 +79,15 @@ Detection at the call site:
 | `vec ⊕ vec` (arith) | `expr::binary::arith::check` — see [`vector-arith.md`](vector-arith.md) |
 | `vec ⊕ vec`, `vec << n`, `~vec` (bitwise) | `expr::binary::bit_vector::check_operands` — see [`vector-arith.md`](vector-arith.md); a scalar shift count becomes a `Splat` built by `make_vec_call` |
 
-A method name resolves to its `VectorOp` through `VectorOp::from_method_name`
-(`axle_hir_core`), which is derived from `VectorOp::method_name`: a builtin's name
-is written once, and the lowering, the diagnostics and any tool that lists the
-builtins read the same table. The type-name path `type_receiver::dispatch_method` handles
-only the producers, `select` and the conversions (delegating to `splat.rs` /
-`memory.rs::build_load` / `blend.rs::build_select` / `convert.rs`) and rejects
-every instance op's type-name spelling with **E0714**. The conversions and the
-general shuffle carry data on the op (`Convert { to }`, `Permute { lanes }`),
-so they are built by their modules rather than selected by name.
+A method name resolves to its `VectorOp` through `VectorOp::from_method_name` (`axle_hir_core`), which is derived from `VectorOp::method_name`: a builtin's name is written once, and the lowering, the diagnostics and any tool that lists the builtins read the same table.
 
-The instance path `instance::dispatch_vec_instance` rejects producers,
-`Select` and the conversions with **E0714**, then hands every other op to
-`instance::route` — one exhaustive `match`, one arm per `VectorOp`, each
-calling the builder that assembles the HIR args in the order codegen reads
-them (e.g. `memory::build_store` → `[buf, idx, v]`). The lane ops go to the
-SSOT builders `lane::build_lane_extract` / `build_lane_insert` (shared with
-the index `v[k]` form). A new `VectorOp` breaks the table until it is routed.
-Shared validators live in `shape.rs`
-(`type_matches_scalar`, `check_array_buf_arg`, `check_integer_index_arg`,
-`check_shuffle_indices_arg`).
+The type-name path `type_receiver::dispatch_method` handles only the producers, `select` and the conversions (delegating to `splat.rs` / `memory.rs::build_load` / `blend.rs::build_select` / `convert.rs`) and rejects every instance op's type-name spelling with **E0714**.
+
+The conversions and the general shuffle carry data on the op (`Convert { to }`, `Permute { lanes }`), so they are built by their modules rather than selected by name.
+
+The instance path `instance::dispatch_vec_instance` rejects producers, `Select` and the conversions with **E0714**, then hands every other op to `instance::route` — one exhaustive `match`, one arm per `VectorOp`, each calling the builder that assembles the HIR args in the order codegen reads them (e.g. `memory::build_store` → `[buf, idx, v]`).
+
+The lane ops go to the SSOT builders `lane::build_lane_extract` / `build_lane_insert` (shared with the index `v[k]` form). A new `VectorOp` breaks the table until it is routed. Shared validators live in `shape.rs` (`type_matches_scalar`, `check_array_buf_arg`, `check_integer_index_arg`, `check_shuffle_indices_arg`).
 
 ```text
  surface form                  sema entry                          HIR                              codegen
@@ -126,12 +116,13 @@ Operations follow two receiver patterns:
 
 ## Error codes
 
-Error codes **E0714**–**E0718** cover (E0727 is not used: `movemask` above 32 lanes answers an `i64`):
+**E0714** to **E0718** cover every vector method refusal. `movemask` has no lane-count refusal: above 32 lanes it answers an `i64`.
 
 | Code | Factory | Trigger |
 |---|---|---|
 | **E0714** | `vector_method_unknown(vec_type, method)` | `f32x8::frobnicate()` — method name not in the table |
 | **E0714** | `vector_op_needs_instance_receiver(vec_type, method)` | `f32x8::sum(v)` — type-name spelling of an instance op |
+| **E0714** | `vector_op_needs_type_receiver(vec_type, method)` | `v.splat(x)` — value spelling of a type-name op |
 | **E0715** | `vector_method_arity(vec_type, method, expected, got)` | `a.fma(b)` — wrong number of arguments |
 | **E0716** | `vector_method_arg_type(vec_type, method, expected, got)` | `a.fma(b, 7)` — arg type mismatch |
 | **E0716** | `vector_lane_index_out_of_range(vec_type, idx, lanes)` | `v[4]` on `f64x4` — lane index outside `[0, lanes)` |
@@ -165,6 +156,8 @@ codegen surfaces the breach through one of:
 - `VECTOR_BUILTIN_FMA_INTEGER_LEAKED_PAST_SEMA` — integer-lane FMA.
 - `VECTOR_BUILTIN_BAD_LANE_TYPE` — the `HirType::Vec` did not map to
   an LLVM vector type.
+- `INTERLEAVED_MEMBER_OUTSIDE_RECORD` / `INTERLEAVED_RECORDS_TOO_WIDE` — a
+  `LoadInterleaved` whose record description does not fit.
 - `VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED` — LLVM refused the element alignment.
   It takes one only on an instruction carrying a memory operand, so a refusal
   means the load or store the override was aimed at is not one.
@@ -199,7 +192,7 @@ and fail-loud during testing.
 
 | item | state | where it would plug in |
 |---|---|---|
-| `movemask` on float lanes | not built; sema refuses it with **E0718** | `vector_builtins/mask.rs::check_movemask_shape` in sema, with a sign-bit bitcast in `axle_codegen_lowering/src/vector_builtins/mask.rs::lower_movemask` |
+| `movemask` on float lanes | not built; sema refuses it with **E0718** | `vector_builtins/mask.rs::check_movemask_shape` in sema, with a sign-bit bitcast in `axle_codegen_lowering/src/vector_builtins/comparison/mask.rs::lower_movemask` |
 | An aligned (`align 64`) vector access whose index is a multiple of the lane count | not built; the access carries the element alignment | the `index_divisibility` analysis described in [`vec-types.md`](vec-types.md#the-alignment-of-an-indexed-load--store) |
 
 [`axle_hir_core::vector::VectorOp`]: /crates/0-base/axle_hir_core/src/vector/op.rs

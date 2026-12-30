@@ -1,5 +1,13 @@
 # `own_arg_temps` — naming an owned rvalue so a release can be filed
 
+**What.** Binds an owned rvalue to a fresh local so its release can be filed, and
+holds a counted handle for the length of a call that may release it.
+
+**Why.** A value that never becomes a local is never released, and a handle lent out of a
+field can be released by the callee that reads it.
+
+**How to read it.** The reason first, then where the pass names a value.
+
 | Item | Where |
 |---|---|
 | Pass | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps.rs` |
@@ -394,13 +402,16 @@ launch, is given and files nothing.
 
 The block keeps the source order and still gives the release a name.
 
-## Receivers
+## Views of a shared object, and receivers
 
-The receiver of a method on a `Shared<T>` is a payload cast over the handle
-(`make().getVox(1)` reads `make() as Store`). The cast is a lent view and names
-nothing; when the handle under it is an unbound rvalue, the handle is what is
-named, so its count is given back at scope exit. A handle that is already a name
-keeps its one owner. Only argument 0 of a method call is looked through.
+`make().get()` and `read(*make())` lend an object through a view: a payload cast over the
+handle. The view names nothing. The handle under it is what is named, so its count is given
+back at the scope exit. A handle that is already a name keeps its one owner.
+
+```text
+ read(*make())          let t = make();  read(*t)
+      ▲ the view                 ▲ the handle, released at the scope exit
+```
 
 The receiver of a read is the same position: the read evaluates it first and
 nothing names it. The walk treats it as argument 0 of a method (`Operand::receiver`).

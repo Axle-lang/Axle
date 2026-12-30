@@ -27,6 +27,8 @@ The runtime conversion to Axle has its own: [`runtime-conversion.md`](runtime-co
 
 Object sharing has its own: [`object-sharing.md`](object-sharing.md) — a design for counting a class held by more than one owning place, so `self.b[0] = self.a[0]` copies the reference and is safe by construction. It closes `§370`.
 
+Memory ownership has its own: [`ownership.md`](ownership.md) — what remains after the ownership engine: the open leaks by cause, the later lots, the decisions taken and waiting, the traps already paid for. [`ownership-delivery.md`](ownership-delivery.md) says how the branch reaches `main`.
+
 Colorless concurrency has its own: [`colorless-concurrency.md`](colorless-concurrency.md) — removing `async fn`: the compiler infers which functions suspend, and `spawn` runs a task as a state machine, on the carrier's stack, or with a stack of its own. Its umbrella entry is `§1137`.
 
 A workstream spec lives here for as long as it is being coded, and **leaves with it**. What survives of it is what remains open, folded into the thematic file that concerns it — a resolved fact does not stay in the ledger, otherwise the only way to know what remains is to reread everything.
@@ -721,6 +723,12 @@ The table below says where each id lives today. It is the only place to update w
 | `§1246` | The value a field held is never freed once any function names that field's value | [`bugs.md`](bugs.md) |
 | `§1247` | Splitting into codegen units makes LLVM do several times the work: a server never finishes at the default | [`perf.md`](perf.md) |
 | `§1248` | A generic class and a generic function that name each other are refused as an endless type | [`bugs.md`](bugs.md) |
+| `§1249` | A method with `self` called through its class name compiles, and runs on no object | [`bugs.md`](bugs.md) |
+| `§1250` | A `struct` and a `class` of one name in two modules answer with internal errors before the duplicate | [`bugs.md`](bugs.md) |
+| `§1251` | A type parameter on a method parses, then its uses are undefined types | [`bugs.md`](bugs.md) |
+| `§1252` | An object whose method returns one of its fields is never freed once that field is given to an owner | [`bugs.md`](bugs.md) |
+| `§1253` | In a cycle of imports, the type argument of a field that comes from a third module is unknown | [`bugs.md`](bugs.md) |
+| `§1254` | `let x : Shared<T> = f() catch e { return ...; };` is refused as a read before assignment | [`bugs.md`](bugs.md) |
 | `§X8` | `axle test`: settle §74, and first decide where the tests run | [`tooling.md`](tooling.md) |
 | `§X9` | Test profiles: environment, network redirection, servers to start | [`tooling.md`](tooling.md) |
 | `§X13` | Agent evaluation suite, with ratchet | [`tooling.md`](tooling.md) |

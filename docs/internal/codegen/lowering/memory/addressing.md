@@ -6,6 +6,19 @@
 
 **How.** Sema stamps each access with its bounds policy, its length source and its signedness. `mem/field.rs` and `mem/index/` read those stamps, build the GEP and emit the matching guard. The length classes are on [`length-source.md`](length-source.md). The address-of and the `Shared<T>` view are on [`address-of.md`](address-of.md).
 
+## In the code
+
+Files are under `crates/3-codegen/axle_codegen_lowering/src/`.
+
+| Step | File | Entry point |
+|---|---|---|
+| Read `a[i]` | `mem/index/read.rs` | `index` |
+| Element address | `mem/index/gep.rs` | `compute_index_gep` |
+| Field address, in a class or a struct | `mem/index/field_gep.rs` | `cached_struct_field_gep` |
+| Field address, in a struct the compiler lays out | `mem/index/field_gep.rs` | `declared_field_addr` |
+| Out-of-bounds trap | `mem/index/bounds_trap.rs` | `emit_bounds_trap` |
+| `.field`, `?.field` | `mem/field.rs` | `field`, `safe_field` |
+
 ## Pipeline of one index access
 
 ```text
@@ -142,13 +155,11 @@ decision rather than an omission.
 
 ## Receiver storage — `mem/index/receiver.rs`
 
-`receiver_base_ptr` resolves the pointer the GEP is built on. The place a
-receiver names (a binding, a field of an addressable parent, an index place, a
-dereference, or a computed value) is the `ReceiverForm` that
-`read::place::receiver_form` unpacks from the node, with one `match` naming
-every `HirExprKind` and no wildcard, so a new variant breaks the reading surface
-until it is classified. `receiver.rs` matches only on the form and emits the
-address it calls for; it holds no `HirExprKind` arm.
+`receiver_base_ptr` resolves the pointer the GEP is built on.
+
+The place a receiver names (a binding, a field of an addressable parent, an index place, a dereference, or a computed value) is the `ReceiverForm` that `read::place::receiver_form` unpacks from the node, with one `match` naming every `HirExprKind` and no wildcard, so a new variant breaks the reading surface until it is classified.
+
+`receiver.rs` matches only on the form and emits the address it calls for; it holds no `HirExprKind` arm.
 
 The form serves every receiver, not only an index's: an `arr.length`, a vector
 builtin's buffer, a word read, a loop idiom and a field write all reach the same
@@ -182,13 +193,9 @@ provenance for alias analysis.
 
 ### The hazard this avoids
 
-Getting the base wrong does not fail loudly. An access that GEPs the slot of a
-pointer-holding binding reads and writes the stack-resident pointer. A program that
-writes cells and reads them straight back still agrees with itself, and returns
-the expected answer, while the pointer is corrupted. The guard against it has to
-cross access paths, which is what `tests/samples/compile_pass/unsafe/ptr_index_read.axle`
-does. The IR-side form is "no `alloca` survives `mem2reg`", pinned by
-`crates/6-tools/axle_cli/tests/integration/ptr_index_ir.rs`.
+Getting the base wrong does not fail loudly. An access that GEPs the slot of a pointer-holding binding reads and writes the stack-resident pointer. A program that writes cells and reads them straight back still agrees with itself, and returns the expected answer, while the pointer is corrupted.
+
+The guard against it has to cross access paths, which is what `tests/samples/compile_pass/unsafe/ptr_index_read.axle` does. The IR-side form is "no `alloca` survives `mem2reg`", pinned by `crates/6-tools/axle_cli/tests/integration/ptr_index_ir.rs`.
 
 ## Object headers — `mem/object_header.rs`
 
@@ -234,6 +241,8 @@ is caught directly.
 `bounds::check_index_access` stamps `Elided` when it proves `0 ≤ idx < N` against
 the live range scope. Codegen then emits the bare GEP with no guard, and the proof
 is the one in the table above.
+
+Guard: `crates/3-codegen/axle_codegen_lowering/src/mem/tests.rs`, `crates/3-codegen/axle_codegen_llvm_kernel/src/tests/builder/mem/addr_guards.rs` and `crates/6-tools/axle_cli/tests/integration/ptr_index_ir.rs`.
 
 ## Reading the code
 

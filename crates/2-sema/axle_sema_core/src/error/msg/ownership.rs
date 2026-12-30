@@ -407,11 +407,27 @@ impl SemanticError {
     );
 
     def_error!(
+        lent_result_given_away(owner: &str) = E0513,
+        "this value still belongs to `{owner}`, and it is given to a new owner here",
+        label = "a part of `{owner}`, handed back by a function",
+        hint = "`{owner}` still releases it, and its new owner would too. Give a new object \
+                made from it, or declare the field that holds it `Shared<T>`."
+    );
+
+    def_error!(
         borrow_escapes_owner(name: &str, via: &str) = E0513,
         "`{name}` is only borrowed for this call, and it is {via} here",
         label = "borrowed value leaves the call here",
         hint = "The caller may release it right after the call. Declare the parameter \
                 `own {name}`, or `Shared<T>` if the caller keeps it too."
+    );
+
+    def_error!(
+        shared_object_kept(how: &str) = E0513,
+        "`*` only lends what a `Shared<T>` holds, and it is {how} here",
+        label = "lent for one use",
+        hint = "Keep the `Shared<T>` itself: write it without the `*`. It reads the same \
+                object and keeps it alive."
     );
 }
 

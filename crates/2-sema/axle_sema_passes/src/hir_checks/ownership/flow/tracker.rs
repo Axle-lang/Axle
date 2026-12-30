@@ -118,6 +118,13 @@ impl<'a> Tracker<'a> {
             .filter(|p| p.ownership != OwnershipKind::Owned)
     }
 
+    /// Whether `key` names a parameter this function may not write through (`p : T`,
+    /// `self`): what it holds at the entry, it holds at the exit.
+    pub(super) fn is_read_only_param(&self, key: BindingKey) -> bool {
+        let read_only = |param: &HirParameter| param.ownership == OwnershipKind::Borrowed;
+        self.param(key).is_some_and(read_only)
+    }
+
     /// The parameter `key` names, whatever its declared ownership.
     pub(super) fn param(&self, key: BindingKey) -> Option<&HirParameter> {
         let BindingKey::Param(id) = key else {

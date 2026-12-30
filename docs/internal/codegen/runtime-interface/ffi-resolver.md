@@ -35,20 +35,13 @@ let symbol = AbiResolver::new(&cg.stdlib_meta).resolve_internal(InternalRole::St
 // → "__axle_stdlib_text___string_concat"
 ```
 
-The resolver is a borrow of `cg.stdlib_meta` and nothing else. Its one
-production call site is `expr/strings.rs`, for the two-part concatenation
-`a + b`; a concatenation of three or more parts is emitted as one
-`axle_string_concat_n` call and does not pass through the resolver. The stdlib
-build can rebind three intrinsics through its `[internal]` entries
-(`__string_concat`, `__array_index_get`, `__array_index_set`), but codegen reads
-only the string concatenation role today.
+The resolver is a borrow of `cg.stdlib_meta` and nothing else. Its one production call site is `expr/strings.rs`, for the two-part concatenation `a + b`; a concatenation of three or more parts is emitted as one `axle_string_concat_n` call and does not pass through the resolver.
 
-`resolve_internal(role: InternalRole) -> Result<String, CodegenError>` maps a
-language-construct role to its mangled stdlib symbol via the `QualifiedName`
-stored in `StdlibMetadata::internal_functions[role]` (non-empty module →
-`stdlib_symbol::mangle(module, name)`; empty module → `name` verbatim as a
-direct runtime symbol). It returns `Err` if the role is unregistered. This is
-the resolver's whole job: a role is what a *build* may rebind.
+The stdlib build can rebind three intrinsics through its `[internal]` entries (`__string_concat`, `__array_index_get`, `__array_index_set`), but codegen reads only the string concatenation role today.
+
+`resolve_internal(role: InternalRole) -> Result<String, CodegenError>` maps a language-construct role to its mangled stdlib symbol via the `QualifiedName` stored in `StdlibMetadata::internal_functions[role]` (non-empty module → `stdlib_symbol::mangle(module, name)`; empty module → `name` verbatim as a direct runtime symbol).
+
+It returns `Err` if the role is unregistered. This is the resolver's whole job: a role is what a *build* may rebind.
 
 Beside it in the same module, and deliberately not a method:
 
@@ -97,14 +90,11 @@ pub enum InternalRole {
 }
 ```
 
-There are no `Print*` roles: printing is dispatched through normal stdlib
-calls (`std/io::println` etc.) resolved through the usual function lookup.
-The enum names every role the default metadata binds
-(`default_qualified_name`), but only `StringConcat` has a codegen reader that
-calls `resolve_internal`; the other thirteen variants are bound with no
-resolver caller in the codegen tree. Codegen reaches the runtime symbols among
-them through `runtime_symbol` keys or `symbol::*` constants at the emitting
-site.
+There are no `Print*` roles: printing is dispatched through normal stdlib calls (`std/io::println` etc.) resolved through the usual function lookup.
+
+The enum names every role the default metadata binds (`default_qualified_name`), but only `StringConcat` has a codegen reader that calls `resolve_internal`; the other thirteen variants are bound with no resolver caller in the codegen tree.
+
+Codegen reaches the runtime symbols among them through `runtime_symbol` keys or `symbol::*` constants at the emitting site.
 
 Every runtime-primitive role (`Throw`, `Free`, `ArenaAllocate`, `ArenaReset`,
 `SharedAllocate`, `SharedFree`, `RefcountInc`, `RefcountDec`) also has an
@@ -123,11 +113,9 @@ rename.
 
 ## Cross-crate boundary
 
-`AbiResolver` is where codegen crosses from an operation's role to a stdlib
-symbol. Without this indirection, codegen would need to know stdlib mangling,
-which would break R-06 (codegen depends only on `axle_common`,
-`axle_diagnostics`, `axle_hir_core` and `axle_hir`, plus the L0 crate `axle_interval`, the two back-end kernels `axle_codegen_kernel` and `axle_codegen_llvm_kernel`, and the link crate `axle_link`;
-see [`../../overview/crate-layout.md`](../../overview/crate-layout.md)).
+`AbiResolver` is where codegen crosses from an operation's role to a stdlib symbol.
+
+Without this indirection, codegen would need to know stdlib mangling, which would break R-06 (codegen depends only on `axle_common`, `axle_diagnostics`, `axle_hir_core` and `axle_hir`, plus the L0 crate `axle_interval`, the two back-end kernels `axle_codegen_kernel` and `axle_codegen_llvm_kernel`, and the link crate `axle_link`; see [`../../overview/crate-layout.md`](../../overview/crate-layout.md)).
 
 ## See also
 

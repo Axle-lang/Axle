@@ -1,18 +1,19 @@
 # `licm` — loop-invariant code motion
 
-**Loop-invariant code motion** moves a computation out of a loop when its value
-cannot change between iterations.
+**What.** **Loop-invariant code motion**: the top-level `let` bindings of a loop
+body whose value cannot change between iterations move into the **pre-header**,
+the block that runs once just before the loop.
 
-`licm` does this for the top-level `let` bindings of a loop body. It moves each one
-into the **pre-header**, the block that runs once just before the loop.
+**Why.** The value is computed once instead of on every iteration.
 
-The value is then computed once instead of on every iteration.
+**How to read it.** The example, then candidacy. The row is in the post-check
+schedule, after `div_guard`.
 
 Module: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/licm/` (`mod.rs` wiring,
 `pass.rs` entry and call-fact snapshot, `rewrite.rs` the per-loop rewrite,
 `invariance.rs` analysis, `load_hoist.rs` trap-safety predicates,
-`first_iteration.rs` the guaranteed-execution check, `tests.rs` the unit
-tests). The row runs in the post-check schedule and is `PassTier::Optimise`.
+`first_iteration.rs` the guaranteed-execution check, `trap.rs` the set of
+functions that may abort, `tests.rs` the unit tests). The row runs in the post-check schedule and is `PassTier::Optimise`.
 
 The pass also hoists a call to a function proven pure and non-throwing, and an
 invariant sub-expression buried inside a larger term that still varies.
@@ -51,9 +52,10 @@ A top-level `let x = e` in a loop body is hoistable iff:
 
     The one case where that last trap is carried out is in the first soundness
     point: `is_hoistable_trapping_init`.
-  - **a read of a field, or a cast over one** (`is_hoistable_load`, e.g.
-    `obj.scale`). This is allowed only when the loop body writes no memory at all
-    (`body_writes_memory`). `arr[k]` and `*p` never qualify: a bounds check or a
+  - **a read-only load** (`is_hoistable_load`): a field read such as `obj.scale`,
+    or a cast or arithmetic over one, with no refused trap. This is allowed only
+    when the loop body writes no memory at all (`body_writes_memory`). `arr[k]`
+    and `*p` never qualify: a bounds check or a
     raw dereference can trap, and the hoist would run it before a loop that may
     run zero times.
   - **a call to a function proven pure and non-throwing** (`is_hoistable_call`).
@@ -87,6 +89,16 @@ temporary and replaced in place. The statement's own top-level value is never a
 candidate for this step; that is the whole-`let` hoist's job.
 
 ## Algorithm (data flow)
+
+```text
+for each loop, innermost first:
+  collect(body) + header writes ──► LoopDeps (what varies)
+        │  body or header writes memory ──► address-taken bindings vary too
+        ▼
+  drain_hoistable ──► whole `let`s to the pre-header, in order
+        ▼
+  SubexprExtractor ──► `_licm` temporaries out of the statements left behind
+```
 
 `invariance::collect(body)` builds a `LoopDeps`: the body's mutated locals and
 parameters, plus the locals it declares. For a `for-of`, the induction pattern is
@@ -214,6 +226,8 @@ Guard: `tests/samples/compile_pass/optimize/licm_condition_write_keeps_the_let.a
   past every id the function has handed out.
 - **Scalars only.** `drop_insertion` has already finalised cleanup order for
   non-scalars, so moving one would move a value whose drop is scheduled.
+
+Guard: the unit tests of `loops/licm/tests.rs`.
 
 ## Pipeline placement
 

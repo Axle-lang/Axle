@@ -26,6 +26,8 @@
 
 ## Shape
 
+The struct and both CPU tables live in `crates/0-base/axle_common/src/target/features.rs`.
+
 ```rust
 pub struct SimdCapabilities {
     /// SSE2 baseline (x86-64) / NEON (AArch64) — 128-bit lane shapes.
@@ -74,7 +76,10 @@ string, without asking LLVM:
    | `+avx2`, `+avx512f`, `+fma` | the 128-bit baseline on |
    | `+avx512f` | AVX2 on |
    | `-avx2` | AVX-512F off |
-   | `-sse`, `-sse2`, `-neon` | AVX2, AVX-512F and FMA off |
+   | `-sse`, `-sse2`, `-neon` | the 128-bit baseline, AVX2, AVX-512F and FMA off |
+   | `-sse3`, `-ssse3`, `-sse4.1`, `-sse4.2`, `-avx` | AVX2, AVX-512F and FMA off |
+
+   A malformed entry is skipped (`feature_entry::well_formed_entries`).
 
 An unknown CPU name answers the architecture's baseline by design: it
 under-vectorises and never licenses an instruction the target may lack.
@@ -97,13 +102,11 @@ runs on. It asks the kernel's `machine::host_cpu()` for the host feature
 string, parses it with `from_feature_string`, and caches the result in a
 `OnceLock`, so the LLVM query is paid once per process.
 
-No build path calls it: a build asks `Compiler::simd_capabilities`, which
-follows the emitted target. The host answer is the right one only for a
-host-tuned build, which happens only with `--target-cpu native` **and** a
-target that is the host; any other build gets the portable CPU of its
-effective target, and sema must plan against that. A consumer that does not
-emit code, the LSP, defaults to `baseline()` rather than paying for an LLVM
-initialisation.
+No build path calls it: a build asks `Compiler::simd_capabilities`, which follows the emitted target.
+
+The host answer is the right one only for a host-tuned build, which happens only with `--target-cpu native` **and** a target that is the host; any other build gets the portable CPU of its effective target, and sema must plan against that.
+
+A consumer that does not emit code, the LSP, defaults to `baseline()` rather than paying for an LLVM initialisation.
 
 ## Sema usage
 
@@ -119,12 +122,9 @@ preset `AnalyzeOptions::for_lsp` does not set the field.
 
 ### The plan is recorded and checked
 
-Sema writes the value it planned against on the program
-(`HirProgram::planned_simd`, through `set_planned_simd`, before its first pass).
-`Compiler::compile_module` then compares it with the capabilities of the build's
-own target: `SimdCapabilities::covers` refuses a plan that relies on a lane
-width or on FMA the target does not offer. A plan narrower than the target only
-leaves speed unused and passes.
+Sema writes the value it planned against on the program (`HirProgram::planned_simd`, through `set_planned_simd`, before its first pass).
+
+`Compiler::compile_module` then compares it with the capabilities of the build's own target: `SimdCapabilities::covers` refuses a plan that relies on a lane width or on FMA the target does not offer. A plan narrower than the target only leaves speed unused and passes.
 
 The providers (flags `--target`, `--target-cpu`, `--target-features`, the
 manifest profile's `target-cpu` / `target-features`, `native`) all merge into one
@@ -145,14 +145,9 @@ one of the machine compiling.
 
 ## Compile-time vs runtime
 
-`SimdCapabilities` is the **compile-time** view: what the emitted code is
-allowed to use, read by sema to plan lanes and gate annotations and by codegen
-to choose its lowering. The **runtime** view, what the host CPU executes, is
-`axle_runtime::simd_dispatch::cpu_features::CpuLevel`. It is discovered at
-process startup from `cpuid` **and** the `XCR0` state the OS saves. A feature
-bit alone is not enough: an AVX instruction on a host whose OS has that state
-off faults with `#UD` (see
-[`cpu-dispatch.md`](cpu-dispatch.md#cpu-level-cpu_featuresrs)).
+`SimdCapabilities` is the **compile-time** view: what the emitted code is allowed to use, read by sema to plan lanes and gate annotations and by codegen to choose its lowering. The **runtime** view, what the host CPU executes, is `axle_runtime::simd_dispatch::cpu_features::CpuLevel`.
+
+It is discovered at process startup from `cpuid` **and** the `XCR0` state the OS saves. A feature bit alone is not enough: an AVX instruction on a host whose OS has that state off faults with `#UD` (see [`cpu-dispatch.md`](cpu-dispatch.md#cpu-level-cpu_featuresrs)).
 
 The two views are decoupled on purpose. A binary compiled for the baseline and
 run on a V3 host still picks the V3 kernels through the runtime dispatch table,

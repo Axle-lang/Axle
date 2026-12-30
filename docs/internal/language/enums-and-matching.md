@@ -14,13 +14,13 @@ enum Color as i32 {
 }
 ```
 
-An enum is a value type — a named integer tag, never heap-allocated. The
-optional `as T` clause sets the **backing** integer type (`i8` / `i16` /
-`i32` / `i64`, `u8`…`u64`, default `i32`); the tag is stored at that width,
-and an `as` cast to a wider integer reads it by that type's signedness — a
-`u8` repr zero-extends, so `E::B = 200` widens to `200` and not to `-56`
-(`tests/samples/compile_pass/enums/unsigned_repr_widening.axle` holds the
-unsigned and signed reprs side by side).
+An enum is a value type — a named integer tag, never heap-allocated.
+
+The optional `as T` clause sets the **backing** integer type (`i8` / `i16` / `i32` / `i64`,
+`u8`…`u64`, default `i32`); the tag is stored at that width, and an `as` cast to a wider integer
+reads it by that type's signedness — a `u8` repr zero-extends, so `E::B = 200` widens to `200` and
+not to `-56` (`tests/samples/compile_pass/enums/unsigned_repr_widening.axle` holds the unsigned and
+signed reprs side by side).
 
 Each variant carries a **discriminant** (its runtime tag): an explicit
 `= <const int>` (a literal or a constant fold of literals, e.g. `1 << 4`),
@@ -29,14 +29,16 @@ otherwise one more than the previous variant (`Red` → 0, `Green` → 5,
 the backing type. The HIR holds it as an `i128`, wider than every backing type, so the upper half of
 `u64` keeps its value from the declaration to the stored tag.
 
-An enum whose variants carry no payload also receives `E::from(raw) : E | null`,
-synthesised by the parser (`axle_parser::declarations::structs::enum_from`):
-one `if (raw == (E::V as T)) { return E::V; }` per variant, then `null`, over
-the backing type `T`. Casting each variant rather than spelling its value
-compares against the discriminants sema computes. The method sits in the
-enum's `methods`, flagged by `EnumDecl::raw_conversion` so the formatter
-prints only the written ones (`EnumDecl::written_methods`); a written `from`
-is refused (`ERR_ENUM_FROM_DECLARED`).
+An enum whose variants carry no payload also receives `E::from(raw) : E | null`, synthesised by the
+parser (`axle_parser::declarations::structs::enum_from`): one
+`if (raw == (E::V as T)) { return E::V; }` per variant, then `null`, over the backing type `T`.
+
+Casting each variant rather than spelling its value compares against the discriminants sema
+computes.
+
+The method sits in the enum's `methods`, flagged by `EnumDecl::raw_conversion` so the formatter
+prints only the written ones (`EnumDecl::written_methods`); a written `from` is refused
+(`ERR_ENUM_FROM_DECLARED`).
 
 A variant is referenced as `Color::Green` and compared with `==` / `!=`.
 `match` dispatches on the tag and supports per-variant patterns:
@@ -49,14 +51,13 @@ match c {
 }
 ```
 
-A `match` that names every variant is **exhaustive** — no `_` arm is
-required, and a missing variant is refused with **E0001**
-(`match_not_exhaustive_enum`), which names the gap. The
-same holds for a `bool` scrutinee whose arms cover `true` and `false`,
-whether they are written as literals or as `const bool`s declared at
-module level, and for a class scrutinee matched by a struct
-pattern whose fields all bind or ignore their value (`Point { x: a, y: _ }`
-matches every `Point`; on `Point | null` it leaves `null` uncovered).
+A `match` that names every variant is **exhaustive** — no `_` arm is required, and a missing variant
+is refused with **E0001** (`match_not_exhaustive_enum`), which names the gap.
+
+The same holds for a `bool` scrutinee whose arms cover `true` and `false`, whether they are written
+as literals or as `const bool`s declared at module level, and for a class scrutinee matched by a
+struct pattern whose fields all bind or ignore their value (`Point { x: a, y: _ }` matches every
+`Point`; on `Point | null` it leaves `null` uncovered).
 
 A variant may **carry data** (`Circle(i32)`, `Rect(i32, i32)`):
 
@@ -114,14 +115,12 @@ let s : Shape = Shape::Rect(4, 6);
 let a : i32   = s.area();             // instance method, value receiver
 ```
 
-- **Methods.** An **instance method** names its receiver as the first
-  parameter — `self`, `mut self`, or `own self` — and refers to the enum
-  through `self`; `self` is read-only unless the method declares `mut self`.
-  Because an enum is a value type, the receiver is passed
-  **by value**: `self` is the enum value itself, so `match self` dispatches
-  on the receiver's variant with no pointer to dereference. A `mut self`
-  body therefore mutates the callee's local copy only (reassigning `self`
-  is not an lvalue); a transforming method returns a new value instead.
+- **Methods.** An **instance method** names its receiver as the first parameter — `self`, `mut self`, or `own self` — and refers to the enum through `self`; `self` is read-only unless the
+  method declares `mut self`.
+  - Because an enum is a value type, the receiver is passed **by value**: `self` is the enum value
+    itself, so `match self` dispatches on the receiver's variant with no pointer to dereference.
+  - A `mut self` body therefore mutates the callee's local copy only (reassigning `self` is not an
+    lvalue); a transforming method returns a new value instead.
 - A method with **no** `self` receiver is an **associated function**, called
   on the type (`Shape::unit()`); it typically builds and returns a variant.
 - Calling a method the enum does not declare is E0015 (method not found),
@@ -167,14 +166,15 @@ the scrutinee as an untyped value.
 A range's bounds must agree in kind. `char` and the integer types both
 lower to `i32`, so `'a'..9` is rejected here or nowhere.
 
-A pattern identifier that **names a file-scope constant** — a `const`, of
-an integer, `bool`, `char`, or `string` type — is a *constant-equality*
-pattern: `match c { SPACE => … }` matches when `c == SPACE`, not a
-catch-all binding. **Any other identifier binds**, including one that
-shadows an immutable local of the same name: a local is the arm's own
-name, whatever it holds. The rule is the arm's alone — nothing above the
-`match` decides it — which is what keeps `match x { n => … }` a binding
-however many `n`s the enclosing scopes declare.
+A pattern identifier that **names a file-scope constant** — a `const`, of an integer, `bool`,
+`char`, or `string` type — is a *constant-equality* pattern: `match c { SPACE => … }` matches when
+`c == SPACE`, not a catch-all binding.
+
+**Any other identifier binds**, including one that shadows an immutable local of the same name: a
+local is the arm's own name, whatever it holds.
+
+The rule is the arm's alone — nothing above the `match` decides it — which is what keeps
+`match x { n => … }` a binding however many `n`s the enclosing scopes declare.
 
 Two arms naming the same literal value is an error: the second can never
 be the first to succeed. The check is per-value, so `0 => …, 0 | 1 => …`
@@ -219,5 +219,5 @@ a binding inside an or-pattern branch) are listed under the limits below.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Tuple patterns in `match` | Not accepted: the pattern grammar has no tuple form. | The pattern grammar in `axle_parser` (`crates/1-frontend/axle_parser/src/patterns.rs`) and the AST pattern. |
-| Float literal patterns | Sema lowers the arm to `Unsupported(FLOAT_LITERAL)` without a diagnostic of its own, so codegen reports an `Unsupported` error on a program sema accepted. | A float comparison in `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/match_expr/pattern_lower.rs` and in codegen's `crates/3-codegen/axle_codegen_lowering/src/expr/match_pattern.rs`. |
+| Float literal patterns | Refused by sema with **E0001** (`pattern_form_unsupported`). | A float comparison in `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/match_expr/pattern_lower.rs` and in codegen's `crates/3-codegen/axle_codegen_lowering/src/expr/match_pattern.rs`. |
 | A binding inside an or-pattern branch (`a \| Binding(x) \| b`) | Refused by sema with **E0001** (`or_pattern_binding`). | Or-pattern lowering, which must agree the bound names across branches. |

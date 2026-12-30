@@ -4,20 +4,27 @@
 
 **Why.** Freeing the buffer alone would leak what each element owns. The walk is emitted only for an element that sema has classified as owning, and an unclassified element gets no walk.
 
-**How.** `hir_passes::drop_insertion` classifies the element into an `ArrayElementCleanup` and stamps it on `HirStmtKind::FreeArray`. Codegen (`alloc::array_free::lower_free_array_ptr`) emits the per-slot walk, then the tier-correct buffer free.
+**How to read it.** `drop_insertion` classifies the element into an `ArrayElementCleanup` stamped on `HirStmtKind::FreeArray { ptr, element_cleanup }`; codegen (`alloc::array_free::lower_free_array_ptr`) emits the per-slot walk, then the tier-correct buffer free.
 
-For element types that carry ownership, cleanup is
-`HirStmtKind::FreeArray { ptr, element_cleanup }`.
+| Question | Section |
+|---|---|
+| Which walk does an element type get? | [Classification and dispatch](#classification-and-dispatch) |
+| Who grants ownership of the slots? | [Why two arms need evidence](#why-the-two-releasing-arms-need-evidence) |
+| A store that displaces an element | [Slot reclaim](#slot-reclaim-collection-mutators), [user stores](#element-store-reclaim-user-code) |
+
+## In the code
+
+| Step | File (under `crates/`) |
+|---|---|
+| Classification | `ArrayElementCleanup::classify`; `2-sema/axle_sema_passes/src/hir_passes/memory/slot_tables.rs` (`SlotTables::cleanup_of`) |
+| Element-ownership proof | `2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/elements/` |
+| Emission | `3-codegen/axle_codegen_lowering/src/alloc/array_free.rs` |
 
 ## Classification and dispatch
 
-`ArrayElementCleanup::classify` (called by `hir_passes::drop_insertion` and
-`synth_destructors`) decides the cleanup shape. A caller holding the program's type
-table answers the fuller question through `classify_with_facts`, whose
-`is_heap_class` tells a heap class from an inline struct, an enum and a stdlib
-handle. Every sema pass asks it through one door, `SlotTables::cleanup_of`
-(`hir_passes/memory/slot_tables.rs`), so a destructor, a scope exit and the proof
-behind both read the same tables:
+`ArrayElementCleanup::classify_with_facts` decides the cleanup shape. It is given the program's type table, which tells a heap class from an inline struct, an enum and a stdlib handle. `classify` asks the same without that table, for the reader that holds a type alone: what a launch hands back.
+
+Every sema pass asks it through one door, `SlotTables::cleanup_of` (`hir_passes/memory/slot_tables.rs`), so a destructor, a scope exit and the proof behind both read the same tables:
 
 | Element type | Evidence | `ArrayElementCleanup` | Emitted walk |
 |---|---|---|---|
@@ -54,16 +61,9 @@ That release passes through no ledger:
 The arity has to be proven about the **buffer** instead: the walk is emitted
 only when nothing outside the binding can reach what its slots hold.
 
-`ArrayElementCleanup::classify` therefore takes an `ElementOwnership`, one
-`SlotOwnership` per releasing kind (`strings`, `objects`, `buffers`), and cannot
-name a release without the matching one.
-Two element shapes are not storage releases and so need no evidence: the
-`Shared<U>` / `Weak<U>` decrements, and a `HeapWeak` slot's weak release.
-A **heap** class with no destructor still needs the object evidence: its slot
-holds an allocation, and only the type table can tell that class from an inline
-struct, an enum or a stdlib handle — `classify_with_facts` is the door that
-carries the answer.
-Where each caller's answer comes from:
+`ArrayElementCleanup::classify` therefore takes an `ElementOwnership`, one `SlotOwnership` per releasing kind (`strings`, `objects`, `buffers`), and cannot name a release without the matching one. Two element shapes are not storage releases and so need no evidence: the `Shared<U>` / `Weak<U>` decrements, and a `HeapWeak` slot's weak release.
+
+A **heap** class with no destructor still needs the object evidence: its slot holds an allocation, and only the type table can tell that class from an inline struct, an enum or a stdlib handle — `classify_with_facts` is the door that carries the answer. Where each caller's answer comes from:
 
 | Caller | `strings` | `objects` | `buffers` |
 |---|---|---|---|
@@ -107,15 +107,9 @@ element pointers out of two source arrays, and both make the slots aliases.
 
 ### The producer verdict
 
-`elements/owned_array_producers` is the per-callee fixpoint behind the call
-case: it is `true` when every return path of a function yields a buffer the
-function's own `sole_object_owners` proved, a direct allocation (whose unset
-slots are null), or a call to another proven producer. It is also the third
-producer fact an exit reads: a result that is one cannot name the storage of any
-operand, so `walk::exit_retention` releases them (`return parse(table, …)`
-frees `table`). A callee that builds its result from an operand, parks a local
-anywhere, or fills a slot with a projection is not in the set — a leak, never a
-double free.
+`elements/owned_array_producers` is the per-callee fixpoint behind the call case: it is `true` when every return path of a function yields a buffer the function's own `sole_object_owners` proved, a direct allocation (whose unset slots are null), or a call to another proven producer.
+
+It is also the third producer fact an exit reads: a result that is one cannot name the storage of any operand, so `walk::exit_retention` releases them (`return parse(table, …)` frees `table`). A callee that builds its result from an operand, parks a local anywhere, or fills a slot with a projection is not in the set — a leak, never a double free.
 
 The verdict is asked of every function returning a `T[]` of class objects,
 destructor or not: it is about what the result can *name*, so a `ProcInfo[]`

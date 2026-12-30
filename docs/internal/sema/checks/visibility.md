@@ -1,10 +1,14 @@
 # Member visibility — the ladder, and the one place it is enforced
 
-**What this page covers.** Which code may reach a class member, a field or a
-method alike, how that answer is computed, and where the rule is applied so that
-no call site can forget it. A member is visible to a set of places, and a
-marker such as `pub(file)` widens that set. Without a single resolver, each
-access path would decide visibility its own way and one of them would be wrong.
+**What.** Which code may reach a class member (field or method), how that is
+computed, and where the rule is applied so no call site can forget it.
+
+**Why.** A marker such as `pub(file)` widens the set of places a member is visible
+to. Without a single resolver each access path would decide its own way and one
+would be wrong.
+
+**How to read it.** The ladder first, then the two places the check lives. The
+refusal is E0004, raised during lowering (not a `hir_checks` pass).
 
 One ladder answers for both kinds. The rung, the module that declared the
 member and the type that declared it form a `Sight` triple, and
@@ -85,18 +89,16 @@ grafted onto classes declared in other files.
 One point per kind of access, and each is the point where that access is
 **built** — never at the call sites, which is the same lesson twice.
 
-A **field** is asked in `lookup_field`
-([`expr/access_grp/access.rs`](/crates/2-sema/axle_sema_lowering/src/hir_builder/expr/access_grp/access.rs)),
-the one function every path to a field's index goes through — a read, a
-write, `obj?.field`, a destructuring pattern. It was three call sites
-before, and `obj?.field` and destructuring were the two that had forgotten
-it. A check a caller can forget is a check that will be forgotten.
+| Access | Asked in | Covers |
+|---|---|---|
+| field | `lookup_field` ([`expr/access_grp/access.rs`](/crates/2-sema/axle_sema_lowering/src/hir_builder/expr/access_grp/access.rs)) | read, write, `obj?.field`, destructuring pattern |
+| method | `finish_method_call` ([`finish.rs`](/crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/method/finish.rs)) | instance and `ClassName.method(…)` forms |
 
-A **method** is asked in `finish_method_call`
-([`expr/dispatch/calls/method/finish.rs`](/crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/method/finish.rs)),
-which every built method call passes through — the instance form and the
-`ClassName.method(…)` form alike. Deliberately not in the resolvers: those
-also answer a *type query* (`method_param_types` asks what a method's parameters
+**A check a caller can forget is a check that will be forgotten**, so each is
+applied where the access is built, never at the call sites.
+
+The method check is deliberately not in the resolvers: those also answer a *type
+query* (`method_param_types` asks what a method's parameters
 are, to type an unannotated lambda), and a query that reported a refusal
 would diagnose a call the user never wrote.
 

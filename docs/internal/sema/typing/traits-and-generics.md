@@ -1,10 +1,22 @@
 # Traits, generics & monomorphisation
 
-How the shipped type-system surface — `trait`, `<T: Bound>` generics,
-`match type`, `Trait`, `@derive` — lowers through sema. The founding
-contract holds throughout: **sema decides, codegen transcribes** — none of
-these constructs reaches codegen as a distinct shape; each is resolved to
-an already-handled HIR form by an `axle_sema` pass.
+**What.** How `trait`, `<T: Bound>` generics, `match type`, trait-typed values and
+`@derive` lower through sema.
+
+**Why.** **Sema decides, codegen transcribes**: none of these constructs reaches
+codegen as a distinct shape. Each is resolved to an already-handled HIR form.
+
+**How to read it.** A router: pick the page from the question, or find the pass
+behind a feature in the master summary.
+
+## Start from the question
+
+| Question | Read |
+|---|---|
+| How is a trait declared, implemented, checked for conformance? | [`traits.md`](traits-and-generics/traits.md) |
+| How is a generic instantiated, a bound checked, a `when` block applied? | [`generics.md`](traits-and-generics/generics.md) |
+| How does `match type` or a trait-typed value dispatch? | [`dispatch.md`](traits-and-generics/dispatch.md) |
+| Which pass and which HIR form carry a feature? | [*Master summary*](#master-summary), below |
 
 ## How to read this folder
 
@@ -48,7 +60,7 @@ names the pass for each row.
 | `match type` — concrete | folded at lowering | `fold_concrete` per arm, no node survives | N/A |
 | `match type` — abstract | `HirExprKind::MatchType`, typed by its first non-`unsupported` arm | carried to instantiation, `match_type_fold::fold` at instantiation | skipped in template |
 | `match type` — abstract after substitution | `HirExprKind::MatchType` kept | deferred by `fold`; the generic-fn copy keeps `type_params`, `respecialise` cuts the concrete copy when the caller is instantiated | skipped like a template |
-| `Trait` spelling | resolved to named trait | `is_dyn` marker dropped on resolution, no new type | same as trait dispatch |
+| trait name used as a type | the named trait type (`HirType::TraitObject` when written with arguments) | ordinary type resolution, no HIR variant of its own | same as trait dispatch |
 | Zero-declarer trait use | E0605 rejection | `value_trait_use` check post–dispatch-rows | unreachable |
 | `Trait` field — boxed | normal, no gate | coerced on store | works, conservatively leaked |
 | `Trait` field — class declarer | E0709 rejection | `trait_field_gate` detects via `trait_box_rows` | ownership undefined |
@@ -61,4 +73,4 @@ names the pass for each row.
 - [`assignability.md`](assignability.md) — the subtyping relation traits and `Trait` ride on
 - [`../../overview/crate-layout.md`](../../overview/crate-layout.md) — why a trait reuses the trait representation rather than a new layer
 - [`traits-and-generics/traits.md`](traits-and-generics/traits.md#limits--uncabled), [`traits-and-generics/dispatch.md`](traits-and-generics/dispatch.md#limits--uncabled) — the open items of the trait surface
-- [`../../errors/catalogue.md`](../../errors/catalogue.md) — error codes E0001, E0014, E0026, E0029, E0033, E0601–E0610, E0714–E0718
+- [`../../errors/catalogue.md`](../../errors/catalogue.md) — error codes E0001, E0014, E0026, E0029, E0030, E0033, E0601–E0610, E0714–E0718, E0780–E0786, E0800–E0803

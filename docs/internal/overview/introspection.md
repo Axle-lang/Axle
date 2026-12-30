@@ -1,10 +1,27 @@
 # Asking the compiler why — the introspection surface
 
+**What.** The `axle_mcp` tools, the `--alloc-stats` counter and `axle profile`: how to ask the compiler or a
+binary what it did.
+
+**Why.** Each tool reports conclusions and diffs, never a dump.
+
+**How to read.** Pick the question: *why was this refused* (`axle_why`), *what differs between configurations*
+(`axle_matrix`), *which path was taken* (`axle_trace`), *what was allocated* (`--alloc-stats`, `axle profile`).
+
 Three `axle_mcp` tools, built on two records the compiler keeps: the
 [decision journal](../sema/analyses/decision-journal.md) (what each pass
 concluded **and refused**) and the [lowering
 attribution](../codegen/introspection.md) (which node produced which SSA value).
 Each tool reports conclusions and diffs, never a dump.
+
+## In the code
+
+| Question | File | Entry point |
+|---|---|---|
+| `axle_why` | `crates/7-dev/axle_mcp/src/introspect/why.rs` | the `target` prefixes |
+| `axle_matrix` | `crates/7-dev/axle_mcp/src/introspect/matrix.rs`, `matrix_args.rs` | `Transform::from_label` |
+| `axle_trace` | `crates/7-dev/axle_mcp/src/introspect/trace.rs` | `Effect` |
+| `--alloc-stats` redirect | `crates/3-codegen/axle_codegen/src/compiler/alloc_stats.rs` | `ALLOC_STATS_REDIRECTS` |
 
 ## `axle_why` — the direct question
 
@@ -28,11 +45,12 @@ exactly the missing premise.
 
 **A refusal set is read as a distribution first.** `not:` also returns
 `by_blocker` — every refusal in the set, grouped by the premise that was
-missing, most-refused first. It is folded over the whole set and not over the
-printed prefix, which is the point: the per-site list is capped by the request's
-budget, so a distribution counted off what was printed reports the cap's shape
-rather than the program's. On a program large enough for the question to matter,
-that cap is always biting.
+missing, most-refused first.
+
+It is folded over the whole set and not over the printed prefix, which is the
+point: the per-site list is capped by the request's budget, so a distribution
+counted off what was printed reports the cap's shape rather than the program's.
+On a program large enough for the question to matter, that cap is always biting.
 
 **A refusal is not an access.** Several passes pose the same obligation about the
 same indexed access, and each files its own verdict. So the refusal count is an
@@ -43,8 +61,7 @@ row carries its own `sites`.
 
 A verdict with no node is placed by its function instead. A whole-function
 conclusion, such as "no local in this function carries a known element count",
-names a place to work on just as a per-access verdict does. Counting it as
-nothing reported a fifth of one program's refusals as unlocatable.
+names a place to work on just as a per-access verdict does, so it is located.
 
 Both locators are printed on every row: `function` and `node`, either of which
 may be absent. A verdict carrying neither is genuinely unplaceable and counts
@@ -64,14 +81,17 @@ effect to it. Arguing it from the pass's source is not attribution.
 | A **mandatory** name (`PassTier::Lower`) | Rejected: there is no "without" build to compare against, because the program is not correct without it |
 
 **The target is an axis too.** A configuration may carry `target_cpu` and
-`target_features`, with the meaning the `axle build` flags have. Sema plans lane
-widths and the licence to fuse `a * b + c` against the target's capabilities and
-codegen emits for the same target, so a cell on `x86-64-v3` (which has FMA) and
-one on the baseline are different programs, not two prints of one. Every compile
-tool accepts the same two keys. A source is `inline`, `file` or `project`, so a
-whole library can be a column of the grid. A cell whose target codegen refuses
-(a feature the target does not define) reports the refusal's own text in its
-`error`, so a typo in one cell names itself instead of reading as a failed build.
+`target_features`, with the meaning the `axle build` flags have.
+
+Sema plans lane widths and the licence to fuse `a * b + c` against the target's
+capabilities and codegen emits for the same target, so a cell on `x86-64-v3`
+(which has FMA) and one on the baseline are different programs, not two prints
+of one. Every compile tool accepts the same two keys.
+
+A source is `inline`, `file` or `project`, so a whole library can be a column of
+the grid. A cell whose target codegen refuses (a feature the target does not
+define) reports the refusal's own text in its `error`, so a typo in one cell
+names itself instead of reading as a failed build.
 
 **`stage` is not a formatting choice.** An `llvm` cell counts what was emitted;
 a `hir` cell counts what sema decided. The two answer different questions and
@@ -106,11 +126,13 @@ so a `hir` row is identical across `-O0`…`-O3` by construction. The sema axis 
 `without`, and reading an unchanged `hir` row across opt levels as "no pass
 fired" is reading the wrong axis.
 
-**`opt` is an integer from 0 to 3, or absent for `-O0`.** Any other value is refused
-with a sentence: the command line saturates a typo upward, but a cell labelled
-`O4` that compiled as `O3` would be an answer shaped like a real one. The cell's
-label is read off the parsed level, never off the number the caller wrote. One
-reader (`crates/7-dev/axle_mcp/src/opt_arg.rs`) serves the matrix and the
+**`opt` is an integer from 0 to 3, or absent for `-O0`.** Any other value is
+refused with a sentence: the command line saturates a typo upward, but a cell
+labelled `O4` that compiled as `O3` would be an answer shaped like a real one.
+The cell's label is read off the parsed level, never off the number the caller
+wrote.
+
+One reader (`crates/7-dev/axle_mcp/src/opt_arg.rs`) serves the matrix and the
 tools that emit IR (`axle_llvm`, `axle_verify`, `axle_run`, `axle_build`), so a
 string, a negative, a fraction or a boolean is refused the same way everywhere.
 
@@ -151,9 +173,11 @@ this module ever builds one.
 
 `exception_polls` is the narrowest of the three, and says so in its name: it
 counts the `axle_has_exception` probe, which is the question a site asks when
-its callee raises through the runtime slot. A callee that carries the failure in
-its own return is asked about by a tag test instead, so a module compiled
-whole-program can answer `0` here and still ask at every site —
+its callee raises through the runtime slot.
+
+A callee that carries the failure in its own return is asked about by a tag test
+instead, so a module compiled whole-program can answer `0` here and still ask at
+every site —
 [`../codegen/lowering/exceptions.md`](../codegen/lowering/exceptions.md) has the
 two transports.
 
@@ -224,7 +248,7 @@ __axle_exit                                            -> tally writer
   v  at exit: "axle-alloc-stats: allocs=... hist ..."
 ```
 
-The table's last row is not an allocator: `__axle_exit`, swapped for
+The diagram's `__axle_exit` row is not an allocator: it is swapped for
 the entry that writes the tally. Deciding that at compile time is what lets the
 linker discard the reporter — and the formatting and panic path behind it —
 from a build that did not ask to be measured, so `--alloc-stats` off is
@@ -232,11 +256,12 @@ byte-identical to a compiler that had never heard of the flag.
 
 The rewriting itself names no language and is the kernel's
 (`module::redirect_symbols`); what lives in `compiler/alloc_stats.rs` is the
-table of Axle runtime symbols and the flag that installs it. It runs on the
-**linked** module, after the stdlib and runtime bitcodes are folded in, so the
-tally covers their allocations too — and a refusal is an error rather than a
-shrug, because a half-instrumented binary looks exactly like a whole one and
-reports fewer allocations than were made.
+table of Axle runtime symbols and the flag that installs it.
+
+It runs on the **linked** module, after the stdlib and runtime bitcodes are
+folded in, so the tally covers their allocations too — and a refusal is an error
+rather than a shrug, because a half-instrumented binary looks exactly like a
+whole one and reports fewer allocations than were made.
 
 The report has a fixed format (the values below are placeholders):
 
@@ -256,17 +281,22 @@ freed block is filled and what the live listing groups are on one page:
 Fixed shape, so a bench harness can parse it without the format becoming a
 negotiation: the prefix and every key are constants in
 `axle_common::abi::alloc_report`, which the runtime prints from and the
-integration tests parse with. A line of its own, `foreign_frees=N`, appears between
-the first two only when a block was freed through the counted shim without having
-been handed out by one. The second is a histogram of *requested* sizes over
-32 power-of-two bands (`bucket(size) = 64 - size.leading_zeros()`, saturating at
-the last band); each entry is printed as `band_start=count` and only non-empty
-bands appear, so `8=2000` means two thousand requests in `[8, 16)`. A zero-byte
-request has its own band. `report` needs no flag of its own — only a measured
-build reaches it — and it always answers, a zero tally included
-(`allocs=0 … mean_bytes=0`, an empty `hist`). A program whose allocations all
-happen inside the staticlib makes no call the redirect can count, and silence
-there read as a flag that was never wired.
+integration tests parse with.
+
+A line of its own, `foreign_frees=N`, appears between the first two only when a
+block was freed through the counted shim without having been handed out by one.
+
+The second is a histogram of *requested* sizes over 32 power-of-two bands
+(`bucket(size) = 64 - size.leading_zeros()`, saturating at the last band); each
+entry is printed as `band_start=count` and only non-empty bands appear, so
+`8=2000` means two thousand requests in `[8, 16)`. A zero-byte request has its
+own band.
+
+`report` needs no flag of its own — only a measured build reaches it — and it
+always answers, a zero tally included (`allocs=0 … mean_bytes=0`, an empty
+`hist`). A program whose allocations all happen inside the staticlib makes no
+call the redirect can count, and silence there read as a flag that was never
+wired.
 
 One column is a floor rather than a total: `free` alone cannot recover the size
 it releases, so `sized_freed_bytes` counts only the ends that are sized (the
@@ -300,17 +330,21 @@ nothing to count still reports its zero, one that a plain build says nothing.
 - **Runtime-internal allocations, in the tally.** The redirect renames what the
   *module* declares, so it reaches every allocator entry the module calls —
   including the ones inside a native leaf folded into it, which is why a string
-  buffer's release is counted rather than invisible. What it cannot reach is an
-  allocation performed by Rust code *inside* the staticlib, where the module
-  makes no call to rename: the arena's chunks, `Shared<T>`'s blocks (the
-  shared cache), a spawn's argument block and a coroutine frame (the frame
-  pool), a task's stack, the buffer `axle_string_concat_n` assembles. So
-  `arena_micro` and `shared_rc_micro` report a zero tally — they are not
-  allocation-free, they are allocation-elsewhere. Counting them needs either a
-  redirect per runtime door or a counter the measured build arms at startup;
-  the shared cache's door is a declaration only where the native leaf was
-  folded (`-O ≥ 2`, host target), so a redirect there would count by
-  optimisation level.
+  buffer's release is counted rather than invisible.
+
+  What it cannot reach is an allocation performed by Rust code *inside* the
+  staticlib, where the module makes no call to rename: the arena's chunks,
+  `Shared<T>`'s blocks (the shared cache), a spawn's argument block and a
+  coroutine frame (the frame pool), a task's stack, the buffer
+  `axle_string_concat_n` assembles.
+
+  So `arena_micro` and `shared_rc_micro` report a zero tally — they are not
+  allocation-free, they are allocation-elsewhere.
+
+  Counting them needs either a redirect per runtime door or a counter the
+  measured build arms at startup; the shared cache's door is a declaration only
+  where the native leaf was folded (`-O ≥ 2`, host target), so a redirect there
+  would count by optimisation level.
 - **`why ir:` is `-O0` by construction** — SSA names do not survive `-O3`.
 - **Depth follows instrumentation.** Every pass reports *whether* it changed
   anything; a subset reports *why* it refused. The second tier grows one pass at
@@ -336,3 +370,8 @@ spot below is its blind spot too, and `axle_mcp` exposes no tool for it.
 | Why a sema pass refused, for passes outside the second tier | Not recorded. Only the second tier of passes reports refusal reasons. | `axle_hir_core` decision journal, one pass at a time. |
 | `why ir:` at optimisation levels above `-O0` | Not supported: SSA names do not survive the optimiser. | Lowering attribution in `axle_codegen`. |
 
+## See also
+
+- [`profiler.md`](profiler.md) — `axle profile`, the call-path view of a run.
+- [`../sema/analyses/decision-journal.md`](../sema/analyses/decision-journal.md) — what each pass records.
+- [`../codegen/introspection.md`](../codegen/introspection.md) — the lowering attribution behind `ir:`.

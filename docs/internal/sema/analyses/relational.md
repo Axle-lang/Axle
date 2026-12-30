@@ -1,25 +1,29 @@
 # Relational bounds-check elision — `hir_analyses/bounds/relational/`
 
-**This page covers** the relational bounds pass: what it proves that the
-constant-based tiers cannot, where it sits in the schedule, which file owns which
-mechanism, and which tests pin it. The mechanisms themselves live in the sub-pages
-listed under [Pages](#pages).
+**What.** The relational bounds pass: it elides an `arr[i]` guard by chaining
+facts **between variables**, such as `i < n` and `n <= arr.length`.
 
-## What, why, how
-
-An array access `arr[i]` is guarded by a runtime check `0 ≤ i < arr.length`
-unless sema can prove it. The **relational** pass proves it by reasoning
-**between variables**: it records facts such as `i < n` and `n <= arr.length`,
-then chains them. Its neighbours reason against constants: the per-value
-interpreter [`value-range`](value-range.md) and the lowering-time inference in
+**Why.** The other tiers reason against constants: the per-value interpreter
+[`value-range`](value-range.md) and the lowering-time inference in
 [`bounds`](../typing/bounds-analysis.md).
 
-When the chain proves the index in range, the pass stamps
-`BoundsCheckPolicy::Elided` on that access. Codegen reads the stamp and emits
-a bare GEP, following *sema decides, codegen transcribes* (CONV-001). The pass
-only ever upgrades a still-`Checked` access, so a pass that never runs leaves
-every guard in place. The pass is optional: a missing run costs performance,
-never correctness.
+**How to read it.** The rule and example first, then what only this tier closes,
+the sub-pages, the schedule and the files.
+
+| Question | Where |
+|---|---|
+| Why is this access still guarded? | [limits](relational/limits.md), [dataflow](relational/dataflow.md) |
+| Why is a container access guarded? | [invariants](relational/invariants.md), [positivity](relational/positivity.md), [size cap](relational/arraylist-size-cap.md) |
+| Why does a fact not cross a call? | [interprocedural](relational/interprocedural.md) |
+| Which file owns a mechanism? | [Files and tests](#files--tests) |
+
+## The rule
+
+- A proven index is stamped `BoundsCheckPolicy::Elided`; codegen reads the stamp
+  and emits a bare GEP (CONV-001).
+- The pass only upgrades a still-`Checked` access, so a pass that never runs
+  leaves every guard in place.
+- The pass is optional: a missing run costs performance, never correctness.
 
 ## Worked example
 
@@ -71,8 +75,8 @@ Details of three rows:
 - **A constant AND-mask.** The index is `κ0 + c` like a literal one, and its
   upper half is the entry fact `κ0 − len ≤ −(c + 1)` the guard seeds. The
   operand may be any scalar, a lane
-  read of a vector included (`graph/extract.rs`, `mask_ceiling`, whose bound is
-  `Interval::and_mask`).
+  read of a vector included. The ceiling is `mask_ceiling` in `bounds/affine.rs`
+  (bound: `Interval::and_mask`), read by `graph/extract.rs`.
 - **An unsigned value.** The index is `κ0 + max` unless it has an offset form of
   its own:
   - `i + 1` over an unsigned `i` stays `i + 1`, the relation to the loop bound
@@ -81,7 +85,7 @@ Details of three rows:
 
   A widening cast is looked through, a narrowing cast is the expression's own
   type, and a signed type is refused because it sign-extends to a negative index
-  (`graph/extract.rs`, `unsigned_ceiling`).
+  (`unsigned_ceiling` in `bounds/affine.rs`).
 
 ---
 
@@ -145,6 +149,7 @@ under `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/` unless it starts
 | File | Role |
 |---|---|
 | `crates/2-sema/axle_sema_kernel/src/relational/` | the difference-bound domain (L0), files listed below the table |
+| `affine.rs` | the affine-index shape shared with `bounds_redundancy`, and the constant ceilings of a masked or unsigned index |
 | `relational/run.rs` | the pass entry `run`: the phase sequence from program-wide inputs to the stamped elisions |
 | `relational/mod.rs` | the folder's wiring and re-export surface, plus the test probes |
 | `relational/methods.rs` | the program-wide `(class, method-slot) → FunctionId` table every phase resolves a `Method` call through |
@@ -158,6 +163,7 @@ The kernel domain `crates/2-sema/axle_sema_kernel/src/relational/` holds:
 - `zone.rs` (transfers);
 - `summary.rs`, `step.rs`, `guarantee.rs`, `access_fact.rs`, `feasibility.rs`,
   `keys.rs`;
+- `coincident.rs` (the refusal when a result overwrites its own operand);
 - `windows.rs` (the per-type integer windows, `TypeWindows`);
 - `gated.rs` (premise-gated transfers: masks, quotients, extrema, clamps; see
   [`../../overview/kernels/domains.md`](../../overview/kernels/domains.md));
@@ -168,6 +174,7 @@ The kernel domain `crates/2-sema/axle_sema_kernel/src/relational/` holds:
 | File | Role |
 |---|---|
 | `relational/domain/terms.rs` | `Term` (incl. `PlaceField` / `ContainerSize`), `Place`, `Rel`, `KeyMap` — the vocabulary |
+| `relational/domain/field_classes.rs` | which class each name holds, so a field store kills only the relations over objects it can reach |
 | `relational/domain/decompose.rs` + `decompose/{conditions,operands,extremum}.rs` | HIR condition → difference constraints, split as listed below the table |
 | `relational/graph/cfg.rs` + `graph/cfg/{shape,stmt,expr,queries,wire,access_fact,assign_facts,window_scan,extremum,tests}.rs` | the constraint-CFG builder, split by responsibility, as listed below the table |
 | `relational/graph/cfg_types.rs` | the per-node `Payload` the builder produces and the solver reads — data only |
@@ -182,6 +189,7 @@ The `decompose/` files:
 
 The `graph/cfg/` files are split by responsibility:
 
+- loop lowering (`loops.rs`: `while`, `for`, `for-of`, `do-while`);
 - shape queries;
 - statement lowering;
 - expression spine;
@@ -199,7 +207,7 @@ The `graph/cfg/` files are split by responsibility:
 | `relational/dataflow/read_solved.rs` | the single reader of a converged unit state (`solve` = access elision) |
 | `relational/dataflow/bridged_access.rs` | the slot access a `recv.get(i)` shaped call stands for, and where its index sits |
 | `relational/dataflow/interface_facts.rs` | what a call proves about its actuals, restated over the callee's canonical keys |
-| `relational/dataflow/nonneg.rs` | the nonneg fixpoint — the lower-bound witness the upper bound needs |
+| `relational/dataflow/nonneg.rs` (and `nonneg/def_scan.rs`) | the nonneg fixpoint, the lower-bound witness the upper bound needs, over a scan of every local's definitions |
 | `relational/dataflow/{call_site_verdicts,guarded_steps}.rs` | described in [`relational/dataflow.md`](relational/dataflow.md) |
 | `relational/dataflow/width_stamp.rs` | the width witness projected onto the narrowing casts it justifies |
 
@@ -240,7 +248,9 @@ The `graph/cfg/` files are split by responsibility:
 `interproc/size_effect/`:
 
 - `mod.rs` is the effect lattice and its `is_non_shrinking` gate;
-- `derive.rs` is the per-callee derivation.
+- `derive.rs` is the per-callee derivation;
+- `tracked.rs` is the binding an effect is tracked on, and what one expression
+  does to its size.
 
 `interproc/whole_program/{unit,assumed,candidate,fixpoint,keys,propose,sites}.rs`
 cover, in order: one unit's solve, what a round assumes, the candidate, the
@@ -251,6 +261,7 @@ instead of each walking every body.
 
 `fault/fault_lower/`:
 
+- `run.rs` the pass entry and its whole-program indexes;
 - `guard.rs` is the discharge proof (incl. the `discharged_faults` dataflow
   bridge);
 - `lower.rs` + `route.rs` the retargeting walk;
@@ -315,6 +326,14 @@ The sample pairs include, for example:
   4. a field rebind retires that field's length term, which is projected rather
      than forgotten.
 
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Facts about array contents (data invariants) | not built: the domain relates lengths and indices, never the values an array holds | a whole-program data-invariant analysis feeding the `relational` domain ([`limits.md`](relational/limits.md)) |
+| Call gate on loop hoisting (`loop_bounds_hoist`) | not an alias oracle: a call to user code vetoes the hoist unless the callee is stable (re-points no array, frees nothing, stores only scalars, returns) | behind `loops/loop_bounds_hoist/scan.rs` (`runs_user_code`) and the LICM veto |
+| Relations across a cast or a sum of two tracked terms | sums are answered by splitting into two differences (`sum_ub`), not stored; casts are peeled at the comparison that reads them | `axle_sema_kernel::bounds::sum_ub` |
+
 ## See also
 
 - [`value-range.md`](value-range.md) — the per-value `range` interpreter and
@@ -329,26 +348,3 @@ The sample pairs include, for example:
   mechanism: any function that faults (null / throw / trap) only under a
   relational guard `P`; prove `¬P` at a call and the box / poll / bounds branch
   all die together. Container accessors are one instance, not the scope.
-
-## Limits / Uncabled
-
-**Facts about array contents (data invariants)**
-
-- **State:** Not built: the domain relates lengths and indices, never the values
-  an array holds.
-- **Where it would plug in:** A whole-program data-invariant analysis feeding the
-  `relational` domain; see [`relational/limits.md`](relational/limits.md).
-
-**Call gate on loop hoisting (`loop_bounds_hoist`, the alias oracle)**
-
-- **State:** Not an alias oracle: a call to user code vetoes the hoist unless the
-  callee is stable (re-points no array, frees nothing, stores only scalars,
-  returns).
-- **Where it would plug in:** Behind `loops/loop_bounds_hoist/scan.rs`
-  (`runs_user_code`) and the LICM veto.
-
-**Relations across a cast or a sum of two tracked terms**
-
-- **State:** Sums are answered by splitting into two differences (`sum_ub`), not
-  stored; casts are peeled at the comparison that reads them.
-- **Where it would plug in:** `axle_sema_kernel::bounds::sum_ub`.

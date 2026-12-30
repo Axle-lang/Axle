@@ -23,6 +23,16 @@ machine registered there advances in turn, each to its next wait. Another OS
 thread runs its own loop over its own table and reactor — see
 [the execution model](README.md#execution-model-one-event-loop-per-thread).
 
+## In the code
+
+| Step | File | Entry point |
+|---|---|---|
+| Cut the body into states | `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/machine_lowering/` | `mod.rs` |
+| Build and start a frame | `crates/3-codegen/axle_codegen_lowering/src/concurrency/frame/coro_create.rs` | `axle_coro_create` |
+| Resume every machine once | `crates/4-runtime/axle_runtime/src/concurrency/coro/round.rs` | `run_one_round` |
+| Wait on a handle | `crates/4-runtime/axle_runtime/src/concurrency/carrier/drive.rs` | `axle_await` |
+| Block when nothing moves | `crates/4-runtime/axle_runtime/src/concurrency/coro/idle_park.rs` | `park_idle` |
+
 ## A suspension point can be any handle
 
 The `__pend` slot holds whatever handle the `await` names, and the one
@@ -83,8 +93,8 @@ Two independent mechanisms keep the enclosing machine's park dependency intact a
 
 ## State-machine lowering (sema)
 
-`hir_passes::machine_lowering` rewrites a clone's body into a flat state machine
-before codegen sees it. The clone of
+`hir_passes::concurrency::machine_lowering` rewrites a clone's body into a flat
+state machine before codegen sees it. The clone of
 
 ```axle
 fn fetch(x : i32) : string {
@@ -130,12 +140,15 @@ Key invariants:
 The sub-modules, one job each, are listed in
 [`machine-lowering.md`](../sema/transforms/machine-lowering.md).
 
-A segmenter / frame-builder drift (an unappendable pend slot, an await
-handle that is neither a coroutine-backed nor a stackful-backed one, an empty
-transition target) is
-reported as a typed E0001 `lowering_invariant_broken` diagnostic and takes a
-well-formed degenerate path, so the program is rejected before codegen
-rather than miscompiled.
+A segmenter / frame-builder drift is reported as a typed E0001
+`lowering_invariant_broken` diagnostic:
+
+- an unappendable pend slot;
+- an await handle backed neither by a coroutine nor by a stack;
+- an empty transition target.
+
+The pass takes a well-formed degenerate path, so the program is rejected before
+codegen rather than miscompiled.
 
 See [`../sema/transforms/machine-lowering.md`](../sema/transforms/machine-lowering.md).
 
@@ -167,7 +180,7 @@ Split by what each file answers:
 
 | Module | Role |
 |---|---|
-| `coro/types.rs` | `CoroTask`, its `CoroFrame` and `CoroOrigin` (called, or launched by a `spawn`), and `SlotDrop` (how a frame slot is released at teardown: a value, an array included, or a join's collector), `THREAD_POLL_TICK`; re-exports `ResultDrop` (declared in `concurrency/result_drop.rs`), `StashedException` (declared in `exception/stash.rs`) and the `RESUMING` / `PARK_DEP` cells (declared in the leaf `concurrency/resume_cells.rs`; a switch parks them with a context through `task/context_state.rs`, whose `ContextState::trade` is the one value both switch sites trade) |
+| `coro/types.rs` | `CoroTask`, `CoroFrame`, `CoroOrigin`, `SlotDrop`, `THREAD_POLL_TICK`; [re-exports](#what-corotypesrs-re-exports) |
 | `concurrency/result_drop.rs` | `ResultDrop` — how a discarded value is released (a resolved handle's result, a join's element), decoded once from the ABI discriminant |
 | `coro/io.rs` | `IoPollable`, `PollInterest`, `RawSocketHandle`, `register_io` / `register_io_eager` |
 | `coro/offload/` | `OffloadOutcome` + its slot (`outcome.rs`), the worker pool (`pool.rs`), the first-call gate in front of the one production instance (`gate.rs`), and `register_offload` over the three (`mod.rs`) |
@@ -175,7 +188,27 @@ Split by what each file answers:
 | `coro/settlement.rs` | what a resume's outcome becomes: a parked row, a `Done` row, a result posted home, a frame torn down |
 | `coro/consume.rs` | what a wait asks of a handle (`consume_or_raise`, `try_consume` / `try_consume_raw`), and `axle_coro_cancel` |
 | `coro/join.rs` | the `Future::all` collector (`axle_join_begin` / `_step` / `_count` / `_results` / `_finish`) — see [`join-all.md`](join-all.md) |
-| `coro/create.rs` | `axle_coro_create`, `axle_timer_create`, `axle_deadline`, `axle_coro_is_done` and `axle_coro_is_done_by` (the machine's readiness peeks, which the compiler's re-entry guard calls); its tests are `coro/tests.rs` and `coro/deadline_tests.rs` |
+| `coro/create.rs` | `axle_coro_create`, `axle_timer_create`, `axle_deadline`, `axle_coro_is_done`, `axle_coro_is_done_by` |
+| `coro/scheduler.rs`, `coro/scheduler/` | IO advancement: `reactor_advance.rs`, `capture.rs`, `registration.rs`, `look_budget.rs`, `messages.rs` |
+| `coro/idle_park.rs` | where a carrier blocks when a round made no progress |
+| `coro/io_poller.rs`, `coro/io_abandon.rs` | the loop's view of the reactor; a socket closed under a pending future |
+| `coro/primitive_wait.rs`, `coro/holder.rs` | a wait on a primitive held as a row; the identity a primitive records |
+| `coro/future_word.rs` | a native's result as the word a `Future` settles with |
+
+### What `coro/types.rs` re-exports
+
+- `SlotDrop` says how a frame slot is released at teardown: a value (an array
+  included) or a join's collector.
+- `CoroOrigin` says whether the machine was called or launched by a `spawn`.
+- `ResultDrop` is declared in `concurrency/result_drop.rs`, `StashedException`
+  in `exception/stash.rs`.
+- The `RESUMING` / `PARK_DEP` cells live in the leaf `concurrency/resume_cells.rs`.
+  A switch parks them through `task/context_state.rs`, whose
+  `ContextState::trade` is the one value both switch sites trade.
+
+The machine's two readiness peeks, `axle_coro_is_done` and
+`axle_coro_is_done_by`, are what the compiler's re-entry guard calls. The tests
+of `create.rs` are `coro/tests.rs` and `coro/deadline_tests.rs`.
 
 ### The waits live with the carrier
 

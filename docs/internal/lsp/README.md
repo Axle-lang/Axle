@@ -1,12 +1,42 @@
 # LSP — Language Server Protocol
 
-**What it is.** The `axle_lsp` crate, the language server behind editor features. **Why it matters.** Hover, go-to-definition, completion and diagnostics in an editor are answered by the same compiler a build uses, so they cannot disagree with the build. **How to use it.** Find the feature in [`capabilities.md`](capabilities.md), then read the page that owns its handler.
+**What.** `axle_lsp`, the language server behind editor features.
+**Why.** Hover, go-to-definition, completion and diagnostics are answered by the
+same compiler a build uses, so they cannot disagree with the build.
+**How to read it.** Start from the question, or find the feature in
+[`capabilities.md`](capabilities.md) and read the page that owns its handler.
 
-The `axle_lsp` crate is an L4 handler that runs the same lex → parse →
-sema sequence as the CLI and translates the resulting HIR into LSP
-wire types. It does **no** sema logic of its own — every type, scope,
-overload, ownership, exception decision originates in `axle_sema`. The
-LSP is a transcoder.
+The crate is an L4 handler: it runs the same lex → parse → sema sequence as the
+CLI and translates the HIR into LSP wire types. **It does no sema logic of its
+own**: every type, scope, overload, ownership and exception decision comes from
+`axle_sema`. The LSP is a transcoder.
+
+## Start from the question
+
+| Question | Page |
+|---|---|
+| Is method `textDocument/…` supported? | [`capabilities.md`](capabilities.md) |
+| How are tokens coloured? | [`semantic-tokens.md`](semantic-tokens.md) |
+| What does completion propose where? | [`completion.md`](completion.md) |
+| Which HIR spans does the server rely on (`callee_span`, `name_span`, `HirTypeDef.span`)? | [`identifier-spans.md`](identifier-spans.md) |
+| How are `///` and `/** … */` comments recovered (`axle_lexer::doc_scan`)? | [`doc-comments.md`](doc-comments.md) |
+| What does hover print? | [`hover.md`](hover.md) |
+| Which warnings and quick fixes does the editor add (unused binding, a `var` never reassigned)? | [`lints.md`](lints.md) |
+| How are multi-file projects analysed? | [`project-model.md`](project-model.md), [Analysis is project-aware](#analysis-is-project-aware) |
+| What do the VS Code (`editors/vscode/`) and JetBrains (`editors/jetbrains/`, on LSP4IJ) clients add? | [`vscode-extension.md`](vscode-extension.md), [`jetbrains-extension.md`](jetbrains-extension.md) |
+| Why did an analysis not run, or run late? | [When an analysis runs](#when-an-analysis-runs) |
+
+## In the code
+
+Paths are under `crates/6-tools/axle_lsp/src/`.
+
+| Question | File | Entry point |
+|---|---|---|
+| LSP handlers and the document store | `server/server.rs` | `impl LanguageServer` |
+| Advertised capabilities | `server/capabilities.rs` | |
+| Which analysis runs next | `server/backlog.rs`, `server/reanalysis.rs` | `Backlog`, `Reanalysis` |
+| Running an analysis | `session/analysis.rs` | `analyze_once`, `analyze_project`, `options_for` |
+| Per-file state | `session/document.rs` | `Document` |
 
 ## Public surface
 
@@ -24,42 +54,15 @@ Binary: `axle-lsp` (`crates/6-tools/axle_lsp/src/bin/axle-lsp.rs`). Speaks
 stdio JSON-RPC via `tower-lsp`. Editors launch the binary; the
 extension in `editors/vscode/` is the reference client.
 
-## Navigation
-
-- [`capabilities.md`](capabilities.md) — full LSP method matrix with
-  per-method status (implemented / partial / planned / not planned).
-- [`semantic-tokens.md`](semantic-tokens.md) — token legend, span
-  selection rules, theme integration.
-- [`completion.md`](completion.md) — context detection + per-context
-  dispatch (member, scoped, import, type position, bare).
-- [`identifier-spans.md`](identifier-spans.md) — the HIR
-  `callee_span` / `name_span` / `HirTypeDef.span` contract sema
-  guarantees and the LSP consumes.
-- [`doc-comments.md`](doc-comments.md) — `/** … */` recovery: the shared
-  `axle_lexer::doc_scan` primitive, build-time stdlib doc indexing (doc
-  fields on the metadata exports, `schema_version`-gated), and hover /
-  completion surfacing.
-- [`hover.md`](hover.md) — expression + declaration hover, the shared
-  signature render, and the memory-behaviour block.
-- [`lints.md`](lints.md) — LSP-side editor lints (unused binding,
-  unused-`mut`) and their quick fixes.
-- [`project-model.md`](project-model.md) — multi-file projects via
-  `axle_project` (manifest, import graph, per-file model).
-- [`vscode-extension.md`](vscode-extension.md) — what the bundled
-  `editors/vscode/` extension contributes on top of the protocol.
-- [`jetbrains-extension.md`](jetbrains-extension.md) — the
-  `editors/jetbrains/` plugin for the IntelliJ platform IDEs, built on LSP4IJ.
-
 ## Pipeline integration
 
-```
-keystroke → didChange → AnalysisReport
-                          │
-                          ├─ source_map  : SourceMap (1 file = 1 SourceId)
-                          ├─ lex_errors  : Vec<LexError>
-                          ├─ parse_errors: Vec<ParseError>
-                          ├─ semantic_errors: Vec<SemanticError>
-                          └─ analysis    : Option<{ hir, span_index }>
+```text
+keystroke ──► didChange ──► AnalysisReport
+                              ├─ source_map      : SourceMap (1 file = 1 SourceId)
+                              ├─ lex_errors      : Vec<LexError>
+                              ├─ parse_errors    : Vec<ParseError>
+                              ├─ semantic_errors : Vec<SemanticError>
+                              └─ analysis        : Option<{ hir, span_index }>
 ```
 
 The pipeline **recovers** at every stage: `tokenize_recovering` /
@@ -68,55 +71,41 @@ declarations, and lowered HIR around a lex / parse / type error, so
 `analysis` carries a (partial) HIR even when the file does not
 compile.
 
-Each stage's errors travel in their own vector
-(`lex_errors` / `parse_errors` / `semantic_errors`) for diagnostics,
-independent of the HIR — so IDE features (hover, goto, completion,
-semantic tokens) keep working mid-edit instead of blanking the moment a
-keystroke breaks the parse.
+- Each stage's errors travel in their own vector (`lex_errors`, `parse_errors`,
+  `semantic_errors`), independent of the HIR. IDE features (hover, goto,
+  completion, semantic tokens) keep working mid-edit.
+- `AnalysisReport` is stashed on the per-document `Document`; handlers query the
+  cache instead of re-running sema per request.
 
-`AnalysisReport` is stashed on the
-per-document `Document` so handlers query the cache instead of
-re-running sema per request.
+### Which analysis a query reads
 
-Both producers populate `analysis` unconditionally (`analyze_once` and
-`analyze_project` in `session/analysis.rs`), including on recovering lowering; a
-document with no analysis at all carries `Document::report == None`, not an
-`AnalysisReport` whose `analysis` is `None`. The `Option` survives for the
-brief window before the first analysis lands at `didOpen`, when every
-handler reports "no info".
+Both producers (`analyze_once` and `analyze_project`) populate `analysis`
+unconditionally, including on recovering lowering. A document with no analysis
+carries `Document::report == None`, not a report whose `analysis` is `None`. The
+`Option` covers the window before the first analysis lands at `didOpen`, when
+every handler reports "no info".
 
-A second slot, `last_good_analysis`, retains the most recent analysis whose
-byte offsets were valid (lex and parse both clean). Which slot a query may read
-is named once by a two-method door on `Document`, so a handler reads the policy
-rather than folding `report` and `last_good_analysis` itself:
+A second slot, `last_good_analysis`, keeps the most recent analysis whose byte
+offsets were valid (lex and parse both clean). A door on `Document` names which
+slot a query may read, so no handler folds `report` and `last_good_analysis`
+itself.
 
-- `Document::current_analysis()` returns the current report's `analysis`
-  together with the report carrying its source map and source id. Every query
-  that maps a byte offset to a node — hover, goto-definition, references,
-  rename, the scope of locals — reads this policy: the HIR's spans address the
-  live rope. It is `None` only before the first analysis lands, and the caller
-  then reports "no info" rather than resolving an offset against a stale HIR.
-- `Document::name_analyses()` returns the current analysis followed by the
-  last-good one, each labelled `Current` / `LastGood`. A query that resolves a
-  symbol by **name** — completion labels, code-action typo matches,
-  signature-help callee resolution — reads this policy, so a name the current
-  report dropped still resolves, *including* across a full-document
-  replacement (which clears `report` and leaves `last_good_analysis` in place
-  until the next analysis lands). The ordered list lets signature help try the
-  current HIR first and the snapshot second.
+| Door | Reads | Used by | Why |
+|---|---|---|---|
+| `Document::current_analysis()` | the current report's `analysis`, with the report's source map and id | hover, goto-definition, references, rename, scope of locals | a query mapping a byte offset to a node: spans must address the live rope |
+| `Document::name_analyses()` | current, then last-good, labelled `Current` / `LastGood` | completion labels, code-action typo matches, signature-help callee | a query resolving by **name**: a name the current report dropped still resolves |
+| `Document::before_the_edit` | the document as analysed, and where the word sat | hover, between a keystroke and its analysis | refuses when the edit touches that word |
 
-No offset-derived query reads `last_good_analysis`: a stale HIR's spans do not
-address the edited rope.
+- **No offset-derived query reads `last_good_analysis`**: a stale HIR's spans do
+  not address the edited rope.
+- A full-document replacement clears `report` and leaves `last_good_analysis`
+  until the next analysis lands, so name queries keep working.
+- Signature help tries the current HIR first and the snapshot second.
+- An answer that *writes* (a rename, a quick fix) waits for the current analysis.
 
-Hover has a third door, `Document::before_the_edit`, for the moment between a
-keystroke and the analysis of it. It gives back the document as it was analysed,
-and where the word under the cursor sat in it. It refuses when the edit touches
-that word. An answer that *writes* (a rename, a quick fix) must wait for the
-current analysis instead.
-
-Recovering lowering is what keeps the offset-derived queries alive mid-edit: the
-recovered HIR answers for the parts that survived, and only a node recovery
-dropped returns empty.
+Recovering lowering keeps the offset-derived queries alive mid-edit: the
+recovered HIR answers for what survived, and only a node recovery dropped returns
+empty.
 
 ## Sema configuration
 
@@ -127,9 +116,9 @@ It is defined in `crates/2-sema/axle_sema/src/api.rs` as
 
 A document inside the stdlib crate this server was built from
 (`axle_stdlib::STDLIB_SOURCE_DIR`) is analysed with
-`AnalyzeOptions::for_lsp_stdlib(stdlib())` instead — the same preset with
-`is_stdlib_module` on — so it is held to what the stdlib build holds it to:
-the stdlib's annotation vocabulary (`@wait`), `__`-prefixed names, implicit
+`AnalyzeOptions::for_lsp_stdlib(stdlib())`: the same preset with
+`is_stdlib_module` on. It is held to what the stdlib build holds it to: the
+stdlib's annotation vocabulary (`@wait`), `__`-prefixed names, implicit
 exception classes.
 
 `analysis::options_for` is the one place the choice is
@@ -144,26 +133,26 @@ analysis. A corrupt blob *or* a stale schema degrades to an empty table
 (logged, `stdlib_load_failed()` flag set, surfaced once to the client)
 instead of panicking the server.
 
-Disabling trivial inlining makes
-`driver/orchestrate.rs` choose `PipelineConfig::for_lsp()`
-(defined in `hir_passes/config.rs`), which turns off every transform in
-`SPAN_REWRITING`, the ones that reshape the HIR. `EntryPoint::Optional` lets an in-progress
-buffer with no entry point still analyse.
+| Option | Effect |
+|---|---|
+| `TrivialInlining::Disabled` | `driver/orchestrate.rs` picks `PipelineConfig::for_lsp()` (`hir_passes/config.rs`), which turns off every transform in `SPAN_REWRITING` |
+| `EntryPoint::Optional` | an in-progress buffer with no entry point still analyses |
 
-The LSP must see expressions as
-the user wrote them so hover, signature help, and goto-def land on real
-source spans rather than a folded constant or an inlined body.
+**The LSP sees expressions as the user wrote them**, so hover, signature help and
+goto-definition land on real source spans rather than on a folded constant or an
+inlined body. Per-pass justification:
+[`../sema/pipeline/config.md`](../sema/pipeline/config.md).
 
-See [`../sema/pipeline/config.md`](../sema/pipeline/config.md) for
-the full per-pass justification.
+### Analysis is project-aware
 
-Analysis is **project-aware**: the active file's import closure
-(sibling modules resolved like the compiler — `crate::a::b` →
-`<root>/a/b.axle` — plus `axle.toml` path dependencies) is compiled as
-one unit (`analysis::analyze_unit` over `axle_project`), so
-`use crate::…` resolves, goto / references / `workspace/symbol` cross
-files, and `use crate::…::|` completion lists local modules. Every open file is
-read from its buffer, saved or not; the others are read from disk.
+The active file's import closure is compiled as one unit
+(`analysis::analyze_unit` over `axle_project`):
+
+- sibling modules resolve like in the compiler (`crate::a::b` →
+  `<root>/a/b.axle`), plus `axle.toml` path dependencies;
+- so `use crate::…` resolves, goto, references and `workspace/symbol` cross files,
+  and `use crate::…::|` completion lists local modules;
+- every open file is read from its buffer, saved or not; the others from disk.
 
 ## Server architecture
 
@@ -212,15 +201,19 @@ in, under the limits section at the end of this page.
 
 ## Layer
 
-L4. Depends on L0–L3 (`axle_common`, `axle_diagnostics`, `axle_ast`,
-`axle_lexer`, `axle_parser`, `axle_hir_core`, `axle_hir`, `axle_sema_facts`, `axle_sema`, `axle_project`,
-`axle_fmt` for `textDocument/formatting`, `axle_stdlib`, and
-`axle_stdlib_drift`, which compares the embedded stdlib with its sources at
-startup).
-The `axle_ast` dep is the merged multi-file `Program` built in
-`analyze_project`; `axle_project` (L3) is the shared module resolver,
-also used by `axle_cli`. No direct dep on `axle_codegen`; it does depend on
-`axle_runtime` for `RUNTIME_METADATA`.
+L4. It depends on:
+
+| Dependency | For |
+|---|---|
+| `axle_common`, `axle_diagnostics`, `axle_ast`, `axle_hir_core`, `axle_hir`, `axle_hir_exports` | vocabulary |
+| `axle_lexer`, `axle_parser`, `axle_sema_facts`, `axle_sema` | the front end and sema |
+| `axle_project` (L3) | the module resolver `axle_cli` also uses |
+| `axle_fmt` | `textDocument/formatting` |
+| `axle_stdlib`, `axle_runtime` | the embedded metadata (`RUNTIME_METADATA`) |
+| `axle_stdlib_drift` | compares the embedded stdlib with its sources at startup |
+
+The `axle_ast` dependency is the merged multi-file `Program` built in
+`analyze_project`. There is no direct dependency on `axle_codegen`.
 
 ## See also
 

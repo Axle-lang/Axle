@@ -1,14 +1,16 @@
 # Profiling a program — the instrumented call tree
 
 **What.** `axle profile` builds a program, runs it, and reports where its time
-and its memory went, per call path. **Why.** A sampler needs symbols, and an
-optimised Axle binary has few: the optimiser folds most functions into their
-callers and the compiler emits no DWARF. The compiler, however, knows every
-function's name before the optimiser touches anything, so the profiler is built
-from that knowledge. **How.** Codegen emits an entry and an exit call into every
-function of a profiling build, the runtime keeps one calling-context tree per
-thread, and the driver joins the tree the run wrote with the name table the build
-wrote.
+and its memory went, per call path.
+
+**Why.** A sampler needs symbols, and an optimised Axle binary has few: the optimiser
+folds most functions into their callers and the compiler emits no DWARF. The
+compiler, however, knows every function's name before the optimiser touches
+anything, so the profiler is built from that knowledge.
+
+**How.** Codegen emits an entry and an exit call into every function of a profiling
+build, the runtime keeps one calling-context tree per thread, and the driver
+joins the tree the run wrote with the name table the build wrote.
 
 A second mode, `--sample`, asks the operating system to sample instead. It is the
 secondary path and is covered at the end.
@@ -66,21 +68,28 @@ path, which runs no exit hook. Handing back a depth lets the next enclosing exit
 repair the stack. The token lives in an entry-block `alloca` so `mem2reg` sinks it
 to a register.
 
-**The catch.** A handler takes control with the thrower's frame still on the shadow
-stack, since its exit hook never ran. The start of every `try`'s catch dispatch
-calls `__axle_prof_catch(depth)`, which pops what the exception abandoned and keeps
-the catching function's own frame: what the function calls from there on is recorded
-under it, and the thrower keeps the time it spent. The repair is not left to the
-next clean exit, which is too late for the calls in between.
+**The catch.** A handler takes control with the thrower's frame still on the
+shadow stack, since its exit hook never ran.
+
+The start of every `try`'s catch dispatch calls `__axle_prof_catch(depth)`,
+which pops what the exception abandoned and keeps the catching function's own
+frame: what the function calls from there on is recorded under it, and the
+thrower keeps the time it spent.
+
+The repair is not left to the next clean exit, which is too late for the calls
+in between.
 
 **The flag.** `--profile-hooks` is hidden and set by `axle profile` on the
 throwaway build. It is a flag, not an environment variable, so the build cache
-keys on it like everything else that changes the emitted code. It **implies the
-allocator redirect** of `--alloc-stats` (`Compiler::alloc_stats` answers true for
-a profiling build): the memory half of a profile is read off the same stand-in
-allocators, which charge each block to the call path that asked for it. When both
-are on, the profile's report supersedes the tally, so a run prints one reading and
-not two.
+keys on it like everything else that changes the emitted code.
+
+It **implies the allocator redirect** of `--alloc-stats`
+(`Compiler::alloc_stats` answers true for a profiling build): the memory half of
+a profile is read off the same stand-in allocators, which charge each block to
+the call path that asked for it.
+
+When both are on, the profile's report supersedes the tally, so a run prints one
+reading and not two.
 
 **`Shared<T>` blocks are charged too.** They come from the runtime's own block
 cache (`mem/recycle/shared_cache.rs`), which no module-level redirect reaches.
@@ -138,16 +147,19 @@ happens would make long-lived allocations look like leaks in whichever function
 released something else. An allocation made before any instrumented function ran
 has no path and is dropped.
 
-**Trees are leaked on purpose.** The registry owns each tree as a `&'static`, so a
-thread that ends leaves its measurements for the dump, and the thread-local holds
-a bare pointer with no drop glue. A thread-local with drop glue would emit a TLS
-teardown callback, the linker would keep it as a root, and the root reaches
-`std`'s panic and backtrace machinery into every program. The same constraint
-explains why this module uses the runtime's own `os_thread`, `os_time` and
-`os_env` seams, and its own Fx hasher: a staticlib fuses its units into one object,
-so a `std` symbol named here is linked into a program whose `main` is `return 0`
-(see [`../runtime/README.md`](../runtime/README.md), "No `std` entry point in the
-leaf").
+**Trees are leaked on purpose.** The registry owns each tree as a `&'static`, so
+a thread that ends leaves its measurements for the dump, and the thread-local
+holds a bare pointer with no drop glue.
+
+A thread-local with drop glue would emit a TLS teardown callback, the linker
+would keep it as a root, and the root reaches `std`'s panic and backtrace
+machinery into every program.
+
+The same constraint explains why this module uses the runtime's own `os_thread`,
+`os_time` and `os_env` seams, and its own Fx hasher: a staticlib fuses its units
+into one object, so a `std` symbol named here is linked into a program whose
+`main` is `return 0` (see [`../runtime/README.md`](../runtime/README.md), "No
+`std` entry point in the leaf").
 
 **Tasks swap stacks.** A thread's tree is shared by every context it runs, but the
 shadow stack is not: interleaved tasks on one stack would have one task's exit
@@ -173,9 +185,11 @@ than guessed at.
 The path is function ids, outermost first, because the runtime has no name table
 and putting one in the binary is what this design avoids. The destination comes
 from `AXLE_PROFILE_OUT`, defaulting to `axle-profile.txt`, and is resolved once,
-single-threaded, on the first hook call. Every write failure is silent: the dump
-is written from an `atexit` hook and a signal-driven thread, where the program is
-leaving and a diagnostic would replace the exit status.
+single-threaded, on the first hook call.
+
+Every write failure is silent: the dump is written from an `atexit` hook and a
+signal-driven thread, where the program is leaving and a diagnostic would
+replace the exit status.
 
 The file is opened without following a symbolic link at its name and without
 inheritance by a child, and is created readable by its owner alone. `axle
@@ -191,29 +205,41 @@ a neighbour could guess in the shared temp directory.
 | `--timeout` | supervisor sends `SIGINT` to the group, then `SIGKILL` after a grace period; the writer thread sees the flag, writes, `_exit(130)` | supervisor sets a named event (`AXLE_PROFILE_STOP`), then `TerminateProcess` after the same grace period; the writer thread blocked on the event writes, `_exit(130)` |
 | Ctrl-C | same as the timeout | the supervisor's console handler catches it and sets the event; the child ignores Ctrl-C once it holds the event |
 
-The `SIGINT` handler sets one atomic and nothing else: writing the dump allocates,
-and a signal landing inside `malloc` would deadlock on the allocator's own lock.
-A dedicated thread polls the flag on unix and blocks on the event on Windows, which costs nothing until it is signalled. The event is the one stop request there: the process is outside the supervisor's console group, so there is no signal to send, and `TerminateProcess` skips every exit hook. On Windows the link line must not pass
-`/ENTRY:main`, or the CRT's startup is skipped and `atexit` never runs
+The `SIGINT` handler sets one atomic and nothing else: writing the dump
+allocates, and a signal landing inside `malloc` would deadlock on the
+allocator's own lock. A dedicated thread polls the flag on unix and blocks on
+the event on Windows, which costs nothing until it is signalled.
+
+The event is the one stop request there: the process is outside the supervisor's
+console group, so there is no signal to send, and `TerminateProcess` skips every
+exit hook.
+
+On Windows the link line must not pass `/ENTRY:main`, or the CRT's startup is
+skipped and `atexit` never runs
 ([`../codegen/binary/linker.md`](../codegen/binary/linker.md)).
 
 ## Driver side: supervising, reading, reporting
 
-**Supervising** (`crates/6-tools/axle_bench/src/profile/supervise.rs`). The child
-inherits the terminal and is polled, never waited on: a game opens a window and
-does not finish. The deadline and Ctrl-C end the run the same way, and the
-profiler itself catches the interrupt so it still writes the report.
-`Ended::{Exited, TimedOut, Interrupted}` says which. User and system CPU time and
-peak resident set come from the OS (`wait4` on unix, `GetProcessTimes` and
+**Supervising** (`crates/6-tools/axle_bench/src/profile/supervise.rs`). The
+child inherits the terminal and is polled, never waited on: a game opens a
+window and does not finish. The deadline and Ctrl-C end the run the same way,
+and the profiler itself catches the interrupt so it still writes the report.
+
+`Ended::{Exited, TimedOut, Interrupted}` says which. User and system CPU time
+and peak resident set come from the OS (`wait4` on unix, `GetProcessTimes` and
 `GetProcessMemoryInfo` on Windows).
 
-**Reading** (`crates/6-tools/axle_cli/src/profile_dump.rs`). A `Measure` picks the
-column a fold reads: `SelfTime` for the CPU graph, `PeakLive` for the RAM graph.
+**Reading** (`crates/6-tools/axle_cli/src/profile_dump.rs`). A `Measure` picks
+the column a fold reads: `SelfTime` for the CPU graph, `PeakLive` for the RAM
+graph.
+
 The ordering for memory is the high-water mark and not what is held at exit,
-because a site that allocates and frees in a loop ends at zero and still sets the
-footprint; "still held" is printed beside it, and a site whose peak equals what it
-holds is a leak. `top` sums per **function** and the flamegraph keeps the paths:
-a list that repeated `malloc` under nine callers would bury the answer.
+because a site that allocates and frees in a loop ends at zero and still sets
+the footprint; "still held" is printed beside it, and a site whose peak equals
+what it holds is a leak.
+
+`top` sums per **function** and the flamegraph keeps the paths: a list that
+repeated `malloc` under nine callers would bury the answer.
 
 **Reporting** (`crates/6-tools/axle_cli/src/commands/profile.rs`). It always
 returns and always reports something: wall clock, CPU split and peak resident set
@@ -235,12 +261,15 @@ list (`profile/hot.rs`), by self samples.
 ## What the report does not tell you
 
 The numbers are exact about what the hooks and the stand-in allocators saw, and
-[`Limits / Uncabled`](#limits--uncabled) below lists what they do not see. The
-one reading to carry: **time is the instrumented program's, not the shipped
+[`Limits / Uncabled`](#limits--uncabled) below lists what they do not see.
+
+The one reading to carry: **time is the instrumented program's, not the shipped
 one's** — two clock reads and a lock per call — so the *shape* is real and the
-absolute durations are not. Memory is the redirect's view: allocations that Rust
-code makes inside the staticlib are not charged
-([`introspection.md`](introspection.md), "What this does not cover").
+absolute durations are not.
+
+Memory is the redirect's view: allocations that Rust code makes inside the
+staticlib are not charged ([`introspection.md`](introspection.md), "What this
+does not cover").
 
 ## Agents: what `axle_mcp` offers and what it does not
 
@@ -252,7 +281,7 @@ code makes inside the staticlib are not charged
 - `axle_run` executes a program under a hard timeout and returns its output and
   exit code; it builds without `--profile-hooks`.
 
-An agent that wants to know where a program's time went today shells out to
+An agent that wants to know where a program's time went shells out to
 `axle profile` and reads a terminal report written for a person. The report type
 (`ProfileReport` in `crates/6-tools/axle_bench/src/profile/mod.rs`) is already
 `Serialize`, but the CLI has no machine output, the supervisor lives in
@@ -270,9 +299,8 @@ An agent that wants to know where a program's time went today shells out to
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| An exception caught above the throwing frame | The callee's exit hook never ran; its frame stays on the shadow stack until an enclosing function exits cleanly, so calls made in between are parented under it. Read from the code, not reproduced. | A depth restore at the catch site in `axle_codegen_lowering/src/exceptions/`. |
 | Frames of the standard library and of natives | Whether prebuilt stdlib bitcode carries the hooks is not established. Time inside a native Rust function is the caller's self time either way. | Confirm with `--emit=llvm` on a program calling `ArrayList.add`; hook the folded bitcode or document the boundary. |
-| Allocations made inside the staticlib | Not charged: arena chunks, `Shared<T>` blocks, spawn argument blocks, coroutine frames, task stacks. "Where the memory went" is a floor. | The counter the measured build arms, shared with `--alloc-stats` ([`introspection.md`](introspection.md)). |
+| Allocations made inside the staticlib | Not charged: arena chunks, spawn argument blocks, coroutine frames, task stacks. "Where the memory went" is a floor. | The counter the measured build arms, shared with `--alloc-stats` ([`introspection.md`](introspection.md)). |
 | A user `SIGINT` handler | `arm_once` installs the profiler's handler over it on unix. | Chain to the previous disposition. |
 | `--sample` on Windows | `--frequency` is ignored and `--timeout` does not bound the run (`blondie` returns when the child exits). | A supervised ETW session. |
 | `--sample` on other platforms | No profiler; `profile_program` returns an error. | A `perf`-like backend per platform. |

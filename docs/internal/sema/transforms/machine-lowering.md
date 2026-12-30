@@ -3,6 +3,13 @@
 `hir_passes/concurrency/machine_lowering/{mod,machine}.rs`, with `waits/` (where the body is cut), `frame/` (what it keeps between two resumes) and `launch/` (who starts it)
 — the transform that cuts a machine clone at its waits.
 
+**What.** The transform that cuts a waiting body into a state machine.
+
+**Why.** A machine returns to its caller at each `await` and resumes later, so its
+locals cannot live on the native stack.
+
+**How to read it.** When the stage runs, then the cuts, the frame and the launch.
+
 A machine must return to its caller at each `await` and resume later, so its locals
 cannot live on the native stack. This pass moves them into a heap frame, and splits the
 body at each suspension.
@@ -59,6 +66,21 @@ The rules for who releases an argument the frame holds are in
 [`machine-frame-arguments.md`](machine-frame-arguments.md). Which bodies reach this pass is
 decided by the frame form, on
 [`spawn-backing.md`](../../concurrency/spawn-backing.md#step-1-the-frame-form).
+
+## In the code
+
+Paths are under `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/machine_lowering/`.
+
+| Question | File | Entry point |
+|---|---|---|
+| The order of one machine's rewrite | `machine.rs` | `lower_one` |
+| Where the body is cut | `waits/` | `waiting_loops`, `normalize`, `segments::build_machine` |
+| What the frame holds and releases | `frame/` | `layout::build_for`, `RefRewriter`, `BodyReleases::file` |
+| Who starts the machine | `launch/` | `CallSites`, `StacklessMachines` |
+
+The stage is `ProgramRun::machine_lowering` (`pipeline/program_run.rs`). A finished machine
+carries three teardown stamps: its frame field drops, its frame array drops and the drop of
+its result.
 
 ## The five passes (per machine)
 
@@ -328,6 +350,10 @@ Bare scope blocks flatten (post-drop-insertion braces carry no semantics).
 Between the frame rewrite and the segmenter, `release_nulling` decides which
 fields the frame's teardown owns.
 
+A value the body lent to tasks that only its normal exits await
+(`LaunchJoins::AwaitedAtEveryNormalExit`) is **never on the teardown**. The teardown runs
+when the body raises or is abandoned, where a task may still read it.
+
 A field a `throw` hands to its exception is hoisted into a temp and its slot
 nulled (`ThrownFields::null_in`) so the descriptor entry survives. The
 non-throwing path and a cancel still release it; the throwing path leaves it
@@ -406,6 +432,7 @@ where a plain `Call` would hand `i64 resume(frame*)` the user's arguments.
 
 `CallSites::rewrite_unwind_cleanups` rewrites both lists a call carries: the
 statements replayed at once and the withheld ones owed after a `finally`.
+`CallSites::visit_stmt` rewrites the list of a `super(…)`.
 `test_machine_lowering_unwind_lists_hold_no_plain_call_to_a_machine` asserts no
 plain call to a machine survives in any of them
 (`tests/samples/compile_pass/concurrency/defer_calls_a_waiting_function.axle`

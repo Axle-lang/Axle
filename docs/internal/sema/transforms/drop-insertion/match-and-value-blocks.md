@@ -1,10 +1,22 @@
 # `drop_insertion`: `match` arms, value-position blocks and payload binders
 
-Part of [`drop_insertion`](../drop-insertion.md). This page answers two related questions:
-which block of a `match` arm is a scope the pass cleans up, and which `match`
-payload binder owns the payload it reads. Both are about a block whose value may or
-may not be read; the return and fall-through paths they share are on
+Part of [`drop_insertion`](../drop-insertion.md).
+
+**What.** Which block of a `match` arm is a scope the pass cleans up, and which
+`match` payload binder owns the payload it reads.
+
+**Why.** Both concern a block whose value may or may not be read, and a payload
+must be released by exactly one of the enum or the binder.
+
+**How to read it.** Value-position blocks, payload binders, then surrendered and
+`own` enum parameters. The return and fall-through paths they share are on
 [`exits.md`](exits.md).
+
+```axle
+let r = match s { Slot::Full(g) => keep(own g), Slot::Empty => 0 };
+// the arm hands `g` on: it owns the payload, the union slot is cleared, and
+// the enum teardown of `s` leaves that slot alone
+```
 
 ## Value-position blocks
 
@@ -19,6 +31,12 @@ so an owning binding declared inside it is cleaned up.
 - A `Unit` tail runs ahead of its frame's releases whenever the frame owes any. It
   binds no temporary, and its operands may carry a raw address into a buffer that the
   frame frees (`addrAsPtr(bufferAddr(buf))`). No `LocalId` test can see that address.
+
+```text
+ arm block ──► value read?  ── yes ──► the tail is kept alive, ownership moves out of the arm
+                   │
+                   └── no  ──► statement position: tail stores lifted into statements
+```
 
 A block is a value only where something reads it. The braced arms of a `match` or
 `match type` whose value is dropped are walked in statement position

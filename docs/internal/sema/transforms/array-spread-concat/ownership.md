@@ -36,10 +36,11 @@ therefore a single decision point, not a list of special cases.
 ## The `Shared<U>` case — the load-bearing one
 
 Copying `arr1`'s N `Shared` handles into the result bumps each referent's strong
-count by 1 (co-ownership). The result array's synthesised `FreeArray { RefcountDec }`
-at scope exit decrements each slot once. Together with `arr1`'s own scope-exit
-per-element decrement, the count returns to zero exactly once. This is the same
-model that `arr[i] = shared` uses for element co-ownership
+count by 1 (co-ownership). The result array's `FreeArray { RefcountDec }` at
+scope exit decrements each slot once, and `arr1`'s own release does the same, so
+the count returns to zero exactly once.
+
+This is the model `arr[i] = shared` uses for element co-ownership
 ([`../../../memory/tiers/dynamic-arrays.md`](../../../memory/tiers/dynamic-arrays.md#refcount-on-element-assignment)).
 The copy reuses `ArrayElementCleanup::classify` and the per-slot refcount
 emitter, so there is no separate path.
@@ -51,14 +52,21 @@ A copy of a `Shared` slot co-owns it. An operand that is a fresh rvalue, such as
 co-ownership, and its count would never return to zero. Sema therefore lifts
 each such operand into a synthesised `let` temp before the node is built:
 
-- a spread source that is a fresh rvalue
-  (`materialise_fresh_owned_operands` → `spread_source_is_fresh_rvalue`);
+- a spread source that is a fresh dynamic array: a call, a nested concat, or
+  the value block that wraps a concat with fresh sources
+  (`spread_source_is_fresh_rvalue`, `is_wrapped_fresh_concat`);
 - when the element type co-owns, a plain element that is a `SharedAlloc` or a
   `Call` (`plain_element_is_fresh_owned`).
 
-The temp's own scope-exit release then balances the copy. A place read (a
-local, a parameter, a field or an index) is an existing owner, so it is left
-alone: the copy is balanced by that owner's release.
+`materialise_fresh_owned_operands` does the lifting, and `wrap_concat_in_scope`
+encloses the temps and the node in one value block. The temp's own scope-exit
+release balances the copy.
+
+A place read (a local, a parameter, a field or an index) is an existing owner,
+so it is left alone, and so is a ternary or a `match`, which may yield one.
+
+Guard: `tests/samples/compile_pass/arrays/concat_chained_rvalue.axle`,
+`concat_fresh_plain_shared_element_freed.axle`, `spread_rvalue_shared.axle`.
 
 ## A string outlives the function that put it in
 

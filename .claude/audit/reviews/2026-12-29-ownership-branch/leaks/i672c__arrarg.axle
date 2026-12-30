@@ -1,0 +1,13 @@
+class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() { print("d"); } }
+struct Pack { node : Node; k : i32; }
+enum Slot { Full(Node, i32), Empty }
+class Pair { pub node : Node; pub k : i32; Pair(own node : Node, k : i32) { self.node = node; self.k = k; } }
+@inline(never)
+fn made(v : i32) : Node { return new Node(v); }
+@inline(never)
+fn num(f : bool) : i32 !Exception { if (f) { throw Exception("m"); } return 4; }
+@inline(never)
+fn risky(f : bool) : Node !Exception { return new Node(num(f)); }
+@inline(never)
+fn job(f : bool) : i32 !Exception { let p = new Pair(f ? made(1) : new Node(2), num(f)); return p.k; }
+fn main() : i32 { for f of [false, true] { try { println("${job(f)}"); } catch _ : Exception { println("raised"); } } return 0; }

@@ -40,7 +40,9 @@ use crate::ownership::param::keep::Keep;
 use crate::ownership::param::store_away;
 
 mod aliases;
+mod given;
 mod kept;
+pub mod lent_results;
 mod released;
 mod stored_types;
 #[cfg(any(test, feature = "testing"))]
@@ -122,6 +124,12 @@ impl ConstructorArgument<'_> {
     /// release it.
     pub fn retains(self) -> bool {
         self.keep.retains()
+    }
+
+    /// The object built may use the value after the constructor returns. A function value
+    /// counts whatever the constructor keeps: the object may store it and call it later.
+    pub fn may_be_used_later(self) -> bool {
+        self.retains() || matches!(self.value.ty, HirType::Function(_))
     }
 
     /// The constructor takes the value: the caller's binding is dead once the
@@ -258,6 +266,12 @@ impl OwnershipFacts {
             true => None,
             false => self.slot_bodies(target),
         }
+    }
+
+    /// Every body a call to `target` may run, none when that is not known.
+    fn bodies_run_by(&self, target: &HirCallTarget) -> Vec<FunctionId> {
+        self.bodies_of_a_trait_call(target)
+            .unwrap_or_else(|| self.resolve(target).into_iter().collect())
     }
 
     /// The rung the resolved callee keeps argument `i` at, the refinement

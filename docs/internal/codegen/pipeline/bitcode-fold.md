@@ -9,7 +9,7 @@ the blobs in a fixed order keeps the output identical to a whole fold.
 
 **How.** The fold runs in three steps, shown below.
 
-```
+```text
 blobs (stdlib.bc, runtime.bc)
    │ 1. read lazily: symbol lists only, no bodies
    ▼
@@ -19,25 +19,19 @@ declare the kept names (keep set, incl. main)
 NeededFold::finish: sort created symbols back into blob rank
 ```
 
-A user compile folds the pre-built blobs it is given into its module. The CLI
-gives it two: `axle_stdlib::STDLIB_BITCODE` (`stdlib.bc`) and
-`axle_runtime::RUNTIME_BITCODE` (`runtime.bc`). A compile given no extra
-bitcode folds no blob. `Compiler::prepare_user_module` (`compiler/pipeline.rs`)
-calls `fold_foreign_code` (`compiler/fold.rs`), which calls
-`link_extra_bitcodes`. The mechanism is the LLVM kernel's: `module::link_bitcodes_by_need`
-(`crates/3-codegen/axle_codegen_llvm_kernel/src/module/fold/link_needed.rs`) over the C++ entry
-points of `crates/3-codegen/axle_codegen_llvm_kernel/link_shim.cpp`.
+A user compile folds the pre-built blobs it is given into its module. The CLI gives it two: `axle_stdlib::STDLIB_BITCODE` (`stdlib.bc`) and `axle_runtime::RUNTIME_BITCODE` (`runtime.bc`). A compile given no extra bitcode folds no blob.
+
+`Compiler::prepare_user_module` (`compiler/pipeline.rs`) calls `fold_foreign_code` (`compiler/fold.rs`), which calls `link_extra_bitcodes`.
+
+The mechanism is the LLVM kernel's: `module::link_bitcodes_by_need` (`crates/3-codegen/axle_codegen_llvm_kernel/src/module/fold/link_needed.rs`) over the C++ entry points of `crates/3-codegen/axle_codegen_llvm_kernel/link_shim.cpp`.
 
 ## What a fold must leave
 
-The module a fold leaves is fixed by what the **whole fold** leaves — parse
-every body, copy every definition — once `internalize_post_link` and
-`globaldce` have dropped what the program never reaches. When stdlib bitcode is
-merged, those two passes run right after the fold at every optimisation level
-(`strip_dead_globals` is the standalone `globaldce`), so the contract is: the
-same surviving symbols, with the same bodies and attributes, **in the same
-order**. The order is part of the result: it is the order the
-object file lays code and data out in.
+The module a fold leaves is fixed by what the **whole fold** leaves — parse every body, copy every definition — once `internalize_post_link` and `globaldce` have dropped what the program never reaches.
+
+When stdlib bitcode is merged, those two passes run right after the fold at every optimisation level (`strip_dead_globals` is the standalone `globaldce`), so the contract is: the same surviving symbols, with the same bodies and attributes, **in the same order**.
+
+The order is part of the result: it is the order the object file lays code and data out in.
 
 ## Why not the whole fold
 
@@ -69,13 +63,9 @@ the depth-first chase of references first reaches it, starting from every
 definition in list order. That order depends on the blob alone — every
 definition is created afresh, whatever the destination already declares.
 
-So the blobs are **written in that order** at build time:
-`Compiler::merge_bitcodes` (the merge step of both the stdlib and the runtime
-build) folds its result into an empty module once more
-(`module::bitcode_in_creation_order`). Re-folding a blob written that way
-changes nothing, which makes list position *the* creation rank. A fold by need
-creates a subset, in the order the chase from the program reaches it;
-`NeededFold::finish` sorts what the fold created back into rank order.
+So the blobs are **written in that order** at build time: `Compiler::merge_bitcodes` (the merge step of both the stdlib and the runtime build) folds its result into an empty module once more (`module::bitcode_in_creation_order`). Re-folding a blob written that way changes nothing, which makes list position *the* creation rank.
+
+A fold by need creates a subset, in the order the chase from the program reaches it; `NeededFold::finish` sorts what the fold created back into rank order.
 
 `finish` runs after the native leaves are folded
 ([`../optimization/overview.md`](../optimization/overview.md), section "Inlining native
@@ -102,12 +92,9 @@ defines.
 
 ## What does differ
 
-Names, and only names the linker and the loader never read. A private or
-internal blob symbol that collides with one of the program's own gets a numeric
-suffix from LLVM's name uniquing, whose counter also counts collisions a whole
-fold has and a fold by need does not; a named struct type is uniqued the same
-way. `--emit=llvm` text can therefore spell such a name differently; the code,
-the data and their layout are the whole fold's.
+Names, and only names the linker and the loader never read. A private or internal blob symbol that collides with one of the program's own gets a numeric suffix from LLVM's name uniquing, whose counter also counts collisions a whole fold has and a fold by need does not; a named struct type is uniqued the same way.
+
+`--emit=llvm` text can therefore spell such a name differently; the code, the data and their layout are the whole fold's.
 
 ## Guards
 

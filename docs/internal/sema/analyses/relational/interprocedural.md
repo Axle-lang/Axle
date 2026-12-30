@@ -1,11 +1,24 @@
 # The interprocedural tier — entry facts and the whole-program fixpoint
 
-**This page covers** the two mechanisms that let the relational pass use facts
-across a call: the **entry facts** every caller guarantees, and the
-**whole-program fixpoint** that verifies a loop invariant and an entry
-precondition together. All paths are under
-`crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/` unless they start
-with `crates/` or `tests/`.
+**What.** How the relational pass uses facts across a call: the **entry facts**
+every caller guarantees, and the **whole-program fixpoint** that verifies a loop
+invariant and an entry precondition together.
+
+**Why.** A local solve knows nothing about its callers, and some proofs are
+mutually inductive across a call.
+
+**How to read it.** Entry facts and their gates, why a heap sift needs more,
+the fixpoint, then what `dijkstra_heap` keeps.
+
+| Question | Section |
+|---|---|
+| Why does a callee not learn my guard? | [three fail-closed gates](#three-fail-closed-gates) |
+| What does a site hand over? | [what a call site binds](#what-a-call-site-binds) |
+| Why is a heap access still checked? | [why the local solve cannot close a heap sift](#why-the-local-solve-cannot-close-a-heap-sift), [what remains](#what-remains) |
+
+Paths are under `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/`
+unless they start with `crates/` or `tests/`. Everything runs inside the
+`relational` row of the analyses table.
 
 ## What, why, how
 
@@ -80,12 +93,12 @@ sites are all known.
 
 1. **Sealed callees.** `SealedCallees` (`interproc/sealed_callees.rs`) answers
    whether a function's call sites are all recorded. The program must be
-   first-order: no `Indirect` or `TraitMethod` call anywhere, a lambda's own function
-   included. Such a call reaches its callee through a dispatch the call-site scan
-   does not see.
-2. **Every call is recorded.** A function reachable as a value, an override, a
-   trait slot, or an exported C symbol is not sealed. Neither is a function
-   called by an unrecorded body (a shape the CFG builder refuses, a machine frame,
+   first-order: it has a `main`, and no `Indirect` or `TraitMethod` call anywhere,
+   a lambda's own function included. Such a call reaches its callee through a
+   dispatch the call-site scan does not see.
+2. **Every call is recorded.** The program entry and a template body are never
+   sealed. Neither is a function reachable as a value, an override, a trait slot
+   or an exported C symbol, nor one called by an unrecorded body (a shape the CFG builder refuses, a machine frame,
    a carried generic body). An unrecorded body contributes no call
    site, so "every recorded site proves it" would be true of a strict subset of
    the callers.

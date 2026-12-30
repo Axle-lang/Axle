@@ -6,6 +6,14 @@
 
 **How.** `alloc/transitions.rs` lowers `ShareOwned`, `TryUnwrapShared` and the weak expressions. The refcount primitives come from the runtime (`axle_refcount_decrement`, `axle_weak_upgrade`, and the rest).
 
+## In the code
+
+Files are under `crates/3-codegen/axle_codegen_lowering/src/`.
+
+| Step | File | Entry point |
+|---|---|---|
+| `own` to `Shared` and back, `Weak` | `alloc/transitions.rs` | `emit_share_owned`, `emit_try_unwrap`, `emit_downgrade`, `emit_upgrade`, `emit_weak_dec` |
+
 ## The transitions at a glance
 
 | Expression | Lowering | Runtime call | Result |
@@ -21,7 +29,7 @@
 
 ## `share` — own to `Shared<T>`
 
-```
+```text
 src (owned) ──► axle_shared_alloc(sizeof T)  ── aborts on out-of-memory
         │
         ├─ memcpy the whole struct, RTTI slot included
@@ -45,7 +53,7 @@ operand's static type equals its dynamic type, so no derived payload is truncate
 
 ## `unshare` — `Shared<T>` to `Nullable<own T>`
 
-```
+```text
 handle ──► speculative decrement  (this handle's reference is dropped here)
                  │
            count reached zero?
@@ -93,6 +101,8 @@ strong count reaches zero, and the block is freed when the weak count also does.
 An enum or an array slot that holds a weak reference releases it through
 `emit_weak_dec_slot`, which is a null-safe `axle_weak_decrement` on each slot and
 never a strong release, so the `U` a live strong owner holds is untouched.
+
+Guard: `crates/3-codegen/axle_codegen_lowering/src/alloc/transitions_tests.rs`.
 
 ## Reading the code
 

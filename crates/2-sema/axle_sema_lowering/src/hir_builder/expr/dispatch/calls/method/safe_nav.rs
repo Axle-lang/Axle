@@ -25,13 +25,13 @@ use axle_common::lang::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::CmpOp;
-use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{Binding, HirCmpBinary, HirConditional, HirExpr, HirExprKind};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl};
 
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::leaves::literals;
+use crate::hir_builder::expr::leaves::null_guard;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 
 /// The safe-navigation receiver, as the one thing a member-builder may do with
@@ -77,48 +77,12 @@ fn bind_receiver(ctx: &mut LowerCtx, recv: HirExpr, span: Span) -> (LocalId, Hir
     (tmp, decl, SafeNavRecv { name })
 }
 
-/// The test `tmp <op> null` of the guard.
+/// The temp as its guard tests it: at its declared type, never through the name.
 ///
-/// It reads the temp at its declared type, never through the name — the name
-/// denotes the proven-non-null payload inside the guard, and the test is the one
+/// The name denotes the proven-non-null payload inside the guard, and the test is the one
 /// place that has to see the slot as it is.
-fn null_test(ctx: &mut LowerCtx, op: CmpOp, tmp: LocalId, recv_ty: HirType, span: Span) -> HirExpr {
-    let recv_read = ctx.make_expr(span, recv_ty, HirExprKind::Local(tmp));
-    let null_lit = literals::null_literal(ctx, span);
-    ctx.make_expr(
-        span,
-        HirType::Bool,
-        HirExprKind::CmpBinary(HirCmpBinary {
-            signedness: ScalarSignedness::default(),
-            op,
-            lhs: Box::new(recv_read),
-            rhs: Box::new(null_lit),
-            // Inert for the pointer/null compare path codegen takes here.
-            unified_ty: HirType::Bool,
-        }),
-    )
-}
-
-/// `(tmp == null) ? null : member`, typed `R | null`.
-fn null_guard_ternary(
-    ctx: &mut LowerCtx,
-    tmp: LocalId,
-    recv_ty: HirType,
-    member: HirExpr,
-    span: Span,
-) -> HirExpr {
-    let result_ty = member.ty.clone().or_null();
-    let cond = null_test(ctx, CmpOp::Eq, tmp, recv_ty, span);
-    let then_e = literals::null_literal(ctx, span);
-    ctx.make_expr(
-        span,
-        result_ty,
-        HirExprKind::Ternary(HirConditional {
-            cond: Box::new(cond),
-            then_expr: Box::new(then_e),
-            else_expr: Box::new(member),
-        }),
-    )
+fn tested_receiver(ctx: &mut LowerCtx, tmp: LocalId, recv_ty: HirType, span: Span) -> HirExpr {
+    ctx.make_expr(span, recv_ty, HirExprKind::Local(tmp))
 }
 
 /// `if (tmp != null) { member; }`: the guard of a member that gives nothing.
@@ -129,7 +93,8 @@ fn null_guard_statement(
     member: HirExpr,
     span: Span,
 ) -> HirStmt {
-    let condition = null_test(ctx, CmpOp::NotEq, tmp, recv_ty, span);
+    let tested = tested_receiver(ctx, tmp, recv_ty, span);
+    let condition = null_guard::compared_to_null(ctx, CmpOp::NotEq, tested, span);
     let run_member = HirStmt::new(HirStmtKind::Expression(member), span);
     HirStmt::new(
         HirStmtKind::If(HirIfStmt {
@@ -169,9 +134,10 @@ where
             (HirType::Unit, HirBlock::new(vec![tmp_decl, guard], span))
         }
         _ => {
-            let ternary = null_guard_ternary(ctx, tmp, recv_ty, member, span);
-            let ty = ternary.ty.clone();
-            (ty, HirBlock::with_result(vec![tmp_decl], ternary, span))
+            let ty = member.ty.clone().or_null();
+            let tested = tested_receiver(ctx, tmp, recv_ty, span);
+            let guarded = null_guard::null_or(ctx, tested, member, ty.clone(), span);
+            (ty, HirBlock::with_result(vec![tmp_decl], guarded, span))
         }
     };
     ctx.make_expr(span, ty, HirExprKind::Block(Box::new(guarded)))

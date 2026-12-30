@@ -1,8 +1,14 @@
 # Bounds-check redundancy — dominance + affine coverage
 
-**This page covers** the `bounds_redundancy` tier: the six-part rule under which an
-earlier, wider guard covers a later one, how the pass runs, what it reports to the
-decision journal, and the tests that pin it.
+**What.** The `bounds_redundancy` tier: an earlier, wider guard covers a later, narrower one.
+
+**Why.** The stencil or sweep shape pays one guard instead of one per offset.
+
+**How to read it.** The six-part rule, how the pass runs, the stamp and journal, the guards.
+
+| Field | Written by | Proves | Read by | If the proof fails |
+|---|---|---|---|---|
+| `check` (`BoundsCheckPolicy`) on `HirIndexExpr` / `HirLValue::Index` | `bounds_redundancy` | `0 <= v + kA <= v + kD < len` | codegen `mem/index/gep.rs` | stays `Checked`; the journal names the closest condition |
 
 `hir_analyses::bounds_redundancy`
 (`crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/bounds_redundancy/`) is one tier
@@ -115,14 +121,6 @@ A body the structured walk bailed on files one refusal of its own.
 | unit tests in `bounds_redundancy/mod.rs` (the `covers` / `cover_gap` rule over hand-built dominator trees) and `scan/tests.rs` | the recognisers and the walk |
 | `bounds_redundancy/access.rs`, `test_affine_of_rejects_a_reassigned_index_variable` | rule 6 at the line that enforces it |
 
-## See also
-
-- [range.md](range.md) — the interval tier
-- [bounds-dom.md](bounds-dom.md) — the identical-guard tier
-- [../relational.md](../relational.md) — the cross-variable tier
-- [../../typing/bounds-analysis.md](../../typing/bounds-analysis.md) — the whole
-  elision ladder
-
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |
@@ -131,3 +129,11 @@ A body the structured walk bailed on files one refusal of its own.
 | Affine indices with a non-constant coefficient (`5 * i`) or `lit - local` | Untracked by `affine_of`; the access keeps its guard | `affine_of` in `bounds_redundancy/access.rs` would have to recognise the shape |
 | Covers across two different induction variables (`a[i + 1]` against `a[j]`) | Not covered: rule 2 needs the same `v` | Would need a relation between `i` and `j`, the territory of [`../relational.md`](../relational.md) |
 | Function containing a construct the CFG builder refuses to wire | Bails the whole function; every guard stays `Checked` | `bounds_redundancy/scan.rs` (the builder refusal path) |
+
+## See also
+
+- [range.md](range.md) — the interval tier
+- [bounds-dom.md](bounds-dom.md) — the identical-guard tier
+- [../relational.md](../relational.md) — the cross-variable tier
+- [../../typing/bounds-analysis.md](../../typing/bounds-analysis.md) — the whole
+  elision ladder

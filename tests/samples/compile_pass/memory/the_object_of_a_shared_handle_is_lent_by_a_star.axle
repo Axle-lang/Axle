@@ -1,0 +1,150 @@
+// `*p` over a `Shared<T>` lends the object for one use: a parameter, a parent class, a
+// `mut` parameter, a constructor, a task. The handle keeps its count, and the object goes
+// with its last handle, once.
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: read 1 1 2
+// EXPECTED_STDOUT: parent 1 1 1
+// EXPECTED_STDOUT: maybe 1 -1
+// EXPECTED_STDOUT: written 7 7
+// EXPECTED_STDOUT: chosen 2
+// EXPECTED_STDOUT: copied 1
+// EXPECTED_STDOUT: array 9 4
+// EXPECTED_STDOUT: unnamed 4
+// EXPECTED_STDOUT: replaced 5
+// EXPECTED_STDOUT: gone 7
+// EXPECTED_STDOUT: gone 5
+// EXPECTED_STDOUT: gone 8
+// EXPECTED_STDOUT: thrown 8
+// EXPECTED_STDOUT: task 1
+// EXPECTED_STDOUT: gone 4
+// EXPECTED_STDOUT: gone 6
+// EXPECTED_STDOUT: gone 2
+// EXPECTED_STDOUT: gone 1
+// ALLOC_BALANCED
+
+class Named {
+    pub n : i32;
+
+    Named(n : i32) {
+        self.n = n;
+    }
+
+    pub fn kind(self) : i32 {
+        return self.n;
+    }
+
+    drop() {
+        println(`gone ${self.n}`);
+    }
+}
+
+class Box extends Named {
+    Box(n : i32) {
+        super(n);
+    }
+
+    pub fn get(self) : i32 {
+        return self.n;
+    }
+}
+
+class Copy {
+    pub n : i32;
+
+    Copy(from : Box) {
+        self.n = from.n;
+    }
+}
+
+class Holder {
+    pub box : Shared<Box>;
+
+    Holder(box : Shared<Box>) {
+        self.box = box;
+    }
+}
+
+fn read(b : Box) : i32 {
+    return b.n;
+}
+
+fn both(a : Box, b : Box) : i32 {
+    return a.n + b.n;
+}
+
+fn readParent(b : Named) : i32 {
+    return b.kind();
+}
+
+fn readMaybe(b : Box | null) : i32 {
+    if (b != null) {
+        return b.n;
+    }
+    return -1;
+}
+
+fn write(mut b : Box) {
+    b.n = 7;
+}
+
+fn make(n : i32) : Shared<Box> {
+    return share new Box(n);
+}
+
+fn sum(values : i32[]) : i32 {
+    var total = 0;
+    for (v of values) {
+        total = total + v;
+    }
+    return total;
+}
+
+// The handle `h` held is replaced while the object is lent.
+fn replaceAndRead(mut h : Holder, b : Box) : i32 {
+    h.box = share new Box(7);
+    return b.n;
+}
+
+fn replaced() {
+    let h = new Holder(share new Box(5));
+    let seen = replaceAndRead(mut h, *h.box);
+    println(`replaced ${seen}`);
+}
+
+fn refuse(b : Box) : i32 ! Exception {
+    throw Exception("no");
+}
+
+fn thrown() {
+    let seen = refuse(*make(8)) catch _ { 8; };
+    println(`thrown ${seen}`);
+}
+
+fn main() : i32 {
+    let p = share new Box(1);
+    let q = share new Box(2);
+
+    println(`read ${read(*p)} ${read(*p)} ${both(*p, *p)}`);
+    println(`parent ${readParent(*p)} ${p.kind()} ${(*p).kind()}`);
+    println(`maybe ${readMaybe(*p)} ${readMaybe(null)}`);
+
+    let w = share new Box(6);
+    write(mut *w);
+    println(`written ${w.n} ${(*w).get()}`);
+    (*w).n = 6;
+
+    println(`chosen ${read(p.n == 2 ? *p : *q)}`);
+    println(`copied ${new Copy(*p).n}`);
+
+    let a = share new i32[2];
+    a[0] = 4;
+    a[1] = 5;
+    println(`array ${sum(*a)} ${(*a)[0]}`);
+
+    println(`unnamed ${read(*make(4))}`);
+    replaced();
+    thrown();
+
+    println(`task ${await spawn read(*p)}`);
+    return 0;
+}

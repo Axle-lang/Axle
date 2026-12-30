@@ -25,7 +25,7 @@ crates/4-runtime/axle_runtime/src/simd_dispatch/
 ├── cpu_features.rs   — cpuid probe + CpuLevel, FmaUnit, HostSimd
 ├── fma.rs            — per-(elem, lanes) FMA kernels + trampolines
 ├── fused_f32.rs      — the `f32` kernel of a host with no FMA unit (SSE2)
-├── level_cap.rs      — the `AXLE_SIMD_LEVEL` cap on the level the probe records
+├── level_cap.rs      — the `AXLE_SIMD_LEVEL` cap on the level the probe answers
 ├── vmath.rs          — `sin` / `cos` over four `f32` lanes
 └── operands_tests.rs  — adversarial operands the kernels' tests share
 ```
@@ -114,7 +114,8 @@ pub extern "C" fn __axle_simd_init() {
 
 - `HostSimd::capped` holds the host to `AXLE_SIMD_LEVEL`
   (`runtime_env::SIMD_LEVEL_ENV`) when that is set, before either half reads
-  it. The cap only lowers the level, never raises it past the host's.
+  it. The cap only lowers the level, never raises it past the host's. It is read
+  once, and `os_thread::spawn_then` primes it before a second thread exists.
 
   A host held below `V3` also loses its FMA unit, since that level promises none, so
   a capped run takes the kernels of the lower level: that is what lets a `V3`
@@ -135,8 +136,8 @@ pub extern "C" fn __axle_simd_init() {
   a second call rewrites the same pointers with the same release
   ordering, so re-entry is safe (e.g. dlopen-style scenarios).
 
-The probe runs once, in `__axle_simd_init`, which caches its answer in the
-dispatch slots and the level byte.
+**The only state the probe leaves is the four dispatch slots.** The `CpuLevel`
+serves the cap: it decides whether a capped run keeps its FMA unit.
 
 Selection happens once, at startup. Each call afterwards is one load and one
 indirect jump:
@@ -145,9 +146,9 @@ indirect jump:
  startup: __axle_simd_init()                    every call: generated IR
  ───────────────────────────                    ────────────────────────
  detect_host().capped(cap) -> HostSimd          call __axle_simd_fma_f32x8(a, b, c, out)
-   ├─ fma::install(host.fma)                         │
-   │     FMA_F32X8 <- Fused ? _fused : baseline      ▼
-   └─ __axle_simd_cpu_level <- host.level        trampoline
+   └─ fma::install(host.fma)                         │
+         FMA_F32X8 <- Fused ? _fused : baseline      ▼
+                                                 trampoline
                                                     ├─ FMA_F32X8.load(Acquire)
                                                     ├─ null?  -> baseline
                                                     └─ indirect call
@@ -202,21 +203,13 @@ the baseline. On non-x86_64 the `_fused` symbol aliases the baseline, so the
 dispatch table has one shape on every host. AVX-512 kernels are not built; see
 Limits / Uncabled.
 
-**Why rounding to odd.** The `f64` sum rounded to nearest can land exactly on
-an `f32` midpoint the true value lies just past; converting it then breaks
-the tie to even, on the wrong side. Rounding the sum to odd instead (kept when
-exact or odd, otherwise moved one unit toward the true value) keeps the
-information the second rounding needs: with two bits more than `f32`, the
-conversion rounds the true value once (Boldo and Melquiond, 2008). `f64` has
-29 bits more, and the `f32` product is exact in it.
+**Why rounding to odd.** The `f64` sum rounded to nearest can land exactly on an `f32` midpoint the true value lies just past; converting it then breaks the tie to even, on the wrong side.
 
-**Why the 256-bit shapes load by halves.** The caller is compiled for the
-build's level, whose registers are 128 bits wide, so a 256-bit operand reaches
-its slot as two 16-byte stores. A 32-byte load spanning two pending stores
-cannot be forwarded from them and waits for both to retire. The fused kernels
-read the two halves (`_mm256_loadu2_m128`), each load the size of the store it
-follows. The answer is one 32-byte store the caller reads back in two halves,
-each inside it, which forwards.
+Rounding the sum to odd instead (kept when exact or odd, otherwise moved one unit toward the true value) keeps the information the second rounding needs: with two bits more than `f32`, the conversion rounds the true value once (Boldo and Melquiond, 2008). `f64` has 29 bits more, and the `f32` product is exact in it.
+
+**Why the 256-bit shapes load by halves.** The caller is compiled for the build's level, whose registers are 128 bits wide, so a 256-bit operand reaches its slot as two 16-byte stores. A 32-byte load spanning two pending stores cannot be forwarded from them and waits for both to retire.
+
+The fused kernels read the two halves (`_mm256_loadu2_m128`), each load the size of the store it follows. The answer is one 32-byte store the caller reads back in two halves, each inside it, which forwards.
 
 ### Trampoline shape
 
@@ -308,8 +301,8 @@ Four decisions carry the design:
    and the method does not reach it by name.
 2. **Codegen calls the routine, not the forwarder.** From a `FpMode::Fast`
    function, and only when `CodegenOptions::vector_kernels` says the compiler
-   folds the kernels in (`-O ≥ 2`, host target, a non-empty kernel leaf), the
-   call goes to `sinf` itself with the function's fast-math flags and the
+   folds the kernels in (`-O ≥ 2`, host target, no allocation statistics, native
+   leaves not kept out of line, a non-empty kernel leaf), the call goes to `sinf` itself with the function's fast-math flags and the
    kernel list. The call must sit in the caller before the pipeline runs: the
    forwarder's own call, once inlined, carries neither.
 3. **The body is held through the pipeline.** A kernel has no caller until the

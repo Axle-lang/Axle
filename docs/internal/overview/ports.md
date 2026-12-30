@@ -1,5 +1,13 @@
 # Ports — one module path, one implementation per target
 
+**What.** How one module path resolves to a different file per target, and the two narrower tools beside it
+(`@target`, `target::os`).
+
+**Why.** A portable caller must read the same on every target.
+
+**How to read.** [The nine rules](#the-nine-rules-and-where-each-is-held) and
+[Where it is decided](#where-it-is-decided) answer most questions; the failures have their own section.
+
 Axle has no `cfg` **expression language**. A crate's compilation unit is
 the closure of its `use` edges from its entry file, so "which files
 compile" is decided by what the source imports and nothing else. That is
@@ -38,7 +46,7 @@ the whole import graph.
 
 ```toml
 [package]
-name = "smalt"
+name = "gfx"
 targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
 
 [features]
@@ -65,7 +73,8 @@ Three things follow from that shape, each paid for:
   disagree.
 * **Nothing is reserved**, so a program *about* Linux can keep a
   `probes/linux/` without being ambushed. A crate with no `[port]` table
-  has no port directories at all, and resolution is what it always was.
+  has no port directories at all, and every path resolves to its portable
+  file.
 
 `when` is a [`TargetPredicate`](/crates/0-base/axle_common/src/target/predicate.rs):
 a value set per axis (`os`, `arch`) plus a set of required `feature`s.
@@ -106,14 +115,16 @@ misspelled **key** (`whe` for `when`, `dir` for `dirs`) never reaches it —
 `PortSection` and `WhenSection` deny an unknown field, so that manifest
 fails to parse before a crate node exists to check.
 
-R8 asks whether a port has the *file*; R9 asks whether it has what the
-file's callers use. Two ports can each carry `sys_clock.axle`, one
-declaring `frequency()` and the other `freqHz()`, and without R9 nothing
-says so until somebody compiles for the second target and reads `Method
-'frequency' not found` at a call site in a portable file that never
-mentions a port. The refusal names both halves, because the disagreement
-is symmetric — shown one port at a time it reads as the wrong port's
-fault:
+R8 asks whether a port has the *file*; R9 asks whether it has what the file's
+callers use.
+
+Two ports can each carry `sys_clock.axle`, one declaring `frequency()` and the
+other `freqHz()`, and without R9 nothing says so until somebody compiles for the
+second target and reads `Method 'frequency' not found` at a call site in a
+portable file that never mentions a port.
+
+The refusal names both halves, because the disagreement is symmetric — shown one
+port at a time it reads as the wrong port's fault:
 
 ```
 error: `platform::sys_clock` is implemented with different surfaces:
@@ -135,13 +146,14 @@ file declares, their method shapes, an enum's variants, a free function's
 arity — and, of the two kinds a port can keep to itself, the ones it
 marks `pub`:
 
-- **A field and a value are gated on `pub`.** Two ports answer one seam
-  by holding different things: each keeps the handle its own OS hands
-  out, and a `const` a file names for its own use is spelled nowhere
-  else. Marked `pub`, either is published and every port owes one;
-  unmarked, it is that port's own business. Requiring two ports to hold
-  the same unpublished state would require them to be the same
-  implementation, which is the opposite of what a port is.
+- **A field and a value are gated on `pub`.** Two ports answer one seam by
+  holding different things: each keeps the handle its own OS hands out, and a
+  `const` a file names for its own use is spelled nowhere else. Marked `pub`,
+  either is published and every port owes one; unmarked, it is that port's own
+  business.
+
+  Requiring two ports to hold the same unpublished state would require them to
+  be the same implementation, which is the opposite of what a port is.
 - **A type and its methods never are.** A method carries no visibility of
   its own, and a seam class is routinely declared without `pub`, so
   gating those would compare nothing at all for such a seam and report
@@ -186,19 +198,19 @@ the name means something to. What varies is who may turn one on.
 | Who asks | How | Reaches |
 |---|---|---|
 | the crate itself | `[features] wayland = false` — the default | itself |
-| a dependent | `smalt = { path = "…", features = ["wayland"] }` | that dependency |
+| a dependent | `gfx = { path = "…", features = ["wayland"] }` | that dependency |
 | the build | `--features wayland` on `build` / `run` / `check` / `ports` | the **root** crate |
 
 Three properties hold this together, and each is a refusal of something
 easier:
 
-* **A request only ever enables.** No edge and no flag can turn a
-  feature *off*, so the requests addressed to one crate are a set and
-  their union is order-independent: two dependents asking for different
-  features of one library both get theirs, whichever order the walk
-  reached them in. A dependent that could disable would be changing what
-  the dependency means for everyone else in the build — the failure
-  Cargo's `default-features = false` is famous for.
+* **A request only ever enables.** No edge and no flag can turn a feature *off*,
+  so the requests addressed to one crate are a set and their union is
+  order-independent: two dependents asking for different features of one library
+  both get theirs, whichever order the walk reached them in.
+
+  A dependent that could disable would be changing what the dependency means for
+  everyone else in the build.
 * **A flag reaches the root and stops.** Two crates may each declare a
   feature spelled the same and mean unrelated things by it; a build-wide
   flag would turn on both. A dependency's features are asked for by the
@@ -217,13 +229,14 @@ a feature that exists nowhere. The editor paths (`axle_lsp`, `axle_mcp`)
 read the defaults only — an editor has no flags and no build to take
 them from.
 
-[`Platform`], [`Arch`] and the triple table live in `axle_common` (L0)
-rather than in `axle_codegen`, because `axle_project` may not depend on
-codegen (R-01…R-09) and the two must not answer "which OS" differently:
-codegen picks a triple, resolution picks a source tree. Two tables would
-be a drift channel with no diagnostic — both halves internally
-consistent, disagreeing only in the produced binary. It is also why a
-diagnostic never carries a target *label* passed alongside the facts:
+[`Platform`], [`Arch`] and the triple table live in `axle_common` (L0) rather
+than in `axle_codegen`, because `axle_project` may not depend on codegen
+(R-01…R-09) and the two must not answer "which OS" differently: codegen picks a
+triple, resolution picks a source tree.
+
+Two tables would be a drift channel with no diagnostic — both halves internally
+consistent, disagreeing only in the produced binary. It is also why a diagnostic
+never carries a target *label* passed alongside the facts:
 `TargetFacts::triple()` renders it, so no caller can name the wrong one.
 
 The gate, end to end, for one `use` path:
@@ -259,14 +272,16 @@ Neither check needs a machine of that kind: they compare the files each
 port provides on disk and the predicates in the manifest, so `axle check`
 on a Windows box says what the Linux port is missing.
 
-Both answer a question about *presence*, though, and presence is not
-agreement: two ports can each carry `sys_clock.axle` and disagree about
-what is in it. That question belongs to sema, and sema needs no backend —
-so `axle check --target <triple>` analyses the port that target selects,
-on whatever machine is running it. A port that drifted out of its seam's
-shape is found there, before the first machine of that kind tries to
-build. It is the difference between "the file is there" and "the file
-still compiles", and it costs no toolchain for the other target.
+Both answer a question about *presence*, though, and presence is not agreement:
+two ports can each carry `sys_clock.axle` and disagree about what is in it. That
+question belongs to sema, and sema needs no backend — so
+`axle check --target <triple>` analyses the port that target selects, on
+whatever machine is running it.
+
+A port that drifted out of its seam's shape is found there, before the first
+machine of that kind tries to build. It is the difference between "the file is
+there" and "the file still compiles", and it costs no toolchain for the other
+target.
 
 ## The failures, and why none of them is a fallback
 
@@ -292,9 +307,8 @@ why the scan across other ports runs only after both direct lookups miss.
 
 It does not exclude a directory from a crate. A path that explicitly
 names `crate::platform::win32::win_proc` still resolves, because a port
-directory is an ordinary directory holding ordinary modules. Keeping the
-rule purely additive is what let it land without touching a line of
-existing source; a library that wants "no portable file may name a port"
+directory is an ordinary directory holding ordinary modules. The rule is
+purely additive; a library that wants "no portable file may name a port"
 enforces that on itself, where the invariant belongs.
 
 The one place the rule is *subtractive* is a dependency: the LSP and the
@@ -340,7 +354,7 @@ What is refused is as deliberate as what is offered.
 | Refused | Why |
 |---|---|
 | `not`, `any` / `all`, nesting | Every predicate stays a rectangle, so coverage stays decidable. |
-| An axis the compiler does not know | **E0757**, not a declaration that silently applies nowhere: the failure Rust lived with until `check-cfg`. |
+| An axis the compiler does not know | **E0757**, not a declaration that silently applies nowhere. |
 | `feature = …` | **E0757**. A feature is declared in `axle.toml`, and sema cannot check that the name exists. A feature-gated file goes through a `[port]` whose `when` names it instead. |
 
 ## The same facts, as a value
@@ -361,12 +375,14 @@ fn separator() : string {
 
 `target::os` and `target::arch` lower to a variant of
 [`TargetOs` / `TargetArch`](/crates/5-stdlib/axle_stdlib/axle/sys/target.axle),
-so the scrutinee is a literal by the time any pass sees it and the
-backend keeps one arm. The variants are the axes' whole value set — the
-same closed lists `@target(os = …)` accepts — so the match is exhaustive
-with no `_` arm, and a spelling no target has is an unknown-variant error
-rather than an arm quietly never taken. An axis `target` does not have is
-**E0757**, the same refusal the annotation gives.
+so the scrutinee is a literal by the time any pass sees it and the backend keeps
+one arm.
+
+The variants are the axes' whole value set — the same closed lists
+`@target(os = …)` accepts — so the match is exhaustive with no `_` arm, and a
+spelling no target has is an unknown-variant error rather than an arm quietly
+never taken. An axis `target` does not have is **E0757**, the same refusal the
+annotation gives.
 
 The two are not interchangeable, and the difference is the whole reason
 this one is not a `cfg` expression: every arm here typechecks on every

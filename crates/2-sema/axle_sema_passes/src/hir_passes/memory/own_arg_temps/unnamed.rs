@@ -75,10 +75,7 @@ impl Unnamed<'_, '_> {
 
     /// File `receiver`, or the handle it is the payload view of.
     fn note_receiver(&self, receiver: &HirExpr) {
-        let owner = match &receiver.kind {
-            HirExprKind::Cast(cast) if cast.kind.is_shared_payload() => &cast.expr,
-            _ => receiver,
-        };
+        let owner = receiver.shared_view_handle().unwrap_or(receiver);
         if self.binder.owes_release(ArgsOwner::Call, owner) {
             self.note(owner, Position::Receiver);
         }
@@ -91,7 +88,8 @@ impl Unnamed<'_, '_> {
         };
         let receivers = self.binder.receivers_of_arguments(call);
         for (index, (arg, handed_to)) in args.iter().zip(receivers).enumerate() {
-            if owner == ArgsOwner::Method && index == 0 {
+            let is_receiver = owner == ArgsOwner::Method && index == 0;
+            if is_receiver || arg.shared_view_handle().is_some() {
                 self.note_receiver(arg);
                 continue;
             }

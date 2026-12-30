@@ -136,6 +136,13 @@ impl<V: Clone + PartialEq> PlaceAliases<V> {
             .max(1)
     }
 
+    /// Records that `local` holds each of `places` too, beside what it is bound to.
+    pub(super) fn also_holds(&mut self, local: LocalId, places: Vec<V>) {
+        for place in places {
+            self.bindings.add_place(local, place);
+        }
+    }
+
     /// Records what `local` is bound to now: the `places` its value may be, none
     /// for a binding to anything else.
     ///

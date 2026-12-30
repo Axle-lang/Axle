@@ -1777,6 +1777,33 @@ fn main() : void {
         );
     }
 
+    const HOLDERS: &str = "class Buf { Buf() { } }
+class Holder { pub buf : Buf; Holder() { self.buf = new Buf(); } }
+";
+
+    /// A store read as a value names an object like the name it stored: the field
+    /// read out of it still belongs to that object.
+    #[test]
+    fn test_ownership_flow_field_read_through_a_store_and_handed_on_is_e0502() {
+        let through_a_name = format!(
+            "{HOLDERS}fn run() : void {{
+    var h = new Holder(); let other = new Holder(); let into = new Holder();
+    into.buf = (h = other).buf;
+}}"
+        );
+        assert_refused_only_with(&through_a_name, ErrorCode::E0502);
+    }
+
+    /// `h.buf = (h = new Holder()).buf` writes the object `h` held first, so the new
+    /// one still owns the buffer it gave.
+    #[test]
+    fn test_ownership_flow_field_refilled_in_the_object_its_name_left_is_e0502() {
+        let source = format!(
+            "{HOLDERS}fn run() : void {{ var h = new Holder(); h.buf = (h = new Holder()).buf; }}"
+        );
+        assert_refused_only_with(&source, ErrorCode::E0502);
+    }
+
     #[test]
     fn test_ownership_flow_borrowed_parameter_handed_to_own_in_an_arm_is_e0504() {
         assert_refused_only_with(BORROWED_PARAM_HANDED_TO_OWN_IN_AN_ARM, ErrorCode::E0504);

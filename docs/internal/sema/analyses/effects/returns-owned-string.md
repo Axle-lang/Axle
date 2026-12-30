@@ -1,6 +1,9 @@
 # Effects — `returns_owned_string`
 
-This analysis marks each user function that hands an owned, freshly built `String` buffer to its caller, stamped as `HirFunction::returns_owned_string`. It is not an effect in the purity sense. It sits in the effects family because it uses the same grow-fixpoint shape and it is the precondition of the FFI string ownership analysis.
+**What.** Marks each user function that hands an owned, freshly built `String`
+buffer to its caller, stamped as `HirFunction::returns_owned_string`. It is not an
+effect in the purity sense: it sits here for its grow-fixpoint shape and because
+FFI string ownership needs it.
 
 **Why.** A caller that does not know a user function returns an owned buffer can neither free it nor flag it. The stamp is what lets the caller's release decision see a buffer it owns.
 
@@ -10,26 +13,27 @@ Index: [`../effects.md`](../effects.md). Read next: [FFI string ownership](ffi-s
 
 ## `hir_analyses/memory/returns_owned_string.rs`
 
-Classifies which user functions transfer ownership of a freshly-built
-`String` buffer to their caller, stamped as
-`HirFunction::returns_owned_string`. Runs as two rows of the pre-check table
-(before `materialize_temps` hoists such calls, and again once `string_acquire`
-has added its copies) as a
-`axle_sema_kernel::dataflow::grow_fixpoint` over the candidate set: a
-function joins once every return path hands back an owned buffer — a
-native `String` shim, an already-classified function, or a `__string_clone` —
-resolved through the shared `axle_sema_facts::ownership::strings` /
-`ownership::retention::OwnershipFacts` (so a free function and a static
-method are treated identically) — or a never-written `own : string`
-parameter, whose buffer the caller transferred in and gets back.
-`ffi_string_ownership` reads the same shared predicate, keeping "who
-owns this string" in lock-step between the two passes.
+| Question | Answer |
+|---|---|
+| Where is it scheduled? | two rows of the pre-check table (`hir_passes/transforms_schedule/pre_check.rs`): `returns_owned_string` (before `materialize_temps` hoists such calls), then `returns_owned_string_after_acquire` |
+| What engine? | `axle_sema_kernel::dataflow::grow_fixpoint` over the candidate set |
+| Who shares the predicate? | `ffi_string_ownership`, so "who owns this string" cannot differ between the two |
 
-The pass runs a **second time just after `string_acquire`**. That transform wraps
-a returning view of a message in `__string_clone`, a fresh buffer no other name
-owns; the clone is an owning producer, so the re-run marks the function
-`returns_owned_string` and the caller's release decision sees a buffer it owns.
-The first run is still what `string_acquire` itself consults.
+A function joins once **every return path** hands back an owned buffer, and every value a
+returned choice may be (`return c ? made(1) : made(2);`):
+
+- a native `String` shim;
+- an already-classified function (resolved through `axle_sema_facts::ownership::strings`
+  and `ownership::retention::OwnershipFacts`, so a free function and a static method
+  are treated alike), or a trait call whose every body is one;
+- a `__string_clone`;
+- a never-written `own : string` parameter, whose buffer the caller transferred in
+  and gets back.
+
+**The pass runs a second time, just after `string_acquire`.** That transform wraps a
+returning view of a message in `__string_clone`, a fresh buffer no other name owns.
+The re-run marks the function, so the caller's release decision sees a buffer it
+owns. The first run is what `string_acquire` itself consults.
 
 ## See also
 

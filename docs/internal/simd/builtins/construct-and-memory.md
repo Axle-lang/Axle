@@ -1,6 +1,6 @@
 # Construct and memory operations
 
-**What.** The operations that build a vector from scalars or move it to and from memory: `Splat`, `LiteralConstruct`, `Load`, `Store`, `StoreCompressed`, `Gather` and `GatherAddresses`, which sema makes of a `LiteralConstruct` whose lanes read one buffer, or read through raw addresses.
+**What.** The operations that build a vector from scalars or move it to and from memory: `Splat`, `LiteralConstruct`, `Load`, `Store`, `StoreCompressed`, and three forms sema builds without a surface spelling: `Gather`, `GatherAddresses` and `LoadInterleaved`.
 
 **Why.** A load or store on a lane group must state its alignment and its alias class exactly, or the optimiser reorders accesses that touch the same bytes.
 
@@ -15,6 +15,7 @@
 | `StoreCompressed` | `v.storeCompressed(buf, i, mask)` | instance | `buf`, `i`, `mask` | `Unit` | `llvm.masked.compressstore` |
 | `Gather` | none: built by `gather_literal` | none | `buf`, one index per lane | `Tx<L>` | `llvm.masked.gather`, or a load and `insertelement` per lane |
 | `GatherAddresses` | none: built by `gather_addresses` | none | one `i64` address per lane | `Tx<L>` | `llvm.masked.gather` over `inttoptr` pointers, or an unaligned load and `insertelement` per lane |
+| `LoadInterleaved { stride, member }` | none: built by `auto_vectorize` | none | `buf`, `i` | `Tx<L>` | one wide `load` + `shufflevector` |
 
 Every argument mismatch is **E0716**; a wrong argument count is **E0715**
 (`vector_method_arity`), except `LiteralConstruct`'s **E0717**.
@@ -31,7 +32,7 @@ Broadcast one scalar to every lane.
   `f32x8::splat(0.5)` needs no cast; a value computed as an `f64` is still
   refused. The literal constructor and `withLane` share the rule.
 - **Sema**: `vector_builtins/splat.rs::build_splat`.
-- **Codegen**: `vector_builtins/splat.rs::lower_splat`:
+- **Codegen**: `vector_builtins/lanes/splat.rs::lower_splat`:
   1. `insertelement poison, v, i32 0` into a scratch vector;
   2. `shufflevector scratch, poison, zeroinitializer` — the broadcast. The
      unread lanes are `poison`, LLVM's canonical spelling, rather than `undef`,
@@ -49,7 +50,7 @@ A bare type-name constructor, not a method.
   mismatch is **E0716**.
 - **Sema**: `vector_builtins/splat.rs::build_literal_construct`, reached from
   `try_vector_construct`.
-- **Codegen**: `vector_builtins/splat.rs::lower_literal_construct` — chained
+- **Codegen**: `vector_builtins/lanes/splat.rs::lower_literal_construct` — chained
   `insertelement poison, v_i, i32 i`, one per lane, named `vec.literal`. Over literal operands the
   chain folds to a constant vector, which is how `shuffle` gets its mask.
 
@@ -58,8 +59,9 @@ A bare type-name constructor, not a method.
 No source spelling: the pass `hir_passes::idioms::gather_literal` rewrites a
 `LiteralConstruct` into `Gather` when every lane is `buf[i_k]`
 (`HirExpr::gather_lanes`, `axle_hir::query::gather_lanes`). It runs in the
-post-check half, after `inline_trivial`, on the `peephole` toggle, and is
-`Optimise`: left out, the list evaluates the same reads lane by lane.
+post-check half, after `inline_trivial`, on its own toggle
+(`Transform::GatherLiteral`), and is `Optimise`: left out, the list evaluates the
+same reads lane by lane.
 
 ```text
 Tx<L>(t[a], t[b + 1], …, t[z])         one binding, one element type, L lanes
@@ -82,12 +84,12 @@ Gather(t, a, b + 1, …, z)              args [buf, i0, …, i{L-1}]
   before any element is read. A lane whose original guard sema had elided is
   checked anyway, which only adds a compare; a lane out of range traps first,
   as the list written lane by lane did.
-- **Codegen**: `vector_builtins/gather.rs::lower_gather` reads the function's tier
-  (`TargetTier::X86V3` / `X86V4`, or a build whose target has AVX2):
+- **Codegen**: `vector_builtins/buffers/gather.rs::lower_gather` picks a
+  `GatherForm` from the build's target (`cg.opts.simd.has_avx2`):
 
-  | Tier | Lowers to |
+  | Build target | Lowers to |
   |---|---|
-  | `X86V3`, `X86V4`, build with AVX2 | `llvm.masked.gather.v<L><t>.v<L>p0` over the vector of lane addresses, every lane enabled |
+  | has AVX2 | `llvm.masked.gather.v<L><t>.v<L>p0` over the vector of lane addresses, every lane enabled |
   | otherwise | one element load (element-aligned, alias-tagged) and one `insertelement` per lane |
 
 - **Alias class**: `access_bytes` stamps the call as it does a `load` (the op
@@ -104,13 +106,9 @@ lane past the table traps).
 
 ## `GatherAddresses` — a literal list of raw reads
 
-No source spelling: the pass `hir_passes::idioms::gather_addresses` rewrites a
-`LiteralConstruct` into `GatherAddresses` when every lane is a call to a *raw
-reader*: a function whose whole body is one read of a scalar through its only
-`i64` argument (`fn readWord(addr : i64) : u32 { unsafe { let mut p : ptr<u32> =
-addr as ptr<u32>; return *p; } }`). The reader is not opened by `inline_trivial`
-(a `let` and a block are not one return expression), so the call is what the pass
-sees.
+No source spelling: the pass `hir_passes::idioms::gather_addresses` rewrites a `LiteralConstruct` into `GatherAddresses` when every lane is a call to a *raw reader*: a function whose whole body is one read of a scalar through its only `i64` argument (`fn readWord(addr : i64) : u32 { unsafe { let mut p : ptr<u32> = addr as ptr<u32>; return *p; } }`).
+
+The reader is not opened by `inline_trivial` (a `let` and a block are not one return expression), so the call is what the pass sees.
 
 ```text
 Tx<L>(read(a), read(b + 4), …, read(z))     one reader element, L lanes
@@ -133,12 +131,13 @@ to rewrite, and codegen reads only the op.
 
 - **No guard**: a raw read has none, so the op has none. A lane's address is the
   program's claim; the gather neither checks nor widens it.
-- **Codegen**: `vector_builtins/gather_raw.rs::lower_gather_addresses` evaluates
-  every address, `inttoptr`s each, and reads on the tier `Gather` reads on:
+- **Codegen**: `vector_builtins/buffers/gather_raw.rs::lower_gather_addresses`
+  evaluates every address, `inttoptr`s each, and picks the same `GatherForm` as
+  `Gather`:
 
-  | Tier | Lowers to |
+  | Build target | Lowers to |
   |---|---|
-  | `X86V3`, `X86V4`, build with AVX2 | `llvm.masked.gather.v<L><t>.v<L>p0` over the vector of lane pointers, alignment operand 1 |
+  | has AVX2 | `llvm.masked.gather.v<L><t>.v<L>p0` over the vector of lane pointers, alignment operand 1 |
   | otherwise | one unaligned element load (no alias tag) and one `insertelement` per lane |
 
 - **Tier**: `Optimise`, own toggle (`Transform::GatherAddresses`); left out, the
@@ -164,7 +163,7 @@ claimed is the element's, not the vector's.
   peels the indexable type and checks the element type; `check_integer_index_arg`
   accepts any integer width (the address computation widens it to `i64`).
 - **Sema**: `vector_builtins/memory.rs::build_load`.
-- **Codegen**: `vector_builtins/memory.rs::lower_load`:
+- **Codegen**: `vector_builtins/buffers/memory.rs::lower_load`:
   1. `compute_index_gep`, the helper scalar `buf[i]` uses, so static and
      dynamic arrays take one path. The access is `IndexAccess::unguarded`,
      its length the `CallEffect::buffer_len` that `len_source` stamped on the
@@ -181,26 +180,18 @@ alignment would be unsound for an arbitrary `i`; claiming `1` is sound but
 false — it says the address may be odd, which a strict-align target must
 legalise against.
 
-The number is `aggregates::array::layout::elem_alignment`: the element's **ABI
-alignment**, read off its LLVM storage type and clamped to what every
-allocating tier guarantees (an over-aligned element such as an `f64x4` would
-otherwise claim more than its `malloc`-backed buffer promised). Because the
-allocator stamps the same figure, an access never claims more than the buffer.
-It is written through `Instruction::set_alignment`, which takes a
-`ProvenAlignment`: a site may lower the claim, never raise it past what the
-address proves.
+The number is `aggregates::array::layout::elem_alignment`: the element's **ABI alignment**, read off its LLVM storage type and clamped to what every allocating tier guarantees (an over-aligned element such as an `f64x4` would otherwise claim more than its `malloc`-backed buffer promised).
+
+Because the allocator stamps the same figure, an access never claims more than the buffer. It is written through `Instruction::set_alignment`, which takes a `ProvenAlignment`: a site may lower the claim, never raise it past what the address proves.
 
 An `i8x16` load over the SwissTable's `i8[]` control bytes therefore reads
 `align 1`, by the formula rather than a carve-out.
 
 ### Alias class
 
-`TbaaTree::attach_lane_access` stamps the element's `!tbaa` — the tag a scalar
-`buf[i]` states — but only when the call's `CallEffect::buffer_bytes`
-(stamped by `hir_analyses::access_bytes`, as for an index into `buf`) lets the
-bytes state a type; a buffer reached through a raw pointer takes none. A byte
-lane goes through the byte-buffer word door, the access being `align 1` and
-wider than a byte. See [metadata](../../codegen/optimization/metadata.md).
+`TbaaTree::attach_lane_access` stamps the element's `!tbaa` — the tag a scalar `buf[i]` states — but only when the call's `CallEffect::buffer_bytes` (stamped by `hir_analyses::access_bytes`, as for an index into `buf`) lets the bytes state a type; a buffer reached through a raw pointer takes none.
+
+A byte lane goes through the byte-buffer word door, the access being `align 1` and wider than a byte. See [metadata](../../codegen/optimization/metadata.md).
 
 ## `Store` — `v.store(buf, i)`
 
@@ -212,7 +203,7 @@ is `Unit`.
 - **Sema**: `vector_builtins/memory.rs::build_store`.
   `VectorOp::has_side_effect()` is true, so the call is never treated as
   side-effect-free.
-- **Codegen**: `vector_builtins/memory.rs::lower_store`:
+- **Codegen**: `vector_builtins/buffers/memory.rs::lower_store`:
   1. `compute_index_gep` for a *place* (the lanes land in the buffer, not in a
      copy of it);
   2. `store <L x elem> %v, ptr %gep`;
@@ -233,12 +224,30 @@ sparse output — the non-zero coefficients of a block, the matches of a scan.
   which the caller computes when it needs it.
 - **Sema**: `vector_builtins/memory.rs::build_store_compressed` (HIR args
   `[buf, idx, mask, v]`); `has_side_effect()` is true.
-- **Codegen**: `vector_builtins/memory.rs::lower_store_compressed` —
+- **Codegen**: `vector_builtins/buffers/memory.rs::lower_store_compressed` —
   `compute_index_gep` (unchecked, on `Store`'s contract), `icmp ne mask, 0`,
   then `llvm.masked.compressstore.v<L><t>`. An intrinsic call carries no
   `!tbaa`. AVX-512 VBMI2 selects `vpcompressw` / `vpcompressb`, AVX-512F
   `vpcompressd` / `vpcompressq`; a target without one gets LLVM's scalarised
   expansion.
+
+## `LoadInterleaved` — one member of consecutive records
+
+Lane `j` is `buf[i + stride * j + member]`. The `stride * L` elements from `i` are
+read in **one** wide load, and a `shufflevector` keeps the member the op names.
+
+```text
+ buf: r0.0 r0.1 r0.2 │ r1.0 r1.1 r1.2 │ r2.0 …      stride 3, member 1
+      └──────────── one wide load ────────────┘
+ result: r0.1  r1.1  r2.1  …                         shuffle mask 1 4 7 …
+```
+
+- **Builder**: `hir_passes/loops/auto_vectorize/leave/value.rs`, for a loop body
+  that reads every member of a record. `MAX_INTERLEAVE_STRIDE` bounds the stride.
+- **Guard**: none on the op. The rewritten loop restates the scalar guards once, up
+  front, against the last record it reads.
+- **Alignment and alias class**: those of `Load`.
+- **Codegen**: `vector_builtins/buffers/interleaved.rs::lower_load_interleaved`.
 
 ## Dispatch and receiver conventions
 
@@ -259,14 +268,9 @@ Spelling an instance op with a type name is **E0714**
 - [`../vec-types.md`](../vec-types.md) — supported `(elem, lanes)` shapes
 - [`../cpu-dispatch.md`](../cpu-dispatch.md) — the runtime kernels cover `Fma` and the float reductions only; `Load`, `Store` and `StoreCompressed` are inline LLVM IR on every shape
 
-Samples: `tests/samples/compile_pass/simd/load_store_reduce.axle` (load and
-store end to end), `tests/samples/compile_pass/simd/movemask_and_compress.axle`
-(`storeCompressed`), `tests/samples/compile_pass/simd/vector_access_element_aligned.axle`
-(alignment at odd indices), `tests/samples/compile_pass/simd/lane_access_alias_tag.axle`
-(the alias tag), `tests/samples/compile_fail/simd/store_compressed_mask_shape.axle`
-(the mask shape check) and `tests/samples/compile_fail/simd/vector_literal_lane_mismatch.axle`
-(E0717). The alignment of a lane access is pinned by the IR guard
-`crates/6-tools/axle_cli/tests/integration/vector_access_align_ir.rs`.
+Samples: `tests/samples/compile_pass/simd/load_store_reduce.axle` (load and store end to end), `tests/samples/compile_pass/simd/movemask_and_compress.axle` (`storeCompressed`), `tests/samples/compile_pass/simd/vector_access_element_aligned.axle` (alignment at odd indices), `tests/samples/compile_pass/simd/lane_access_alias_tag.axle` (the alias tag), `tests/samples/compile_fail/simd/store_compressed_mask_shape.axle` (the mask shape check) and `tests/samples/compile_fail/simd/vector_literal_lane_mismatch.axle` (E0717).
+
+The alignment of a lane access is pinned by the IR guard `crates/6-tools/axle_cli/tests/integration/vector_access_align_ir.rs`.
 
 ## Limits / Uncabled
 

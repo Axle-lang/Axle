@@ -614,12 +614,12 @@ src/
     splice.rs                                198
     type_id_rewrite.rs                       352
     type_id_rewrite/                           0  (1 files)
-      tests.rs                              1176  [test]
-  expr/                                     9216  (63 files)
+      tests.rs                              1177  [test]
+  expr/                                     9248  (63 files)
     kind.rs                                  472
     mod.rs                                    78
     node.rs                                   64
-    predicates.rs                            413
+    predicates.rs                            425
     project.rs                               410
     calls/                                  1567  (8 files)
       arg_mem.rs                             156
@@ -656,15 +656,15 @@ src/
       tests.rs                               220  [test]
       type_ops.rs                            138
       window_check.rs                         39
-    places/                                 1107  (11 files)
+    places/                                 1127  (11 files)
       access_bytes.rs                         26
       buffer_scalar.rs                        67
-      enclosing.rs                            35
+      enclosing.rs                            45
       field_leaves.rs                        148
       field_write.rs                          81
       handle_read_through.rs                  47
       mod.rs                                  16
-      place_root.rs                          253
+      place_root.rs                          263
       projection_root.rs                     109
       store_shape.rs                          83
       writes.rs                              242
@@ -842,26 +842,27 @@ src/
       raw_gather.rs                           60
       raw_reader.rs                          167
       vector_lanes.rs                         35
-  stmt/                                     2163  (19 files)
+  stmt/                                     2204  (20 files)
     block.rs                                  91
     bulk_array.rs                             86
     kind.rs                                  345
     mod.rs                                   147
     select_diamond.rs                        182
-    effects/                                 357  (5 files)
-      mod.rs                                   8
+    effects/                                 388  (6 files)
+      mod.rs                                   9
       once_evaluated.rs                       68
       released_object.rs                     122
       scope_state.rs                          54
       side_effect.rs                         105
-    iteration/                               325  (4 files)
+      super_unwind.rs                         30
+    iteration/                               330  (4 files)
       bounds_precheck.rs                     118
       inclusive_step.rs                       49
-      loops.rs                               151
+      loops.rs                               156
       mod.rs                                   7
-    payloads/                                630  (5 files)
+    payloads/                                635  (5 files)
       arrays.rs                              110
-      control.rs                             261
+      control.rs                             266
       loops.rs                               212
       mod.rs                                  16
       release.rs                              31

@@ -38,32 +38,28 @@ The life of a `spawn` that has a stack, from the launch to the consume:
           exception is re-stashed and the post-call poll raises it
 ```
 
-A stackful task runs on a stack the runtime owns, and a task migrates between
-carriers at most once, before its first run. So `await t` can suspend the
-awaiting task while the body still holds its stack. An OS thread
-belongs to the platform: the runtime only records its handle and waits for its
-end.
+**Task or thread.**
 
-A `spawn` stamped `Task` mints a **stackful task** and returns a `Future<T>`
-handle. The task runs the call on a stack the runtime owns, and its row lives
-in the task table of the carrier that minted it — a carrier a peer may run the
-body on; `await t` suspends the awaiting task and returns the
-result (one-shot; E0510 covers a double consume). `.join()` is a `Thread`
-verb, not a `Future<T>` one — on a `Future<T>` it is E0719. `.isAlive()` is
-the non-consuming liveness peek (`axle_task_is_alive`); the machine's re-entry
-guard is the other peek, `axle_coro_is_done` — see
-[`handle-space.md`](handle-space.md).
+| | Stackful task | OS thread |
+|---|---|---|
+| Who owns the stack | the runtime | the platform; the runtime records the handle and waits for the end |
+| Where the row lives | the minting carrier's task table (a peer may run the body) | the creating thread's table |
+| Migration | at most once, before its first run | none |
+| Consuming verb | `await t` (one-shot, E0510) | `t.join()` |
+| Peek | `t.isAlive()` (`axle_task_is_alive`); the machine guard is `axle_coro_is_done` | `t.isAlive()` |
 
-`axle_runtime::thread` backs the OS thread behind `Thread::run(f, args…)`
-(`axle_thread_spawn`, `TaskEntry::Thread`) and `Thread::create(f, args…)`
-(`axle_thread_create`); the stdlib's `Thread.join` / `Thread.run` natives reach
-`axle_thread_await` / `start_created_thread` as Rust calls. Nothing else
-reaches it: a `spawn` site carries `SpawnRuntime::Task` or
-`SpawnRuntime::Coroutine` and goes to `axle_task_spawn_releasing` or
-`axle_coro_launch`. The launches share one `HirExprKind::Spawn` node and
-differ only in that stamp, which is what codegen reads to pick the door — never
-the callee's shape (CONV-001). See
+`.join()` on a `Future<T>` is E0719. A task keeps its stack while `await t`
+suspends it. The peeks are detailed in [`handle-space.md`](handle-space.md).
+
+**The stamp picks the door.** The launches share one `HirExprKind::Spawn` node and
+differ only in `SpawnRuntime`. Codegen reads that stamp, never the callee's shape
+(CONV-001); see
 [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md).
+
+`axle_runtime::thread` backs `Thread::run` (`axle_thread_spawn`,
+`TaskEntry::Thread`) and `Thread::create` (`axle_thread_create`). The stdlib's
+`Thread.join` / `Thread.run` natives reach `axle_thread_await` /
+`start_created_thread` as Rust calls. Nothing else reaches that module.
 
 `Thread::run` / `Thread::create` are recognised by the class's identity — the
 stdlib's synthesised `Thread` (`hir_builder::expr::dispatch::concurrency::is_stdlib_thread`, a
@@ -125,46 +121,54 @@ The fifth argument of the door is the reclaim function: an internal
 A door that refuses the task calls it before it raises, so a refused launch
 leaks no argument block.
 
-The thunk's body depends on the target shape, which codegen reads off the
-spawned call in `resolve_target` (`axle_codegen_lowering/src/concurrency/launch/spawn.rs`): a plain
-`Function` call, a `Constructor` (`ConstructorLaunch::emit` — malloc,
-memset, RTTI tag, ctor), or a `MachineOnAStack`. This is the one place a spawn's shape is
-unpacked; the door itself comes from the stamp above, not from this shape. The last is a
-machine that waits inside a segment: the thunk builds and registers the coroutine frame **on the
-task's own stack** (so the carrier's task table and reactor are the ones
-created) and `axle_coro_await`s it there before returning.
+**The thunk body depends on the target shape**, read off the spawned call in
+`resolve_target` (`axle_codegen_lowering/src/concurrency/launch/spawn.rs`). This
+is the one place a spawn's shape is unpacked; the door comes from the stamp.
 
-What the thunk does with the target's value is the node's stamped
-`HirSpawn::result`: a **handed** value (`SpawnResult::Handed`, every `spawn`)
-rides the slot as below, and a **discarded** one (`SpawnResult::Discarded`, a
-`Thread` entry) is released on the worker (`concurrency/launch/discard.rs`) and the
-slot answers `0`.
+| Target | The thunk does |
+|---|---|
+| `Function` | a plain call |
+| `Constructor` | `ConstructorLaunch::emit`: malloc, memset, RTTI tag, ctor |
+| `MachineOnAStack` | a machine that waits inside a segment: builds and registers its frame on the task's own stack, then `axle_coro_await`s it |
 
-Handed values are widened to `i64` by the thunk
-(`widen_value_to_i64` in `thunk.rs`: `bool`/`char` zext,
-`i8`/`i16`/`i32` sext, floats bitcast through `f64`, pointers
-ptrtoint; a composite result — tuple / struct / static array — is
-boxed into a heap block whose pointer rides the `i64`, and only behind an
-exception poll: a raising target's undefined value is never boxed) and narrowed
-back on `await` (`narrow_i64_to_hir_type` in `await_op.rs`, which
-unboxes and frees a composite box). A stdlib **handle class** is the one
-type the pointer row does not describe: its value already *is* the `i64`
-registry handle, so it rides the slot unchanged — inside a
-`HeapOwned` / `HeapShared` / `Borrow` / `ArenaRef` wrapper as much as
-bare, since the wrapper is not what decides the width. The
-`MachineOnAStack` kind skips the widen: `axle_coro_await` already hands
-back the widened `i64`.
+For `MachineOnAStack`, building on the task's stack means the carrier's task table
+and reactor are the ones used.
+
+**`HirSpawn::result` says what happens to the value:**
+
+| Stamp | Used by | Effect |
+|---|---|---|
+| `SpawnResult::Handed` | every `spawn` | the value rides the slot |
+| `SpawnResult::Discarded` | a `Thread` entry | released on the worker (`concurrency/launch/discard.rs`); the slot answers `0` |
+
+**Widening to `i64`** (`widen_value_to_i64` in `thunk.rs`), narrowed back on
+`await` (`narrow_i64_to_hir_type` in `await_op.rs`):
+
+| Type | How it rides |
+|---|---|
+| `bool`, `char` | zero-extended |
+| `i8`, `i16`, `i32` | sign-extended |
+| floats | bitcast through `f64` |
+| pointers | ptrtoint |
+| tuple, struct, static array | boxed into a heap block, unboxed and freed on `await`; boxed only behind an exception poll, so a raising target's undefined value never is |
+| stdlib handle class | unchanged: it already is the `i64` registry handle, bare or inside `HeapOwned` / `HeapShared` / `Borrow` / `ArenaRef` |
+
+The `MachineOnAStack` kind skips the widen: `axle_coro_await` already hands back
+the widened `i64`.
 
 See [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md)
 for the LLVM IR shape.
 
-**A throwing constructor frees its object.** When the spawn target is a
-constructor (`spawn new Class(…)`), the thunk's `ConstructorLaunch::emit`
-(`axle_codegen_lowering/src/concurrency/launch/constructor_launch.rs`) mallocs the receiver `self_ptr`, stamps
-its RTTI tag and calls the ctor. A ctor that may throw is followed by an exception poll whose raised
-edge frees `self_ptr`: the `HeapOwned(User)` result rides the `i64` slot as a
-plain pointer, the consumer's poll drops the handle unread, and nothing else
-reaches the object.
+**A throwing constructor frees its object.** For `spawn new Class(…)`,
+`ConstructorLaunch::emit`
+(`axle_codegen_lowering/src/concurrency/launch/constructor_launch.rs`):
+
+1. mallocs the receiver `self_ptr`, stamps its RTTI tag and calls the ctor;
+2. if the ctor may throw, polls for the exception, and the raised edge frees
+   `self_ptr`.
+
+Without that free nothing reaches the object: the `HeapOwned(User)` result rides
+the slot as a plain pointer and the consumer's poll drops the handle unread.
 
 ---
 
@@ -172,25 +176,65 @@ reaches the object.
 
 | Symbol | Role |
 |---|---|
-| `axle_thread_spawn(fn, arg, reclaim) → i64` | launch an OS thread, register `TaskEntry::Thread` in **this** thread's table; the entry the `Thread::run` node's `SpawnRuntime::OsThread` stamp selects. Latches `THREADS_SPAWNED` before the launch. A platform refusal raises `IllegalStateException`, answers `0`, and withdraws the latch when no thread was ever announced |
-| `axle_thread_create(fn, arg, reclaim) → i64` | the `Thread::create` node's `SpawnRuntime::OsThreadCreated` entry: files the entry and its argument block under a fresh handle in the table's `unstarted_threads`, not as a `TaskEntry` — an unstarted thread is nothing a loop advances or a verb consumes. The handle's `run()` (`start_created_thread`) takes it out and launches it exactly as `axle_thread_spawn` does, under the same handle; a second `run()` finds nothing and raises `IllegalStateException`, and so does a `join()` before `run()`. A thread dropped unstarted leaks its argument block, whose size only the unrun thunk knows |
-| `axle_thread_await(handle) → i64` | the stdlib's `Thread.join` native, called as a Rust function (codegen emits no call to it): join the OS thread, consume the entry, re-stash any exception the worker captured. The wait for the body's end is a registered wait on the body's finish state — a task parks on it, a frame drives its loop on its inbox — woken by the end, not polled; the filing thread's inbox is nudged by the end too. The state is `ThreadHandle` in `thread_finish`, which a body's first filer is counted on and a second is refused, so the end uncounts the one that was counted |
-| `axle_task_is_alive(handle) → bool` | non-consuming liveness peek, the user verb `t.isAlive()`: `true` while the handle has not settled — `!jh.is_finished()` for a thread entry, `true` for a registered stackful or coroutine one, an unexpired timer, a pending IO / offload / handoff, a lent task until its peer has posted the result to this thread's inbox (read there, since a peek runs no step to file it) — and, for a handle this table does not hold, whether it names the task this carrier is running. It records nothing; the machine's re-entry guard is `axle_coro_is_done`, which does |
+| `axle_thread_spawn(fn, arg, reclaim) → i64` | launch an OS thread ([below](#thread-launch-and-join)) |
+| `axle_thread_create(fn, arg, reclaim) → i64` | prepare a thread for `run()` ([below](#thread-launch-and-join)) |
+| `axle_thread_await(handle) → i64` | the `Thread.join` native ([below](#thread-launch-and-join)) |
+| `axle_task_is_alive(handle) → bool` | the non-consuming peek behind `t.isAlive()` ([below](#what-isalive-answers)) |
 | `axle_spawn_args_alloc(size) → ptr` | allocate args block via `frame_pool` |
 | `axle_spawn_args_free(ptr, size)` | return the block to `frame_pool` |
 
-What the lowered `spawn` / `await` reach is `axle_task_spawn_releasing`
-(`concurrency/carrier/spawn.rs`), which also takes the release of a result
-nobody consumes, / `axle_await` (`concurrency/carrier/drive.rs`); `Thread::run`
-reaches `axle_thread_spawn` instead, through the same lowering and a different
-stamp. The worker closure of that path calls `mark_worker_thread` as its first
-statement, so a pool booted from inside a `Thread::run` body reserves row 0 as
-retired.
+### Thread launch and join
+
+- **`axle_thread_spawn`** registers `TaskEntry::Thread` in **this** thread's
+  table (the `SpawnRuntime::OsThread` stamp). It latches `THREADS_SPAWNED` before
+  the launch. A platform refusal raises `IllegalStateException`, answers `0`, and
+  withdraws the latch when no thread was ever announced.
+- **`axle_thread_create`** (the `OsThreadCreated` stamp) files the entry and its
+  argument block under a fresh handle in the table's `unstarted_threads`, not as
+  a `TaskEntry`: nothing advances or consumes an unstarted thread.
+  - `run()` (`start_created_thread`) takes it out and launches it under the same
+    handle.
+  - A second `run()`, or a `join()` before `run()`, raises `IllegalStateException`.
+  - A thread dropped unstarted leaks its argument block, whose size only the
+    unrun thunk knows.
+- **`axle_thread_await`** is called as a Rust function (codegen emits no call to
+  it). It joins the OS thread, consumes the entry and re-stashes any exception the
+  worker captured.
+  - The wait is a registered wait on the body's finish state: a task parks on it,
+    a frame drives its loop on its inbox. The end wakes it (no polling) and
+    nudges the filing thread's inbox.
+  - The state is `ThreadHandle` in `thread_finish`: a body's first filer is
+    counted on and a second is refused, so the end uncounts the one counted.
+
+### What `isAlive` answers
+
+`true` while the handle has not settled:
+
+| Entry | Alive while |
+|---|---|
+| thread | `!jh.is_finished()` |
+| stackful or coroutine | registered |
+| timer | unexpired |
+| IO, offload, handoff | pending |
+| lent task | until its peer has posted the result to this thread's inbox (read there, since a peek runs no step to file it) |
+| handle this table lacks | only if it names the task this carrier is running |
+
+It records nothing. The machine's re-entry guard, `axle_coro_is_done`, does.
+
+### The doors lowered code reaches
+
+- `spawn` / `await` reach `axle_task_spawn_releasing`
+  (`concurrency/carrier/spawn.rs`, which also takes the release of a result
+  nobody consumes) and `axle_await` (`concurrency/carrier/drive.rs`).
+- `Thread::run` reaches `axle_thread_spawn` through the same lowering and a
+  different stamp.
+- The worker closure calls `mark_worker_thread` first, so a pool booted from
+  inside a `Thread::run` body reserves row 0 as retired.
 
 `axle_task_spawn` (and `axle_task_spawn_releasing`, which shares its body)
-raises `IllegalStateException` on four refusals — the platform refusing the
-fault handler a task stack needs, refusing the stack, a stack too small for the
-first frame, or a task table being destroyed. Codegen
+raises `IllegalStateException` on four refusals, each its own `Refusal` variant (`concurrency/refusal.rs`): the
+platform refusing the fault handler a task stack needs, refusing the stack, a
+stack too small for the first frame, or a task table being destroyed. Codegen
 polls the exception slot right after the call (`concurrency/launch/spawn.rs`), so the
 raise reaches the `catch` around the `spawn` and not the next polled call.
 
@@ -334,4 +378,4 @@ are those of a single map.
 | Dropping an unstarted `Thread::create` handle | `UnstartedThread` holds the argument block as a bare address and has no release, so the block leaks. Only the unrun thunk knows its size. | A release reachable from the table's drop of unstarted rows, paired with the size the thunk records. |
 | `axle_mutex_destroy` emitted from a sema pass | `HirStmtKind::MutexDestroy` exists in HIR, but no pass that synthesises it was traced; the registry instead self-evicts on the final unlock. | A sema stamp that asks for destruction at scope exit, lowered by `axle_codegen_lowering/src/stmt/synchronized.rs`. |
 
-`axle_task_spawn` raises four refusals, each its own `Refusal` variant raised from `concurrency/carrier/spawn.rs`: the fault handler, the stack, a stack too small, and a destroyed task table.
+

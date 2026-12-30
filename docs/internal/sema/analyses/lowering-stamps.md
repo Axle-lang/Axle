@@ -1,46 +1,61 @@
 # Lowering stamps — pre-decided facts codegen reads off the HIR
 
-A family of sema analyses whose only job is to stamp a field on a
-HIR node so codegen can read it at lowering time without
-re-inspecting the HIR shape. The **decision** lives in sema; codegen
-is a strict transcriber (`match variant → emit IR`).
-
 **What.** A *stamp* is a field (or a side-table entry) that one sema pass writes
-and one or more codegen readers consume.
+and one or more codegen readers consume. The **decision** lives in sema; codegen
+is a strict transcriber (`match variant → emit IR`).
 
 **Why.** If codegen re-derived the same fact from the HIR shape, two derivations
 could diverge silently (CONV-001).
 
-**How.** The master table below names, for every stamp, its writer, its readers,
-and the value a reader assumes when the pass did not run.
+**How to read it.** The [master table](#master-table-of-stamps) names, for every
+stamp, its writer, its readers, and the value a reader assumes when the pass did
+not run. **Read the last column first when a stamp is missing**: it says whether
+the omission costs a missed optimisation, a leak, or a miscompile.
 
-Read the last column first when a stamp is missing. It tells you whether the
-omission costs a missed optimisation, a leak, or a miscompile.
+## Start from the question
+
+| Question | Go to |
+|---|---|
+| Which pass writes field X, who reads it? | [Master table](#master-table-of-stamps) |
+| Two passes write one field: who wins? | [Who may overwrite whom](#who-may-overwrite-whom) |
+| How do I write or read a fact? | [Who writes a fact, and how it is read](#who-writes-a-fact-and-how-it-is-read) |
+| Where does a new fact type live? | [Where a stamped fact lives](#where-a-stamped-fact-lives--axle_hir_coreverdict) |
+| Heap, stack, arena, `memset`, ctor | [allocation](lowering-stamps/allocation.md) |
+| Bounds guard, length source, trip count | [bounds-and-length](lowering-stamps/bounds-and-length.md) |
+| Signed or unsigned instruction | [signedness](lowering-stamps/signedness.md) |
+| LLVM parameter, load, call attributes | [abi](lowering-stamps/abi.md) |
+| Unroll, vectorise, tail expression | [loops-and-calls](lowering-stamps/loops-and-calls.md) |
+| Field order, dispatch tables, refcount atomicity | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) |
+| Frames, joins, spawn, match binders | [the concurrency stamps](#the-concurrency-stamps-in-detail) |
+
+| Step | File |
+|---|---|
+| The pass list and its order | `crates/2-sema/axle_sema_passes/src/hir_analyses/schedule.rs` |
+| Its driver | `crates/2-sema/axle_sema_passes/src/hir_analyses/mod.rs` (`run_all`) |
+| Fact types | `crates/0-base/axle_hir_core/src/verdict/` |
+| Codegen readers | `crates/3-codegen/axle_codegen_lowering/src/read/` |
 
 The stamp pipeline:
 
-```
-Sema analysis ──▶ Decision ──▶ Stamp field on HIR node
-                               or record in side table
-                                     │
-                                     ▼
-                          HIR → codegen/read/*
-                          (1-to-1 reader per fact)
-                                     │
-                                     ▼
-                          Read field → emit IR instruction
-                          No re-derivation (CONV-001)
+```text
+ sema analysis ──► verdict ──► field on a HIR node, or a side table
+                                        │
+                                        ▼
+                         codegen read/* (one reader per fact)
+                                        │
+                                        ▼
+                         read the field ──► emit IR   (no re-derivation, CONV-001)
 ```
 
-The passes are scheduled by `hir_analyses::run_all`
-(`crates/2-sema/axle_sema_passes/src/hir_analyses/mod.rs`) over the ordered table in
-`hir_analyses/schedule.rs`, run in declared order by
-`axle_sema_kernel::pass::Pipeline` (the `requires` column names the
-intra-phase data dependencies; `Pipeline::try_new` rejects a violated
-order in every build profile). Each row's `on_ran` hook flips its bit
-on `HirProgram::analyses_run` so `assert_analyses_ran` (debug build)
-catches any pass that didn't execute before codegen consumed the
-program.
+## How the stamping passes are scheduled
+
+- `hir_analyses::run_all` drives the ordered table in `hir_analyses/schedule.rs`,
+  run in declared order by `axle_sema_kernel::pass::Pipeline`.
+- The `requires` column names the intra-phase data dependencies, and
+  `Pipeline::try_new` rejects a violated order in every build profile.
+- Each row's `on_ran` hook flips its bit on `HirProgram::analyses_run`, so
+  `assert_analyses_ran` (debug build) catches a pass that did not run before
+  codegen consumed the program.
 
 ## Where a stamped fact lives — `axle_hir_core::verdict`
 
@@ -55,13 +70,14 @@ the contract between the two crates. A classification written on the codegen sid
 is a fact codegen derived (CONV-001 forbids it). One written on the sema side with
 no carrier has to travel in a side table.
 
-**In a side table keyed by `HirNodeId`.** Which works until something copies a
-subtree. `inline_trivial` splices a callee body into a call site and generic
-instantiation copies a template body, both renumbering what they copy — so a
-keyed entry does not follow the copy. Depending on the fact's polarity, the
-copy then reads as "not proven" (safe, an optimisation is lost) or as "proven"
-on an unrelated node (not safe). Every keyed table that remains carries that
-hazard, and moving its fact onto the node it describes is what removes it.
+**In a side table keyed by `HirNodeId`.** This works until something copies a
+subtree: `inline_trivial` splices a callee body into a call site and generic
+instantiation copies a template body, both renumbering what they copy. A keyed
+entry does not follow the copy.
+
+Depending on the fact's polarity, the copy reads as "not proven" (safe, an
+optimisation is lost) or as "proven" on an unrelated node (not safe). Every keyed
+table carries that hazard; moving its fact onto the node removes it.
 
 The enum shape carries a second guarantee a set of booleans cannot: a new
 variant breaks every exhaustive `match` in codegen, so extending a
@@ -109,7 +125,7 @@ writer, and makes every reader pay a dereference for an answer it discards.
   `stdlib_classes`, `trait_default_impls`, `impl_methods`) has a `record_*` /
   `add_*` door. A program fact one pass concludes (`cold_if_arms`,
   `requires_zero_init`, `address_taken`, `thread_local_shared_classes`,
-  `program_weak_free`) has a `set_*` door. A few program facts still have no door
+  `program_weak_free`) has a `set_*` door. A few program facts have no door
   (`subclass_closure`, `trait_dispatch_rows`).
 
 - **Mechanically enforced.** Only these have their doors enforced by the lint:
@@ -167,43 +183,78 @@ consumer's dump credit the wrong pass.
 
 ## Master table of stamps
 
+One sub-table per concern.
+
+### Allocation
+
 | Stamp | Concern | Stamped by | Read by | Un-run default |
 |---|---|---|---|---|
-| `alloc_routing` | [allocation](lowering-stamps/allocation.md) | `hir_analyses::alloc_routing` | codegen `alloc::tier_resolver::resolve_tier` (`HirAllocation`), `mem::new_array` (`HirNewArray`) | omit tier decision (error) |
+| `alloc_routing` | [allocation](lowering-stamps/allocation.md) | `hir_analyses::alloc_routing` | codegen `alloc::tier_resolver::resolve_tier` (`HirAllocation`), `mem::new_array` (`HirNewArray`) | `LibcUnzeroed`, the placeholder lowering writes |
 | `realloc_idiom` | [allocation](lowering-stamps/allocation.md) | `hir_passes::idioms::realloc_idiom` | codegen `mem::new_array` | no fold (lost optimization) |
 | `zero_init` | [allocation](lowering-stamps/allocation.md) | `hir_analyses::zero_init` | codegen `read::class::policy` | `true` (conservative) |
 | `abandoned_release` | [allocation](lowering-stamps/allocation.md#abandoned_release) | `hir_analyses::abandoned_release`, through `UnwindEdge::set_abandoned_block_release` | codegen `alloc::heap::lower_alloc` and the `spawn new` thunk, as `UnwindReplay::abandoned` | `Withheld` (the block leaks on the raised edge, never freed under a holder) |
 | `HirAllocation::ctor_fid` / `HirArenaAllocation::ctor_fid` | [allocation](lowering-stamps/allocation.md) | the one resolution (`hir_builder::expr::mem::ctor_check`), at the `new` site; `hir_analyses::dispatch::site_constructor` for a site the compiler built (a trait box, the instance a method called on a class name is given); carried over by the escape promotion | codegen `read::class::site_constructor`, the one door `alloc::heap` and `concurrency::spawn` share | `None` (no class of the chain declares a constructor; a hand-built site with a constructor is answered by the same rule, from that same door) |
+
+### Bounds and length
+
+| Stamp | Concern | Stamped by | Read by | Un-run default |
+|---|---|---|---|---|
 | `len_source` | [bounds-and-length](lowering-stamps/bounds-and-length.md) | `hir_analyses::len_source` | codegen `mem::index::gep`, `array_len` | `Unknown` (no guard) |
 | `field_len` | [bounds-and-length](lowering-stamps/bounds-and-length.md) | `hir_analyses::field_len` | sema `bounds_dom`; codegen `mem::index::gep` | `Header` (a load, not a fold) |
-| `trip_count` | [bounds-and-length](lowering-stamps/bounds-and-length.md) | `hir_analyses::trip_count` | codegen `optimization::metadata::branch_weights` | `Unknown` (default weight) |
+| `trip_count` | [bounds-and-length](lowering-stamps/bounds-and-length.md) | `hir_analyses::trip_count`, tightened by `range` and `short_trip` | codegen `optimization::metadata::branch_weights`; sema `loop_unroll` | `Unknown` (default weight) |
+| `entry_buffer_counts` | [bounds-and-length](lowering-stamps/bounds-and-length.md#a-parameters-count) | `hir_analyses::entry_counts` | sema, through `BufferCounts`: `len_source`, `auto_vectorize` | empty (the parameter keeps its header read) |
+
+### Signedness
+
+| Stamp | Concern | Stamped by | Read by | Un-run default |
+|---|---|---|---|---|
 | `index_signedness` | [signedness](lowering-stamps/signedness.md) | `hir_analyses::index_signedness` | codegen `mem::index::gep` | `Signed` (conservative) |
 | `scalar_signedness` | [signedness](lowering-stamps/signedness.md) | `hir_analyses::scalar_signedness` | codegen `ops::arith`, `ops::cmp`, `ops::bit_vector` (scalar and vector `>>`) | `Signed` (conservative) |
-| `nonneg_params` | [signedness](lowering-stamps/signedness.md) | `hir_analyses::nonneg_params` | codegen `ops::div_guard::proven_nonneg` | signed (conservative) |
+| `nonneg_params` | [signedness](lowering-stamps/signedness.md) | `hir_analyses::nonneg_params` | codegen `ops::div_guard::plan`, from the `DivFacts` operand ranges | signed (conservative) |
+
+### ABI and call attributes
+
+| Stamp | Concern | Stamped by | Read by | Un-run default |
+|---|---|---|---|---|
 | `param_abi_attrs` | [abi](lowering-stamps/abi.md) | `hir_analyses::param_abi_attrs` | codegen `functions::declare`, `expr::calls` | no attributes (conservative) |
 | `param_ref_attrs` | [abi](lowering-stamps/abi.md) | `hir_analyses::param_ref_attrs` | codegen `functions::declare`, `expr::calls` | no attributes (conservative) |
 | `load_abi_attrs` | [abi](lowering-stamps/abi.md) | `hir_analyses::load_abi_attrs` | codegen `optimization::metadata::nonnull_md` | no attributes (conservative) |
 | `access_bytes` | [abi](lowering-stamps/abi.md) | `hir_analyses::access_bytes` | codegen `optimization::metadata::tbaa::AliasTag`, `mem::field`, `mem::index::read`, `assignment`, `vector_builtins::memory` | `Reinterpreted` (no tag, byte alignment) |
 | `field_receiver` | [abi](lowering-stamps/abi.md#field_receiver) | `hir_analyses::field_receiver` | codegen `mem::field` | `Value` (the receiver is loaded whole) |
 | `call_effects` | [abi](lowering-stamps/abi.md) | `hir_analyses::call_effects` | codegen `expr::calls` | not-tail, clears every cache (conservative) |
+
+### Loops and expression position
+
+| Stamp | Concern | Stamped by | Read by | Un-run default |
+|---|---|---|---|---|
 | `loop_unroll` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::loops::loop_unroll` | codegen `loops::lowerers::vectorize_hint_from_directive` | `Inherit` (no directive) |
 | `unpredictable_branch` | [loops-and-calls](lowering-stamps/loops-and-calls.md#unpredictable_branch) | `hir_analyses::loops::unpredictable_branch`, through `HirProgram::set_unpredictable_branches` | codegen `stmt::if_stmt` (via `read::program::branch_predictability`) | `Unknown` (no `!unpredictable`) |
 | `short_trip` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::loops::short_trip` (refines `unroll_directive` after `loop_unroll`, through `HirLoopMeta::refine_inherited_to_no_vectorize`) | codegen `loops::lowerers::vectorize_hint_from_directive` | the directive `loop_unroll` chose (`Inherit`) |
 | `loop_arena_scope` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::loop_arena_scope` | codegen `loops` | `false` (function-level scope only) |
 | `tail_expr` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::tail_expr` | codegen `functions::emit_body::lower_body` | `false` (fall-through) |
+
+### Layout, dispatch, exceptions, refcounts
+
+| Stamp | Concern | Stamped by | Read by | Un-run default |
+|---|---|---|---|---|
 | `subclass_closure` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::subclass_closure` | codegen `exceptions::dispatch::emit_catch_dispatch` (exceptions), `expr::rtti` (classes) | exceptions: query fallback `[expected]`; classes: empty `descendants`, meaning the target alone |
 | `rtti_layout` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::rtti_layout` | codegen `read::class::keeps_rtti_header`, behind `ProgramCodegen::class_has_rtti_header` (`types::decl_types`, `types::rtti_tag`) | all classes keep header (conservative) |
-| `field_inline` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::field_inline` | codegen `mem::field`, `aggregates::*` | inline nothing (declaration order) |
+| `field_inline` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::field_inline` | codegen `read::class::layout`, the one reader of `inline_fields` | inline nothing (declaration order) |
 | `field_layout` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::field_layout` | codegen `ProgramCodegen::phys_field_index` | declaration order (unoptimised) |
 | `thread_locality` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::thread_locality` | codegen `alloc::refcount` | atomic (safe, slower) |
-| `shared_weak_usage` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::shared_weak_usage` | codegen `alloc::refcount::emit_refcount_dec_with_drop` | `false` (weak-aware free) |
+| `shared_weak_usage` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::shared_weak_usage` | codegen `alloc::refcount::dec::free_role` | `false` (weak-aware free) |
 | `failure_record` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::effects::failure_record` | codegen `read::function::takes_failure_slot`, read by both the declaration and every call | `Barred` (plain signature) |
 | `address_taken` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::memory::address_taken` | sema `call_convention`, `failure_record` and `window_claims` | every function reached only directly (the three verdicts read it) |
 | `call_convention` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md#call_convention) | `hir_analyses::abi::call_convention` | codegen `optimization::attrs::call_conv::is_fastcc_eligible`, read by both the declaration and every direct call | `C` (every function uses `ccc`, conservative) |
 | `intrinsic_lowering` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::intrinsic_lowering` | codegen `expr::calls` (via `read::function::intrinsic`) | `None` (call libm) |
 | `CallSiteFacts::int_extremum` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md#callsitefactsint_extremum) | `hir_builder` primitive method dispatch (`try_numeric_method`) | sema only: `hir_analyses::range` and the relational graph | `None` (the call reads as an opaque function call) |
 | `CallSiteFacts::vector_math` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md#callsitefactsvector_math) | `hir_builder` primitive method dispatch (`try_numeric_method`) | codegen `ops::vector_math` (via `CallEffect::vector_math`) | `None` (no kernel offered; a widened call is one scalar call per lane) |
-| `atomic_lowering` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::atomic_lowering` | codegen `read::function::atomic`; the call-site consumer is **Unverified** | `None` (call the native shim) |
+| `atomic_lowering` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::atomic_lowering` | codegen `read::function::atomic`, and `expr::calls` | `None` (call the native shim) |
+
+### Effects, ownership and concurrency
+
+| Stamp | Concern | Stamped by | Read by | Un-run default |
+|---|---|---|---|---|
 | `HirTryCatchStmt::rethrow` | [effects](effects.md) | `hir_analyses::call_effects` | codegen `exceptions::dispatch::emit_catch_dispatch`, `emit_rethrow_tail` | `Possible` (keep the rethrow tail) |
 | `HirSynchronizedStmt::exclusion` | [concurrency lowering](../../codegen/runtime-interface/synchronized.md) | `hir_analyses::monitor_exclusion` | codegen `stmt::synchronized` | `Observable` (take the monitor) |
 | `HirLocal::refcount_pair_is_net_zero` | [shared-refcount](../../memory/tiers/shared-refcount.md) | `hir_passes::refcount_balance` (via `axle_sema_facts::ownership::rc::alias_pair_verdicts`) | `hir_passes::refcount_balance` (skips the inc), `drop_insertion::walk::decl` (skips the dec) | `false` (both halves emitted) |
@@ -212,7 +263,7 @@ consumer's dump credit the wrong pass.
 | `HirLocal::payload_moved_out` | [ownership flow](../checks/ownership.md) | `hir_passes::payload_binder_move` — see [below](#a-match-payload-binder-that-owns-the-payload) | `hir_checks::ownership::flow` (`note_scrutinee_payload_move` refuses every later read as E0501) | `false` (the enum is whole after the match) |
 | `RefcountDec::last_drop` | [shared-refcount](../../memory/tiers/shared-refcount.md) | `hir_passes::drop_insertion` (from the exit batch's release order) | codegen `alloc::refcount::dec` (emits the decrement alone) | `Possible` (the last-drop test and its diamond) |
 | `upsert_role` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_builder::function::upsert_role` (from `@upsert` annotation) | sema `hir_passes::idioms::upsert_idiom` | `None` (no idiom fusion) |
-| `ffi_string_ownership` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::ffi_string_ownership` | codegen `functions::emit_body::lower_body` | `false` (no scope-exit free) |
+| `ffi_string_ownership` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::ffi_string_ownership` | codegen `read::local::owns_ffi_string` | `false` (no scope-exit free) |
 | `frame_drops` / `machine_result_drop` | [coroutines](../transforms/machine-exceptions.md) | `hir_passes::machine_lowering` — see [below](#coroutine-frame-and-result-drops) | codegen `concurrency::coro_create` | empty / `None` (a leak on cancel, never a double free) |
 | `returned_array_cleanup` | [launch results](../../memory/runtime/task-and-thread-results.md#an-array-nobody-awaits) | `drop_insertion` (`ProgramTables::stamp_returned_arrays`), through `HirFunction::set_returned_array_cleanup`; `machine_lowering` takes it back from a resume function | `HirFunction::returned_array_release`, for `machine_lowering` and `hir_analyses::thread_result_release` | `None` (an abandoned array leaks, never a second release) |
 | `HirJoinCreate::elem_drop` | [join-all](../../concurrency/join-all.md) | `hir_analyses::join_release` — see [below](#join-element-release) | codegen `concurrency::join_create` → runtime collector | `None` (a leak on a discarded value, never a double free) |
@@ -227,10 +278,48 @@ consumer's dump credit the wrong pass.
 | `HirFunction::return_pointer_claim` | [attrs](../../codegen/optimization/attrs-param.md) | `hir_analyses::abi::return_pointer_claim` (a mandatory row requiring `main_signature`, `trait_box_synth` and `may_throw`), through `HirFunction::set_return_pointer_claim` | codegen `return_attrs::plan` (`read::function::return_claims_nonnull`) | `Unclaimed` (no `nonnull` / `noundef` / `dereferenceable` on the return) |
 | `ParamAbiAttrs::window`, `HirFunction::result_window` | [attrs](../../codegen/optimization/attrs-param.md#range-on-a-bounded-integer-sema-owned-stamp-one-linkage-gate-here) | `hir_analyses::abi::window_claims` (an optional row requiring `param_ref_attrs`, `address_taken` and `may_throw`), through `HirParameter::set_entry_window` / `HirFunction::set_result_window`, gated by `HirFunction::windows_are_kept` and, for a result, `!may_throw()`. Neither is serialised | codegen `attrs/value_window.rs` (`entry_range`, `result_range`; `read::parameter::entry_window`, `read::function::result_window`) | `None` (no `range` on the parameter or the return) |
 | `HirFunction::uses_arena` | [shape](shape.md) | `hir_analyses::effects::arena_usage::compute`, one value per function (`HirProgram::set_uses_arena` is the program-level door) | codegen `read::function::uses_arena` | `false` |
+
+### Program-wide facts
+
+| Stamp | Concern | Stamped by | Read by | Un-run default |
+|---|---|---|---|---|
 | `HirProgram::reraises_captured_exception` | [effects](effects.md) | `hir_builder::stdlib_class::native_fn`, where the `Thread.join` native is synthesised | `hir_analyses::may_throw` (seeds the throw fact the declaration cannot carry) | empty (the joined body's exception dies with the worker) |
 | `HirProgram::class_teardown_fns` | [an owner typed by a base](../../memory/runtime/synthesised-destructors.md#an-owner-typed-by-a-base) | `hir_passes::memory::synth_destructors`, through `HirProgram::set_class_teardown_fns`, with the functions it appends | `DtorIndex::of_object`: the call graph, `termination`, codegen `read::class::object_teardown`; `address_taken` and `reach` keep the functions | empty (a release runs the destructor of the owner's type, which loses what a subclass adds) |
 | `HirProgram::planned_simd` | — | `ProgramRun::run` (`crates/2-sema/axle_sema_passes/src/pipeline/program_run.rs`), through `HirProgram::set_planned_simd`, from `AnalyzeOptions::simd_capabilities`, **before** the first pass so every pass and reader sees one value | `Compiler::compile_module`, which refuses a plan the target's `SimdCapabilities::covers` does not hold | empty (a hand-built program asks nothing of its target) |
 | `HirProgram::link_libs` | — | `with_link_libs` (`crates/2-sema/axle_sema/src/api.rs`), through `HirProgram::set_link_libs`, the entry point that owns the target selection, **after** the pass schedule — the list is a fact of the filtered AST, written once, so no pass sees a half-written one | the CLI's link line (de-duplicated by `spend_program_link_libs`) | empty |
+
+### Further stamps, by writer
+
+Facts with a setter on the HIR that the tables above do not carry.
+
+| Fact (setter is `set_<name>`) | Written by | Read by |
+|---|---|---|
+| `array_form_strategy`, `array_repeat_fill_byte` | `hir_analyses::alloc_routing` | codegen array lowering (`expr::dispatcher`, `aggregates::array::repeat`) |
+| `declared_array_unwritten` | `array_idioms::calloc_elision`, `unzeroed_alloc` | codegen, through the `FillElision` / `DataInit` it sets on the initialiser |
+| `finalizer` | `escape::arena`; `hir_analyses::field_inline` clears it | `arena_usage`, `reach`, codegen `alloc::site` and `alloc::heap` |
+| `env_tier`, `refcount_on_capture` | the escape pass promotion | drop insertion's closure environment, codegen `closures::create` |
+| `slot_class` | `hir_passes::slot_class` | `monitor_exclusion`, the transforms schedule, codegen `read::local` |
+| `rc_convention` | `param_rc_convention` | `refcount_balance`, codegen `read::place` |
+| `container_move` | stdlib class instantiation (`element_reclaim`) | `axle_sema_facts::ownership::retention` |
+| `body_keep` | the stdlib synthesis | `axle_sema_facts::ownership` |
+| `caller_elements` | drop insertion's program prelude | drop insertion's per-function walk |
+| `frame_reclaims_owned_graph` | `escape::owned_stack` | drop insertion |
+| `launch_joins` | `escape::handover::joined_tasks` | `machine_lowering`, drop insertion |
+| `unwind_withheld` | drop insertion (`unwind::unwind_stamp`) | the unwind replay; `machine_lowering` walks it |
+| `field_payloads` | `synth_destructors` | drop insertion's field plan |
+| `enum_teardowns` | `hir_analyses::enum_teardown` | `termination`, codegen `stmt::drop_enum` |
+| `uses_arena_finalizers` | `hir_analyses::arena_usage` | codegen `read::function` |
+| `uses_hash_key` | `hir_analyses::hash_key_usage` | codegen `read::program` |
+| `uses_simd` | the lowering of a vector builtin | codegen `read::program` |
+| `cold_functions` | `hir_analyses::cold_fn` | codegen `read::function` |
+| `inline_hint` | `hir_analyses::inline_decision` | `inline_trivial`, codegen `functions::declare` |
+| `is_template_body` | `hir_analyses::template_body` | the passes that skip templates, codegen `units` |
+| `has_outer_continue` | `hir_analyses::loop_shape` | codegen `loops::lowerers` |
+| `return_nullability` | `local_nullability` | `return_pointer_claim` |
+| `call_interface_facts`, `class_invariants`, `discharged_faults` | `hir_analyses::relational` | the relational analysis itself |
+| `src_len`, `dst_len` (bulk copies) | `hir_analyses::len_source` | codegen `loops::bulk`, `loops::bulk_bounds` |
+| `type_module` | stdlib class synthesis and `LowerCtx` | generic instantiation |
+| `node_id_watermark`, `reserved_inheritance` | the lowering session, `inline_trivial`, `pre_passes::inheritance_clause` | the node-id allocator; `inline_trivial` when it splices |
 
 ## The concurrency stamps in detail
 
@@ -378,17 +467,20 @@ behind each handover is
 ### No stamp for the runtime an `await` reaches
 
 There is deliberately **no** stamp for which runtime an `await` reaches. Both
-execution backings share the one `Future<T>` handle type, so sema cannot tell
-which one minted an entry and does not pretend to: an `Await` node lowers to a
-single handle-consuming call, and the runtime door dispatches on the entry's
-own kind (`TaskEntry`). The launch side does carry a stamp — `SpawnRuntime`,
-which distinguishes `spawn f(args)` from `Thread::run(f, args…)`, and a `spawn`
-that needs a stack from one that does not — but that is a fact about the
-*launch*: seeded at construction, turned from `Task` to `Coroutine` by the end
-of `machine_lowering` (`HirSpawn::set_runtime`), and read by codegen's
-`concurrency::spawn_expr`. Nothing on the consume side re-reads it, and every
-sema reader asks `SpawnRuntime::is_pooled`, which both `spawn` backings answer
-alike.
+execution backings share the one `Future<T>` handle type, so sema cannot tell which
+one minted an entry: an `Await` node lowers to one handle-consuming call, and the
+runtime door dispatches on the entry's own kind (`TaskEntry`).
+
+The launch side does carry a stamp, `SpawnRuntime`:
+
+- it distinguishes `spawn f(args)` from `Thread::run(f, args…)`, and a `spawn`
+  that needs a stack from one that does not;
+- it is seeded at construction, turned from `Task` to `Coroutine` by the end of
+  `machine_lowering` (`HirSpawn::set_runtime`), and read by codegen's
+  `concurrency::spawn_expr`;
+- nothing on the consume side re-reads it, and every sema reader asks
+  `SpawnRuntime::is_pooled`, which both `spawn` backings answer alike.
+
 `launch_check` holds the portability half: the vocabulary of values that may
 cross a suspension point is checked against the resolved types, through
 `HirType::is_handle_portable` — the one predicate sema's gate and codegen's
@@ -404,13 +496,18 @@ second enum payload — the scrutinee would release the same field at scope exit
 two owners, one allocation.
 
 `hir_passes::payload_binder_move` therefore states the **partial move** on the
-binder local: `HirLocal::binder_owns_payload` says the union slot was cleared
-for this arm and the binder is the payload's releaser. The pass covers only a
-top-level `EnumVariant` binder whose scrutinee this body releases: a local it
-initialises with an `EnumCtor` — the local the `DropEnumPayload` is filed
-against — or a `borrowed` parameter its callers surrender, read once, as the
-scrutinee of that match. Any other binder shape keeps the ownership check's
-E0502 refusal.
+binder local: `HirLocal::binder_owns_payload` says the union slot was cleared for
+this arm and the binder is the payload's releaser.
+
+The pass covers only a top-level `EnumVariant` binder whose scrutinee this body
+releases:
+
+- a local it initialises with an `EnumCtor` (the local the `DropEnumPayload` is
+  filed against); or
+- a `borrowed` parameter its callers surrender, read once, as the scrutinee of
+  that match.
+
+Any other binder shape keeps the ownership check's E0502 refusal.
 
 The stamp is read three times: `hir_checks::ownership::flow::binders` drops the
 binder from its "second releaser" set; `drop_insertion`'s arm walk

@@ -1,102 +1,102 @@
 # Arena promotion
 
-**What.** The third escape step: a heap allocation that escapes its block but not its frame becomes an arena bump, which the function's exit reset reclaims in bulk.
+**What.** The last escape step: a heap allocation that leaves its block but not its frame becomes an arena bump, which the function's rewind reclaims in bulk.
 
-**Why.** A bump is a pointer increment, where a heap allocation costs a `malloc` and a `free` for each object. A value the frame still reaches at exit must stay on the heap, because the rewind would recycle it under a live reference.
+**Why.** A bump is a pointer increment; a heap allocation costs a `malloc` and a `free` per object. A value the frame still reaches at exit stays on the heap, because the rewind would recycle it under a live reference.
 
-**How.** `ArenaPromoter` (`hir_passes/memory/escape/arena/promote.rs`) keeps on the heap the shapes it cannot prove safe and rewrites the rest to `ArenaAlloc`. A mark is taken in the entry block and rewound on every exit and unwind edge. A class with a non-trivial teardown registers a finalizer that the rewind drains.
+**How to read it.** `ArenaPromoter` keeps on the heap what it cannot prove safe and rewrites the rest to `ArenaAlloc`. The tier itself (chunks, marks, finalizers) is [`../tiers/arena.md`](../tiers/arena.md).
 
-`hir_passes/memory/escape/arena/{mod, promote}.rs` and `arena/frame_escape/` —
-a third sub-pass runs after the heap → stack rewrite. It promotes the
-`HeapAlloc`s the stack pass declined — a value that escapes its block but
-stays confined to the frame — to `ArenaAlloc` (bulk-reclaimed by the
-function's exit reset). It walks every non-machine, non-native, non-carried
-body (`arena/mod.rs`); a body with no arena-eligible allocation simply
-yields nothing.
+## In the code
 
-`ArenaPromoter` (`arena/promote.rs`) keeps three shapes on the
-heap and takes the rest, in this order:
+| Step or question | File | Entry point |
+|---|---|---|
+| Driver, runs after the stack rewrite | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/arena/mod.rs` | `promote_arena_allocations` |
+| The verdict per allocation | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/arena/promote.rs` | `ArenaPromoter::promote` |
+| Which allocations leave the frame | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/arena/frame_escape/` | `collect_frame_escape`, `FrameWalker` |
+| Which container children join the arena | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/owned_arena.rs` | `ArenaChildHosts` |
 
-```
-HeapAlloc(node_id, ty), not already frame-escaped by the fixpoint of `seal.rs`
-        │
-   node_id in the frame-escaped set?         ── yes ──▶ stay HeapAlloc
-        │ no                                             (caller may read
-        ▼                                                 after the reset)
-   ty is a stdlib handle class?               ── yes ──▶ stay HeapAlloc
-        │ no                                             (value is an i64
-        ▼                                                 registry handle,
-   teardowns.finalization_of(ty):                         not a real struct)
-     Trivial            → finalizer = None
-     FieldRelease on the  → finalizer = None  (its children share its tier)
-     binding of a planned
-     container
-     FieldRelease /      → teardown.get(ty).dtor:
-     UserEffecting          Some(f) → finalizer = Some(f)
-                             None   → stay HeapAlloc  (the fact calls the
-                                       class non-trivial but names no
-                                       destructor — an internal disagreement,
-                                       so nothing would run the release)
+## When arena promotion runs
+
+It is the end of the `escape_promote` row (`promote_stack_allocations`, in `hir_passes/transforms_schedule/pre_check.rs`):
+
+```text
+ escape_analyse  (stamp_escapes: does each allocation outlive its scope?)
         │
         ▼
-   HeapAlloc → ArenaAlloc { finalizer, .. }
+ escape_promote
+   1. heap ──► stack    StackPromoter                  (escape-analysis.md)
+   2. owned children of non-escaping containers        owned_stack
+   3. heap ──► arena    promote_arena_allocations      (this page)
 ```
 
-So the promoter does **not** refuse every class with a destructor: a
-`FieldRelease` or `UserEffecting` class is promoted with a registered
-finalizer — see
-[`../tiers/arena.md`](../tiers/arena.md#destructors-on-rewind--a-registration-not-a-walk)
-for what the finalizer registration and the rewind-time drain do.
-Only a class whose non-trivial verdict names no destructor function, a
-frame-escaping allocation, or a stdlib handle class stays on the heap.
+It visits every body `HirFunction::is_rewritable_body` accepts: not native, not a machine, not a carried body, and reachable. A body with no arena-eligible allocation yields nothing.
 
-Constructor arguments follow the constructor's own ownership. A
-`new Foo(new Bar())` whose `Foo` constructor takes its parameter by
-`borrow` / `mut` does not make the `Bar` escape: `place_ctor_arg`
-(`arena/frame_escape/walker.rs`) asks `OwnershipFacts::allocation_ctor_args`
-(`axle_sema_facts::ownership::retention`). A retained argument, an `own`
-parameter the constructor stores in a field, is marked frame-escaping. Any
-other argument is tied to its container instead.
+## The verdict for one `HeapAlloc`
 
-A retained argument escapes with **everything it carries**. An enum value or a
-struct literal built at the call stores its operands
-(`HirExpr::aggregate_flow`, `AggregateFlow::Stores`), and the walk that collects
-the allocations a value reaches descends into them. So
-`new Other(Slot::Full(new Node(..)))` and
-`new Holder(Pair { s: Slot::Full(new Node(..)), k: 2 })` keep the `Node` on the
-heap, where the kept object's destructor frees it. Tied to the container
-instead, the `Node` would join the arena beside a stack-promoted object, and
-the destructor would hand an arena block to `libc::free`.
+The checks run in this order; the first that matches decides.
 
-The stack walk (`mark_reaching_allocs`) reads the same door, so a struct
-literal and an enum value that leave take their operands along in both passes.
+```text
+ HeapAlloc (not already promoted to the stack)
+   │
+   ├─ in the frame-escaped set ? ───────────── yes ─► stays heap   (read after the rewind)
+   ├─ escape = SharesAHeapSlot ? ───────────── yes ─► stays heap   (the place may also hold
+   │                                                                an object made elsewhere)
+   ├─ a stdlib handle class ? ──────────────── yes ─► stays heap   (an i64 registry handle)
+   ├─ teardown of the class:
+   │     Trivial ─────────────────────────────────► ArenaAlloc, no finalizer
+   │     FieldRelease, site hosts its children ───► ArenaAlloc, no finalizer
+   │     FieldRelease / UserEffecting ──┬─ dtor named ──► ArenaAlloc, finalizer registered
+   │                                    └─ none named ──► stays heap
+```
 
-`FrameWalker` (`arena/frame_escape/`) decides which allocations must stay
-heap-resident (`collect_frame_escape`). A field/index store
-`recv.field = value` normally ties `value`'s lifecycle to the receiver
-alloc's escape status (the fixpoint). The **exception** is a
-`HeapOwned<class>` object value (`is_heap_owned_object`): the container's
-synthesised destructor reclaims that field with `libc::free`, and an arena
-pointer cannot be individually freed — so such a value is force-marked
-frame-escaping (`mark_frame`) and stays a real heap allocation (mirror of
-the `ShareOwned` case). Two shapes do not reach this arm. The owned children
-of a *non-escaping* inlined container were already promoted to `StackAlloc` by
-the `owned_stack` step of [the escape analysis](escape-analysis.md). The children of a container the `owned_arena`
-plan admitted are tied to its local with `add_local_dep` instead: that
-container registers no destructor, so nothing frees them, and they escape
-exactly when it does. A child that reaches the arm therefore belongs to a
-container that escaped, was built by a call, or failed the gate, and correctly
-stays heap.
+So **a destructor does not refuse promotion**: the arena site registers it and the rewind drains it ([what the finalizer does](../tiers/arena.md#destructors-on-rewind--a-registration-not-a-walk)). A user `drop()` therefore runs at the rewind of the scope that owns the site, newest first.
 
-An **element** store into an owned `T[]` takes the same tie. The array's
-teardown walks its live slots and frees each one (`FreeArray` with a
-`DtorThenFree` cleanup), so an object placed there is force-marked heap just as
-a `HeapOwned` field value is. That is what bounds the per-slot free to heap
-classes: a stack-promoted or arena-resident object would be freed by
-`libc::free` through a pointer the allocator never handed out.
+Each verdict is journalled (`--emit=decisions`, pass `escape_promote`, subject *allocation tier*) with its blocker: `EscapesFrame`, `SharesAHeapSlot`, `HandleClassHasNoStorage`, `TeardownHasNoDestructor`.
+
+The rewrite moves the storage only: `unwind`, `ctor_fid` and `ctor` carry over, so a spliced constructor is not invoked again.
+
+## What makes a value leave the frame
+
+`FrameWalker` (`collect_frame_escape`) decides which allocations stay heap-resident.
+
+### A constructor argument follows the constructor
+
+In `new Foo(new Bar())`, a constructor that only borrows its parameter does not make the `Bar` escape. `place_ctor_arg` (`frame_escape/walker.rs`) asks `OwnershipFacts::allocation_ctor_args` (`axle_sema_facts::ownership::retention`).
+
+| The argument | Result |
+|---|---|
+| retained (an `own` parameter stored in a field) | marked frame-escaping |
+| anything else | tied to its container: it escapes when the container does |
+
+A retained argument escapes with **everything it carries**. An enum value or struct literal built at the call stores its operands (`HirExpr::aggregate_flow`, `AggregateFlow::Stores`), and the walk descends into them.
+
+```axle
+new Other(Slot::Full(new Node(..)))                          // Node stays on the heap
+new Holder(Pair { s: Slot::Full(new Node(..)), k: 2 })       // so does this one
+```
+
+Tied to the container instead, the `Node` would join the arena beside a stack-promoted object, and the destructor would hand an arena block to `libc::free`. The stack walk (`mark_reaching_allocs`) reads the same door, so both passes take operands along.
+
+### A store into a field or an element
+
+A store `recv.field = value` normally ties the value's fate to the receiver's (a fixpoint). Two cases differ:
+
+| Store | Result | Why |
+|---|---|---|
+| a `HeapOwned<class>` value into a field (`is_heap_owned_object`) | force-marked frame-escaping (`mark_frame`) | the container's destructor `libc::free`s the field |
+| an object into an element of an owned `T[]` | the same | `FreeArray` with `DtorThenFree` frees each live slot |
+
+That is what bounds a per-field or per-slot `free` to heap blocks: an arena or stack object freed there would hand the allocator a pointer it never gave out (the same reasoning as `ShareOwned`).
+
+Two kinds of children never reach the first arm:
+
+- owned children of a **non-escaping** inlined container were already promoted to `StackAlloc` by the `owned_stack` step of [the escape analysis](escape-analysis.md);
+- children of a container the `owned_arena` plan admitted are tied to its local (`add_local_dep`). That container registers no destructor, so nothing frees them and they escape exactly when it does.
+
+A child that does reach the arm belongs to a container that escaped, was built by a call, or failed the gate, and stays on the heap.
 
 ## See also
 
-- [`escape-analysis.md`](escape-analysis.md): the collector and the stack promoter, which run before this step.
-- [`../tiers/arena.md`](../tiers/arena.md): the arena tier itself, its chunks and its rewind.
-- [`call-retention.md`](call-retention.md): what a callee keeps of an argument, which decides whether a value passed to a call may join the arena.
+- [`escape-analysis.md`](escape-analysis.md) — the collector and the stack promoter, which run before this step
+- [`../tiers/arena.md`](../tiers/arena.md) — the arena tier: chunks, marks, rewind, scratch buffers (`new T[n]` of plain values reaches the arena by allocation routing, not by this pass)
+- [`call-retention.md`](call-retention.md) — what a callee keeps of an argument

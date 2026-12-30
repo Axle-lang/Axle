@@ -2,14 +2,21 @@
 
 `axle_interval` and `axle_sema_kernel::{relational, bounds}` — the value and relation domains.
 
-**What it is.** The abstract values a range or relation analysis computes with. **Why it matters.** An abstract value that is too wide proves nothing, and one that is too narrow is unsound, so each domain states exactly which of its operations are sound. **How to use it.** Pick the domain that can express your fact: `interval` for one value's range, `relational` for the difference between two values, `bounds` to ask whether an access is in range, `provenance` to report why an answer is what it is.
+**What it is.** The abstract values a range or relation analysis computes with.
+
+**Why it matters.** An abstract value that is too wide proves nothing, and one that is too narrow is
+unsound, so each domain states exactly which of its operations are sound.
+
+**How to use it.** Pick the domain that can express your fact: `interval` for one value's range,
+`relational` for the difference between two values, `bounds` to ask whether an
+access is in range, `provenance` to report why an answer is what it is.
 
 | Domain | Value | Kernel guarantees | Caller must guarantee | Consumers |
 |---|---|---|---|---|
 | `interval` | `Interval` (`Empty` or `[lo, hi]`, `i128`) | every operation over-approximates the concrete set; arithmetic saturates to ∓∞; `fit_in` never tightens to a wrapped window | the transfer chosen matches the HIR operator; the widening ladder names landmarks the body re-establishes | `hir_analyses::bounds::range` (`driver`, `place::maybe_elide`), `range::sealed_tables::declared`, `arithmetic::positive_range` |
 | `relational` | `Dbc`, difference constraints `hi − lo ≤ c` over `u32` keys | canonical zone (absent = ⊤); a hop-capped closure that never over-claims; `query_diff_bound` reports `Infeasible` for the witnesses it can see | terms are interned through `KeyIntern` (sentinel κ0 at key 0); the hop budget is the caller's | `hir_analyses::bounds::relational` (`dataflow::flow`, `graph::extract`, `invariant`, `container`) |
 | `bounds` | `Obligation` (`0 ≤ index < bound`) and `Verdict` | `false` means unproven, never violated; ⊥ proves nothing in either store; each half is the minimum of the two stores | both stores share one key space; the caller keeps the check when `discharge` is `false` | `hir_analyses::shared::nonneg_facts` (`FactStore`, `is_nonneg`, `lower_of`, `discharge`) |
-| `provenance` | `Why`, `Proven<T>` | a refusal names its cause (`HopBudgetExhausted`, `RefusedVacuous`, `Unbounded`) | the traced entry points are used only where the reason is read | the traced kernel entry points; no sema reader located |
+| `provenance` | `Why`, `Proven<T>` | a refusal names its cause (`HopBudgetExhausted`, `RefusedVacuous`, `Unbounded`) | the traced entry points are used only where the reason is read | `shared::nonneg_facts` tags its deposits with `SourceTag`; no pass reads a traced answer |
 
 ```
 Obligation { index = base + shift + off, bound }      0 ≤ index < bound
@@ -114,13 +121,14 @@ of every wrapped result. `axle_sema`'s `range/sealed_tables` is the consumer: se
 
 ### Trip ceiling
 
-`trip_ceiling(lo, hi, inclusion)` (a `RangeInclusion`) is the most iterations `for v of lo..hi` (or
-`lo..=hi`) can run, from the intervals of its two ends: `hi`'s ceiling minus
-`lo`'s floor, plus one when inclusive, never below zero. It answers `None` — a
-refusal, not a guess — when an end is ⊥, `lo` has no floor, `hi` has no
-ceiling, or the arithmetic leaves `i128`. The end that does not grow the count
-(`lo`'s ceiling, `hi`'s floor) may be open. `axle_sema` evaluates the two ends
-and owns the walk; the arithmetic is the kernel's.
+`trip_ceiling(lo, hi, inclusion)` (a `RangeInclusion`) is the most iterations
+`for v of lo..hi` (or `lo..=hi`) can run, from the intervals of its two ends:
+`hi`'s ceiling minus `lo`'s floor, plus one when inclusive, never below zero.
+
+It answers `None` — a refusal, not a guess — when an end is ⊥, `lo` has no
+floor, `hi` has no ceiling, or the arithmetic leaves `i128`. The end that does
+not grow the count (`lo`'s ceiling, `hi`'s floor) may be open. `axle_sema`
+evaluates the two ends and owns the walk; the arithmetic is the kernel's.
 
 ### Query predicates
 
@@ -166,8 +174,10 @@ The distinction is compile time, not precision — a `K × K` closure pair-by-pa
 costs a factor `K` more. Each round reads the *previous* round's distances, so
 after `k` rounds the answer is exactly the tightest bound over walks of ≤ `k`
 edges; relaxing in place would make the result depend on how the caller numbered
-its keys. A round that skips the nodes the previous round left unchanged gives
-the same answer: those nodes offer nothing they did not already offer.
+its keys.
+
+A round that skips the nodes the previous round left unchanged gives the same
+answer: those nodes offer nothing they did not already offer.
 
 `query_diff_bound` is the proof form of the same query: a store that is
 contradictory from the row's source — a ⊥ edge composed into the walk, or a
@@ -194,13 +204,15 @@ zone through `tighten_into`. Together they compose zones across call boundaries.
 deterministic iteration. A term minted past the cap is refused as `None`, and the
 caller leaves that term unrelated, so its checks stay in.
 
-`TypeWindows` — the constant range each term's machine type confines it to. The
-caller notes one window per term (two notes meet), and the table answers the
+`TypeWindows` — the constant range each term's machine type confines it to.
+
+The caller notes one window per term (two notes meet), and the table answers the
 window edges `t − κ0 ≤ hi` / `κ0 − t ≤ −lo` to re-assert at every node, plus
 `implies(hi, lo, c)` for a relation the windows alone prove (`#[must_use]`; a
-missing, infinite or contradicted window refuses). The ceilings are what let
-`shifted_wrapping_edges` keep a self-step's floor, since the relations alone
-never bound a term by a constant.
+missing, infinite or contradicted window refuses).
+
+The ceilings are what let `shifted_wrapping_edges` keep a self-step's floor,
+since the relations alone never bound a term by a constant.
 
 **Premise-gated transfers** — the bound a recognised shape proves only once the
 state proves its premise. Each stores its edges or refuses and stores nothing,
@@ -226,8 +238,7 @@ Which assignment is which shape is the caller's recognition.
 ## `bounds` — access obligation, discharged from both stores
 
 An indexed access poses one question — **is `0 ≤ index < bound`?** — and it is
-stated here once rather than five times, in the vocabulary of each analysis that
-asks it.
+stated here **once**, for every analysis that asks it.
 
 `Obligation` states it once (`0 ≤ base + shift + off < bound`) and `discharge`
 answers it from the `interval` **and** `relational` stores together, over one
@@ -248,13 +259,16 @@ Unproven dominates every sum, so a tight bound on one addend can never cancel an
 unknown on another.
 
 An empty (⊥) interval on a key is read as **unproven**, not as unreachable. Read
-literally, ⊥ says the query point is contradictory, so every bound naming the key
-holds vacuously and the obligation discharges — one map entry unguarding that
-access and every other access on the term. But ⊥ can be *arrived at* rather than
-asserted: `Interval::range` normalises a crossed `lo > hi` to it, so a floor and
-a ceiling computed independently and never cross-checked produce one by accident.
-Since the elision it would buy applies only to code that never runs, the trade is
-a silent unguarded write against nothing, and the store declines it. A
+literally, ⊥ says the query point is contradictory, so every bound naming the
+key holds vacuously and the obligation discharges — one map entry unguarding
+that access and every other access on the term.
+
+But ⊥ can be *arrived at* rather than asserted: `Interval::range` normalises a
+crossed `lo > hi` to it, so a floor and a ceiling computed independently and
+never cross-checked produce one by accident.
+
+Since the elision it would buy applies only to code that never runs, the trade
+is a silent unguarded write against nothing, and the store declines it. A
 difference store that is contradictory is read the same way.
 
 ### FactStore composability
@@ -301,6 +315,10 @@ numeric API; they call for three different reactions.
 `bounds::nonneg_proof` are the traced entry points — the boolean and numeric
 paths stay the hot ones and pay nothing for the extra answer.
 
+## Guards
+
+Guard: `crates/0-base/axle_interval/src/tests/` (the interval laws and soundness) and the tests beside `relational`, `bounds` and `provenance` in `axle_sema_kernel`.
+
 ## See also
 
 - [`../kernels.md`](../kernels.md) — the kernels overview
@@ -319,4 +337,5 @@ paths stay the hot ones and pay nothing for the extra answer.
 | Item | State | Where it would plug in |
 |---|---|---|
 | `relational::{instantiate_into, tighten_into, pin_pairs}`, `bounds::{nonneg_proof, upper_of}` | Built and tested; no reader in `axle_sema` or `axle_codegen`. | An interprocedural bounds analysis (the first pair), a store that anchors transitive bounds (`pin_pairs`), a consumer wanting a traced non-negativity or numeric upper bound (the last two). |
+| `Interval::excludes_neg_one` | Built and tested; no compiler reader. | A consumer that drops the signed `MIN / -1` guard from an interval proof. |
 | Negative cycles not routed through the query's source | Not detected. `query_diff_bound` reports `Infeasible` only from the two witnesses a single row can see, so a store that is unsatisfiable elsewhere can still yield a finite bound. | A whole-store feasibility check at the discharge site, `O(V · E)` per query; not built. |

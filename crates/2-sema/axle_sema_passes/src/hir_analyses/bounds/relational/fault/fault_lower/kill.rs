@@ -236,6 +236,7 @@ mod tests {
             HirStmtKind::SuperCall(HirSuperCall {
                 args: vec![],
                 base_ctor: None,
+                ..Default::default()
             }),
             Span::dummy(),
         );
@@ -472,6 +473,7 @@ mod tests {
                 HirStmtKind::SuperCall(HirSuperCall {
                     args: vec![],
                     base_ctor: None,
+                    ..Default::default()
                 }),
                 Span::dummy(),
             )],

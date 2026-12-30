@@ -39,9 +39,9 @@ impl FieldDisqualifier<'_> {
         }
     }
 
-    /// Whether the part `value` of a literal was judged with the literal's own
-    /// position, which is asked once, when the walk reaches the literal.
-    pub(super) fn is_judged_part(&mut self, value: &HirExpr) -> bool {
+    /// Take the mark of the part `value`, `true` when it was judged with the literal's
+    /// own position. The walk reaches a part once, so the mark is spent.
+    pub(super) fn take_judged_part(&mut self, value: &HirExpr) -> bool {
         self.judged_parts.remove(&ptr::from_ref(value))
     }
 

@@ -7,14 +7,27 @@ the block declares.
 **Why.** An external resource (a file, a socket, a lock) must be released at a known
 point, on every exit path. A `defer` keeps the release next to the acquisition.
 
-**How to read it.** `defer` is not a codegen construct. `hir_passes::memory::drop_insertion`
-takes the `HirStmtKind::Defer` over at the point it was written and pushes the body
-onto the enclosing block's cleanup frame, in the same list as that block's releases.
-Codegen never sees the statement. Try-with-resources has no HIR node at all: it is
-lowered to a `let` and a `defer` by sema's statement lowering (`try_resources`).
+**How to read it.** `defer` is not a codegen construct: sema turns it into cleanup entries and codegen never sees the statement.
 
-Related: [`destructors.md`](destructors.md) (index), [`exit-chain.md`](exit-chain.md)
-(the releases a deferred body is interleaved with).
+```text
+ source `defer s;`                 try (a = init; …) { body }
+        │                                  │  try_resources (statement lowering)
+        ▼                                  ▼
+ HirStmtKind::Defer   ◄────────  { let a = init; defer a.close(); body }
+        │  drop_insertion takes it over where it was written
+        ▼
+ CleanupEntry::Defer(body) on the block's cleanup frame, in one LIFO with the releases
+        │
+        ▼  spliced at every exit ──► codegen sees plain statements
+```
+
+## In the code
+
+| Step | File | Entry point |
+|---|---|---|
+| Try-with-resources lowering | `crates/2-sema/axle_sema_lowering/src/hir_builder/stmt/exceptions.rs` | `try_resources` |
+| Cleanup frame | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/ledger/scope.rs` | `CleanupEntry`, `exit_paths` |
+| The releases they interleave with | [`exit-chain.md`](exit-chain.md) | |
 
 ## Registration and exits
 
@@ -70,8 +83,42 @@ fn main() : i32 {
 }
 ```
 
-The list entries are `CleanupEntry::Defer(body)` and `CleanupEntry::Release(local)`
-in `hir_passes::memory::drop_insertion::ledger::scope`.
+### A release decided by a later store
+
+A store can make an older name the one that releases an object. Registered last, that
+release would run ahead of a `defer` that reads the name:
+
+```text
+let held = h.node;        held only looks: no entry
+defer show(held);         [ defer ]
+h.node = new Node(2);     held releases the old node
+                          [ release held | defer ]      exits run right to left:
+                            ▲ filed behind the defer    show(held), then the release
+```
+
+`ExitFrames::register_in_behind` files it behind every deferred body of the block that
+declared the name. Every release a store decides goes through it (`DecidedBy::Store`):
+
+| The store | Whose release waits |
+|---|---|
+| replaces a field under a reader | the reader's |
+| gives a variable another name's object | the variable's |
+| moves a name away from what it shared | the name that inherits the release |
+| splits a value somebody still reads ([split](../../sema/transforms/drop-insertion/drop-flags.md#a-name-that-reads-inside-the-old-value)) | the snapshot's, and the stored name's |
+
+Guard: `tests/samples/compile_pass/memory/a_defer_reads_a_name_before_its_object_is_released.axle`.
+
+### The entries of the frame
+
+`CleanupEntry` (`ledger/scope.rs`) carries more than `Defer` and `Release`:
+
+| Entry | Runs on |
+|---|---|
+| `Release(local)` | every exit |
+| `Defer(body)` | every exit, ahead of every release registered before it |
+| `ReleaseAfterTasks(local)` | normal exits only: a raising path may leave a task running on the object |
+| `ReleaseOnRaise(local)` | raising exits only |
+| `ReleaseWrittenField(stmts)` | raising exits only: a field a raising constructor already wrote ([`unwind-floor.md`](unwind-floor.md)) |
 
 ## What a pass adds to a deferred statement stays in it
 
@@ -105,19 +152,11 @@ Guard: `tests/samples/compile_pass/control_flow/try_finally_with_defer.axle`.
 
 ## Try-with-resources
 
-`try (a : T = init; …) { body }` is lowered to `{ let a = init; defer a.close(); … body }`.
-The closes are ordinary deferred bodies. `drop_insertion` splices them at every exit
-of the block, in reverse declaration order, on the throw path as well as the normal one.
+`try (a : T = init; …) { body }` is lowered to `{ let a = init; defer a.close(); … body }`, so the closes are ordinary deferred bodies, spliced at every exit in reverse declaration order, throw path included.
 
-The HIR holds no statement kind for try-with-resources. There is no node to lower,
-walk or reject, and the construct exists only as the `let` and `defer` block it
-becomes. A resource's close and a hand-written `defer` are therefore the same
-statement by the time anything downstream reads them.
-
-A `catch` or `finally` on the same `try` guards that block. The statement lowers to
-the ordinary `try`/`catch`/`finally` with the desugared block as its try block, so the
-closes run before the first matching catch and before the `finally`. A wait
-inside the form keeps its task on a stack
+- There is no HIR statement kind for try-with-resources: downstream, a resource close and a hand-written `defer` are the same statement.
+- A `catch` or `finally` on the same `try` guards the desugared block: the closes run before the first matching catch and before the `finally`.
+- A wait inside the form keeps its task on a stack
 ([`../../concurrency/spawn-backing.md`](../../concurrency/spawn-backing.md)).
 
 Guards:

@@ -44,7 +44,7 @@ struct AssignmentsOutsideLoops {
 
 impl HirVisit for AssignmentsOutsideLoops {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if stmt.kind.as_loop().is_some() {
+        if stmt.kind.is_loop() {
             return;
         }
         walk_hir_stmt(self, stmt);

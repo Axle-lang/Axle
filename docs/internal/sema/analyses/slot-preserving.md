@@ -1,7 +1,14 @@
 # `slot_preserving` — what may run while a container slot is live
 
-`hir_passes/idioms/upsert_idiom/slot_preserving.rs`. One question, asked of a function body: can
-running it change **which storage an index taken earlier designates**?
+**What.** One question asked of a function body: can running it change **which
+storage an index taken earlier designates**?
+(`hir_passes/idioms/upsert_idiom/slot_preserving.rs`)
+
+**Why.** `upsert_idiom` carries a container slot index across calls; a rehash
+under it makes the write go through a stale index.
+
+**How to read it.** The window, what the roles claim, the classification, then the
+limits and guards.
 
 A **slot** here is the index a hash container hands back for a key: an integer
 that names the entry's storage until the next structural change. Holding that
@@ -124,7 +131,7 @@ write targets out of the `HirLValue` of an `Assign` / `Compound` / `IncDec`, the
 half a `Local`-leaf walk cannot see. Writing any *other* local in the update
 value stays admitted.
 
-## Limits
+## What the proof does not cover
 
 - **A false negative costs a fusion, never correctness.** A `slot_write` that
   writes an unrelated scalar field — a counter, a dirty flag — is refused even
@@ -139,14 +146,6 @@ value stays admitted.
   changes what a *future* probe finds; it does not move the storage an index
   already taken addresses, which is the only property claimed here.
 
-## Limits / Uncabled
-
-| Item | State | Where it would plug in |
-|---|---|---|
-| Declared `slot_read` / `slot_write` that is not proven | fusion refused, one probe instead of none | `upsert_idiom/slot_preserving.rs` classification |
-| Scalar bookkeeping field write in `slot_write` | refused: no geometry/bookkeeping split | `stmt_is_preserving` / `expr_is_preserving` field-store arm |
-| Schedule position relative to `upsert_idiom` | inside the row | `hir_passes/idioms/upsert_idiom/mod.rs` |
-
 ## Guards
 
 | Guard | Holds |
@@ -158,6 +157,13 @@ value stays admitted.
 | `axle_cli` `upsert_idiom_ir::test_upsert_fuses_exactly_the_eligible_pairs` | the other direction — the stdlib `HashMap` and the proven user container still fuse, and the set of fused pairs is exactly the eligible one |
 | `tests/samples/compile_pass/collections/upsert_shape_refusals.axle` | `Swapped` takes its slot second and `Narrow` takes one argument fewer; without the shape check the first answers 1 and the second fails LLVM verification |
 | `axle_cli` `upsert_idiom_ir::test_upsert_refuses_a_container_it_cannot_call` | both refusals by name, each with its non-vacuity assertion |
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Declared `slot_read` / `slot_write` that is not proven | fusion refused, one probe instead of none | `upsert_idiom/slot_preserving.rs` classification |
+| Scalar bookkeeping field write in `slot_write` | refused: no geometry/bookkeeping split | `stmt_is_preserving` / `expr_is_preserving` field-store arm |
 
 ## See also
 

@@ -15,13 +15,9 @@ pub enum HirType {
 }
 ```
 
-Lives in `axle_hir_core::ty::HirType`. The boxed inner `elem` is a numeric scalar
-(`I8`…`I64`, `U8`…`U64`, `F32`, `F64`) and carries the whole of the lane's
-identity, signedness included: `u8x16` holds `elem = U8` and `i8x16` holds
-`elem = I8`. The operations that differ between them (`umax`/`smax`,
-`udiv`/`sdiv`, `lshr`/`ashr`) are selected from it through
-`HirType::scalar_signedness` — the same producer every scalar op reads, which
-answers a `Vec` by its lane.
+Lives in `axle_hir_core::ty::HirType`. The boxed inner `elem` is a numeric scalar (`I8`…`I64`, `U8`…`U64`, `F32`, `F64`) and carries the whole of the lane's identity, signedness included: `u8x16` holds `elem = U8` and `i8x16` holds `elem = I8`.
+
+The operations that differ between them (`umax`/`smax`, `udiv`/`sdiv`, `lshr`/`ashr`) are selected from it through `HirType::scalar_signedness` — the same producer every scalar op reads, which answers a `Vec` by its lane.
 
 A lane is one scalar in a fixed run of bits. `f32x8` is eight 32-bit lanes,
 256 bits in all, laid out in memory order:
@@ -42,13 +38,9 @@ compare unequal while rendering identically. `parse_simd_vec_name` and the
 shape constructor both produce `elem: U8` for `u8x16`, and
 `test_parse_simd_vec_name_agrees_with_the_shape_constructor` holds them equal.
 
-A lane argument is checked against the lane's exact type: `u32x4(…)` takes
-`u32`s. Building one from an `i32` needs a cast, which is the same refusal
-[E0037](../errors/codes/types-and-members.md) makes on scalars — a lossy
-projection from lane type to bit type is what would wave it through.
-A bare integer literal in lane position adopts the lane type when it fits, so
-`u32x4(1, 2, 3, 4)` needs no casts. A lane computed in an `i32` must be
-cast first:
+A lane argument is checked against the lane's exact type: `u32x4(…)` takes `u32`s. Building one from an `i32` needs a cast, which is the same refusal [E0037](../errors/codes/types-and-members.md) makes on scalars — a lossy projection from lane type to bit type is what would wave it through.
+
+A bare integer literal in lane position adopts the lane type when it fits, so `u32x4(1, 2, 3, 4)` needs no casts. A lane computed in an `i32` must be cast first:
 
 ```axle
 fn main() : i32 {
@@ -65,11 +57,7 @@ Samples:
 - `tests/samples/compile_fail/simd/vector_literal_lane_mismatch.axle` — E0717 on a short literal list.
 - `tests/samples/compile_fail/simd/f32x8_is_a_reserved_name.axle` — E0003.
 
-The numeric-elem restriction is enforced by
-[`parse_simd_vec_name`](#parser-rule) at the type-resolution boundary
-and by `VectorShape::from_vec_type` at the dispatch boundary, so the
-rest of the pipeline treats the `Vec` arm as `(numeric elem, lane
-count, signedness)` without re-checking.
+The numeric-elem restriction is enforced by [both recognisers](#parser-rule) and by `VectorShape::from_vec_type` at the dispatch boundary. The rest of the pipeline treats the `Vec` arm as a numeric lane type and a lane count, without re-checking.
 
 ## Lane elem + shape — `axle_hir_core::vector::VectorShape`
 
@@ -111,32 +99,40 @@ pub struct VectorShape {
 | `integer_mask()` | The integer-lane shape paired with this value-lane shape (`f32xN ↔ i32xN`, `f64xN ↔ i64xN`; integer shapes, signed or unsigned, map to the signed int of the same width) — used by `select`'s and `storeCompressed`'s mask validators |
 | `bits()` | Whole width, `lanes × lane bits` (`None` past `u32`) — what `reinterpret` keeps |
 | `is_representable()` | `true` for a whole width of 64 / 128 / 256 / 512 bits — the shapes a program can name, which a shuffle's result must land on |
+| `mask_word_is_wide()` | whether that word is the 64-bit one |
 | `mask_word_bits()` | `32`, or `64` above 32 lanes — `movemask`'s result width, read by sema's result type and codegen's pack alike |
 | `pair_sums()` | `dotPairs`' result shape: signed lanes twice as wide, half as many; `None` for a lane with no signed double |
 
 ## Parser rule
 
-```rust
-// crates/2-sema/axle_sema_lowering/src/hir_builder/types/names.rs
-pub(crate) fn parse_simd_vec_name(name: &str) -> Option<HirType>
+**A vector name is recognised on two roads**, and only one of them checks the total width.
+
+```text
+ `u8x16` written as a type            `f32x8::splat(…)` / `f32x8(…)`
+            │                                     │
+            ▼ parser                              ▼ sema, by name
+ parse_simd_sugar                        parse_simd_vec_name
+   lane count in {2,4,8,16,32,64}          lanes × lane bits in {64,128,256,512}
+            │ AxleType::Simd                      │
+            ▼ sema: types/resolve_ctx.rs          ▼
+            └───────────► VectorElem + VectorShape ───► HirType::Vec
 ```
 
-Splits a name on the rightmost `'x'` and accepts the pair when:
+| | Type position | Value position (static call, constructor) |
+|---|---|---|
+| Recogniser | `parse_simd_sugar`, `crates/1-frontend/axle_parser/src/types.rs` | `parse_simd_vec_name`, `crates/2-sema/axle_sema_lowering/src/hir_builder/types/names.rs` |
+| Split | on the first `x` | on the rightmost `x` |
+| Scalar | `i8`…`i64`, `u8`…`u64`, `f32`, `f64` | the same ten |
+| Lane count | one of `limits::SIMD_SURFACE_LANE_COUNTS` | non-zero `u32` |
+| Total width | **not checked** | 64, 128, 256 or 512 bits |
 
-1. The trailing component parses as a non-zero `u32` lane count.
-2. The leading component is one of the ten recognised scalars —
-   the six signed/float (`i8` / `i16` / `i32` / `i64` / `f32` / `f64`)
-   plus the four unsigned (`u8` / `u16` / `u32` / `u64`). A `u*` lane
-   builds `Vec { elem: U<bits>, … }`.
-3. The product `scalar_bits × lanes` is one of **64, 128, 256, 512**.
+A name a recogniser does not take falls through to ordinary name resolution: `a : f32x3` is **E0014** (undefined type).
 
-Anything else returns `None` (and the caller falls through to its
-normal name resolution chain, eventually emitting `E0014 Undefined
-type` if the name doesn't resolve elsewhere).
+Because the type road has no width gate, `a : f32x32` and `a : i8x2` are accepted as types, while `f32x32::splat(1.0)` is refused.
 
-The 64/128/256/512 total-bit-width gate is what restricts the type
-universe to LLVM's natural vector register widths — no `f32x3`, no
-`i64x5`, no `f32x32`. The legal shapes derived from the gate:
+`test_parse_simd_vec_name_agrees_with_the_shape_constructor` in `names.rs` holds the two constructions of a lane type equal.
+
+The shapes `parse_simd_vec_name` accepts:
 
 | Total | f32 | f64 | i8 | i16 | i32 | i64 |
 |---|---|---|---|---|---|---|
@@ -149,24 +145,7 @@ Each integer shape has an unsigned twin at the same widths (`u8x16`,
 `u16x8`, `u32x4`, `u64x2`, …) — same LLVM vector type, differing only
 in the op the lane signedness selects (`umax`/`smax`, `udiv`/`sdiv`).
 
-The lane-elem ↔ register-width table is **not stored in code** —
-codegen materialises whichever shape sema accepted; LLVM legalises
-unsupported targets (e.g. emitting a split `<8xfloat>` pair when
-the host lacks AVX).
-
-A second recogniser sees the same spelling first. The parser's
-`parse_simd_sugar` (`crates/1-frontend/axle_parser/src/types.rs`) turns the name
-into `AxleType::Simd` and accepts only the lane counts 2, 4, 8, 16, 32 and 64; a
-name it does not take falls through to ordinary name resolution.
-
-Sema resolves `AxleType::Simd` in
-`crates/2-sema/axle_sema_lowering/src/hir_builder/types/resolve_ctx.rs` through
-the same `VectorElem` / `VectorShape` pair, so `u8x16` reaches one
-`HirType::Vec` by either road.
-`test_parse_simd_vec_name_agrees_with_the_shape_constructor` in `names.rs` holds
-that agreement.
-
-The 64 / 128 / 256 / 512-bit gate is the one in `parse_simd_vec_name`.
+No table of register widths is stored in code. Codegen materialises whichever shape sema accepted, and LLVM legalises a width the target lacks (a split pair of registers, for instance).
 
 ## Codegen — `<lanes x elem>` materialisation
 
@@ -189,14 +168,13 @@ non-vector result into the internal error `VECTOR_BUILTIN_BAD_LANE_TYPE`.
 
 ## Errors
 
-A lane type that is not a numeric primitive is refused at type resolution
 The refusals:
 
 | Case | Refusal |
 |---|---|
-| a lane type that is not a numeric primitive, refused at type resolution so no later pass sees one | **E0001** (`SemanticError::simd_lane_not_numeric`) |
-| a user `fn` named like a lane constructor | **E0003** |
-| a type mismatch on operands | **E0001**, the generic shape mismatch family: `arithmetic_non_numeric` for cross-shape arithmetic, `vector_bitwise_shape_mismatch` for cross-shape `&` or a shift |
+| a lane type that is not a numeric primitive (a defensive check: the parser names numeric lanes only) | **E0001** (`SemanticError::simd_lane_not_numeric`) |
+| a user `fn` named like a lane constructor `parse_simd_vec_name` accepts | **E0003** |
+| a shape mismatch between operands | **E0001**: `vector_operand_mismatch` for arithmetic, `vector_bitwise_shape_mismatch` for `&`, `\|`, `^` and the shifts |
 | a method-dispatch failure | the **E0714-E0718** family, see the error codes section of [`builtins.md`](builtins.md) |
 
 ## See also
@@ -241,5 +219,6 @@ obligation whose failure is a memory fault rather than a slowdown. See Limits / 
 
 | item | state | where it would plug in |
 |---|---|---|
+| Total-width gate on a vector **type** annotation (`f32x32`, `i8x2`) | not applied; only the value-position recogniser checks it | the `AxleType::Simd` arm of `types/resolve_ctx.rs`, through `VectorShape::is_representable` |
 | `align 64` on a vector `load` or `store` whose index is a multiple of the lane count | not built; the access carries the element alignment | an `index_divisibility` congruence analysis (`MultipleOf` joined by gcd) over the index of a `VectorBuiltin` `Load` or `Store`, stamped by sema, with the codegen alignment `min(elem_align · witness, lanes · sizeof(elem))` |
 | The per-site field that would carry that congruence | not built | `CallSiteFacts` in `expr/calls/call_effect.rs`, not `HirCallTarget::VectorBuiltin` |

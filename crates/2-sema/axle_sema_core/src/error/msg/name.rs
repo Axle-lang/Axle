@@ -249,6 +249,20 @@ impl SemanticError {
             .with_hint("Assign to a variable, a field such as `obj.field`, or an element such as `items[i]`.")
     }
 
+    /// `*x = v` where `x` leads to an object or an array: a value of either is an
+    /// address, so nothing can be written in the place of the whole.
+    pub fn object_replaced_through_star(span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            "`*` cannot replace a whole object or array",
+            span,
+        )
+        .with_primary_label("the object behind `*` cannot be overwritten")
+        .with_hint(
+            "Write its fields or its elements, or give the variable another object: `x = …`.",
+        )
+    }
+
     /// Field write whose receiver is a by-value temporary
     /// (struct literal, call result, …) — codegen would spill the
     /// value into a fresh alloca and discard the write at end of

@@ -6,6 +6,17 @@
 
 **How.** `stmt/break_continue.rs` owns the loop edges (`unwind_to_loop_edge`). `exit/clean.rs` owns the function exit (`emit_function_exit`). `ctx/cleanup/steps.rs` owns the ordered list both share with the throw path.
 
+## In the code
+
+Files are under `crates/3-codegen/axle_codegen_lowering/src/`.
+
+| Step | File | Entry point |
+|---|---|---|
+| `break`, `continue` | `stmt/break_continue.rs` | `lower_break`, `lower_continue`, `unwind_to_loop_edge` |
+| `return` | `stmt/return_stmt.rs` | `lower_return` |
+| The function exit | `exit/clean.rs` | `emit_function_exit` |
+| The shared cleanup list | `ctx/cleanup/steps.rs` | `emit` |
+
 ## Exit kinds
 
 | Exit | Entry point | Snapshot floor | Ends with |
@@ -35,32 +46,41 @@ floors, in this order:
    `HirLoopMeta::arena_per_iteration`.
 5. The branch to the target.
 
-The three depth snapshots are taken once, in `push_loop_context`, so only what the
-loop body registered is released. The `finally` of a `try` the jump leaves is already
-in the HIR ahead of it, in a `LeaveTry`
-([catch and finally](catch-and-finally.md#finally)).
+The three depth snapshots are taken once, in `push_loop_context`, so only what the loop body registered is released.
+
+**`finally` and `defer` are not steps of this edge.** `hir_passes::drop_insertion` has already placed them in the HIR ahead of the jump, the `finally` as a `LeaveTry` ([catch and finally](catch-and-finally.md#finally)).
+
+```text
+ break / continue
+      │
+      ▼
+ unlocks > cleanup_depth ─► FFI frees > ffi_string_depth ─► caught objects
+      ─► arena scope exit ─► br break_block | continue_block
+```
 
 ## The function exit
 
-`emit_function_exit` is the one door every clean exit passes through:
+**`emit_function_exit` is the one door every clean exit passes through.** `lower_return` evaluates the returned expression first, then calls it.
 
 1. A block already terminated returns at once.
-2. The shared list, `cleanup::steps::emit`:
-   `synchronized` unlocks, owned FFI-string frees, caught-exception objects
-   (floor `0`), per-function arena rewind.
-3. The profiler exit hook. It is empty outside profiling builds, and runs after
-   the cleanups because they are this function's cost.
+2. The shared list, `cleanup::steps::emit`: `synchronized` unlocks, owned FFI-string frees, caught-exception objects (floor `0`), per-function arena rewind.
+3. The profiler exit hook, empty outside profiling builds. It runs after the cleanups because they are this function's cost.
 4. Every alloca lifetime end registered during the body (`lifetime_slots` is taken).
-5. The terminator. A `void` signature always ends in `ret void`, and a value
-   handed to it is dropped. In `main` the terminator is `__axle_exit(code)`
-   instead of `ret`, because returning from `main` enters the C runtime's exit
-   sequence, which can block on Windows. The code must be an `i32`. A function
-   that takes a failure slot ends instead in a tagged return
-   (`FailureTag::Answered`), and a coroutine resume widens its value to `i64`
-   first (`widen_value_to_i64`, `concurrency/launch/thunk.rs`); `exit/clean.rs` chooses
-   between the two, and the tagged return's shape is `exit/failure.rs`'s `FailureTag`.
+5. The terminator.
 
-```
+| Function | Terminator |
+|---|---|
+| returns nothing | `ret void`; a value handed to it is dropped |
+| `main` | `call @__axle_exit(i32 %code)` then `unreachable` |
+| takes a failure slot | a tagged return (`FailureTag::Answered`, `exit/failure.rs`) |
+| coroutine resume | the value widened to `i64` first (`widen_value_to_i64`, `concurrency/launch/thunk.rs`) |
+| otherwise | `ret v` |
+
+`main` does not `ret` because returning from it enters the C runtime's exit sequence, which can block on Windows. Its code must be an `i32`.
+
+A promoted return with no value returns a zero of the signature's type (`zero_for_promoted_return`).
+
+```text
 return / tail / fall-through
         │
         ▼
@@ -122,21 +142,16 @@ LIFO among that block's releases. Codegen never sees the statement; its
 dispatcher refuses one as a sema-to-codegen drift. See
 [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md).
 
-## Reading the order
+## The order is shared
 
-The order is owned by `cleanup::steps`. A loop edge does not consume that list,
-because its floors are the loop's and it owes the loop's `finally` blocks first,
-but it runs the same steps in the same relative order. A step added to the list
-must be emitted at the same position on the loop edge.
-
-## Summary
+`cleanup::steps` owns the order. A loop edge does not consume that list, because its floors are the loop's, but it runs the same steps in the same relative order. A step added to the list must be emitted at the same position on the loop edge.
 
 | Question | Answer | Where |
 |---|---|---|
-| What runs on `break`? | finallies, unlocks, FFI frees, caught objects, arena scope exit | `stmt/break_continue.rs` |
-| What runs on `return`? | finallies, then `cleanup::steps`, profiler hook, lifetime ends, terminator | `exit/clean.rs` |
-| Why is `defer` absent? | drop insertion schedules it in the HIR | `hir_passes::drop_insertion` |
-| Why is `throw` not a return? | the throw branches on try-scope presence first | `exceptions/` |
+| What runs on `break`? | unlocks, FFI frees, caught objects, arena scope exit | `stmt/break_continue.rs` |
+| What runs on `return`? | `cleanup::steps`, profiler hook, lifetime ends, terminator | `exit/clean.rs` |
+| Why are `finally` and `defer` absent? | drop insertion schedules them in the HIR | `hir_passes::drop_insertion` |
+| Why is `throw` not a return? | it branches on try-scope presence first | `exceptions/` |
 
 ## See also
 

@@ -1,9 +1,10 @@
 # Memory — allocators, refcount, recyclers
 
-Every allocator `axle_runtime` owns.
+**What.** Every allocator `axle_runtime` owns: the arena, the `Shared<T>` block, the huge tier, the recyclers and the counting stand-ins.
 
-**Sema picks the tier and codegen calls the symbol; nothing here decides
-placement.**
+**Why.** **Sema picks the tier and codegen calls the symbol; nothing here decides placement.**
+
+**How to read it.** The diagram maps tiers to files, the landing map lists each file's symbols, then one section per allocator.
 
 ```text
         sema stamps the tier                     this file provides the symbol
@@ -82,7 +83,7 @@ For the arena the message is `arena allocation: out of memory`. The process ends
 
 ## `mem/shared/refcount.rs` + `mem/shared/shared_obj.rs` — the `Shared<T>` header
 
-A 16-byte header, Arc/Weak model:
+A 16-byte header holding a strong and a weak count:
 
 ```text
 [ strong: AtomicU32 | weak: AtomicU32 | size: u64 ]
@@ -97,15 +98,15 @@ A 16-byte header, Arc/Weak model:
 | `shared_obj.rs` (alloc + free + weak ops) | `axle_shared_alloc`, `axle_shared_free(ptr)` (reads `size` back from the header so call sites need not thread it through), `axle_shared_downgrade` (weak++), `axle_weak_upgrade` (CAS strong iff non-zero → ptr or null) |
 | `refcount.rs` (strong-count traffic + the weak decrement) | `axle_refcount_increment`, `axle_refcount_decrement`, `axle_weak_decrement` (weak--, dealloc at 0) |
 
-- **`Acquire` fence on the last drop**; saturate-or-abort on counter overflow.
+- **`Acquire` fence on the last drop**; abort on counter overflow.
 - **OOM in `axle_shared_alloc` aborts the process** (`handle_alloc_error`, the
-  policy `Box::new` / `Rc::new` use) — it never returns null and is not
+  same policy as the other heap tiers) — it never returns null and is not
   catchable.
 
 ### Single-threaded classes skip the atomics
 
 Sema's `hir_analyses::memory::thread_locality` proves, per class, that a `Shared<T>`
-handle never crosses a `spawn` boundary. Codegen then emits a plain
+handle never reaches a second thread. Codegen then emits a plain
 load/add/sub/store instead of the `atomicrmw` (and skips the last-drop fence) for
 that class's strong-count traffic — see
 [`../../sema/analyses/lowering-stamps/layout-and-dispatch.md`](../../sema/analyses/lowering-stamps/layout-and-dispatch.md#thread_locality).
@@ -190,10 +191,9 @@ hand it out again or release it. Crossing costs reuse, not safety, and the
 retention is bounded by `BUCKET_CAP` per size per thread, returned at the
 thread's teardown.
 
-**Unverified:** the release that pairs a coroutine frame with the pool. The
-codegen emissions of `axle_spawn_args_free` are the argument-block free shared
-by the thunk and the reclaim function (`concurrency/launch/args_block.rs`), and the
-composite-result unbox (`concurrency/await_op.rs`).
+**The release side of a coroutine frame.** `spawn_args::teardown_coro_frame` releases every owned slot of a finished or cancelled frame, then calls `axle_spawn_args_free`. It is the one teardown path for completion, exception and cancellation.
+
+The other emissions of `axle_spawn_args_free` are the argument-block free shared by the thunk and the reclaim function (`concurrency/launch/args_block.rs`) and the composite-result unbox (`concurrency/await_op.rs`).
 
 ## `mem/stats/alloc_stats.rs` — counting stand-ins
 
@@ -291,27 +291,6 @@ declarations, so no call site passes one.
 
 See [`../../overview/introspection.md`](../../overview/introspection.md).
 
-## Limits
-
-- **`frame_pool` and the arena are invisible to `--alloc-stats` as allocators.**
-  The redirect renames module-level declarations; an allocation Rust code
-  performs *inside* the staticlib makes no such call. What the runtime *releases*
-  of a block the module allocated (a coroutine frame's owned slot, a join's
-  children buffer) is counted through `module_release`. The arena's chunks, `Shared<T>`'s
-  blocks, the frame pool's argument blocks and frames, and task stacks are out
-  of the allocator counters' reach; a program made only of them reports `allocs=0`.
-- **The huge tier is Linux-only.** Every other platform, and every
-  under-pressure fallback, returns a libc pointer, which is why release
-  consults the mapping registry.
-- **The recycler's invariant is unenforced across the boundary.** A block
-  allocated with an exact total and freed into a rounding class hands the next
-  caller fewer bytes than the class promises. Both ends go through the cache, or
-  neither; nothing in the type system checks this.
-- **`drain` bounds a thread the runtime spawned.** It runs from
-  `thread_teardown::run`, which the main thread and any thread this runtime did
-  not spawn never call, so for those the cap is the only live bound. Harmless at
-  exit, since the process reclaims the same memory.
-
 ## See also
 
 - [`../README.md`](../README.md) — the runtime index and linkage shape
@@ -325,6 +304,7 @@ See [`../../overview/introspection.md`](../../overview/introspection.md).
 | Item | State | Where it would plug in |
 |---|---|---|
 | Arena OOM exception | The runtime raises `IllegalStateException`, but the codegen null check exits the process first, so the exception is not catchable on the emitted path. | `axle_codegen_lowering/src/alloc/arena_alloc.rs` (`ARENA_REFUSAL`) and `mem/arena/bump.rs`. |
-| Coroutine frame release through the pool | Unverified: the allocation side is `axle_spawn_args_alloc`; the pairing release was not located. | The coroutine frame's release path, once located. |
-| Huge tier off Linux | Not provided. Every other target falls back to libc. | A Windows large-page path (needs a privilege token) or a macOS hint. |
-
+| Huge tier off Linux | Not provided: every other target, and every under-pressure fallback, returns a libc pointer, so release consults the mapping registry. | a Windows large-page path (needs a privilege token) or a macOS hint |
+| `--alloc-stats` reach | The arena's chunks, `Shared<T>` blocks, frame-pool blocks and task stacks are invisible: the redirect renames module-level declarations only. What the runtime releases of a module-allocated block is counted through `module_release`. A program made only of those reports `allocs=0`. | a counting hook in each staticlib allocator |
+| Recycler invariant | A block allocated with an exact total and freed into a rounding class hands the next caller too few bytes; nothing in the types checks it. Both ends go through the cache, or neither. | a typed block handle in `block_cache.rs` |
+| Thread-exit drain | `drain` runs from `thread_teardown::run`, never on the main thread or a thread the runtime did not spawn; there the depth cap is the only live bound. Harmless at exit. | a process-exit hook |

@@ -1,9 +1,17 @@
 # Structural transforms — dce + inline_trivial + unzeroed_alloc
 
-Three post-check passes that remove code or substitute a callee's body. Each one
-reshapes the HIR so that later sema passes and codegen see a simpler program.
-Each runs after the blocking safety checks, so none of them can change what a
-diagnostic reports.
+**What.** Three post-check passes that remove code or substitute a callee's body:
+`dce`, `inline_trivial`, `unzeroed_alloc`.
+
+**Why.** Later sema passes and codegen see a simpler program. They run after the
+blocking checks, so none can change what a diagnostic reports.
+
+**How to read it.** One section per pass.
+
+```text
+post-check:  inline_trivial ─► … folds, licm, cse ─► dce ─► branch_outline ─► unzeroed_alloc
+             all three rows are PassTier::Optimise
+```
 
 ## `dce` — dead code elimination
 
@@ -12,8 +20,9 @@ the removal until a round removes nothing:
 
 - **An unused local with a pure initializer.** A `let x = pure_expr;` whose
   binding is never read is dropped. A local that is written but never read is
-  kept: its assignment survives, because it is not a pure leaf, and that
-  assignment needs the declaration to write into. A binding named by a
+  kept: its assignment survives, because it is not pure, and that assignment
+  needs the declaration to write into. A closure's captured source keeps its
+  local alive too. A binding named by a
   compiler-inserted teardown (`DropEnumPayload`, `DropClosureEnv`) is read too:
   those statements carry a `LocalId`, not an expression, so the pass reads it
   off the statement. After `inline_trivial` turns `let b = f(a)` into a pure
@@ -21,8 +30,10 @@ the removal until a round removes nothing:
 - **A pure expression statement.** A bare expression statement with no side
   effect is dropped. `f();` is kept, because the call is the side effect.
 
-"Pure" means the `is_pure_arith_leaf` predicate used by the inliner. It admits literals,
-locals, parameters, `self`, and arithmetic, bit and comparison trees over those.
+"Pure" means `HirExpr::can_be_discarded`. It admits literals, locals,
+parameters, `self`, and arithmetic, bit and comparison trees over those **in
+which nothing can still trap**. An unread `a / b` or an unproven `a + b` is the
+only place its abort is written, so it stays.
 
 Anything reachable through a call, a field, an index or an allocation is kept. The
 initializer may have allocated, written or thrown.
@@ -46,6 +57,10 @@ callee's return expression. The parameters are substituted by the arguments, and
 every node is renumbered from the program's allocator. The rewrite applies when
 all of the following hold:
 
+- The callee may be copied into a call site
+  (`HirFunction::may_be_copied_into_call_site`): not `native`, not a machine,
+  reached, and not kept out of line (`@inline(never)`, `@heat(cold)`, a
+  `branch_outline` split). A carried generic body is admitted.
 - The callee's whole body is one `return <e>`, and `e` is one of:
   - a **pure arithmetic leaf** (`HirExpr::is_pure_arith_leaf`), with no memory
     access at all; or
@@ -59,7 +74,15 @@ all of the following hold:
 - Caller and callee have the same `@float` mode, or the body computes no float
   (see [below](#an-opened-body-keeps-its-float-mode)).
 - The target is a `Function`, or a `Method` whose body the class's method table
-  names (`HirProgram::resolve_call_fid`). `self` reads the receiver argument.
+  names (`HirProgram::resolve_call_fid`). `self` reads the receiver argument, and
+  a body that reads `self` with no receiver parameter is refused.
+- The call supplies every argument the callee takes, and the substituted value
+  has the call's type.
+- The call is not the target of a `spawn`: that stays a `Call`, and only its
+  arguments are opened into.
+
+It walks every function, round after round, until a round substitutes nothing
+(within the rewrite round budget).
 
 ### An opened body keeps its float mode
 

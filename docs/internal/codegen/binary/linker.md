@@ -22,21 +22,15 @@
  executable  ─► deploy_link_dlls copies each [link] lib's <lib>.dll beside it, when one is found
 ```
 
-`crates/3-codegen/axle_link/src/linker.rs` — turns the object files
-into an executable. The crate names no back end: it depends on `axle_common`
-alone, so the linker that runs in the compiler's process is handed in by the
-caller as a `CoffLinker`. The one implementation is
-`crates/3-codegen/axle_codegen/src/binary/in_process_lld.rs`. The linker is selected by **target** (not host), so
-cross-compiling to Windows links a PE image even from a Linux runner.
+`crates/3-codegen/axle_link/src/linker.rs` — turns the object files into an executable. The crate names no back end: it depends on `axle_common` alone, so the linker that runs in the compiler's process is handed in by the caller as a `CoffLinker`.
+
+The one implementation is `crates/3-codegen/axle_codegen/src/binary/in_process_lld.rs`. The linker is selected by **target** (not host), so cross-compiling to Windows links a PE image even from a Linux runner.
 
 The two platforms reach LLD differently, and the asymmetry is the point.
 
-A **Windows** image is linked **in this process**, through
-`axle_codegen_llvm_kernel::machine::lld_link` (`axle_codegen_llvm_kernel/src/machine/lld.rs`): LLD is a library as well as an executable, and the
-argv this stage builds is already the complete `lld-link` command line, so a
-subprocess would add nothing. Linking it in is what lets a user compile with no
-`lld-link.exe` on their `PATH` — the linker ships inside the compiler and cannot
-be a version other than the one it was built against.
+A **Windows** image is linked **in this process**, through `axle_codegen_llvm_kernel::machine::lld_link` (`axle_codegen_llvm_kernel/src/machine/lld.rs`): LLD is a library as well as an executable, and the argv this stage builds is already the complete `lld-link` command line, so a subprocess would add nothing.
+
+Linking it in is what lets a user compile with no `lld-link.exe` on their `PATH` — the linker ships inside the compiler and cannot be a version other than the one it was built against.
 
 A **Unix** link still spawns `cc / gcc / clang`. That driver is not the linker:
 it is what supplies `crt1.o`, the dynamic loader and the sysroot search paths,
@@ -59,24 +53,18 @@ invariants be asserted by a test that reads a vector rather than a process.
 | Re-entrant link | `lld::lldMain` refused once LLD reports its state spent (process-wide flag) | a fresh `cc` subprocess every call — no shared state to spend |
 | Subprocess timeout | none — an in-process call cannot be interrupted from its own thread | none — `cmd.output()` blocks until the driver exits |
 
-Both share `LinkInputs { objects, output, axle_stdlib, axle_runtime,
-axle_reactor, axle_tls }` and the same archive tail order (see the Inputs section below).
+Both share `LinkInputs { objects, output, symbols, axle_stdlib,
+axle_runtime, axle_reactor, axle_tls }` and the same archive tail order (see the Inputs section below).
 
 ## Inputs
 
-Both platform paths share `LinkInputs { objects, output, axle_stdlib,
-axle_runtime, axle_reactor, axle_tls }`. The two trailing archives are passed on
-every link and pulled by none but the programs naming an `axle_reactor_*` or
-`__axle_tls_*` symbol, and both come **after** `axle_runtime`: each archive is a
-Rust `staticlib` carrying its own `__rust_alloc` shim, the linker takes the
-first definition it meets, and only the runtime's routes to the libc allocator
-the stdlib allocates against. `objects` is a slice: one user object normally, and
-one per codegen unit when the program was split
-([`codegen-units.md`](codegen-units.md)). The staticlib paths come from
-[`lib-lookup.md`](lib-lookup.md). User libraries arrive as `LinkConfig
-{ libs, paths }`, populated from `Compiler::with_link_lib` / `with_lib_path`
-(which the CLI fills from `--link-lib` / `--lib-path` and the project
-manifest's `[link]` table); empty by default.
+Both platform paths share `LinkInputs { objects, output, symbols, axle_stdlib, axle_runtime, axle_reactor, axle_tls }`.
+
+The two trailing archives are passed on every link and pulled by none but the programs naming an `axle_reactor_*` or `__axle_tls_*` symbol, and both come **after** `axle_runtime`: each archive is a Rust `staticlib` carrying its own `__rust_alloc` shim, the linker takes the first definition it meets, and only the runtime's routes to the libc allocator the stdlib allocates against.
+
+`objects` is a slice: one user object normally, and one per codegen unit when the program was split ([`codegen-units.md`](codegen-units.md)). The staticlib paths come from [`lib-lookup.md`](lib-lookup.md).
+
+User libraries arrive as `LinkConfig { libs, paths }`, populated from `Compiler::with_link_lib` / `with_lib_path` (which the CLI fills from `--link-lib` / `--lib-path` and the project manifest's `[link]` table); empty by default.
 
 ## Windows (`lld-link.exe`, MSVC `link.exe` shape)
 
@@ -155,7 +143,7 @@ segfault. Command anatomy, in order:
 
 The strip choice is a `SymbolRetention` (`crates/3-codegen/axle_link/src/linker/flags.rs`): `Strip` is the
 release default, `Keep` is read from `AXLE_DEBUG_INFO` and selects
-`--strip-debug` on ELF so the profiler can resolve names.
+`--strip-debug` on ELF so the profiler can resolve names. A macOS link passes `-Wl,-S` whatever the choice.
 
    RELR relative relocations (`-z pack-relative-relocs`) are
    deliberately not emitted — they need a glibc ≥ 2.36 loader on the
@@ -172,7 +160,7 @@ selection ships, so musl users need a wrapper.
 
 ### Relocation / PIE policy
 
-`Reloc` is the LLVM kernel's two-variant type, not LLVM's four-variant `RelocMode`,
+`Reloc` is a two-variant type of `axle_common::target`, not LLVM's four-variant `RelocMode`,
 and the narrowing is what this page rests on: the ELF branch asks only whether
 the build is static and treats every other answer as position-independent, so a
 third value would mean PIC flags over non-PIC code with nothing between LLVM and
@@ -205,13 +193,9 @@ coherent with the absolute relocations and the `-no-pie` link.
 
 ### `ld.lld` naming fallback
 
-`-fuse-ld=lld` makes the driver look for a binary literally named
-`ld.lld`. Distros often ship only a versioned `ld.lld-NN`;
-`LD_LLD_CANDIDATES` probes `ld.lld`, then `ld.lld-25` down to
-`ld.lld-14` (LLD is version-independent at the ELF link level). When
-only a versioned binary exists, an unversioned `ld.lld` symlink is
-dropped into the scratch dir and `-B<scratch>` is passed so the driver
-finds it first.
+`-fuse-ld=lld` makes the driver look for a binary literally named `ld.lld`. Distros often ship only a versioned `ld.lld-NN`; `LD_LLD_CANDIDATES` probes `ld.lld`, then `ld.lld-25` down to `ld.lld-14` (LLD is version-independent at the ELF link level).
+
+When only a versioned binary exists, an unversioned `ld.lld` symlink is dropped into the scratch dir and `-B<scratch>` is passed so the driver finds it first.
 
 ## After the link
 
@@ -233,12 +217,9 @@ interrupted from the thread that made it.
 
 ## Re-entrance, on the in-process path
 
-`lld::lldMain` reports whether it can be called again, and one compiler process
-links more than once — a workspace with several binaries, and the MCP server,
-which compiles in a loop. When LLD says its state is spent, the LLVM kernel's door
-raises a process-wide flag and every later link is refused with a diagnostic
-naming the remedy (run the command again) rather than run on state LLD has
-disowned.
+`lld::lldMain` reports whether it can be called again, and one compiler process links more than once — a workspace with several binaries, and the MCP server, which compiles in a loop.
+
+When LLD says its state is spent, the LLVM kernel's door raises a process-wide flag and every later link is refused with a diagnostic naming the remedy (run the command again) rather than run on state LLD has disowned.
 
 The direction is deliberate: a refused build is recoverable, an image
 linked from corrupt state is not, and nothing about it looks wrong.
@@ -259,12 +240,9 @@ it itself.
 `lld_shim.cpp` holds the switch on for the span of the call and off
 again afterwards, so the compiler's own faults keep their default handling.
 
-Without it the compiler ends with LLD's exit code and prints nothing: the report
-was written to the stream the shim owns, and the process is gone before the
-caller reads it. With it the fatal error is `LldError::Unusable`, carrying
-LLD's text, and the process-wide flag is raised as for any spent state. The
-guard is `axle_codegen_llvm_kernel/tests/lld_fatal_error.rs`, a test binary of its
-own because the link it runs spends the linker for its process.
+Without it the compiler ends with LLD's exit code and prints nothing: the report was written to the stream the shim owns, and the process is gone before the caller reads it. With it the fatal error is `LldError::Unusable`, carrying LLD's text, and the process-wide flag is raised as for any spent state.
+
+The guard is `axle_codegen_llvm_kernel/tests/lld_fatal_error.rs`, a test binary of its own because the link it runs spends the linker for its process.
 
 ## See also
 

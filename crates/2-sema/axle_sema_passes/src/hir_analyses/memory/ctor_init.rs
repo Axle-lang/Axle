@@ -680,6 +680,7 @@ mod tests {
             HirStmtKind::SuperCall(HirSuperCall {
                 args: vec![],
                 base_ctor: Some(base_ctor),
+                ..Default::default()
             }),
             sp(),
         )

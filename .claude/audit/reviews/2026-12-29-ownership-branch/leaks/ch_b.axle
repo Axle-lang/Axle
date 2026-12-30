@@ -1,0 +1,6 @@
+class Card { pub v : i32; Card(v : i32) { self.v = v; } }
+@inline(never) fn pair(k : i32) : Card[] { let p : Card[] = new Card[2]; p[0] = new Card(k); p[1] = new Card(k + 1); return p; }
+@inline(never) fn relayed(k : i32) : Card[] { return pair(k); }
+class Holder { pub kids : Card[]; Holder(c : bool) { self.kids = new Card[2]; } }
+@inline(never) fn replace(mut h : Holder, c : bool) : void { h.kids = c ? pair(1) : new Card[2]; }
+fn main() : i32 { let h = new Holder(true); replace(mut h, true); replace(mut h, false); return 0; }

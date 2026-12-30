@@ -145,7 +145,12 @@ A value or an absence. The `map`, `filter` and `ifPresent` methods take a functi
 
 ### `class OptionalCell<T>`
 
-A cell that may be empty, kept in an `Optional<T>` of its own. It is the library's example of a generic class naming another on its type parameter: `OptionalCell<i32>` holds an `Optional<i32>`. The class exports that application in `HirClassExport::abstract_instances`, so a user compilation mints it before it resolves the carried bodies (see [`../sema/lowering/stdlib-class-synthesis.md`](../sema/lowering/stdlib-class-synthesis.md)).
+A cell that may be empty, kept in an `Optional<T>` of its own. It is the library's example of a
+generic class naming another on its type parameter: `OptionalCell<i32>` holds an `Optional<i32>`.
+
+The class exports that application in `HirClassExport::abstract_instances`, so a user compilation
+mints it before it resolves the carried bodies (see
+[`../sema/lowering/stdlib-class-synthesis.md`](../sema/lowering/stdlib-class-synthesis.md)).
 
 | Field | Type |
 |---|---|

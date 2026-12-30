@@ -23,7 +23,7 @@
 //! never a release under a live view.
 //!
 //! Entry: a lowered program, walked once. Exit: read after the last body,
-//! through the [`CallerReach`](super::CallerReach) that closes it over
+//! through the [`CallerReach`](super::reach::CallerReach) that closes it over
 //! the call graph.
 
 use std::collections::{HashMap, HashSet};

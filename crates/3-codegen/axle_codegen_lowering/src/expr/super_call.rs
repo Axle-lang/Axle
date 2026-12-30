@@ -7,6 +7,7 @@ use axle_hir::stmt::HirSuperCall;
 use super::{args, ProgramCodegen};
 use crate::ctx::resolve::ctx_hint;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::exceptions;
 use crate::labels;
 
 /// `super(args)` inside a derived-class constructor.
@@ -14,6 +15,9 @@ use crate::labels;
 /// Reads the `base_ctor` sema resolved onto the node. `None` is a site sema
 /// declined to resolve, which reports its own E0xxx, so it reaching codegen is
 /// the two phases disagreeing.
+///
+/// A base constructor that throws leaves its object unbuilt, so the rest of this
+/// constructor does not run: the check is the one a `new` makes after its constructor.
 pub(crate) fn lower_super_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     sc: &HirSuperCall,
@@ -34,5 +38,8 @@ pub(crate) fn lower_super_call<'ctx, 'hir>(
     // Sema's `super_arg_check` wraps width-mismatched numerics in a `HirCast`.
     let lowered = args::lower_args_prepended(cg, self_val, &sc.args, args::ArgProofs::NoCarrier)?;
     cg.ir().call(base_ctor, &lowered, labels::LL_SUPER_CTOR)?;
+    if cg.callee_may_throw(ctor_fid) {
+        exceptions::emit_polled_unwind_check(cg, sc.unwind.replay())?;
+    }
     Ok(())
 }

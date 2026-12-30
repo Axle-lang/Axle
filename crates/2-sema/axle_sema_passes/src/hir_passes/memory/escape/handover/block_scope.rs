@@ -15,8 +15,7 @@ pub(super) enum BlockScope {
 impl BlockScope {
     /// The scope of the blocks nested in `stmt`, itself in `self`.
     pub(super) fn within(self, stmt: &HirStmt) -> Self {
-        let runs_again =
-            stmt.kind.as_loop().is_some() || matches!(stmt.kind, HirStmtKind::Defer(_));
+        let runs_again = stmt.kind.is_loop() || matches!(stmt.kind, HirStmtKind::Defer(_));
         match runs_again {
             true => Self::Repeating,
             false => self,

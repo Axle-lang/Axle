@@ -1,0 +1,7 @@
+class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() { println("drop ${self.v}"); } }
+class Hold { pub node : Node; Hold(v : i32) { self.node = new Node(v); } drop() { println("hold"); } }
+struct Pack { node : Node; }
+@inline(never)
+fn read(n : Node) : i32 { return n.v; }
+fn job(c : bool) : i32 { var h = new Hold(1); let p : Node[] = [h.node]; h = new Hold(2); return p[0].v + h.node.v; }
+fn main() : i32 { println("${job(true)} ${job(false)}"); return 0; }

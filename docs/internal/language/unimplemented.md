@@ -7,10 +7,10 @@
 Several constructs parse and type-check, then sema rejects them with a
 spanned error because codegen has no lowering for them:
 
-| Construct | Example | Error | Sample (under `tests/samples/compile_fail/unsupported/`) |
+| Construct | Example | Error | Sample (under `tests/samples/compile_fail/`) |
 |---|---|---|---|
 | Lambda referencing `self`, or a lambda nested in a capturing lambda | `(x : i32) => self.n + x` | E0700 | `functions/closure_capture_self.axle`; refused by `reject_capture` in `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/lambda_capture.rs` |
-| Nested type declaration (`class`, `struct`, `enum`, `trait`, `exception` or a type alias in a fn body) | — | E0705 | `nested_type_in_body.axle` |
+| Nested type declaration (`class`, `struct`, `enum`, `trait`, `exception` or a type alias in a fn body) | — | E0705 | `unsupported/nested_type_in_body.axle` |
 
 The `spawn` shapes that codegen cannot lower are gated by the same check, with
 E0710 to E0713 (see [`concurrency-and-closures.md`](concurrency-and-closures.md)

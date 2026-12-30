@@ -1,0 +1,6 @@
+class Node { pub v : i32; pub next : Node | null; Node(v : i32) { self.v = v; self.next = null; } }
+class List { pub head : Node | null; List() { let a = new Node(1); let b = new Node(2); b.next = new Node(3); a.next = b; self.head = a; }
+  @inline(never) pub fn sum(self) : i32 { var s = 0; var n = self.head; while (n != null) { s += n.v; n = n.next; } return s; }
+  @inline(never) pub fn pop(mut self) : void { let l = self.head; if (l != null) { self.head = l.next; } } }
+@inline(never) fn run(mut l : List) : void { l.pop(); }
+fn main() : i32 { var l = new List(); run(mut l); let k = [new Node(100), new Node(200), new Node(300)]; println(l.sum()); return k.length > 5 ? 1 : 0; }

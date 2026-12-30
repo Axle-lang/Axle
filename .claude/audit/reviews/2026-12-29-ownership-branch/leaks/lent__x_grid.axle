@@ -1,0 +1,33 @@
+class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() { print("d${self.v} "); } }
+class Hold { pub node : Node; Hold(v : i32) { self.node = new Node(v); } }
+@inline(never)
+fn made(v : i32) : Node { return new Node(v); }
+@inline(never)
+fn look(a : Node[]) : i32 { return a[0].v; }
+@inline(never)
+fn first(a : Node[]) : Node { return a[0]; }
+@inline(never)
+fn same(a : Node[]) : Node[] { return a; }
+@inline(never)
+fn fill(mut a : Node[], k : i32) : void { a[0] = made(k); }
+@inline(never)
+fn fillnamed(mut a : Node[], k : i32) : void { let n = made(k); a[0] = n; }
+@inline(never)
+fn fillown(mut a : Node[], own n : Node) : void { a[0] = n; }
+@inline(never)
+fn dup(mut a : Node[]) : void { a[1] = a[0]; }
+@inline(never)
+fn swap(mut a : Node[]) : void { let t = a[0]; a[0] = a[1]; a[1] = t; }
+@inline(never)
+fn move2(a : Node[], mut b : Node[]) : void { b[0] = a[0]; }
+@inline(never)
+fn risky(a : Node[], k : i32) : i32 !Exception { if (k == 1) { throw Exception("m"); } return a[1].v; }
+@inline(never)
+fn down(a : Node[], k : i32) : i32 { if (k == 0) { return a[0].v; } return down(a, k - 1); }
+@inline(never)
+fn build(k : i32) : Node[] { var a : Node[] = new Node[2]; fill(mut a, k); a[1] = made(k + 1); return a; }
+@inline(never)
+fn pick(a : Node[], b : Node[], k : i32) : Node { return k == 0 ? a[0] : b[0]; }
+@inline(never)
+fn job(c : i32) : i32 { var g : Node[][] = new Node[][2]; g[0] = build(1); g[1] = build(3); return look(g[0]) + look(g[1]); }
+fn main() : i32 { for i of 0..2 { println("= ${job(i as i32)}"); } return 0; }

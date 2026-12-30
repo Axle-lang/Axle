@@ -1,6 +1,6 @@
 # Concurrency — waits, parking, channels and wakes
 
-**Answers.** Which waits park a task rather than hold its thread, how a wait is
+**What.** Which waits park a task rather than hold its thread, how a wait is
 registered and released, what a channel does on a full or an empty queue, how
 an inbox is drained, and where a wake for a task on another thread goes.
 
@@ -11,6 +11,33 @@ an inbox is drained, and where a wake for a task on another thread goes.
 A wait here is two things, chosen by the frame that makes it: a task parks, a
 plain frame drives its thread's loop. A wake is a permission to look again,
 never a transfer of the value.
+
+## In the code
+
+| Step or question | File (under `crates/4-runtime/axle_runtime/src/concurrency/`) | Entry point |
+|---|---|---|
+| Leaving a task's stack | `task/side.rs` | `park_on`, `park_until`, `park_waiting` |
+| Waiting on a predicate | `wait/drive.rs` | `wait_until`, `poll_or_park` |
+| The channel | `channel/` | `state.rs`, `recv.rs`, `send.rs` |
+| Waking a task on any thread | `thread/wake.rs` | `wake_task_homed` |
+| What a thread is owed | `inbox/mailbox.rs` | `CarrierInbox`, `has_outstanding` |
+
+## On this page
+
+- [`concurrency/task/side.rs` — the routes that leave a task's stack](#concurrencytasksiders--the-routes-that-leave-a-tasks-stack)
+- [`concurrency/channel/` — the kernel channel a task waits on](#concurrencychannel--the-kernel-channel-a-task-waits-on)
+  - [Birth and closing](#birth-and-closing)
+  - [Capacity is a channel-wide fact, not a rendezvous](#capacity-is-a-channel-wide-fact-not-a-rendezvous)
+  - [The two verbs that do not wait answer the same questions, flattened](#the-two-verbs-that-do-not-wait-answer-the-same-questions-flattened)
+  - [The waiter queues are non-consuming, and the value moves at the return of `recv`](#the-waiter-queues-are-non-consuming-and-the-value-moves-at-the-return-of-recv)
+  - [`state.rs` — the one lock](#staters--the-one-lock)
+  - [`recv.rs` and `send.rs` — the two resume paths](#recvrs-and-sendrs--the-two-resume-paths)
+  - [A wake finds the thread that parked the task](#a-wake-finds-the-thread-that-parked-the-task)
+- [The wake door: `wake_task_homed`](#the-wake-door-wake_task_homed)
+- [`concurrency/thread/wake.rs` — where a wake goes](#concurrencythreadwakers--where-a-wake-goes)
+- [`concurrency/inbox/` — one lock for every queue](#concurrencyinbox--one-lock-for-every-queue)
+  - [A late wake still lands, and the drain is idempotent](#a-late-wake-still-lands-and-the-drain-is-idempotent)
+- [`concurrency/wait/` — waiting without holding the thread](#concurrencywait--waiting-without-holding-the-thread)
 
 ## `concurrency/task/side.rs` — the routes that leave a task's stack
 
@@ -62,13 +89,9 @@ frame drives its thread's loop instead.
 
 ### Birth and closing
 
-`Channel::unbounded()` and `Channel::bounded(capacity)` build an open channel.
-`Channel::close()` sets `closed` once — the only transition that matters is the
-one into it — and wakes every waiter on both lists, because nothing else ever
-will: a receive that then finds the queue empty answers end of stream, and a
-parked send answers closed. `close` is idempotent. The stdlib's channel classes
-close their kernel when the last handle to it drops, so a channel nobody can
-send on any more ends the receives parked on it.
+`Channel::unbounded()` and `Channel::bounded(capacity)` build an open channel. `Channel::close()` sets `closed` once — the only transition that matters is the one into it — and wakes every waiter on both lists, because nothing else ever will: a receive that then finds the queue empty answers end of stream, and a parked send answers closed. `close` is idempotent.
+
+The stdlib's channel classes close their kernel when the last handle to it drops, so a channel nobody can send on any more ends the receives parked on it.
 
 ### Capacity is a channel-wide fact, not a rendezvous
 
@@ -152,14 +175,9 @@ between the registration and the carrier's filing of the block back.
 
 ### A wake finds the thread that parked the task
 
-The task table is thread-local, so a wake runs against the *waking* thread's
-table: a send or a receive made on another thread misses the row of a task
-parked on this one. The miss is **posted** rather than dropped: the waiter in the
-channel's queue is `Waiter::Handle { handle, home }`, and `home` is the inbox of
-the thread that parked the task, taken when it registered. `wake_task_homed`
-applies the wake locally when the row is here and otherwise posts it to `home`,
-whose drain makes the task runnable once it has switched out and its row exists.
-The section on the wake module below walks it.
+The task table is thread-local, so a wake runs against the *waking* thread's table: a send or a receive made on another thread misses the row of a task parked on this one. The miss is **posted** rather than dropped: the waiter in the channel's queue is `Waiter::Handle { handle, home }`, and `home` is the inbox of the thread that parked the task, taken when it registered.
+
+`wake_task_homed` applies the wake locally when the row is here and otherwise posts it to `home`, whose drain makes the task runnable once it has switched out and its row exists. The section on the wake module below walks it.
 
 The channel itself is shareable; the handle of the task parked on it is not
 something the channel ever hands out, so the route only ever carries a wake for
@@ -262,12 +280,9 @@ can build one. The `Arc` is cloned into a job, never moved out of the slot.
 
 ### A late wake still lands, and the drain is idempotent
 
-A kick that arrives after the park returned is not lost — the handle stays queued
-and the next round's drain takes it — because the park keeps its `MAX_PARK`
-ceiling and its caller re-checks readiness whatever woke it. The inverse, a
-notify nobody was parked for, costs the same bounded wakeup. The push and the
-notify happen under the inbox's own lock, so a wake cannot slip between a carrier
-finding the queue empty and its committing to the park.
+A kick that arrives after the park returned is not lost — the handle stays queued and the next round's drain takes it — because the park keeps its `MAX_PARK` ceiling and its caller re-checks readiness whatever woke it. The inverse, a notify nobody was parked for, costs the same bounded wakeup.
+
+The push and the notify happen under the inbox's own lock, so a wake cannot slip between a carrier finding the queue empty and its committing to the park.
 
 
 ## `concurrency/wait/` — waiting without holding the thread
@@ -297,7 +312,7 @@ exactly as `await` is:
 
 The coroutine's wait is the task's loop cut across resumes:
 
-```
+```text
   resume ──► poll_or_park ──► ready ──► entry removed, value
                  │
                  └─► not yet ──► entry pushed, yield
@@ -382,23 +397,15 @@ on a borrow of the registered primitive and take the `Arc` share a parked wait
 needs only when the try fails
 (`crates/5-stdlib/axle_stdlib/native/concurrent/waiting.rs`).
 
-**The locks spin briefly, then park; a release frees, it does not hand over.**
-`TaskLock` and `TaskRwLock` record the thread a hold was taken on. A refused
-acquirer whose holder took its hold on another thread looks again a few times,
-with doubling pauses (`wait_until_spinning`), before it registers and parks: a
-short section on another carrier ends sooner than a park plus a cross-thread
-wake, and an acquirer that never parked is owed no wake. A holder on the
-acquirer's own thread cannot run while it spins, so that case parks at once. A
-release frees the lock and wakes the longest waiter, which looks again; handing
-the lock to it instead would keep the lock idle for the whole cross-thread
-wake, and a contended loop would pay that latency once per acquisition.
+**The locks spin briefly, then park; a release frees, it does not hand over.** `TaskLock` and `TaskRwLock` record the thread a hold was taken on.
 
-**`TaskRwLock` wakes only who can proceed.** Readers and writers wait on two
-lists. The last reader out wakes one writer — a reader only waits while a
-writer holds or is in line, so a writer is the one that can go. A writer's
-release wakes the next writer in line if there is one, and otherwise every
-waiting reader at once. Waking everyone on every release would re-park all but
-one of them each time, a cost that grows with the number of waiters.
+A refused acquirer whose holder took its hold on another thread looks again a few times, with doubling pauses (`wait_until_spinning`), before it registers and parks: a short section on another carrier ends sooner than a park plus a cross-thread wake, and an acquirer that never parked is owed no wake.
+
+A holder on the acquirer's own thread cannot run while it spins, so that case parks at once. A release frees the lock and wakes the longest waiter, which looks again; handing the lock to it instead would keep the lock idle for the whole cross-thread wake, and a contended loop would pay that latency once per acquisition.
+
+**`TaskRwLock` wakes only who can proceed.** Readers and writers wait on two lists. The last reader out wakes one writer — a reader only waits while a writer holds or is in line, so a writer is the one that can go. A writer's release wakes the next writer in line if there is one, and otherwise every waiting reader at once.
+
+Waking everyone on every release would re-park all but one of them each time, a cost that grows with the number of waiters.
 
 Each read hold is recorded against its `Holder`. A `read_unlock` from a holder
 with no read hold is refused, rather than spending another reader's hold and
@@ -420,31 +427,19 @@ keeps what it took across an `await`, so it is `Holder::Coro`, by its handle,
 read off `RESUMING`. The coroutine comes first: its first segment runs on its
 caller's stack, a task's included, and what it takes there is its own.
 
-**A called coroutine is not a holder.** A function that waits is a coroutine of
-its own when its caller is one, and it is still one task's work: it re-enters the
-lock its caller holds, and releases it for its caller. `axle_coro_create` records
-the calling frame's holder (`CoroOrigin::Called`), and `Holder::current` answers
-that one while the callee runs. A chain of calls therefore acts as the one
-`spawn`, task or frame it started from.
+**A called coroutine is not a holder.** A function that waits is a coroutine of its own when its caller is one, and it is still one task's work: it re-enters the lock its caller holds, and releases it for its caller. `axle_coro_create` records the calling frame's holder (`CoroOrigin::Called`), and `Holder::current` answers that one while the callee runs.
+
+A chain of calls therefore acts as the one `spawn`, task or frame it started from.
 
 A machine that ends holding a lock leaves it held by nobody.
 
-A timed wait registers on the primitive from either frame, and the predicate and
-the deadline are read in one critical section, so "ran out of time" is never
-answered to a wait a release had already satisfied. A frame parks for at most
-its deadline. A task is owed a wake at the deadline as well
-(`TaskTable::wake_at`, registered before the switch like the list entry), so
-whichever comes first — the release or the deadline — makes it runnable.
+A timed wait registers on the primitive from either frame, and the predicate and the deadline are read in one critical section, so "ran out of time" is never answered to a wait a release had already satisfied. A frame parks for at most its deadline.
 
-**Nothing polls.** A task's wait is counted on its thread's inbox for as long as
-it is parked (`CarrierInbox::waiting`, held across the park beside the list
-registration), exactly as a frame's is: `has_outstanding` is then true, the
-thread's idle park picks the inbox door, and the wake `wake_task_homed` posts to
-the waiter's home ends the park at once. That includes a thread join from a task
-no carrier owns (`HandleOwner::Unbound`, `ThreadHandle::wait_finished`) — a
-thread outside the pool that has taken its task back and parks it on a list. A
-wait whose park did not listen on the inbox would sleep the idle park's tick
-before it saw the post, which is the cost the count removes.
+A task is owed a wake at the deadline as well (`TaskTable::wake_at`, registered before the switch like the list entry), so whichever comes first — the release or the deadline — makes it runnable.
+
+**Nothing polls.** A task's wait is counted on its thread's inbox for as long as it is parked (`CarrierInbox::waiting`, held across the park beside the list registration), exactly as a frame's is: `has_outstanding` is then true, the thread's idle park picks the inbox door, and the wake `wake_task_homed` posts to the waiter's home ends the park at once.
+
+That includes a thread join from a task no carrier owns (`HandleOwner::Unbound`, `ThreadHandle::wait_finished`) — a thread outside the pool that has taken its task back and parks it on a list. A wait whose park did not listen on the inbox would sleep the idle park's tick before it saw the post, which is the cost the count removes.
 
 **A primitive closes when its owner lets go.** `TaskLock`, `TaskRwLock`,
 `TaskSemaphore` and `TaskLatch` each carry a `closed` flag and a `close()` shaped

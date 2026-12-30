@@ -1,6 +1,8 @@
 # LLVM metadata: the facts attached to loads, branches and loops
 
-`axle_codegen_lowering/src/optimization/metadata/{range_md,invariant_md,nonnull_md,dereferenceable_md,noundef_md,branch_weights,unpredictable_md,align_md}.rs` and the `tbaa/` folder beside them — `!node` metadata attached to LLVM instructions. Fast-math is an *intrinsic flag* (lives in `optimization/intrinsics/fast_math.rs`) but listed here because it ships with the same kind of "stamp on the instruction" feel.
+`axle_codegen_lowering/src/optimization/metadata/{range_md,invariant_md,nonnull_md,dereferenceable_md,noundef_md,branch_weights,unpredictable_md,align_md}.rs` and the `tbaa/` folder beside them — `!node` metadata attached to LLVM instructions.
+
+Fast-math is an *intrinsic flag* (lives in `optimization/intrinsics/fast_math.rs`) but listed here because it ships with the same kind of "stamp on the instruction" feel.
 
 **What.** The `!node` metadata codegen attaches to loads, stores and branches: alias classes (`!tbaa`), value bounds (`!range`), immutability (`!invariant.load`), null and definedness claims, alignment, branch weights and fast-math flags.
 
@@ -37,7 +39,7 @@ property of the representation, not a flow fact, so no sema pass writes it.
 | `!noundef` | a scalar `typed_load` | the init-at-decl invariant | codegen policy | `metadata/noundef_md.rs` |
 | `!prof` `branch_weights` | `br` / `switch` | `HirLoopMeta::trip_count`, `HirProgram::cold_if_arms`; codegen's runtime-guard sites | sema for `LoopContinuation` and `UserColdArm`; codegen for the rest | `metadata/branch_weights.rs` |
 | `!unpredictable` | the conditional `br` of an `if` | `HirProgram::unpredictable_branches` | `hir_analyses::loops::unpredictable_branch` | `metadata/unpredictable_md.rs`, via `stmt/if_stmt.rs::attach_hints` |
-| `!llvm.loop` (`distinct`) | the latch of a vectorised loop | the loop's `@vectorize` hint | sema, from the hint | `axle_codegen_lowering/src/loops/metadata.rs::attach_loop_metadata` |
+| `!llvm.loop` (`distinct`) | the latch of a loop carrying a vectorize or unroll hint | the loop's `@vectorize` / `@unroll` annotation or its stamped `LoopUnrollDirective` | sema (`hir_analyses::loops::loop_unroll`) | `axle_codegen_lowering/src/loops/metadata.rs::attach_loop_metadata` |
 | fast-math flags | float `fadd` / `fsub` / `fmul` / `fdiv` / `frem`, lane arithmetic, float compares | `HirFunction.fp_mode`, from `@float` | sema, through the annotation engine | `intrinsics/fast_math.rs::flags_for`, then `Instruction::stamp_fast_math` |
 
 ## SSOT — metadata-kind names + the load probe
@@ -58,12 +60,9 @@ inline literals at the attach site. The constants:
   struct-path descriptor prefix `TBAA_STRUCT_PREFIX` (`"axle_struct"`,
   formatted per **type name** by `labels::ll_tbaa_struct_node`).
 
-Every module under `optimization/metadata/` names a kind from this table and
-hands it to the LLVM kernel's `MdBuilder`, which builds the node and attaches it in
-one call. The carrier is the LLVM context, taken as a receiver instead of a
-`&Context` parameter threaded through every stamper. The stamp is written in one
-order: build the operands, build the node, resolve the kind, and attach, with
-the kind and the node chosen apart and paired only at the end.
+Every module under `optimization/metadata/` names a kind from this table and hands it to the LLVM kernel's `MdBuilder`, which builds the node and attaches it in one call. The carrier is the LLVM context, taken as a receiver instead of a `&Context` parameter threaded through every stamper.
+
+The stamp is written in one order: build the operands, build the node, resolve the kind, and attach, with the kind and the node chosen apart and paired only at the end.
 
 An operand's width is stated where the operand is built, and the door says which
 kind of width it is:
@@ -146,24 +145,17 @@ argument (`CallEffect::arg_range`) and at a `Div` / `Mod` operand
   `@llvm.assume` (`announce_arg_range` in `expr/args.rs`), which is
   control-dependent by construction.
 
-**The vehicle that would carry a flow-sensitive bound soundly** is LLVM 19+'s
-`range(iN lo, iN hi)` **call-site parameter attribute**, scoped to the one call
-rather than to the value's definition. A call-site range is not wired. The
-constant-range constructor itself is: `axle_codegen_llvm_kernel::annotate::ValueRange`
-builds the attribute through `LLVMCreateConstantRangeAttribute`, and the LLVM kernel
-states it on a *declaration* only, for a bounded integer parameter or result (see
-[`attrs-param.md`](attrs-param.md#range-on-a-bounded-integer-sema-owned-stamp-one-linkage-gate-here)).
-That promise is about every caller of a function this program owns, which is why
-it is an attribute and not `!range` on a load.
+**The vehicle that would carry a flow-sensitive bound soundly** is LLVM 19+'s `range(iN lo, iN hi)` **call-site parameter attribute**, scoped to the one call rather than to the value's definition. A call-site range is not wired.
+
+The constant-range constructor itself is: `axle_codegen_llvm_kernel::annotate::ValueRange` builds the attribute through `LLVMCreateConstantRangeAttribute`, and the LLVM kernel states it on a *declaration* only, for a bounded integer parameter or result (see [`attrs-param.md`](attrs-param.md#range-on-a-bounded-integer-sema-owned-stamp-one-linkage-gate-here)).
+
+That promise is about every caller of a function this program owns, which is why it is an attribute and not `!range` on a load.
 
 ### Why a bounded field's load carries no `!range`
 
-A window declared on a field (`i32<0..28>`) is a fact about the stores that pass
-the store check, and a load of the field can see a value that never did: a write
-through a raw address or by foreign code, and the zero an object starts with
-before any constructor has stored into the field, which a window excluding `0`
-does not hold. A false `!range` is poison on every use of the load, so the field
-read is left unannotated and only the interval analysis reads the window.
+A window declared on a field (`i32<0..28>`) is a fact about the stores that pass the store check, and a load of the field can see a value that never did: a write through a raw address or by foreign code, and the zero an object starts with before any constructor has stored into the field, which a window excluding `0` does not hold.
+
+A false `!range` is poison on every use of the load, so the field read is left unannotated and only the interval analysis reads the window.
 
 ## `!invariant.load`
 
@@ -197,12 +189,9 @@ stamped by sema per buffer, not a metadata claim. `@llvm.invariant.start` and
 
 ## `!invariant.group`
 
-`optimization/metadata/invariant_md.rs` — the two hash-seed globals
-(`builtins/hash.rs`). The store in `main`'s prologue and every seed load carry
-the same group (`axle.hash_seed`), so LLVM may answer a load from that store and
-hoist it across calls that may write other memory. The group is the right claim
-here and `!invariant.load` is not: the seed *is* written at run time, once; the
-group scopes the fact to the load/store pair instead of denying the write.
+`optimization/metadata/invariant_md.rs` — the two hash-seed globals (`builtins/hash.rs`). The store in `main`'s prologue and every seed load carry the same group (`axle.hash_seed`), so LLVM may answer a load from that store and hoist it across calls that may write other memory.
+
+The group is the right claim here and `!invariant.load` is not: the seed *is* written at run time, once; the group scopes the fact to the load/store pair instead of denying the write.
 
 The ordering half — every read follows the store — is frozen by
 `tools/watchdogs/check_hash_seed_before_use.sh`.
@@ -226,14 +215,11 @@ The branch weights and the unpredictable hint are on [`branch-weights.md`](branc
 
 ## `distinct !{}` — identity-pinned MDNodes
 
-`MdNode::distinct_self_referential` — `!llvm.loop` consumers identify nodes by
-*identity*, not by structural equality. LLVM's C API has no `distinct` node builder, so the LLVM kernel mints a
-node whose slot 0 is a placeholder string, then patches that slot to the node
-itself. The `unsafe` that does it lives in `axle_codegen_llvm_kernel::annotate::MdNode::distinct_self_referential`,
-not in `axle_codegen`. It is used by `loops/metadata.rs::attach_loop_metadata`,
-The same door would serve any other identity-pinned node (a TBAA-struct
-hierarchy, an access group); none is emitted today, and the TBAA root and
-struct nodes are plain uniqued nodes.
+`MdNode::distinct_self_referential` — `!llvm.loop` consumers identify nodes by *identity*, not by structural equality. LLVM's C API has no `distinct` node builder, so the LLVM kernel mints a node whose slot 0 is a placeholder string, then patches that slot to the node itself.
+
+The `unsafe` that does it lives in `axle_codegen_llvm_kernel::annotate::MdNode::distinct_self_referential`, not in `axle_codegen`.
+
+It is used by `loops/metadata.rs::attach_loop_metadata`, The same door would serve any other identity-pinned node (a TBAA-struct hierarchy, an access group); none is emitted today, and the TBAA root and struct nodes are plain uniqued nodes.
 
 ## Fast-math flags
 
@@ -269,13 +255,11 @@ value, and does nothing when the value is not an instruction (a constant).
 touching the instruction when the bundle is empty
 (`axle_codegen_llvm_kernel/src/builder/operators/fp_flags.rs`).
 
-`@float(fast)` is a user-reachable relaxation, which is what makes `nnan` and
-`ninf` a correctness concern for anything that classifies floats. Under those
-flags LLVM may fold `x != x` and `(x - x) != 0.0` to `false`. A NaN or infinity
-predicate written in float arithmetic would then answer "no" for every input,
-with nothing going red. The stdlib's `isNaN`, `isFinite` and `isInfinite` read
-the encoding instead, so there is no float instruction for a flag to relax
-([`../../stdlib/numeric.md`](../../stdlib/numeric.md#ieee-classification-reads-the-encoding)).
+`@float(fast)` is a user-reachable relaxation, which is what makes `nnan` and `ninf` a correctness concern for anything that classifies floats. Under those flags LLVM may fold `x != x` and `(x - x) != 0.0` to `false`.
+
+A NaN or infinity predicate written in float arithmetic would then answer "no" for every input, with nothing going red.
+
+The stdlib's `isNaN`, `isFinite` and `isInfinite` read the encoding instead, so there is no float instruction for a flag to relax ([`../../stdlib/numeric.md`](../../stdlib/numeric.md#ieee-classification-reads-the-encoding)).
 
 ## See also
 
@@ -290,7 +274,7 @@ the encoding instead, so there is no float instruction for a flag to relax
 
 | item | state | where it would plug in |
 |---|---|---|
-| Vtable entries as `!invariant.load` | not emitted; gated on virtual dispatch being wired | the trait-dispatch lowering in `expr/trait_dispatch.rs`, once a vtable load exists to annotate |
+| Vtable entries as `!invariant.load` | nothing to annotate: trait dispatch loads no vtable, it switches on the receiver's `__type_id` | `expr/trait_dispatch.rs`, if a table load is ever emitted |
 | The array length header as `!invariant.load` | refused: the header is written after the allocation, which the contract forbids | a per-buffer fact from sema that the load is dominated by the header store |
 | Immutable user fields as `!invariant.load` | not emitted; needs a field non-reassignment and no-aliased-write proof, because a field slot is writable through a `Deref` lvalue or an aliased pointer | a sema escape/alias analysis that stamps the load site, read by `optimization/metadata/invariant_md.rs` |
 | Scoped `!noalias` | not built | a sema aliasing analysis that stamps the facts it rests on; the tree in `metadata/tbaa/` would carry the scope |

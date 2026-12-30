@@ -66,6 +66,7 @@ stamps it and codegen reads the field:
 | **Index signedness** | sema's `hir_analyses::arithmetic::index_signedness` → `HirIndexExpr.idx_signedness` | `mem::index` (`widen_index` in `mem/index/gep.rs`) | i32→i64 widening direction (zext vs sext) |
 | **Allocation tier** | sema's `alloc_routing` analysis → `HirAllocStrategy` variant | alloc arms | emits matching IR sequence without re-thresholding |
 | **Unwind cleanups** | sema's drop-insertion → `CallEffect`'s site `unwind_cleanups` | `exceptions::emit_post_call_unwind_check` | re-lower stamped statements on no-enclosing-try edge |
+| **Unwind cleanups of a wait** | sema's drop-insertion → `HirAwait.unwind` / `HirAwaitTimeout.unwind` | `concurrency::await_expr` and `await_timeout`, through `emit_polled_unwind_check` | same replay after a wait that raised |
 | **Bounds-check policy** | `hir_builder::bounds::check_index_access`, at lowering → `HirIndexExpr.check: BoundsCheckPolicy` | `mem::index` | elision proof or runtime guard |
 | **Length source** | `check_index_access` and `len_source` → `HirLenSource` | bounds guard + element count | where bounds guard reads buffer length |
 | **Array fill byte** | sema's `hir_passes::idioms::array_idioms` → `HirArrayFillStmt.fill_byte: FillByte` | `loops::bulk::lower_array_fill` | memset byte (const or runtime) |
@@ -107,4 +108,3 @@ The flow is drawn once, in [`../dispatch.md`](../dispatch.md#dispatch-flow): `fu
 |---|---|---|
 | `CastKind::Downcast` lowering | Refused with `Unsupported`: the RTTI tag check is not implemented (`DOWNCAST_NEEDS_RTTI`) | `expr/casts.rs` (the `Downcast` arm) and the RTTI tag machinery in `expr/rtti.rs` |
 | `Unsupported` sites in codegen | Counted against the ratchet baseline; each one is debt | `axle_internal_lint` `unsupported_ratchet.rs` (`BASELINE`) |
-| Unwind replay on `HirAwait` and `HirAwaitTimeout` | The carrier payloads hold the cleanup list (read by `node_unwind_cleanups`, `axle_sema_facts/src/cfg/unwind.rs`), and a constructor-invoking allocation consumes it in `alloc/heap.rs::call_ctor`. The codegen consumer of the await and timeout lists was not located. | `exceptions/post_call_check.rs` and the await lowerers in `concurrency/` |

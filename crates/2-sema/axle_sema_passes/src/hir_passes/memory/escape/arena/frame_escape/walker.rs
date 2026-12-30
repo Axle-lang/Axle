@@ -8,7 +8,6 @@ use std::collections::{HashMap, HashSet};
 use std::iter;
 
 use axle_hir_core::ids::{HirNodeId, LocalId};
-use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{AggregateFlow, HirExpr, HirExprKind};
 
@@ -244,7 +243,7 @@ impl<'a> FrameWalker<'a> {
     /// function-valued argument escapes whatever the ownership says: the object
     /// may store the closure and call it after this frame is gone.
     pub(super) fn place_ctor_arg(&mut self, container: HirNodeId, arg: ConstructorArgument<'_>) {
-        if arg.retains() || matches!(arg.value.ty, HirType::Function(_)) {
+        if arg.may_be_used_later() {
             self.mark_frame(arg.value, EscapeRoute::KeptByTheObjectBuilt);
         } else {
             self.add_alloc_dep(container, arg.value);

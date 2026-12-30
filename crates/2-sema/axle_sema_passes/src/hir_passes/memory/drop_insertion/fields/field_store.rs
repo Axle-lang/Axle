@@ -6,9 +6,10 @@
 //! destructor. The generation it ends is decided here, once, in this order:
 //!
 //! 1. **A local still reads it** (`let old = self.buf` before the store) — the
-//!    release is offered to that local, owed at its own block's exit. A field some
-//!    literal carries another name's value in is left alone instead: that name may
-//!    release the value, and the local reads it after the store.
+//!    release is offered to that local, owed at its own block's exit. The value is
+//!    left alone instead when a literal carries another name's value in the field, which
+//!    that name may release under the local, and when a part of the old object was given
+//!    to an owner (`self.head = first.next;`), which would release it twice.
 //! 2. **Nothing reads it and the field is proven single-owner**
 //!    ([`FieldPlan`](super::field_plan::FieldPlan)) — it is snapshotted before
 //!    the store and released from the snapshot right after it, with the cleanup
@@ -29,7 +30,8 @@
 //! snapshot pushed ahead of the store, its release handed back for the caller
 //! to splice after the store, and the place rebound to what the store places.
 
-use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::LeakReason;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
@@ -223,13 +225,13 @@ impl Walker<'_> {
             .remove(&stored)
             .unwrap_or_default()
             .locals;
-        let is_carried = self.tables.field_plan.is_carried(place.origin, place.index);
+        let no_reader_may_release = self.why_readers_may_not_release(&readers, place);
 
         self.releases.withdraw(&field);
-        let settlement = match (readers.is_empty(), is_carried) {
+        let settlement = match (readers.is_empty(), no_reader_may_release) {
             (true, _) => self.settle_unread_value(field, verdict),
-            (false, true) => self.settle_unread_value(field, Verdict::Leave(Decline::Carried)),
-            (false, false) => Settlement::HandedOn,
+            (false, Some(why)) => self.settle_unread_value(field, Verdict::Leave(why)),
+            (false, None) => Settlement::HandedOn,
         };
         self.releases.rebind(field);
 
@@ -240,6 +242,27 @@ impl Walker<'_> {
             }
         }
         settlement
+    }
+
+    /// Why the locals that read the value of `place` may not release it, if they may not.
+    fn why_readers_may_not_release(
+        &self,
+        readers: &[FieldReader],
+        place: FieldPlace<'_>,
+    ) -> Option<Decline> {
+        let is_carried = self.tables.field_plan.is_carried(place.origin, place.index);
+        if is_carried {
+            return Some(Decline::Carried);
+        }
+        let gave_a_part = readers.iter().any(|reader| self.gave_a_part(reader.local));
+        gave_a_part.then_some(Decline::PartGivenAway)
+    }
+
+    /// `true` when something inside the object `reader` names was given to an owner. The
+    /// slots of an array are left out: the element proofs follow who takes their objects.
+    fn gave_a_part(&self, reader: LocalId) -> bool {
+        let is_array = self.local_tys.get(&reader).is_some_and(HirType::is_array);
+        !is_array && self.given_out_of.contains(&reader)
     }
 
     /// Ask the registry for the release of a value no local is given.

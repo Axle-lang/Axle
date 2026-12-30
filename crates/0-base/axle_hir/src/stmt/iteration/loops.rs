@@ -89,6 +89,11 @@ impl HirStmtKind {
         }
     }
 
+    /// Whether this statement runs its body once per turn.
+    pub fn is_loop(&self) -> bool {
+        self.as_loop().is_some()
+    }
+
     /// [`Self::as_loop`], for writing.
     pub fn as_loop_mut(&mut self) -> Option<HirLoopMut<'_>> {
         match self {

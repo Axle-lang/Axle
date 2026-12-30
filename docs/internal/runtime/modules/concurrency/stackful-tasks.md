@@ -1,6 +1,6 @@
 # Concurrency — the stackful task substrate
 
-**Answers.** How a task owns a reserved stack, is switched to and from by hand,
+**What.** How a task owns a reserved stack, is switched to and from by hand,
 grows under the OS, reports a fault, and which state travels with it at the switch.
 
 **Code.** `crates/4-runtime/axle_runtime/src/concurrency/stack/` (reservation,
@@ -10,6 +10,42 @@ growth, the pool, the four switch arms under `switch/`) and
 The substrate carries no policy: it reserves a stack, lays a resume frame,
 classifies a fault and places two contexts into each other. Which task runs next
 is the carrier's, see [`carrier-loop.md`](carrier-loop.md).
+
+## In the code
+
+| Step or question | File (under `crates/4-runtime/axle_runtime/src/concurrency/`) | Entry point |
+|---|---|---|
+| Reserve and lay a stack | `stack/block.rs` | `StackLayout::DEFAULT`, `Stack::prepare_resume` |
+| The switch itself | `stack/switch/` | `axle_task_switch`, `TaskContext` |
+| Recycle a stack | `stack/pool.rs` | `CACHE_CAP`, `OVERFLOW_CAP` |
+| Classify a stack fault | `stack/grow.rs` | `FaultClass` |
+| State that travels with a context | `task/context_state.rs` | `ContextState::trade` |
+| Switch in, switch back | `carrier/step.rs`, `task/side.rs` | `switch_in`, `hand_state_back` |
+
+```text
+reservation (one megabyte)
+┌──────────────────────────────┐ high address
+│ resume frame: entry, argument│
+│ committed top (16 KiB)       │ ◄─ grows downwards, page by page
+├──────────────────────────────┤ stack_limit
+│ uncommitted gap              │    fault here: Grows
+├──────────────────────────────┤
+│ terminal guard page          │    fault here or below: Exhausted
+└──────────────────────────────┘ stack_reservation
+```
+
+## On this page
+
+- [`concurrency/stack/` + `concurrency/task/` — the stackful substrate](#concurrencystack--concurrencytask--the-stackful-substrate)
+  - [Two primitives, and the split is load-bearing](#two-primitives-and-the-split-is-load-bearing)
+  - [`CONTEXT_WORDS` is per-arm, and is not a number anyone may assume](#context_words-is-per-arm-and-is-not-a-number-anyone-may-assume)
+  - [The context is six words, and the last four are the reason](#the-context-is-six-words-and-the-last-four-are-the-reason)
+  - [The arena rides on `ctx_extra`](#the-arena-rides-on-ctx_extra)
+  - [Growth belongs to the OS](#growth-belongs-to-the-os)
+  - [A fresh task is reached by the ordinary switch](#a-fresh-task-is-reached-by-the-ordinary-switch)
+  - [One binding, from the thread's own frame](#one-binding-from-the-threads-own-frame)
+  - [The cfg seams](#the-cfg-seams)
+  - [What the switch does not carry](#what-the-switch-does-not-carry)
 
 ## `concurrency/stack/` + `concurrency/task/` — the stackful substrate
 
@@ -71,13 +107,9 @@ the trampoline address is parked at word 11, below the register pairs the
 restore reads. A frame laid for one arm and consumed by another resumes into a
 saved register rather than an entry point.
 
-**The round-trip test.** Four arms held together only by a shared shape are
-four chances to be wrong about the one part of an ABI that never changes, so
-the test is written before anything depends on the switch. It loads a
-recognisable value into every callee-saved register the arm names, suspends,
-resumes, and fails on the bitmask of whatever came back changed. A typo caught
-here costs a test rather than a wrong answer in a program that never mentions
-a task.
+**The round-trip test.** Four arms held together only by a shared shape are four chances to be wrong about the one part of an ABI that never changes, so the test is written before anything depends on the switch. It loads a recognisable value into every callee-saved register the arm names, suspends, resumes, and fails on the bitmask of whatever came back changed.
+
+A typo caught here costs a test rather than a wrong answer in a program that never mentions a task.
 
 ### The context is six words, and the last four are the reason
 
@@ -97,16 +129,9 @@ fields) and re-exported by `task::tcb`, whose block heads with one.
 `ctx_extra` is what keeps "what must be saved" from depending on "what the arena
 needs".
 
-**The extent is stored, not passed as a parameter.** A parameter could carry
-only the *target's* extent, and the *source's* is the one that must not be lost:
-it exists, at that instant, solely in the live platform state (the TEB's
-`StackBase`, `StackLimit` and `DeallocationStack` on Windows), it is readable
-and not passable, and one left stale is a stack the memory manager grows against
-the wrong bounds. So the switch records the extent it is leaving before it
-writes the one it is entering, and `TaskControlBlock::into_stack` reads back the
-limit the platform moved while the task grew. Only the Windows arms consume the
-last four words; on unix the platform already knows, and the unix arms leave them
-unread.
+**The extent is stored, not passed as a parameter.** A parameter could carry only the *target's* extent, and the *source's* is the one that must not be lost: it exists, at that instant, solely in the live platform state (the TEB's `StackBase`, `StackLimit` and `DeallocationStack` on Windows), it is readable and not passable, and one left stale is a stack the memory manager grows against the wrong bounds.
+
+So the switch records the extent it is leaving before it writes the one it is entering, and `TaskControlBlock::into_stack` reads back the limit the platform moved while the task grew. Only the Windows arms consume the last four words; on unix the platform already knows, and the unix arms leave them unread.
 
 ### The arena rides on `ctx_extra`
 
@@ -149,14 +174,11 @@ is in [`../../../memory/tiers/arena.md`](../../../memory/tiers/arena.md).
 
 ### Growth belongs to the OS
 
-A stack reserves a megabyte of address space (`StackLayout::DEFAULT`), commits
-the top 16 KiB of it, and leaves the bottom page of the reservation uncommitted
-for good. On Windows the page below the commit is a `PAGE_GUARD` page and the
-memory manager grows the stack itself, exactly as it grows a fiber's, against
-the TEB extent the switch keeps current; a thread's `SetThreadStackGuarantee`
-leaves the room its handler needs. On unix the runtime's handler commits.
-Recycling a stack through the pool decommits what the task grew and re-arms the
-guard, so a pooled stack starts every task at its initial commit.
+A stack reserves a megabyte of address space (`StackLayout::DEFAULT`), commits the top 16 KiB of it, and leaves the bottom page of the reservation uncommitted for good.
+
+On Windows the page below the commit is a `PAGE_GUARD` page and the memory manager grows the stack itself, exactly as it grows a fiber's, against the TEB extent the switch keeps current; a thread's `SetThreadStackGuarantee` leaves the room its handler needs. On unix the runtime's handler commits.
+
+Recycling a stack through the pool decommits what the task grew and re-arms the guard, so a pooled stack starts every task at its initial commit.
 
 **Where a spent stack goes.** A stack is taken on the thread that spawns and
 given back on the carrier that ran the task, usually another.
@@ -256,17 +278,11 @@ carrier therefore binds the task *before* the switch on the way in
 (`carrier::step::switch_in` binds last, after everything that still runs on its
 own stack) and clears the binding *after* it on the way back.
 
-A thread binds one task at a time, and always from its own frame. Every loop
-that switches a task in runs on a thread's stack: a wait reached on a task's
-stack parks the task rather than driving (`carrier::drive::wait_consumed`,
-`wait::wait_until`), and `carrier::step::run_one_task` aborts, naming the task,
-if it is ever entered with a task bound. So the window on either side of the
-switch — the save half pushing, the carrier's code after the restore — runs on
-the carrier's own thread stack while the binding names the task. A fault there
-is judged against the task's reservation, found foreign, and answered
-`Unhandled`, which is the right answer: a thread's stack is the platform's to
-grow and to report. The task's own pushes, on its side of the switch, land on
-the stack the binding names.
+A thread binds one task at a time, and always from its own frame. Every loop that switches a task in runs on a thread's stack: a wait reached on a task's stack parks the task rather than driving (`carrier::drive::wait_consumed`, `wait::wait_until`), and `carrier::step::run_one_task` aborts, naming the task, if it is ever entered with a task bound.
+
+So the window on either side of the switch — the save half pushing, the carrier's code after the restore — runs on the carrier's own thread stack while the binding names the task. A fault there is judged against the task's reservation, found foreign, and answered `Unhandled`, which is the right answer: a thread's stack is the platform's to grow and to report.
+
+The task's own pushes, on its side of the switch, land on the stack the binding names.
 
 A fault outside the bound task's reservation goes to whatever handled it before
 the runtime, never resumed into a fault that would repeat forever.

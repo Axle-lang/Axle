@@ -4,29 +4,39 @@
 
 **Why.** A scalar loop uses one lane of the CPU's vector unit. Typed vectors let the programmer state the lane shape, and the rewrite and the hints let the compiler do the same for affine loops.
 
-**How.** Vector calls lower to LLVM vector IR. The one runtime kernel family, the exact `fma` of a target without FMA, is chosen at process start from the CPU's features.
+**How to read it.** Start from the question below, then follow the main path diagram.
 
-Axle exposes a fully-typed SIMD surface (`f32x8::splat(0.0)`,
-`a.fma(b, c)`, `v.sum()`, `v[k]`, `v.withLane(k, x)`, `f32x8(1.0, …)`,
-vector arithmetic `a + b`) lowered through one HIR variant
-([`HirCallTarget::VectorBuiltin`]) to inline LLVM vector IR or, for the
-`fma` of the four wired float shapes on a target without FMA, to a
-multi-versioned runtime kernel selected at process startup from `cpuid`
-plus the `XCR0` state the OS saves (`cpu_features::detect_host`).
+## Start from the question
 
-A float reduction is always inline: the halving tree the language defines its
-order by.
+| You want to know | Page |
+|---|---|
+| Which vector types exist and how `f32x8` is parsed | [`vec-types.md`](vec-types.md) |
+| What a vector method lowers to | [`builtins.md`](builtins.md) |
+| What `a + b` or `a >> n` on vectors does | [`vector-arith.md`](vector-arith.md) |
+| Why a scalar loop was (not) vectorised | [`auto-vectorize.md`](auto-vectorize.md) |
+| Which CPU features the compiler plans for | [`target-features.md`](target-features.md) |
+| How the runtime picks an `fma` kernel | [`cpu-dispatch.md`](cpu-dispatch.md) |
 
-For ordinary scalar loops, Axle vectorises along two complementary paths:
+## How a vector op reaches the machine
 
-1. A **sema-side rewrite** (`hir_passes::loops::auto_vectorize`). It describes a counted `for i of lo..hi` to the vectorisation engine ([`../overview/kernels/vectorize.md`](../overview/kernels/vectorize.md)). On the engine's plan it rebuilds the loop as a vector main loop plus a remainder. The lane count is the widest one the trip count fills, never narrower than the 128-bit `SIMD_BASELINE_LANE_BITS`. The rebuilt loop is emitted through the existing `VectorBuiltin` / Vec-typed `ArithBinary` path.
-2. `@vectorize` / `@unroll` loop hints, stamped as `!llvm.loop.*` metadata by the `loop_unroll` pass. LLVM's loop pipeline does the rest.
+**Most vector ops lower to inline LLVM vector IR.** The surface (`f32x8::splat(0.0)`, `a.fma(b, c)`, `v.sum()`, `v[k]`, `v.withLane(k, x)`, `f32x8(1.0, …)`, `a + b`) goes through one HIR variant, [`HirCallTarget::VectorBuiltin`].
 
-See [`auto-vectorize.md`](auto-vectorize.md).
+| Case | Where it runs |
+|---|---|
+| `fma` on `f32x4`, `f32x8`, `f64x2`, `f64x4`, target without FMA | multi-versioned runtime kernel, chosen at process start from `cpuid` plus the `XCR0` state (`cpu_features::detect_host`) |
+| `sum` / `max` / `min` on float lanes | inline halving tree, the order the language defines |
+| Scalar `sin` / `cos` widened by LLVM's loop vectoriser, x86_64, relaxed floats | vector math kernels of `axle_runtime::simd_dispatch::vmath`, folded into the module by `compiler/vector_kernels.rs` |
+| Everything else | inline LLVM vector IR |
 
-This folder documents the entire SIMD subsystem end-to-end (lexer →
-sema → HIR → codegen → runtime). The matching user-facing pages live
-under `docs/public/vectorisation/simd.md` + `docs/public/vectorisation/simd-cpu-dispatch.md`.
+A scalar loop becomes vector code by two complementary paths:
+
+1. **Sema-side rewrite** (`hir_passes::loops::auto_vectorize`).
+   - It describes a counted `for i of lo..hi` to the vectorisation engine ([`../overview/kernels/vectorize.md`](../overview/kernels/vectorize.md)).
+   - On the engine's plan it rebuilds the loop as a vector main loop plus a remainder, on the existing `VectorBuiltin` / Vec-typed `ArithBinary` path.
+   - The lane count is the widest one the trip count fills, never narrower than the 128-bit `SIMD_BASELINE_LANE_BITS`.
+2. **`@vectorize` / `@unroll` hints**, stamped as `!llvm.loop.*` metadata by the `loop_unroll` pass. LLVM's loop pipeline does the rest.
+
+See [`auto-vectorize.md`](auto-vectorize.md). The user-facing pages are `docs/public/vectorisation/simd.md` and `docs/public/vectorisation/simd-cpu-dispatch.md`.
 
 The main path, from a scalar loop or a surface call to the machine code that runs:
 
@@ -36,7 +46,7 @@ for i of lo..hi { d[i] = a[i] * s + b[i]; }      scalar source loop
         ▼
 vector main loop (Load, ArithBinary on Vec, Store) + scalar tail
         │  HirCallTarget::VectorBuiltin { shape, op }
-        ▼  codegen: hir_codegen::vector_builtins::lower
+        ▼  codegen: axle_codegen_lowering::vector_builtins::lower
         ├─ Fma on a RuntimeKernel shape, target without FMA
         │     call __axle_simd_fma_<shape> ──► trampoline: Acquire load of the slot,
         │                                      indirect call to the kernel installed at startup
@@ -53,9 +63,11 @@ FMA takes the runtime path only when the compiled target has no FMA unit; with o
 |---|---|---|
 | Type-level `Vec<elem, lanes>` (`HirType::Vec`) — ten lane elem kinds: eight integer (`i8`/`i16`/`i32`/`i64` × signed/unsigned) + two float (`f32`/`f64`) | `parse_simd_vec_name` → `HirType::Vec` → LLVM `<lanes x elem>` via `HirTypeMapper` | Shipped |
 | Method dispatch — value form `v.method(args)` (`dispatch_vec_instance`), index form `v[k]`, static form `Tx<L>::method(args)` → `HirCallTarget::VectorBuiltin { shape, op }` | sema `hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/` → codegen `axle_codegen_lowering/src/vector_builtins/` | Shipped |
-| Surface ops | `splat`, `load`, `store`, `storeCompressed`, `fma`, `sum`, `max`, `min`, `select`, `shuffle` (one or two sources, any result width), `eq`, `lt`, `gt`, `movemask` (up to 64 lanes), `lane` (`v[k]`), `withLane` + the bare `f32x8(…)` literal constructor | Shipped |
+| Surface ops | `splat`, `load`, `store`, `storeCompressed`, `fma`, `sum`, `max`, `min`, `select`, `shuffle` (one or two sources; the result is any nameable width), `eq`, `lt`, `gt`, `movemask` (up to 64 lanes), `lane` (`v[k]`), `withLane` + the bare `f32x8(…)` literal constructor | Shipped |
 | Lane conversions | `T::convert(v)` / `T::saturate(v)` / `T::reinterpret(v)` — widen, narrow, saturating pack, same-bits view — [`builtins/convert.md`](builtins/convert.md) | Shipped |
-| Lane-wise integer arithmetic | `laneMin`, `laneMax`, `abs`, `addSaturating`, `subSaturating`, `mulHigh`, `dotPairs`, `leadingZeros`, `popcount` — target-free patterns x86 selects as one instruction each — [`builtins/lanewise.md`](builtins/lanewise.md) | Shipped |
+| Lane-wise float ops | `sqrt`, `floor`, `ceil`, `trunc`, `round`, and the float half of `abs` / `laneMin` / `laneMax` — [`builtins.md`](builtins.md) | Shipped |
+| Indirect and strided loads | `Gather`, `GatherAddresses`, `LoadInterleaved`: built by sema passes, no surface spelling | Shipped |
+| Lane-wise arithmetic | `laneMin`, `laneMax`, `abs`, `addSaturating`, `subSaturating`, `mulHigh`, `dotPairs`, `leadingZeros`, `popcount` — target-free patterns; `laneMin`, `laneMax` and `abs` also take float lanes — [`builtins/lanewise.md`](builtins/lanewise.md) | Shipped |
 | Lane-wise ordered comparisons | `a.lt(b)` / `a.gt(b)` → integer mask (`-1` / `0`); `icmp {s,u}lt` / `{s,u}gt` by lane signedness, ordered `fcmp olt` / `ogt` on float lanes (NaN → `0`) — `vector_builtins/cmp.rs::lower_compare`, shared with `eq` | Shipped |
 | Vector arithmetic | `+` / `-` / `*` / `/` / `%` on matching `(elem, lanes)` shapes (no broadcasting, no cross-shape arith) — lowers through `ops::arith_vector`, which reads the lane's stamped `ScalarSignedness` and reaches the same kernel opcode doors the scalar path does; `/` and `%` carry the lane-wise divisor guard | Shipped |
 | Vector bitwise and shifts | `&` / `\|` / `^` / `~` / `<<` / `>>` / `>>>` on integer-lane shapes, same shape rule as arithmetic; a shift count may be a scalar of the lane type, broadcast into a `Splat` by sema — lowers through `ops::bit_vector`, `>>` reading the stamped `ScalarSignedness` (`ashr` / `lshr`); compound `&=` … `>>=` share both | Shipped |
@@ -80,7 +92,7 @@ FMA takes the runtime path only when the compiled target has no FMA unit; with o
 >
 > It does **not** cover shifts by a count that differs per lane, interleaved stores, or shifted-index stencils over buffers that may alias. Those loops fall back to the LLVM-delegated hint path. See [`auto-vectorize.md`](auto-vectorize.md), its Limits section.
 
-## Navigation
+## Pages
 
 | Page | Topic |
 |---|---|
@@ -108,7 +120,7 @@ FMA takes the runtime path only when the compiled target has no FMA unit; with o
 | Runtime trampoline symbols | `axle_common::abi::symbol::{SIMD_INIT, simd_fma_symbol}` |
 | Runtime kernels + dispatch table | `axle_runtime::simd_dispatch::{mod, cpu_features, fma, fused_f32, level_cap, vmath}` |
 | Float reduction tree | `axle_codegen_llvm_kernel::horizontal::LaneFold`, `FnBuilder::fold_lanes` |
-| `uses_simd` init gate | `axle_hir::program::HirProgram::uses_simd` (sema raises it in `make_vec_call`); codegen reads it in `functions::emit_body` |
+| `uses_simd` init gate | `HirProgram::uses_simd`, raised by sema (`set_uses_simd`), read by codegen |
 | Codegen prologue emission | `axle_codegen_lowering::functions::main_prologue::emit_simd_init` |
 
 ## Targeted gain

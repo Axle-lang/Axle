@@ -1,0 +1,9 @@
+class Tag { pub n : i32; Tag(n : i32) { self.n = n; } drop() { print("d${self.n} "); } }
+struct Line { pub src : string; }
+class Text { pub x : string; Text(x : string) { self.x = x; } }
+class Lined { pub x : Line; Lined(own x : Line) { self.x = x; } }
+class One { pub x : Tag; One(own x : Tag) { self.x = x; } }
+fn made(k : i32) : string { return "text ${k}"; }
+fn mk(k : i32) : Text { let a : string[] = [made(k), "b"]; let r = new Text( a[0] ); return r; }
+fn f(k : i32) : void { let g = mk(k); let z = made(k + 50); print("[${g.x}] "); }
+fn main() : i32 { for (k of 1..4) { f(k); } println("end"); return 0; }

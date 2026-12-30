@@ -195,10 +195,11 @@ impl Walker<'_> {
                 self.stamp_throwing_calls(&branch.condition, span);
                 self.walk_parts(HirStmtKind::If(branch), span, out);
             }
-            HirStmtKind::SuperCall(call) => {
+            HirStmtKind::SuperCall(mut call) => {
                 for argument in &call.args {
                     self.stamp_throwing_calls(argument, span);
                 }
+                self.stamp_super_call(&mut call, span);
                 self.walk_parts(HirStmtKind::SuperCall(call), span, out);
             }
             // Enumerated (no `other =>`): a new loop-bearing statement must

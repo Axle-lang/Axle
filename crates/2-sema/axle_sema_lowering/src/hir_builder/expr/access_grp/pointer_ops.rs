@@ -7,7 +7,8 @@
 //!
 //! - `&x` → `HeapOwned(inner)` — refined to `HeapShared` / `ArenaRef` /
 //!   `Borrow` by escape analysis.
-//! - `*p` → the pointee type peeled one level.
+//! - `*p` → what [`Pointee`] says it names: a value read at the address, or an
+//!   object, which is reached and never loaded.
 //! - refcount ops preserve the operand type.
 //!
 //! `address_of` accepts any operand, place or not, because codegen's
@@ -26,9 +27,11 @@ use axle_hir_core::ty::HirType;
 use axle_ast::expression::Expression as AstExpression;
 use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 
+use super::pointee::Pointee;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::expr::mem::{shared_array, shared_object};
 
 pub(crate) fn address_of(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
@@ -53,12 +56,12 @@ pub(crate) fn dereference(ctx: &mut LowerCtx, operand: &AstExpression, span: Spa
             span,
         ));
     }
-    // A non-pointer operand must diagnose rather than silently
-    // re-using the operand type. Skip when the operand has already
-    // errored upstream.
-    let ty = match inner.ty.peel_pointer() {
-        Some(inner_ty) => inner_ty.clone(),
+    let ty = match Pointee::of(&ctx.program, &inner.ty) {
+        Some(Pointee::Itself) => return inner,
+        Some(Pointee::Lent) => return lent_payload(ctx, inner, span),
+        Some(Pointee::Stored(value)) => value,
         None => {
+            // An operand that failed to lower has said why.
             if !inner.is_recovery_placeholder() {
                 let inner_p = ctx.pretty_type(&inner.ty);
                 ctx.err(SemanticError::deref_non_pointer(&inner_p, span));
@@ -67,6 +70,15 @@ pub(crate) fn dereference(ctx: &mut LowerCtx, operand: &AstExpression, span: Spa
         }
     };
     ctx.make_expr(span, ty, HirExprKind::Deref(Box::new(inner)))
+}
+
+/// What the `Shared<T>` `handle` holds, as the loan its readers take. `span` is the whole
+/// `*handle`: a refusal of the loan points at the star too.
+fn lent_payload(ctx: &mut LowerCtx, handle: HirExpr, span: Span) -> HirExpr {
+    let handle = shared_array::array_view(ctx, handle);
+    let mut view = shared_object::object_view(ctx, handle);
+    view.span = span;
+    view
 }
 
 pub(crate) fn refcount_inc(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {

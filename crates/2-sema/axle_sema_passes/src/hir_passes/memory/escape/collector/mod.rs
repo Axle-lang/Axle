@@ -16,7 +16,6 @@ use std::mem;
 use std::ptr;
 
 use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
-use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::LentArguments;
 
 use axle_hir::expr::{AggregateFlow, HirCallExpr, HirExpr, HirExprKind, HirSpawn};
@@ -269,7 +268,7 @@ impl<'a> EscapeCollector<'a> {
     /// Mark what a constructor, run by a `new` or by a `super(…)`, keeps of `args`.
     fn mark_kept_args(&mut self, args: Vec<ConstructorArgument<'_>>) {
         for arg in args {
-            if arg.retains() || matches!(arg.value.ty, HirType::Function(_)) {
+            if arg.may_be_used_later() {
                 self.mark_if_heap(arg.value);
             }
         }

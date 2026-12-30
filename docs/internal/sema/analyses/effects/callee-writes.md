@@ -1,10 +1,21 @@
 # Effects — what a call writes in its caller's memory
 
-Three passes keep a fact about the caller's memory alive across a call: codegen's load caches (`preserves_caller_locals`), the relational field barrier and the loop-bounds hoist. Each needs to know what the callee may write there, and each needs a different strength of answer. This page is the one summary they read.
+**What.** One graded summary per function of what a call to it may write in its
+caller's memory, stamped as `HirFunction::writes_when_called`.
 
-**Why one summary.** Three derivations of "may this callee change what I hold" answer one question three ways, and the answers drift: a walk that admits a scalar field store beside a proof that refuses every store disagree on the same callee. One graded summary per function, derived once, answers each reader at the strength it needs.
+**Why.** Several readers ask "may this callee change what I hold": codegen's load
+caches (`preserves_caller_locals`), the relational field barrier and the
+loop-bounds hoist. Three separate derivations would drift: one admitting a scalar
+field store beside one refusing every store disagree on the same callee.
 
-**How to read it.** The lattice first, then how a summary is built, then which reader reads which level.
+**How to read it.** The lattice first, then how a summary is built, then which
+reader reads which level.
+
+| Step | File | Entry point |
+|---|---|---|
+| The derivation | `crates/2-sema/axle_sema_facts/src/call/writes.rs` | `summarise` |
+| The stamp (two rows) | `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/callee_writes.rs` | `before_dispatch`, `after_dispatch` |
+| The order | `crates/2-sema/axle_sema_passes/src/hir_analyses/schedule.rs` | `callee_writes`, `callee_writes_final` |
 
 Index: [`../effects.md`](../effects.md). Sibling pages: [purity](purity.md), [stable callees](stable-callees.md), [may-throw](may-throw.md).
 
@@ -55,17 +66,19 @@ A store through a pointer — a `Deref`, or a field or element on a raw pointer 
 ## Where it is stored, and when
 
 The summary is about one function, so the function holds it:
-`HirFunction::writes_when_called`, written through
-`HirFunction::set_writes_when_called` by `hir_analyses::effects::callee_writes`
-alone. Not serialised: a summary is proved against one compilation's bodies,
-as `escapes` is.
+
+- field: `HirFunction::writes_when_called`;
+- single writer: `hir_analyses::effects::callee_writes`, through
+  `HirFunction::set_writes_when_called`;
+- not serialised: a summary is proved against one compilation's bodies, as
+  `escapes` is.
 
 Two rows of the analyses table, one writer module, the shape `may_throw` and
 `may_throw_post_fault` take. Each overwrites every function:
 
 | Row | After | Trait calls | Why there |
 |---|---|---|---|
-| `callee_writes` | `purity`, `arena_usage`, `nofree`, `template_body` (and `realloc_idiom`) | unknown (`TraitPolicy::Opaque`) | the pin needs `purity` and `nofree`; the dispatch rows are not whole until `trait_box_synth` |
+| `callee_writes` | `purity`, `arena_usage`, `nofree`, `template_body` (its `requires`); the row sits after `realloc_idiom` | unknown (`TraitPolicy::Opaque`) | the pin needs `purity` and `nofree`; the dispatch rows are not whole until `trait_box_synth` |
 | `callee_writes_final` | `trait_box_synth`, `field_inline` | every body the rows can run (`TraitPolicy::Expand`) | immediately before `loop_bounds_hoist`, on the bodies it reads |
 
 Both rows are `PassTier::Optimise` and flip no `analyses_run` bit. An unstamped
@@ -89,6 +102,7 @@ not prove, one `ScalarStores`).
 | Reader | `Nothing` | `ScalarStores { slots }` | `Anything` |
 |---|---|---|---|
 | relational field barrier (`WriteFacts::proves_no_write`) | the barrier lifts | kept: a scalar store may be the field the relation reads | kept |
+| relational size effect of an unhanded call (`TrackedBinding::unhanded`) | the size is kept | kept unless a stored slot can reach the size field | not kept |
 | loop-bounds hoist (`StableCallees::of`), on a callee that returns and lets nothing out | admitted, no slot | admitted, the slots filed with the region's writes | refused |
 | `preserves_caller_locals` (`CallEffectPass`), on a callee whose mask lets nothing out | a `Function` or resolved `Method` keeps the caches, pointer arguments included | a `Function` keeps them only when every argument is a by-value scalar | same as `ScalarStores`; a `Method` is refused |
 | `caller_buffers` (`CallEffectPass`), on a callee whose mask lets nothing out | `Stay` | `Stay`: no buffer moves, so codegen keeps the cached buffer pointers | `MayMove` |

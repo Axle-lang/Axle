@@ -6,11 +6,9 @@ A gate that never fails is decoration, so each gate has a rejecting and an
 accepting fixture. **How to use it.** Find the invariant you touch in the table
 below, then read the gate's header before changing its pattern.
 
-The gates in `tools/watchdogs/`, and the harness that proves each one still
-looks for something. The rule-to-mechanism mapping lives with the rules, in the
-`Enforcement:` line each one carries in
-[`CONVENTIONS.md`](/.claude/rules/CONVENTIONS.md); this page is the list a reader
-consults instead of `ls`.
+The rule-to-mechanism mapping lives with the rules, in the `Enforcement:` line
+each one carries in [`CONVENTIONS.md`](/.claude/rules/CONVENTIONS.md). This page
+is the list a reader consults instead of `ls`.
 
 Gates not tied to a single CONV. **Each one carries its own rationale in its
 file header** — what it forbids, the bug that paid for it, and why it is
@@ -38,6 +36,10 @@ this list exists so nothing is reachable only by `ls`.
 | `axle_internal_lint` `linker-spawned-as-subprocess` | no linker binary is handed to `Command::new` — the linker is linked in, and spawning one again puts `lld-link` back on the user's `PATH` |
 | `axle_internal_lint` `alloca-outside-entry` | every stack slot a generated function takes is opened through `ProgramCodegen::entry_slot` or `FnBuilder::slot_in_entry`, in the entry block — `mem2reg` promotes only entry-block `alloca`s, and one emitted in a loop body takes a fresh slot per iteration |
 | `axle_internal_lint` `bulk-write-outside-facade` | a bulk write drops the value caches it invalidates, because that duty belongs to the write |
+| `axle_internal_lint` `node-keyed-proof-table-in-codegen` | codegen reads no proof table keyed by `HirNodeId` |
+| `axle_internal_lint` `blocker-has-no-producer` | every `Blocker` variant of the decision journal is filed by some pass, so a query for refusals cannot come back empty by omission |
+| `axle_internal_lint` `runtime-attr-claim` | a runtime-attribute row does not claim `memory(none)` over a body that names a `static`, nor `willreturn` over one that calls through a handed value |
+| `axle_internal_lint` `handle-slot-list-arity` | the `HirType` list the handle-slot contract tests sweep names every variant the classifier names |
 | `check_no_local_id_in_metadata_label.sh` | a TBAA label is built from a name, never from an id that is minted per module |
 | `axle_internal_lint` `int-to-ptr-sites` | a compiler-side `int_to_ptr` sits only where the `i64` is a real frontier — the user `Reinterpret` lowering, the `Abi64` frame/coroutine decode, the kernel door, and the three handle-as-address sites (`atomic`, `discard`, `await`). A new one is a line to read rather than a count nobody watches. The subject is a call expression, so `int_to_ptr` in a comment or in a diagnostic’s advice is not a finding, and a receiver rustfmt broke onto its own line is still the call |
 | `axle_internal_lint` `dead-ssot-entry` | every `pub` entry of `axle_codegen`'s two SSOT tables — `labels/` and `error/msg/` — is named by a call site. They are `pub` items in `pub` modules, so `dead_code` never looks at them: when the last reader goes, the entry stays and the next reader of the table believes it describes a live emission path. A self-test beside the entry does not count as a reader. A rule of code rather than a gate of text: it reads the declarations off the syntax tree, so a `#[cfg(test)]` const is not a table entry |
@@ -55,7 +57,7 @@ this list exists so nothing is reachable only by `ls`.
 | `check_workflows_hold_least_privilege.sh` | no workflow-level `contents: write`, and no `github.ref_name` / `github.head_ref` inside a `run:` script, and no package fetched at run time (`npx`, `pnpm dlx`) |
 | `axle_doccheck` `stale-inventory` | each area's `tree.md` module inventory is generated from the tree, and says so in line counts (production for a Rust tree, raw for the `.axle` surface) |
 | `check_no_split_backtick_in_doc.sh` | no `` `…` `` span in a doc comment spans a line break — a span names a token, and a break inside one means the token was typed instead of named; a ``` fence is the exemption |
-| `axle_internal_lint` `env-read-is-not-primed` | every environment read happens before a second thread exists. Each row of the pass's table pairs a reader file with the prime `os_thread::spawn` calls for it, and the table is held to the code: a row whose file is gone, or no longer reads the environment, fails — a row is a licence to read, and a stale one lets an unprimed read return under its path |
+| `axle_internal_lint` `env-read-is-not-primed` | every environment read happens before a second thread exists. Each row of the pass's table pairs a reader file with the prime `os_thread::spawn` calls for it, The same rule holds the seam's shape: it declares no `pub` bare read, and a cache is built only in a `static`. The table is held to the code: a row whose file is gone, or no longer reads the environment, fails — a row is a licence to read, and a stale one lets an unprimed read return under its path |
 | `check_facade_delegates.sh` | a stateless façade class delegates rather than re-declaring an FFI symbol |
 | `axle_internal_lint` `single-libc-binding` | one `@link(symbol = …)` per libc symbol, under `ffi/` |
 | `axle_internal_lint` `vestigial-handle` | a `handle : i64` field only lives on a real handle class |
@@ -89,31 +91,37 @@ gate (check_*.sh, or an axle_internal_lint pass)
 test_watchdogs.sh runs both; a gate with neither is decoration
 ```
 
-The lint passes are tested the other way round: `crates/7-dev/axle_internal_lint/tests/passes.rs`
-plants each shape as a source string and asserts its finding count, so a rule
-that never fires fails there rather than in CI. Adding a gate means adding both;
-changing a gate's pattern means re-running the harness, because the fixture is
-the only thing that distinguishes "this gate found nothing" from "this gate
-looks for nothing". That distinction is not academic: the raw-builder gate
-passed over a tree full of violations — its pattern assumed
-`cg.mcg.builder.build_*` on one line, and rustfmt splits long chains across
-three. A grep gate must be written against the *formatted* shape of what it
-forbids, and the fixture is what proves it was. That particular rule left for
-`axle_internal_lint`, where the spelling is not part of the question; the ones
-that stay here are the ones whose subject *is* the text.
+The lint passes are tested the other way round:
+`crates/7-dev/axle_internal_lint/tests/passes.rs` plants each shape as a source
+string and asserts its finding count, so a rule that never fires fails there
+rather than in CI.
+
+Adding a gate means adding both; changing a gate's pattern means re-running the
+harness, because the fixture is the only thing that distinguishes "this gate
+found nothing" from "this gate looks for nothing".
+
+That distinction is not academic: the raw-builder gate passed over a tree full
+of violations — its pattern assumed `cg.mcg.builder.build_*` on one line, and
+rustfmt splits long chains across three. A grep gate must be written against the
+*formatted* shape of what it forbids, and the fixture is what proves it was.
+
+That particular rule left for `axle_internal_lint`, where the spelling is not
+part of the question; the ones that stay here are the ones whose subject *is*
+the text.
 
 Four shared files under `tools/watchdogs/lib/`, each documented in its own
-header: `test_boundary.sh` computes the inline test **regions** a
-line-scanning gate must exclude — regions, not a single "everything below
-the first test module" line, because that model hid every production line
-written after a test module from every gate at once; `regions.awk` is that same detector
-as one awk program over the whole file list, so a gate pays one process
-rather than one per file; `scan.sh` is the one-grep-per-gate walk they ride;
-and `signatures.sh` joins each Rust `fn` signature onto one line for the gates
-that read a signature rather than a body — rustfmt is free to break a signature
-across several, so a pattern assuming one line looks for a shape the formatter
-need not emit. That failure mode is the raw-builder gate's, and it is why the
-joining happens before the match rather than in the pattern.
+header: `test_boundary.sh` computes the inline test **regions** a line-scanning
+gate must exclude — regions, not a single "everything below the first test
+module" line, because that model hid every production line written after a test
+module from every gate at once; `regions.awk` is that same detector as one awk
+program over the whole file list, so a gate pays one process rather than one per
+file; `scan.sh` is the one-grep-per-gate walk they ride; and `signatures.sh`
+joins each Rust `fn` signature onto one line for the gates that read a signature
+rather than a body — rustfmt is free to break a signature across several, so a
+pattern assuming one line looks for a shape the formatter need not emit.
+
+That failure mode is the raw-builder gate's, and it is why the joining happens
+before the match rather than in the pattern.
 
 ## What surrounds the suite
 
@@ -122,13 +130,21 @@ ones a reader of this page is most likely to go looking for:
 
 - `tools/hooks/before_done.sh` is the session `Stop` hook. It runs `cargo fmt`
   and `axle_internal_lint` at the moment a turn is about to call its work
-  finished — cheap checks a session gets wrong silently, timed to land where
-  the claim is made. It is advisory by construction: it prints and exits 0,
-  because a blocking hook a mid-refactor tree cannot satisfy wedges the session
-  instead of correcting it. The lint builds into its own `target/hook`, never
-  the shared `target/debug`: the hook fires while a session's `cargo test` may
-  be running, and on Windows the lint executable it is running is a file that
-  build cannot replace. The corpus-wide suites stay the deliberate act in
+  finished — cheap checks a session gets wrong silently, timed to land where the
+  claim is made.
+
+  It also builds each changed `compile_pass` sample that states an exit code at
+  `-O 0` with the allocation counter, and reports one whose allocations and
+  releases differ. That step needs a debug `axle` already built.
+
+  It is advisory by construction: it prints and exits 0, because a blocking hook
+  a mid-refactor tree cannot satisfy wedges the session instead of correcting
+  it.
+
+  The lint builds into its own `target/hook`, never the shared `target/debug`:
+  the hook fires while a session's `cargo test` may be running, and on Windows
+  the lint executable it is running is a file that build cannot replace. The
+  corpus-wide suites stay the deliberate act in
   [`CONTRIBUTING.md`](/CONTRIBUTING.md).
 - `tools/scripts/ram_scratch.sh` prints a RAM-backed scratch directory for the
   compile-and-run corpus to point `TMPDIR` at, or prints **nothing** when the
@@ -136,21 +152,21 @@ ones a reader of this page is most likely to go looking for:
   can go wrong stays a silent fallback rather than a broken corpus: a missing
   `/dev/shm`, one mounted `noexec`, one too small for the artefacts.
 
-## See also
-
-- [`../../rules/CONVENTIONS.md`](/.claude/rules/CONVENTIONS.md) — each rule's
-  `Enforcement:` line, the mapping the gates above hold
-- [`doc-integrity.md`](doc-integrity.md) — `axle_doccheck`, the reading the
-  documentation itself is held to
-- [`../overview/pipeline.md`](pipeline.md) — the passes
-  `check_pass_is_scheduled.sh` holds to a schedule row
-- [`../overview/crate-layout.md`](crate-layout.md) — the layers
-  `check_layers.sh` and `check_layer_declaration.sh` descend
-- [`test-suite.md`](test-suite.md) — where a gate stops and a test starts.
-
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |
 |---|---|---|
 | `check_platform_cross.sh` acceptance and rejection fixtures | Present: `fixtures/platform_cross/bin` is a `rustup`/`cargo` shim on `PATH` whose default toolchain has every cross target and whose pinned toolchain has none. `test_watchdogs.sh` runs the gate under it: a gate that probes rustup's default reaches the failing `cargo` shim, one that asks the build's toolchain reports SKIPPED. | — |
 | `report_large_files.sh` and `track_hardcoded_strings.sh` | Informational: they print and are not a CI gate. | Promoting either to a gate needs a fixture pair and a CI line. |
+
+## See also
+
+- [`../../rules/CONVENTIONS.md`](/.claude/rules/CONVENTIONS.md) — each rule's
+  `Enforcement:` line, the mapping the gates above hold
+- [`doc-integrity.md`](doc-integrity.md) — `axle_doccheck`, the reading the
+  documentation itself is held to
+- [`pipeline.md`](pipeline.md) — the passes
+  `check_pass_is_scheduled.sh` holds to a schedule row
+- [`crate-layout.md`](crate-layout.md) — the layers
+  `check_layers.sh` and `check_layer_declaration.sh` descend
+- [`test-suite.md`](test-suite.md) — where a gate stops and a test starts.

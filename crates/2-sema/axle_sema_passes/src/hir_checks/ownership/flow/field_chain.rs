@@ -7,6 +7,9 @@
 //! clears a charge it never answered. The chain is bounded, so the key set a
 //! function can produce stays finite.
 //!
+//! A store may stand where the binding is read: `(h = other).buf` is a field of the
+//! object `other` names, and `(h = make()).buf` one of the object `h` now holds.
+//!
 //! Only field steps are followed. An element step (`arr[i].buf`) is not a place
 //! with one owner — the per-slot teardown is emitted only when nothing outside
 //! the binding reaches the objects its slots hold — and a tuple slot's
@@ -65,7 +68,7 @@ impl FieldChain {
                 PlaceStep::Index(_) | PlaceStep::TupleElement(_) => return None,
             }
         }
-        let root = Binding::named_by(walk.reached())?;
+        let root = Binding::naming_object(walk.reached())?;
         // Collected innermost first; the key reads outermost first.
         steps[..len].reverse();
         Some((root, FieldChain { steps }))

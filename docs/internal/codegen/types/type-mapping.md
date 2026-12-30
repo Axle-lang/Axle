@@ -18,7 +18,10 @@
 | `Char` | `IntRepr(i32)` (codepoint) |
 | `String` | opaque `PointerRepr` (ptr to a length-prefixed UTF-8 payload — see [String representation](#string-representation)) |
 | `Unit` | `i8` in a value position (local / field / element); LLVM `void` only in the **return** slot (`callable_fn_type` special-case) |
-| `HeapOwned<T>` / `HeapShared<T>` / `HeapWeak<T>` / `Borrow<T>` / `ArenaRef<T>` | opaque `PointerRepr` — **but** `i64` when `T` is a stdlib **handle** class (the `i64`-handle exception, `HirTypeMapper::wraps_handle_class`) |
+| `HeapOwned<T>` / `HeapShared<T>` / `Borrow<T>` / `ArenaRef<T>` | opaque `PointerRepr` — **but** `i64` when `T` is a stdlib **handle** class (the `i64`-handle exception, `HirTypeMapper::wraps_handle_class`) |
+| `HeapWeak<T>` | opaque `PointerRepr` |
+| `Bounded { base, .. }` | the `Repr` of `base`: a window narrows the values, not the width |
+| `TraitObject { trait_id, .. }` | as the trait's `User` id: an opaque pointer |
 | `Nullable<T>` | a **tagged `{ i1 present, T value }` struct** when `T` is tagged, otherwise an opaque `PointerRepr` in which `null` is the sentinel (see [Tagged nullable](#tagged-nullable)) |
 | `Ptr(_)` (raw `ptr` / `ptr<T>` — libc/libm) | opaque `PointerRepr` |
 | `Array { elem, size: Static(N) }` | `[N x T]` |
@@ -41,7 +44,9 @@ is the `i64` the launch entry returned.
 
 ## Tagged nullable
 
-A `Nullable<T>` is a tagged `{ i1 present, T value }` struct when `axle_hir_core::ty::nullable::is_tagged` holds for `T`: every value primitive, every inline aggregate the type alone names (a tuple, a static `T[N]`, a function value, a SIMD vector), and every value type (`struct` / `enum`) other than a stdlib handle class. A handle class's `T | null` is the `i64` of the handle, as above. Otherwise it is an opaque `PointerRepr` in which `null` is the sentinel.
+A `Nullable<T>` is a tagged `{ i1 present, T value }` struct when `axle_hir_core::ty::nullable::is_tagged` holds for `T`: every value primitive, every inline aggregate the type alone names (a tuple, a static `T[N]`, a function value, a SIMD vector), and every value type (`struct` / `enum`) other than a stdlib handle class.
+
+A handle class's `T | null` is the `i64` of the handle, as above. Otherwise it is an opaque `PointerRepr` in which `null` is the sentinel.
 
 The rule is answered against the id set `HirProgram::tagged_nullable_user_ids` builds. The mapper carries the set because `map` runs with no program in reach, and sema's `param_abi_attrs` asks the same rule, so an ABI attribute can never describe a slot the emitter did not emit.
 
@@ -157,22 +162,15 @@ An `enum` is a **value type** — never heap-allocated (`decl_types::enum_body`)
   goes through) and `field_types` (the load type per field), both built from the
   declared field types so the two sides agree.
 
-Both shapes are the LLVM kernel's **tag-first aggregate**: field 0 is the
-discriminant, and whatever follows is the payload the discriminant chooses
-between. `axle_codegen_llvm_kernel::types::tag_first_constant` owns that layout for the
-constant case. It refuses a struct with no field 0, a field 0 that is not an
-integer, and a tag whose width differs from field 0's, so a producer cannot
-assemble a shape the readers do not expect.
+Both shapes are the LLVM kernel's **tag-first aggregate**: field 0 is the discriminant, and whatever follows is the payload the discriminant chooses between. `axle_codegen_llvm_kernel::types::tag_first_constant` owns that layout for the constant case.
+
+It refuses a struct with no field 0, a field 0 that is not an integer, and a tag whose width differs from field 0's, so a producer cannot assemble a shape the readers do not expect.
 
 ### An enum value has one shape, at every point it exists
 
-Every expression that produces an enum produces it in the enum's own layout.
-A variant reference (`aggregates::scoped_path`) returns a **constant** of the
-named struct — the discriminant in field 0, any payload zeroed — and a
-constructor (`aggregates::enum_ctor`) writes the whole aggregate. A nullary
-variant of a payload-bearing enum is lowered as an `EnumCtor` rather than a
-`ScopedPath`, so that its union is zeroed before the tag is written. There is no
-second, "bare tag" representation for a consumer to reconcile.
+Every expression that produces an enum produces it in the enum's own layout. A variant reference (`aggregates::scoped_path`) returns a **constant** of the named struct — the discriminant in field 0, any payload zeroed — and a constructor (`aggregates::enum_ctor`) writes the whole aggregate.
+
+A nullary variant of a payload-bearing enum is lowered as an `EnumCtor` rather than a `ScopedPath`, so that its union is zeroed before the tag is written. There is no second, "bare tag" representation for a consumer to reconcile.
 
 That is a property of the **producers**, and it is what makes the readers
 simple: `unwrap_enum_tag` (`aggregates::enum_tag`) extracts field 0 for the
@@ -180,18 +178,13 @@ three sites that want the discriminant rather than the value — `ops::cmp`,
 `expr::match_enum`, and the `EnumToInt` cast — and nothing else has to know the
 layout at all.
 
-The alternative was tried and is the reason this is written down. When
-`scoped_path` handed back the bare `iN`, its value disagreed with its own
-stamped type, and every position an enum can cross into owed it a repair: a
-call argument, a return slot, an annotated `let`, an assignment, a struct
-literal's field. A debt owed by *each* boundary is not payable once — it is
-owed again by the next boundary written, and the site that forgets hands a
-`{ iN }` slot a bare `iN`. Paying it at the producer is what stops the question
-from being asked.
+The alternative was tried and is the reason this is written down. When `scoped_path` handed back the bare `iN`, its value disagreed with its own stamped type, and every position an enum can cross into owed it a repair: a call argument, a return slot, an annotated `let`, an assignment, a struct literal's field.
+
+A debt owed by *each* boundary is not payable once — it is owed again by the next boundary written, and the site that forgets hands a `{ iN }` slot a bare `iN`. Paying it at the producer is what stops the question from being asked.
 
 ## Pass 1 declare types
 
-User struct/class types are declared in **topological order** at Pass 1 (`decl_types::declare_all`). `struct A { b: B }` resolves `B` before `A`'s body emits.
+Every user type is declared opaque first, then `decl_types::declare_all` fills the bodies. `decl_types::body_order` puts a child's body first only where its **size is needed**: a child inlined in its parent, and a user type carried by an enum payload. A pointer field needs no order.
 
 `declare_all` then refuses a program in which two tagged classes derive to one
 runtime tag. It returns an internal error naming both classes, so the build stops
@@ -200,12 +193,9 @@ instead of an `is` answering true for the wrong class. See
 
 ## The `__type_id` tag of a normal class is keyed by name, not by `TypeId`
 
-The slot, its width and its value are owned by `types/rtti_tag.rs`, and the
-page for them is [`rtti-tag.md`](rtti-tag.md). In short: a polymorphic class
-holds a hidden `__type_id` word, its value is the FNV-1a hash of its qualified
-name, and every stamp and every read goes through three doors (`tag_slot_ptr`,
-`header_tag_ptr`, `rtti_tag_const`), so no lowering site spells a width or an
-offset of its own.
+The slot, its width and its value are owned by `types/rtti_tag.rs`, and the page for them is [`rtti-tag.md`](rtti-tag.md).
+
+In short: a polymorphic class holds a hidden `__type_id` word, its value is the FNV-1a hash of its qualified name, and every stamp and every read goes through three doors (`tag_slot_ptr`, `header_tag_ptr`, `rtti_tag_const`), so no lowering site spells a width or an offset of its own.
 
 ## Field order is a stamped decision, not the declaration
 

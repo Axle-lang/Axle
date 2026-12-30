@@ -1,135 +1,130 @@
 # Control flow lowering — `if`, `while`, `for`, `match` and the value forms
 
-**What.** How `if`, `while`, `do`-`while`, `for-of-range`, the value forms (`?:`, `??`, value `if`) and `match` become basic blocks and branches.
+**What.** How `if`, the value forms (`?:`, value `if`, `??`), `&&` / `||` and `match` become basic blocks and branches.
 
-**Why.** Control flow is where a lowering most easily emits an unreachable or unterminated block, or a merge that a sibling construct shares. The shapes below use the kernel's typed regions, so a missing edge is a compile error and not an invalid module.
+**Why.** Control flow is where a lowering most easily emits an unterminated block or a merge two sites share. The kernel's typed regions turn a missing edge into a compile error.
 
-**How.** `stmt/` owns the statement forms (`if_stmt.rs`), `expr/control.rs` the value forms, `expr/match_expr.rs` the site of a `match` and `expr/match_pattern.rs` the pattern tests. Loops are on [`loops.md`](loops.md). How control leaves a scope (`break`, `continue`, `return`) is on [`scope-exit.md`](scope-exit.md). The checked narrowing `narrowChecked<T>(x)` is on [`narrow-checked.md`](narrow-checked.md).
+**How to read it.** Pick the construct in the table. Loops are on [`loops.md`](loops.md), leaving a scope (`break`, `continue`, `return`) on [`scope-exit.md`](scope-exit.md), and `narrowChecked<T>(x)` on [`narrow-checked.md`](narrow-checked.md).
+
+## In the code
+
+Files are under `crates/3-codegen/axle_codegen_lowering/src/`.
+
+| Step | File | Entry point |
+|---|---|---|
+| `if` statement | `stmt/if_stmt.rs` | `lower_if_stmt`, `attach_hints` |
+| Ternary, block value, `??` | `expr/control.rs` | `lower_diamond`, `block_expr`, `null_coalesce` |
+| `&&`, `\|\|` | `expr/logic.rs` | `logic` |
+| `match` site | `expr/match_expr.rs` | `match_expr`, `lower_arm` |
+| Pattern test | `expr/match_pattern.rs` | `pattern_matches` |
+| Enum variant arm | `expr/match_enum.rs` | `match_enum_variant`, `clear_moved_payload_slots` |
+| Regions | `crates/3-codegen/axle_codegen_llvm_kernel/src/regions/` | `CondBranch`, `CondGuard` |
 
 ## Which construct, which shape
 
-| Construct | Shape | Blocks | Facts read from sema |
+| Construct | Region | Blocks | Facts read from sema |
 |---|---|---|---|
-| `if` without `else` | `CondGuard` (one-armed) | `if.then`, `if.merge` | cold arm, predictability |
-| `if` with `else` / `else if` | `CondBranch` (two-armed) | `if.then`, `if.else`, `if.merge` | cold arm, predictability |
-| `while`, `do`-`while`, `for` | `HirLoopBuilder` | see [`loops.md`](loops.md) | trip count, arena scope, unroll directive |
-| `for i of lo..hi` | the range form | see [`loops.md`](loops.md) | range signedness |
+| `if` without `else` | `CondGuard` | `if.then`, `if.merge` | cold arm, predictability |
+| `if` with `else` / `else if` | `CondBranch` | `if.then`, `if.else`, `if.merge` | cold arm, predictability |
 | `c ? a : b`, value `if` | `CondBranch` with a result | `then`, `else`, `merge` (φ) | none beyond the types |
-| `lhs ?? rhs` | `select` when branchless, else `CondBranch` | none, or the diamond | `branchless` |
-| `match` | an arm chain into a result slot | one test and one body block per arm | exhaustiveness, string nullability, constant patterns |
+| `lhs ?? rhs`, branchless | `select` | none | `branchless` |
+| `lhs ?? rhs`, otherwise | `CondGuard` | fallback block, merge (φ) | `branchless` |
+| `a && b`, `a \|\| b` | `CondGuard` | rhs block, merge (φ) | none |
+| `match` | an arm chain into a result slot | test and body per arm | patterns, string nullability |
+| `while`, `do`-`while`, `for` | `HirLoopBuilder` | [`loops.md`](loops.md) | trip count, arena scope, unroll directive |
 
 ## `if` / `else`
 
-```
-cond = <expr>
-br i1 cond, if.then, if.else        ; if.else is if.merge when there is no else
+**The `else` arm picks the region.** A bare `if` is a one-armed `CondGuard` (`GuardedEdge::WhenTrue`): the false edge goes straight to the merge and no empty `if.else` block exists. With an arm (`HirElseRef::Block` or `ElseIf`) it is a two-way `CondBranch`, the arm lowered after `otherwise`.
 
-if.then:
-  <stmts>
-  br if.merge
-
-if.else:                            ; only with an else arm
-  <stmts>
-  br if.merge
-
-if.merge:
-  <continuation>
-```
-
-`stmt/if_stmt.rs` assembles neither shape by hand. The `else` arm's presence picks it:
-
-- A bare `if` is a one-armed kernel `CondGuard` (`GuardedEdge::WhenTrue`). The false
-  edge branches straight to the merge, so no empty `if.else` block is appended.
-- An `if` with an arm (`HirElseRef::Block` or `HirElseRef::ElseIf`) is a two-way
-  `CondBranch`, with the arm lowered after `otherwise`.
-
-What stays in `if_stmt.rs` is what the kernel has no view on:
-
-| Hint | Read in | Attached as |
-|---|---|---|
-| the cold arm (`ColdArm`) | `lower_if_stmt`, from `cold_if_arm(cond.id)` | `!prof` branch weights, `attach_cold_arm`. An else-cold arm uses `branch_weights::attach_flipped` |
-| the predictability (`BranchPredictability::Unpredictable`) | `lower_if_stmt`, from `branch_predictability(cond.id)` | `!unpredictable`, `unpredictable_md::attach` |
-
-Both hints travel to `attach_hints` as one `IfHints`. An absent key is the neutral
-value of each, so an unstamped `if` carries no weight and no marker. The two never
-describe the same `if`: an arm that leaves the function is not a cheap assignment.
-
-`seal_merge` terminates the merge with `unreachable` when every arm returned. The
-merge is the site's own block, never shared with a sibling `if`. A shared merge
-could let that `unreachable` cut a live edge.
-
-Labels come from `LL_IF_THEN`, `LL_IF_ELSE` and `LL_IF_MERGE`
-(see [`../types/labels.md`](../types/labels.md)).
-
-```
+```text
             ┌──────── false ──────────────┐   (CondGuard: no if.else block)
 cond ──► if.then ──► if.merge ◄───────────┘
+
+            ┌──► if.then ──┐
+cond ───────┤              ├──► if.merge     (CondBranch)
+            └──► if.else ──┘
 ```
 
-## `while` / `do`-`while`
+```llvm
+br i1 %cond, label %if.then, label %if.merge
+if.then:
+  br label %if.merge
+if.merge:
+```
 
-`while` and `do`-`while` are built by `HirLoopBuilder`. Their blocks and the
-branch that carries `!llvm.loop` are on [`loops.md`](loops.md#the-common-sequence).
-A `do`-`while` jumps first into its body, and a `while` jumps first to its header.
+`if_stmt.rs` keeps only what the kernel cannot know, the two hints, carried together as one `IfHints` and attached to the `br` by `attach_hints`:
 
-## `for-of-range`
+| Hint | Read through | Attached as |
+|---|---|---|
+| `ColdArm::Then` / `Else` | `read::program::cold_if_arm(cond.id)` | `!prof` weights (`UserColdArm`), flipped for an else-cold arm |
+| `BranchPredictability::Unpredictable` | `read::program::branch_predictability(cond.id)` | `!unpredictable` |
 
-Built in `loops/range/`, with its own blocks around a header φ. It shares the loop
-context and the precheck machinery with the other loops. Its metadata comes from
-the sema-stamped `LoopUnrollDirective` (see [`loop-metadata.md`](loop-metadata.md)).
+An unstamped `if` carries neither. The two never describe the same `if`: an arm that leaves the function is not a cheap assignment.
 
-## Value-position `if`, `?:` and `??`
+`seal_merge` caps the merge with `unreachable` when every arm returned. The merge belongs to this site only: a shared merge could let that `unreachable` cut a live edge.
 
-`expr/control.rs` lowers `cond ? a : b`, `if (cond) a else b` and `lhs ?? rhs`
-through the kernel's `CondBranch` region. The region opens on the condition, lowers
-`then` and `otherwise` into their arms, and seals with the result type. It appends
-the blocks, emits the branch, and reads each arm's exit block off the builder. It
-covers the live and dead shapes, including an arm that ended early through
-`return`, `throw` or `break`, and the case where both arms ended. What stays in
-`control.rs` is the then/else type-agreement diagnostic.
+Labels are `LL_IF_THEN`, `LL_IF_ELSE`, `LL_IF_MERGE` ([`labels.md`](../types/labels.md)).
 
-**Branchless `??`.** `null_coalesce` dispatches on the sema-stamped
-`HirNullCoalesce.branchless` bit, which `hir_passes::numeric::peephole` sets when
-both arms are side-effect-free. When the bit is set, the value is one `select` on
-the presence of `lhs` (`null_coalesce_select`). No block is built and no φ is
-needed, so the value stays in a register across a hot loop. When the peephole
-could not prove the arms safe to evaluate speculatively, the diamond above is used.
+## Loops
+
+`while`, `do`-`while` and `for` are built by `HirLoopBuilder` ([`loops.md`](loops.md#the-common-sequence)). A `do`-`while` jumps first into its body, a `while` to its header.
+
+`for i of lo..hi` is built in `loops/range/` around a header φ and takes its metadata from the stamped `LoopUnrollDirective` ([`loop-metadata.md`](loop-metadata.md)).
+
+## Value-position `if`, `?:`, `??`, `&&`, `||`
+
+**`?:` and value `if`** open a `CondBranch` on the condition and seal with the result type. Each arm is coerced to it and, for a nullable slot, lifted into it. An arm that ended through `return`, `throw` or `break` contributes nothing. An arm-type mismatch is an internal error.
+
+**A block used as a value** (`block_expr`) yields its trailing result. When a statement inside terminated the block, it yields a zero of the type.
+
+**Branchless `??`.** `hir_passes::numeric::peephole` sets `HirNullCoalesce.branchless` when the fallback is droppable. The value is then one `select` on the presence of `lhs`, with no block and no φ.
+
+**Branching `??`.** `null_coalesce_branch` tests `lhs` for absence, and a `CondGuard` lowers the fallback only on that edge, weighted `BranchProfile::NullCheck` flipped. `lhs` is evaluated once in both forms.
+
+**`&&` / `||`** short-circuit. The guard skips `rhs`, and the φ takes `false` (`&&`) or `true` (`||`) on the skipped edge.
+
+```llvm
+br i1 %a, label %logic.rhs, label %logic.merge     ; a && b
+```
+
+Guard: the tests of `expr/logic.rs` and `expr/control.rs`.
 
 ## `match`
 
-Two files, because a match asks two questions. `expr/match_expr.rs` owns the
-**site**: the arm chain, the result slot and the merge. `expr/match_pattern.rs`
-owns the **test**: one function per pattern family, behind a dispatcher with one
-arm per `HirPattern` variant. A test answers whether the arm matches, and records
-the bindings the pattern brings into scope. An or-pattern tests each alternative
-in its own block through the kernel's `GuardChain`, so a later alternative's
-dereferencing sub-pattern never runs after an earlier one matched. The hit and
-miss paths rejoin behind one φ. `expr/match_enum.rs` holds the variant half of
-enum patterns.
+Two files, because a `match` asks two questions. `expr/match_expr.rs` owns the **site**: the arm chain, the result slot and the merge. `expr/match_pattern.rs` owns the **test**: one function per pattern family, behind a dispatcher with one arm per `HirPattern` variant.
 
-Supported patterns:
+A test answers whether the arm matches, and records the bindings the pattern brings into scope. An or-pattern tests each alternative in its own block through the kernel's `GuardChain`, so a later alternative's dereferencing sub-pattern never runs after an earlier one matched. The hit and miss paths rejoin behind one φ.
 
-| Pattern | Test |
+`expr/match_enum.rs` holds the variant half of enum patterns.
+
+| `HirPattern` | Test |
 |---|---|
-| literals (int, char, bool, null) | a compare |
-| enum variants and payloads (`E::Mixed(r, g, b)`) | a tag switch, then the variant struct GEP'd off the union storage |
-| struct destructuring (`Point { x: 0 }`) | a field test per listed field |
-| string literal against a `string` | `__stringEquals`. The scrutinee's nullability is a stamp, so the null guard is read, not inferred |
-| ranges (`lo..hi`, `lo..=hi`) | compared in the scrutinee's signedness |
-| or-patterns (`a \| b`) | `GuardChain`, one block per alternative |
-| constant patterns (`ConstEq`) | a name sema resolved to a `const`: an integer, `bool` or `char` is compared with one `icmp eq`, a `string` by content through `__stringEquals`, guarded when the scrutinee is nullable |
-| wildcard `_` | always matches |
-| guard `pat if cond` | the guard runs after the bindings are in scope and before the body |
+| `IntLiteral`, `CharLiteral`, `BoolLiteral`, `NullLiteral` | a compare |
+| `EnumVariant` | tag compare, then payload fields GEP'd off the union storage into binders |
+| `Struct` | a test per listed field, the unlisted ones match anything |
+| `StringLiteral` | `__stringEquals`, null-guarded when the stamp says nullable |
+| `IntRange` | compare in the scrutinee's signedness |
+| `ConstEq` | the same compare as a literal of its type; a `string` by content |
+| `Or` | `GuardChain`, one block per alternative |
+| `Binding` | always matches, stores the scrutinee in the local |
+| `Wildcard` | always matches |
+| `Unsupported` | refused with `Unsupported` |
 
-An enum `match` is checked for exhaustiveness in sema, so a fully covered match
-needs no `_` arm.
+A guard (`pat if cond`) runs after the bindings are in scope and before the body. Exhaustiveness is checked in sema, so a fully covered enum `match` needs no `_` arm.
+
+### A binder that takes ownership of a payload
+
+When a variant binder owns its payload (`read::local::binder_owns_payload`), the arm stores `null` into the scrutinee's union slot before the body runs. The enum's teardown then leaves it alone. The scrutinee must be a binding, else it is an internal error.
+
+Guard: `crates/6-tools/axle_cli/tests/integration/payload_binder_move_ir.rs`.
 
 ### The arm chain
 
-Each arm is one test. A failed test falls to the next arm's block, and the last
+Each arm is one test into an entry-block slot (`match.slot`). A failed test falls to the next arm's block, and the last
 failure reaches the no-match tail.
 
-```
+```text
 arm 0 test ──match──► arm 0 body ─────────┐  (stores the result slot)
    │ no                                   │
    ▼                                      ▼
@@ -148,16 +143,6 @@ The no-match tail routes to `axle_panic_msg`, which prints a diagnostic and abor
 Falling through to the merge would load the uninitialised slot. A bare
 `unreachable` is `ud2` at `-O0` and `undef` above it. Neither tells the user what
 went wrong.
-
-## Reading the code
-
-| Question | Where |
-|---|---|
-| Which `if` shape, and which hint | `stmt/if_stmt.rs`, `lower_if_stmt`, `attach_hints` |
-| Value forms | `expr/control.rs` |
-| The `??` select | `expr/control.rs`, `null_coalesce_select` |
-| The match site | `expr/match_expr.rs`, `match_expr`, `lower_arm` |
-| A pattern test | `expr/match_pattern.rs`, `expr/match_enum.rs` |
 
 ## See also
 

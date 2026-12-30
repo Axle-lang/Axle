@@ -380,6 +380,8 @@ pub(in super::super) struct Walker<'a> {
     pub(in super::super) sole_object_params: HashSet<ParamId>,
     /// The stores into a local that displace a value somebody holds a part of.
     pub(in super::super) read_past_stores: HashMap<HirNodeId, PartHolder>,
+    /// The names something read out of which was given to an owner.
+    pub(in super::super) given_out_of: HashSet<LocalId>,
     /// The subset of [`Self::sole_object_owners`] whose slots are only ever
     /// written, never read — the stricter evidence an element store needs,
     /// because the release it emits runs mid-scope (`elements::element_reclaim`).

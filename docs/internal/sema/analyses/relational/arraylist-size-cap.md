@@ -6,6 +6,17 @@
 
 **How.** A grow transfer validated across methods, plus a precondition discharge for the capacity-setting helper.
 
+| In the code | File (under `bounds/relational/`) | Entry point |
+|---|---|---|
+| grow transfer | `container/grow.rs` | `grow_edges` |
+| `len <= newCap` discharge | `container/grow_precondition.rs` | `precondition_edges` |
+| widening candidate | `invariant/invariant_solve.rs` | `field_edges` |
+| shared write walk | `container/field_write.rs` | `for_each_self_field_write`, `SelfFieldWrites` |
+
+| Question | Section |
+|---|---|
+| Why is `data[self.len]` still checked? | [where the tier stops](#where-the-tier-stops-the-constructor-decides) |
+
 `ArrayList`'s `data[self.len]` and `data[i]` accesses rest on `len <= cap`, a
 relation between two **mutable** fields. A pure difference-bound domain cannot
 close it. `ArrayList` doubles its capacity (`cap = cap * 2`), and a
@@ -97,7 +108,7 @@ The transfer is one of five pieces:
    dominated by `q > self.<positive field>`, since `q > cap >= 0` gives `q >= 1`.
    So `reserve`'s unconstrained `capacity` keeps `cap >= 1`.
 
-   **Soundness gate:** Axle permits reassigning a non-`mut` parameter. Both guarded
+   **Soundness gate:** source code cannot reassign a parameter (E0004), but the gate reads the HIR, where a term can still be written. Both guarded
    discharges therefore drop a guard whose term is reassigned in the method
    (`Term::reassigned_in`, read off `HirBlock::binding_writes`). Otherwise the
    guard would prove `q_old > cap`, not the value passed. Guarded by `test_grow_precondition_rejects_reassigned_guard_term`.

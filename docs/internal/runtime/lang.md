@@ -19,7 +19,12 @@ and the failure subclasses that extend them live in
 The compiler reads the roots by name, so a rename has to move the reserved
 constants too.
 
-**File**: `crates/4-runtime/axle_runtime/axle/lang.axle`.
+| Question | Where |
+|---|---|
+| Circuit separation, message slot | `crates/2-sema/axle_sema_passes/src/hir_checks/exceptions/type_circuit.rs` |
+| Subclass catch closure | `hir_analyses::subclass_closure`, read by `HirProgram::catch_closure` |
+| Derive synthesis | `crates/1-frontend/axle_parser/src/declarations/derive/` (`DERIVABLES`) |
+| `Closeable` check | [`../sema/checks/closeable.md`](../sema/checks/closeable.md) |
 
 **Auto-imported**: yes. `Object` and `Exception` are rows of
 `crates/5-stdlib/axle_stdlib/axle/prelude.toml` `[types]`, and the derivable
@@ -62,7 +67,7 @@ Root of every reference type. The `handle : i32` field is the layout marker code
 
 ### `exception Exception`
 
-The root of the throwable circuit, and the only declaration in the language that derives nothing — an `exception` with no `: Base` clause derives `Exception`, which this one cannot do without deriving itself. The parser skips the injection for exactly that self-reference (`declarations/structs/exception.rs`), which is what `HirTypeDef::Exception { base: None }` models.
+The root of the throwable circuit, and the only declaration in the language that derives nothing — an `exception` with no `extends` clause derives `Exception`, which this one cannot do without deriving itself. The parser skips the injection for exactly that self-reference (`declarations/structs/exception.rs`), which is what `HirTypeDef::Exception { base: None }` models.
 
 Field: `message : string`. Methods: `Exception(m : string)`, `getMessage() : string`.
 
@@ -115,8 +120,8 @@ None of them is marked, and none can be: there is one error model and no exempti
 
 ### Derivable contract traits
 
-Five root traits are the contracts the `@derive(...)` class annotation
-synthesises against. Deriving one both injects the method body
+Five root traits are the contracts the `@derive(...)` annotation of a class,
+struct or enum synthesises against (an exception refuses it). Deriving one both injects the method body
 (field-by-field, in the parser's `declarations/derive/*`) and adds the
 trait to the class's `:` supertype list (`implement_trait`), so the class
 becomes a genuine subtype the trait vtable can dispatch. The trait names

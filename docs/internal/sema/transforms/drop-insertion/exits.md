@@ -5,6 +5,20 @@ when control leaves a block, a loop or a function, which releases run, in what
 order, and which bindings they must not touch. The releases themselves are
 filed on the [ledger](ledger.md); this page covers the walk that emits them.
 
+## In the code
+
+Paths are under `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/`,
+except `ExitFrames` (`crates/2-sema/axle_sema_ownership/src/exits/`).
+
+| Step | File | Entry point |
+|---|---|---|
+| Which entries an exit is offered | `exits/leave.rs` | `ExitFrames` |
+| Build one exit and write it | `walk/exit_chain.rs` | `ExitChain::sparing`, `Walker::leave` |
+| `return` | `walk/return_exit.rs` | `Walker::handle_return` |
+| `throw` | `walk/throw_exit.rs` | `Walker::handle_throw` |
+| What the exit keeps alive | `walk/exit_retention.rs` | `ExitRetention::locals_kept_by` |
+| Where the exit's value runs | `walk/exit_value.rs` | `ExitChain::value_order` |
+
 ## A call that never returns is an exit with no edge
 
 `finalize_block_tail` asks `HirStmt::leaves_join`, which counts a
@@ -169,24 +183,31 @@ towards a leak.
 
 ## The order of one batch
 
-Every emitter of an exit batch goes through `Walker::batch`
-(`ledger/release_order.rs`). It does three things, in this order:
+Every exit, jump, fall-through and unwind edge writes its releases from an
+`ExitChain` (`walk/exit_chain.rs`), in three steps:
 
-1. It cuts the batch after the first `defer` that leaves the frame. The emitter
-   stops there, so nothing after it is emitted.
-2. It marks, for the batch about to be emitted, which releases cannot be the one
-   that frees a shared object. Two bindings that alias one `Shared<T>` allocation
-   each hold a share, and only the last release in the batch can reach zero. A
-   release whose root has a later release in the same batch is ruled out
-   (the `ruled_out` field of `Walker`). The mark is per batch, not per function, so a release
-   that an enclosing frame still holds is never counted.
-3. Its caller reads the cut batch's cleanup-set identity (`cleanup_set_of`). A batch
-   of releases only shares an identity with its twins; a batch holding a `defer`
-   body answers `CleanupSetId::UNSHAREABLE`.
+1. `ExitChain::sparing` builds the chain. It drops the entries that release a spared
+   binding or do not run on this edge (`ExitPaths`), and cuts after the first user
+   code that always leaves.
+2. `Walker::mark_release_order` (`ledger/release_order.rs`) marks, for that chain, which
+   releases cannot be the one that frees a shared object (the `ruled_out` field of
+   `Walker`).
+3. The entries are written in order, each release behind its drop flag when it has one.
 
-The answer is per batch because a batch is emitted whole. A caller that looped over
-its entries directly would read the mark of whichever batch was emitted last, and a
-release wrongly marked ruled out emits no free at all.
+| `CleanupEntry` | Runs on |
+|---|---|
+| `Release`, `Defer` | every exit |
+| `ReleaseAfterTasks` | normal exits only: an unwind edge leaks it |
+| `ReleaseOnRaise`, `ReleaseWrittenField` | unwind edges and `throw`s only |
+
+**Only the last release of a shared object can reach zero.** Two bindings that alias one
+`Shared<T>` allocation each hold a share, so a release whose root has a later release in
+the same chain is ruled out. The mark is per chain, not per function: a release an
+enclosing frame still holds is never counted, and a release wrongly marked emits no free.
+
+A raising site also reads a cleanup-set identity (`cleanup_set_of`): a list of releases
+shares it with its twins, while an empty list, or one holding a `defer` body or a written
+field's release, answers `CleanupSetId::UNSHAREABLE`.
 
 ## The return path
 

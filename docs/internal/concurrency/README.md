@@ -9,10 +9,34 @@ somewhere. A stack always works; a frame costs less when every wait can be cut.
 **How.** The compiler picks the backing. Both mint into one `i64` handle space,
 and each OS thread runs its own cooperative event loop over the tasks it minted.
 
-**This page covers** the handle kinds and their verbs, the per-thread execution
-model and the carrier pool, which waits leave the carrier, the pipeline
-position, and the diagnostics. The sub-pages (table near the end) go one level
-deeper.
+**How to read it.** This page is the router of the area and holds the rules
+shared by every page. Find your question below, then open one sub-page.
+
+## Start from the question
+
+| Question | Page |
+|---|---|
+| Which backing does this `spawn` get, and why a stack? | [`spawn-backing.md`](spawn-backing.md) |
+| How does one spawned machine run from `spawn` to teardown? | [`coroutine-lifecycle.md`](coroutine-lifecycle.md) |
+| Stackful task, thunk, frame pool, `axle_task_*` | [`thread-world.md`](thread-world.md) |
+| State machines, event loop, timers, `await t.timeout` | [`event-loop.md`](event-loop.md) |
+| What is in the `i64` handle, who may consume it | [`handle-space.md`](handle-space.md) |
+| Sockets, the reactor, offload workers | [`io-reactor.md`](io-reactor.md) |
+| `await Future::all(xs)` | [`join-all.md`](join-all.md) |
+| A spawned plain function or `sleep` that becomes a machine | [`machine-clone.md`](machine-clone.md) |
+| Who frees what a coroutine frame holds | [`frame-teardown.md`](frame-teardown.md) |
+| Which wait holds the carrier? | [Which waits leave the carrier](#which-waits-leave-the-carrier) |
+| Which code refuses a `spawn` or an `await`? | [Diagnostics](#diagnostics) |
+
+## In the code
+
+| Step | Where |
+|---|---|
+| Cut a spawned body into a machine | `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/` |
+| Refuse what may not cross a launch | `crates/2-sema/axle_sema_passes/src/hir_checks/concurrency/` |
+| Lower `spawn`, `await`, `Future::all` | `crates/3-codegen/axle_codegen_lowering/src/concurrency/` |
+| Run tasks, carriers, the event loop | `crates/4-runtime/axle_runtime/src/concurrency/` |
+| Wait on sockets | `crates/4-runtime/axle_reactor/` |
 
 ## The handles
 
@@ -21,7 +45,7 @@ Every task shares the `i64` handle space and the handle type `Future<T>`. A
 
 | Way to mint | Handle | Consuming verb | Peeking verb | Backed by |
 |---|---|---|---|---|
-| `spawn fn(args)` | `Future<T>` | `await t`, `await t.timeout(ms)` | `t.isAlive()` | a task on a pooled stack (`axle_task_*`), or a coroutine frame when the body is a state machine ([`spawn-backing.md`](spawn-backing.md)) |
+| `spawn fn(args)` | `Future<T>` | `await t`, `await t.timeout(ms)` | `t.isAlive()` | a pooled-stack task (`axle_task_*`) or a coroutine frame ([which](spawn-backing.md)) |
 | `spawn sleep(ms)`, a spawned native such as `spawn dnsResolve(h)`, `Future::all(xs)` | `Future<T>` | `await t`, `await t.timeout(ms)` | `t.isAlive()` | a row of the event loop, with neither a stack nor a body of the program (`axle_coro_*`) |
 | `Thread` | `Thread` | `t.join()` | `t.isAlive()` | a platform thread (`axle_thread_await`) |
 
@@ -79,7 +103,7 @@ The handle and the carriers' state:
 
 | Global | Role |
 |---|---|
-| the handle sequence `NEXT_SEQUENCE` | an `AtomicI64` starting at `1`, which aborts before it reaches the owner tag the handle carries above it — the tag naming which carrier owns the handle's row |
+| the handle sequence `NEXT_SEQUENCE` | an `AtomicI64` starting at `1`; aborts before reaching the owner-carrier tag above it |
 | the carrier registry | which carriers exist, each one's load, phase and inbox |
 | the injector | the queue a published task crosses to another carrier on |
 
@@ -87,11 +111,13 @@ Beside them, the shared runtime services: the `synchronized` registry, the
 offload pool and its job queue, and the per-thread mailboxes a socket close is
 posted to.
 
-The counter is global precisely so two per-thread tables can never mint the
-same `i64`. A handle is consumable only on the carrier that owns its row; on
-any other thread its row is absent, which raises `IllegalStateException`, never
-an aliasing corruption. `HirType::is_handle_portable` (E0729) rejects a nested
-`Future` payload at compile time, so the runtime miss is only a backstop.
+**A handle is consumable only on the carrier that owns its row.**
+
+- The counter is global so two per-thread tables never mint the same `i64`.
+- On any other thread the row is absent, which raises `IllegalStateException`,
+  never an aliasing corruption.
+- `HirType::is_handle_portable` (E0729) rejects a nested `Future` payload at
+  compile time, so the runtime miss is only a backstop.
 
 ### A task that has parked stays on the carrier it parked on
 
@@ -244,8 +270,17 @@ arrange the order — is [`tests/samples/README.md`](/tests/samples/README.md).
 |---|---|
 | a lock, a semaphore, a latch, a channel | parks the task on the primitive |
 | `sleep` | parks on a timer |
-| the blocking `std/net` verbs (`accept`, `connect`, a socket read or write, a name lookup), `Process.waitFor` | in a machine, a socket wait is one the event loop watches ([`io-reactor.md`](io-reactor.md)), and the others go to the offload pool. A caller with a stack hands the syscall to the offload pool. The table per native is in [`../stdlib/concurrent.md`](../stdlib/concurrent.md). |
+| the blocking `std/net` verbs (`accept`, `connect`, socket read or write, name lookup), `Process.waitFor` | a socket wait in a machine is watched by the event loop; everything else goes to the offload pool |
 | a blocking file read or write | holds the carrier it runs on, and every task of that carrier with it, until the call returns |
+
+The route of a blocking verb depends on the caller:
+
+| Caller | Socket wait | Other blocking call |
+|---|---|---|
+| a machine | watched by the event loop ([`io-reactor.md`](io-reactor.md)) | offload pool |
+| a caller with a stack | syscall handed to the offload pool | offload pool |
+
+The table per native is in [`../stdlib/concurrent.md`](../stdlib/concurrent.md).
 
 Each of these natives is declared `@wait(parks)`, which is how the compiler knows
 that a function calling one waits. See
@@ -285,23 +320,26 @@ The codegen side is under
 ## Pipeline position
 
 ```text
-source
-  ↓
-parser       — spawn / await / .join() / .timeout() surface
-  ↓
-sema         — type-check, machine_clone and machine_lowering (spawned waiting body → state machine)
-  ↓           launch_check (E0729, E0769), double-await check (E0510)
-HIR          — HirType::Future, HirExprKind::Spawn / CoroCreate /
-  ↓             Await / AwaitTimeout / HandleIsDone / HandleIsAlive /
-  ↓             JoinCreate (Future::all)
-codegen      — spawn thunk + axle_task_spawn_releasing (stackful backing)
-  ↓             axle_await (the one door) / axle_coro_create + resume fn (coroutine backing)
-runtime      — axle_runtime::{thread, carrier, carrier_registry, injector,
-                loan, inbox, task_table, coro_round, coro_scheduler,
-                io_poller, frame_pool, stack}
-                (module paths are flat via `#[path]`; the files live
-                 under `src/concurrency/`)
+ ┌─────────┐  spawn / await / .join() / .timeout()
+ │ parser  │
+ └────┬────┘
+      ▼
+ ┌─────────┐  type check, machine_clone, machine_lowering
+ │  sema   │  launch_check (E0729, E0769), double-await (E0510)
+ └────┬────┘
+      ▼  HirType::Future, HirExprKind::{Spawn, CoroCreate, Await,
+      │  AwaitTimeout, HandleIsDone, HandleIsAlive, JoinCreate}
+ ┌─────────┐  stackful: spawn thunk + axle_task_spawn_releasing
+ │ codegen │  coroutine: axle_coro_create + resume fn
+ └────┬────┘  both consumed by axle_await
+      ▼
+ ┌─────────┐  axle_runtime::{thread, carrier, carrier_registry, injector,
+ │ runtime │  loan, inbox, task_table, coro_round, coro_scheduler,
+ └─────────┘  io_poller, frame_pool, stack}
 ```
+
+Runtime module paths are flat through `#[path]`; the files live under
+`src/concurrency/`.
 
 ---
 
@@ -313,15 +351,34 @@ any body:
 | Code | Trigger |
 |---|---|
 | E0728 | `await` of a non-`Future` operand, or a `.timeout(ms)` that is not an `await`'s operand |
-| E0729 | `spawn` / `await` / `await t.timeout(ms)` / `Future::all` of a result type that cannot ride the `i64` handle ABI (`HirType::is_handle_portable`). A synchronous `Thread::run` / `Thread::create` entry's result never crosses a slot — the worker releases it when the entry owns it, and leaves it alone otherwise — so the gate does not apply to it. Also: a launch operand that holds a `Future<T>` handle anywhere inside it (`spawn f(h)`, `Thread::run(f, h)`), because a handle is a key into the table of the carrier that minted it |
+| E0729 | a result that cannot ride the `i64` handle ABI, or a launch operand holding a `Future<T>` ([below](#what-e0729-refuses)) |
 | E0719 | Wrong consumption verb (`await` on a thread handle, `.join()` on a `Future<T>` handle) |
 | E0510 | Double consumption of a `Future<T>` handle — a second `await t` or `await t.timeout(ms)` (linear-use analysis) |
-| E0769 | A task's handle leaves the function that launched it — returned, stored outside its locals, put in a struct, handed to a callee that keeps it — while the task borrows a local that function keeps (an argument the launch left `Lent`). Full rule: [`../errors/codes/concurrency.md`](../errors/codes/concurrency.md) |
+| E0769 | a task's handle leaves its launching function while the task borrows a local kept there ([below](#what-e0769-refuses)) |
 | E0734 | A capturing closure flows into `spawn`, or is held live across an `await` |
 | E0738 | `Future::all(x)` where `x` is not a `Future<T>[]` |
 | E0739 | `Future::all` called with anything other than exactly one argument |
 
 E0701, E0721 to E0726 and E0767 are reserved slots that nothing emits.
+
+### What E0729 refuses
+
+- A `spawn`, `await`, `await t.timeout(ms)` or `Future::all` of a result type that
+  cannot ride the `i64` handle ABI (`HirType::is_handle_portable`).
+- A launch operand that holds a `Future<T>` handle anywhere inside it
+  (`spawn f(h)`, `Thread::run(f, h)`): a handle is a key into the table of the
+  carrier that minted it.
+
+A synchronous `Thread::run` / `Thread::create` entry is exempt from the result
+gate. Its result never crosses a slot: the worker releases it when the entry owns
+it, and leaves it alone otherwise.
+
+### What E0769 refuses
+
+The handle leaves the launching function (returned, stored outside its locals, put
+in a struct, handed to a callee that keeps it) while the task borrows a local that
+function keeps, that is an argument the launch left `Lent`. Full rule:
+[`../errors/codes/concurrency.md`](../errors/codes/concurrency.md).
 
 ## Limits / Uncabled
 
@@ -330,3 +387,9 @@ E0701, E0721 to E0726 and E0767 are reserved slots that nothing emits.
 | Windows task switch and the activation-context stack | The switch swaps the thread's activation-context word with a stack each task owns. A task starts on an empty stack, not on the carrier's active context. Both a cancelled task's stack and a finished task's `into_stack` hand it to `RtlFreeActivationContextStack`. | `concurrency/stack/switch/activation_stack.rs`, `activation_release.rs`. |
 | A thread the runtime did not create that boots the pool | It becomes carrier 0. Its teardown retires its row and drops the results posted to it; borrowed tasks parked in its table are dropped with the table. | `carrier/registry.rs` (`boot`), with a re-homing step for parked borrowed tasks, which need a block that has not run. |
 | Blocking file IO | There is no awaitable verb for regular files. A blocking read or write holds its carrier and every task on it until the call returns. | A file door on `blocker::hand_off_blocking`, the same route the socket natives use. |
+
+## See also
+
+- [`../sema/transforms/machine-lowering.md`](../sema/transforms/machine-lowering.md): the sema transform that cuts a body.
+- [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md): what codegen emits.
+- [`../runtime/modules/concurrency.md`](../runtime/modules/concurrency.md): the runtime modules.

@@ -6,6 +6,17 @@
 
 **How.** `HirLoopMeta::unroll_directive` carries a `LoopUnrollDirective`. `loops/lowerers.rs::vectorize_hint_from_directive` maps it to a `VectorizeHint`. `loops/metadata.rs::attach_loop_metadata` writes the property node at the latch.
 
+## In the code
+
+Files are under `crates/3-codegen/axle_codegen_lowering/src/`.
+
+| Step | File | Entry point |
+|---|---|---|
+| Map the directive | `loops/lowerers.rs` | `vectorize_hint_from_directive` |
+| Attach `!llvm.loop` to the latch | `loops/metadata.rs` | `attach_loop_metadata` |
+| Latch of `while` / `do` / `for` | `loops/builder.rs` | `HirLoopBuilder::build` |
+| Latch of a range loop | `loops/range/latch.rs` | `emit_latch` |
+
 ## From directive to hint
 
 | `LoopUnrollDirective` | `VectorizeHint` | Source |
@@ -35,18 +46,23 @@ the property list below, and stamps it on the back-edge branch.
 | `Unroll(n)` | `llvm.loop.unroll.count = n` |
 | `UnrollDisable` | `llvm.loop.unroll.disable` (a tag, no value) |
 
+For `Width(8)` the node reads:
+
+```llvm
+br label %header, !llvm.loop !0
+!0 = distinct !{!0, !1, !2}
+!1 = !{!"llvm.loop.vectorize.enable", i1 true}
+!2 = !{!"llvm.loop.vectorize.width", i32 8}
+```
+
 `Width(n)` pins both `enable` and the lane count. Without `enable`, LLVM's cost
 model may leave vectorisation off and discard the width.
 
 ## Why `Disable` repeats itself for the remainder
 
-Runtime unrolling leaves the iterations that do not fill a whole unrolled body in
-a fresh loop. LLVM gives that loop a new loop id holding only `unroll.disable`,
-so the `vectorize.enable = false` of the original does not follow. The `-O3`
-pipeline ends with a second `loop-vectorize`, which then vectorises that
-remainder. A loop kept scalar (`short_trip`, `@vectorize(disable)`) would come out
-with a vector epilogue. `followup_remainder` carries the property to the
-remainder loop.
+Runtime unrolling leaves the iterations that do not fill a whole unrolled body in a fresh loop. LLVM gives that loop a new loop id holding only `unroll.disable`, so the `vectorize.enable = false` of the original does not follow. The `-O3` pipeline ends with a second `loop-vectorize`, which then vectorises that remainder.
+
+A loop kept scalar (`short_trip`, `@vectorize(disable)`) would come out with a vector epilogue. `followup_remainder` carries the property to the remainder loop.
 
 ## Where it goes
 
@@ -58,7 +74,7 @@ The property goes on the latch: the branch that closes the iteration.
 
 Attaching to any other terminator is silently honoured by LLVM and has no effect.
 
-```
+```text
 LoopUnrollDirective ──► vectorize_hint_from_directive ──► VectorizeHint
                                                              │
    sema stamp (HirLoopMeta)                                  ▼
@@ -73,6 +89,8 @@ LoopUnrollDirective ──► vectorize_hint_from_directive ──► VectorizeH
 The walks codegen writes for itself (an array free, a join's result narrowing, a
 fill) open a `CountedLoop` region and take no `!llvm.loop` property. Only the
 user loops built by `HirLoopBuilder` and `for_of_range` receive one.
+
+Guard: `crates/3-codegen/axle_codegen_lowering/src/loops/tests.rs` and `crates/6-tools/axle_cli/tests/integration/short_trip_vectorize_ir.rs`.
 
 ## Reading the code
 

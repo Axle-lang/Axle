@@ -20,6 +20,13 @@ unpredictable_branch ──▶ HirProgram.unpredictable_branches ──▶ stmt:
 tail_expr            ──▶ HirFunction.tail_expr_returns ──▶ functions::emit_body::lower_body ──▶ tail ret or fall-through
 ```
 
+| Question | Section |
+|---|---|
+| Why is this loop unrolled, or not vectorised? | [`loop_unroll`](#loop_unroll), [`short_trip`](#short-loops-bounded-by-an-interval-short_trip), [boost refused](#when-the-random-access-boost-is-withheld) |
+| Why does the loop not rewind its arena each turn? | [`loop_arena_scope`](#loop_arena_scope) |
+| Why is there no `!unpredictable`? | [`unpredictable_branch`](#unpredictable_branch) |
+| Why is the last expression not returned? | [`tail_expr`](#tail_expr) |
+
 ## The stamps at a glance
 
 | Stamp | Field | Writer pass | Reader (codegen) | Meaning |
@@ -28,6 +35,17 @@ tail_expr            ──▶ HirFunction.tail_expr_returns ──▶ functions
 | `loop_arena_scope` | `HirLoopMeta.arena_per_iteration`, `HirLoopMeta.arena_finalizers_per_iteration` | `hir_analyses::memory::loop_arena_scope` | `loops::builder::HirLoopBuilder::with_arena_scope` (`while`, `do-while`, C-style `for`); `RangeLoopPlan::scope` (`for-of` over a range), both built by `IterationScope::of`; both park the mark on `ctx::emit_state::LoopContext` | each iteration rewinds the arena at its exits |
 | `unpredictable_branch` | `HirProgram.unpredictable_branches: HashSet<HirNodeId>`, keyed by the `if`'s condition node, read as `BranchPredictability` | `hir_analyses::loops::unpredictable_branch` | `stmt::if_stmt::attach_hints` | the branch's outcome follows loaded data; keep it a conditional move |
 | `tail_expr` | `HirFunction.tail_expr_returns: bool` | `hir_analyses::effects::tail_expr` | `functions::emit_body::lower_body` | the implicit tail value is routed into a real `ret` |
+
+**Two more loop facts these rules read.** Both sit on the same `HirLoopMeta`:
+
+| Field | Writers | Read by |
+|---|---|---|
+| `trip_count: HirTripCount` | `trip_count`, then `range` (tightens a `for-of` only) and `short_trip` | `loop_unroll`, the back-edge weight in codegen |
+| `role: LoopRole` | the `auto_vectorize` transform, `VectorMain` on the loop it emits | `loop_unroll` |
+
+Guard: `crates/2-sema/axle_sema_passes/src/hir_analyses/loops/loop_unroll/decide/tests.rs`,
+`crates/2-sema/axle_sema_passes/src/hir_analyses/loops/short_trip/tests.rs`,
+`crates/3-codegen/axle_codegen_lowering/src/loops/tests.rs` (directive to hint).
 
 Where each pass sits in the analyses table
 (`crates/2-sema/axle_sema_passes/src/hir_analyses/schedule.rs`):
@@ -138,8 +156,8 @@ loops only.
 - **What it writes.** First the ceiling itself, `HirTripCount::AtMost(ceiling)` through
   `HirLoopMeta::set_trip_count`, for every loop whose trip count was `Unknown` and whose
   intervals prove one, long or short: the bound is then the one every later reader of
-  `trip_count` sees (the loop-continuation branch weights today), where it used to live
-  in this pass alone, and the journal files it as applied. Then `NoVectorize`, through
+  `trip_count` sees (the loop-continuation branch weights among them), and the journal files it as
+  applied. Then `NoVectorize`, through
   `HirLoopMeta::refine_inherited_to_no_vectorize`,
   and only over `Inherit` with `trip_count == Unknown`: a source annotation, an
   unroll boost or an earlier `NoVectorize` stands. The refinement can never loosen a
@@ -147,7 +165,7 @@ loops only.
 - **The threshold.** The comparison is `ceiling <= AUTOVEC_MIN_TRIP_COUNT`, inclusive.
   A ceiling is the *most* iterations the loop can run, so one that can reach the floor
   mostly runs fewer, and at the ceiling the vector body runs once before its epilogue.
-  The strict `<` of `loop_unroll`'s `too_short_to_vectorize` is unchanged: it reads the
+  `loop_unroll`'s `too_short_to_vectorize` compares strictly (`<`): it reads the
   stamped `AtMost` bound, and a bound on the floor is not called short since the loop may
   reach the floor. The number is the same constant either way.
 - **Which way it errs.** A loop the pass misses keeps the back end's default. A
@@ -174,9 +192,8 @@ Which way "conservative" runs:
 - **Withholding** costs memory-level parallelism on a small cache-missing loop that
   holds a call, or runs just over the bound.
 - **Granting** costs code size and instruction-cache pressure.
-- The bound sits above the widest histogram loop in
-  `tests/bench/algorithms/nucleotides`, so the shape the boost exists for keeps it.
-  **Unverified:** the loop widths the bound is compared against were not measured here.
+- The bound (`RANDOM_ACCESS_BOOST_BODY_COST_MAX`, `axle_common::limits`) is chosen to sit above
+  the histogram loops of `tests/bench/algorithms/nucleotides`, the shape the boost exists for.
 - A source `@unroll` or `@vectorize` hint is decided first and ignores both gates.
 
 The boost is held by
@@ -187,14 +204,18 @@ in a nest exactly the inner loop carries it.
 ## `loop_arena_scope`
 
 Stamps `meta.arena_per_iteration` on a loop whose body allocates into the arena
-without leaking a reference past the iteration boundary. Codegen then takes the mark inline,
-from the arena's thread-local globals (it emits no call to `axle_arena_mark`), and rewinds at
-every exit of the body: a bare cursor rewind on the common path, with a call to
-`axle_arena_reset_to_mark` only when the scope spilled into a new chunk. The peak arena
-footprint stays bounded by one iteration. See
-[`../../../memory/tiers/arena.md`](../../../memory/tiers/arena.md).
+without leaking a reference past the iteration boundary.
 
-The pass also stamps `arena_finalizers_per_iteration` in the same breath
+What codegen then does:
+
+- takes the mark inline, from the arena's thread-local globals (no call to
+  `axle_arena_mark`);
+- rewinds at every exit of the body: a bare cursor rewind on the common path, a
+  call to `axle_arena_reset_to_mark` only when the scope spilled into a new chunk;
+- so the peak arena footprint stays bounded by one iteration
+  ([`arena.md`](../../../memory/tiers/arena.md)).
+
+The pass visits user functions only. It also stamps `arena_finalizers_per_iteration` in the same breath
 (`ScopeStamper::enter_loop`). That flag is implied by `arena_per_iteration` and never
 independent of it: a rewind that recycles storage must also run the teardowns
 registered in that storage. Codegen takes the two together
@@ -239,14 +260,19 @@ the evidence dropped.
 
 **An arena value is detected by origin, not by type.** Auto-promotion
 (`escape::arena::promote`) rewrites a `HeapAlloc` to an `ArenaAlloc` but keeps the
-original `HeapOwned<T>` annotation. A type-only test is therefore blind to every
-auto-promoted value, which is the dominant case. A value is arena when it flows from
-an arena allocation (directly, or through a `Cast`, `Local`, `Field`, `Index`,
-`Deref` or `AddrOf` chain, or a reassigned local), or when it carries the explicit
-`HirType::ArenaRef` type. `ArenaOrigins` solves the body's arena locals as a
-reachability over its bindings, on the kernel's `axle_sema_kernel::dataflow::propagate`.
-Without the origin gate, a value smuggled to an outer local would be freed by the
-per-iteration reset and then read on the next iteration: a use-after-free.
+original `HeapOwned<T>` annotation, so a type-only test is blind to every
+auto-promoted value, the dominant case.
+
+A value is arena when:
+
+- it flows from an arena allocation (directly, or through a `Cast`, `Local`,
+  `Field`, `Index`, `Deref` or `AddrOf` chain, or a reassigned local); or
+- it carries the explicit `HirType::ArenaRef` type.
+
+`ArenaOrigins` solves the body's arena locals as a reachability over its bindings,
+on `axle_sema_kernel::dataflow::propagate`. Without the origin gate, a value
+smuggled to an outer local would be freed by the per-iteration reset and read on
+the next iteration: a use-after-free.
 
 ## `unpredictable_branch`
 
@@ -254,7 +280,7 @@ Stamps the condition of every loop-resident `if` whose
 `HirIfStmt::select_verdict` is `SelectVerdict::DataDecides` — a select-able
 diamond whose choice follows loaded data — so codegen can tag its branch with
 LLVM's `!unpredictable`. The row is optional: unrun, no `if` is tagged. The pass
-covers every user function.
+covers every function of the program.
 
 **The accepted shape**, all of it required:
 
@@ -264,7 +290,7 @@ covers every user function.
   can then be computed speculatively: neither writes memory, loads, calls or
   traps. At least one such assignment exists, and an `else if` chain is refused;
 - the condition is an ordering comparison (`<`, `<=`, `>`, `>=`) of two memory
-  reads (an index, a field or a pointee, through any width change), optionally
+  reads (an index, a field or a pointee, through any widening), optionally
   behind `&&` / `||` whose left operands are pure comparisons of names. The left
   guard is a bounds clamp such as `r < n`; it keeps the loads on the right in
   range and is not itself data-dependent;

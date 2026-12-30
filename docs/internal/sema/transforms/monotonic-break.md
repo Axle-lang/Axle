@@ -1,8 +1,12 @@
 # `monotonic_break` — early-exit rewriting
 
-**What this page covers.** The `monotonic_break` transform: which loops it
-rewrites, the exact body shape it recognises, the premises that make the rewrite
-sound, and where it sits in the post-check schedule.
+**What.** `monotonic_break` rewrites the test of a set-once flag into an explicit
+`break`.
+
+**Why.** A loop testing such a flag otherwise runs to its bound.
+
+**How to read it.** The body shape recognised, the premises that make it sound,
+then the schedule position.
 
 A **monotonic flag** is a boolean that is set to `true` once and never goes back
 to `false`. A loop that tests such a flag on every turn, to decide whether to do
@@ -33,6 +37,8 @@ vectoriser sees is the rewritten one.
 
 ## How the pass runs
 
+`run` visits every user function.
+
 1. `process_function` scans the whole function once with `ForbiddenLocals::scan`
    to learn which locals are not monotonic.
 2. A `Rewriter` visits statements post-order, so the loops of a nest
@@ -49,8 +55,8 @@ induction (`header_owns_its_induction`):
 
 - `init` must **declare** the induction, so no enclosing binding survives holding
   a different final count.
-- `update` must write that local and nothing else, with a read-only right-hand
-  side.
+- `update`, if present, must write that local and nothing else, with a read-only
+  right-hand side.
 - `condition`, if present, must be read-only. A condition with a side effect
   would run fewer times under the rewrite.
 

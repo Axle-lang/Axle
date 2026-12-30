@@ -1,0 +1,5 @@
+class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() { print("d${self.v} "); } }
+@inline(never) fn grown(old : Node[]) : Node[] { let p : Node[] = new Node[4]; for (i of 0..old.length) { p[i] = old[i]; } return p; }
+class Table { nodes : Node[]; Table() { self.nodes = new Node[2]; self.nodes[0] = new Node(0); self.nodes[1] = new Node(1); }
+  @inline(never) pub fn renew(mut self) : void { self.nodes = grown(self.nodes); } }
+fn main() : i32 { var t = new Table(); t.renew(); print("| "); return 0; }

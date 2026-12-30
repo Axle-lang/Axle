@@ -34,7 +34,9 @@ use std::collections::HashSet;
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::verdict::ResultAlias;
 
-use axle_hir::expr::{Binding, CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{
+    Binding, CaptureSource, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,
+};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 
@@ -234,6 +236,20 @@ impl Scan<'_> {
         }
     }
 
+    /// The names `call` keeps past its return are parked, and any other argument is read
+    /// whole.
+    fn visit_arguments(&mut self, call: &HirCallExpr) {
+        for (position, argument) in call.args.iter().enumerate() {
+            let Some(name) = Binding::named_by(argument) else {
+                self.visit_expr(argument);
+                continue;
+            };
+            if (self.retains)(&call.target, position) {
+                self.parked.insert(name);
+            }
+        }
+    }
+
     /// A bulk array statement is the loop `dst[i] = src[i]` folded into one
     /// node: its buffers are index receivers there, so a bare name in that
     /// position reads elements and parks nothing. Any other shape in a base
@@ -340,16 +356,7 @@ impl HirVisit for Scan<'_> {
                 if let HirCallTarget::Indirect(callee) = &call.target {
                     self.visit_expr(callee);
                 }
-                for (position, argument) in call.args.iter().enumerate() {
-                    match Binding::named_by(argument) {
-                        Some(name) => {
-                            if (self.retains)(&call.target, position) {
-                                self.parked.insert(name);
-                            }
-                        }
-                        None => self.visit_expr(argument),
-                    }
-                }
+                self.visit_arguments(call);
             }
             _ => walk_hir_expr(self, expr),
         }

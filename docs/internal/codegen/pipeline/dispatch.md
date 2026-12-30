@@ -20,7 +20,7 @@ compilation until it is handled.
 | Page | Covers |
 |---|---|
 | [`dispatch/routing.md`](dispatch/routing.md) | the complete `HirStmtKind` and `HirExprKind` routing tables, builtin/libm/trait dispatch |
-| [`dispatch/contract.md`](dispatch/contract.md) | CONV-002 whitelist (the two routing tables + seven declared variant unpackers), exhaustiveness invariant, CONV-001 facts read off HIR, add pattern |
+| [`dispatch/contract.md`](dispatch/contract.md) | CONV-002 whitelist (the two routing tables + six declared variant unpackers), exhaustiveness invariant, CONV-001 facts read off HIR, add pattern |
 
 | Dispatcher | Matches | Entry | Records attribution |
 |---|---|---|---|
@@ -29,7 +29,7 @@ compilation until it is handled.
 
 ## Dispatch flow
 
-```
+```text
 HirProgram (immutable, sema-stamped)
         │
         ├─ functions::emit_body (pass 3)

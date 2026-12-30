@@ -17,7 +17,7 @@ use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, UnwindCleanups};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirSuperCall, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_expr, HirStmtRewrite, HirVisit};
 
 use axle_sema_facts::cfg::unwind;
@@ -157,6 +157,15 @@ impl Walker<'_> {
                 },
             );
         }
+    }
+
+    /// Stamp `super(…)` with what this frame owns while the base constructor runs. An
+    /// argument it was given is already off the list: the base constructor has it.
+    pub(super) fn stamp_super_call(&mut self, call: &mut HirSuperCall, span: Span) {
+        let released = self.raise_of(&Raised::Unknown).released;
+        let set = self.cleanup_set_of(&released);
+        let replayed = self.release_batch(released, span);
+        call.unwind.set(replayed, set);
     }
 
     /// The statements an unwind edge replays for `entries`, up to the first

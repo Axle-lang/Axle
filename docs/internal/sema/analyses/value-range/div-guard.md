@@ -1,5 +1,15 @@
 # Signed div/mod guard elision (`div_guard`)
 
+**What.** The elision of the signed `div` / `mod` guard when the divisor is provably `>= 1`.
+
+**Why.** The guard is a panic edge on the loop critical path, and it blocks `licm`, `cse` and vectorisation.
+
+**How to read it.** Why `>= 1` is enough, where the stamp comes from, then the two proof rules.
+
+| Field | Written by | Proves | Read by | If the proof fails |
+|---|---|---|---|---|
+| the `DivGuard::ProvenPositiveDivisor` plan on a `Div` / `Mod` node | `div_guard` (transform row), then `positive_range` | the divisor is `>= 1`, so neither trap can fire | codegen `ops/div_guard.rs`; `HirArithBinary::division_cannot_trap` | the whole signed guard stays |
+
 `hir_analyses/arithmetic/div_guard.rs` stamps `DivGuard::ProvenPositiveDivisor` on each
 `ArithBinary` `Div` / `Mod` node whose divisor is provably `>= 1`. Codegen
 (`ops/div_guard.rs`, reached from `ops/arith.rs`) drops the whole signed UB guard for a node carrying that plan.
@@ -172,14 +182,11 @@ page; its literal `0` is rejected by E0019, a float divisor never is.
 holds `main`'s body at `-O0` free of any divisor-guard block and of the panic
 call, and requires its bare `fdiv` / `frem`.
 
+A declared window is a safe premise for a parameter too: a bounded parameter of
+an `extern` function or an `extern "C"` export is refused (**E0822**), so no
+foreign caller can pass a value outside it.
+
 ---
-
-## See also
-
-- [range.md](range.md) — the interval-based recovery path via `positive_range`
-- [interval-domain.md](interval-domain.md) — the lattice predicates (`is_positive`, `excludes_zero`)
-- [bounds-dom.md](bounds-dom.md) — identical-guard elision
-- [../value-range.md](../value-range.md) — parent index
 
 ## Limits / Uncabled
 
@@ -187,7 +194,12 @@ call, and requires its bare `fdiv` / `frem`.
 |---|---|---|
 | Divisor that is a parameter of a method, or of a function not fully visible | Not seeded by `range` (intraprocedural); the interprocedural seed covers only fully-visible free functions | `hir_analyses::arithmetic::nonneg_params` (`arithmetic/nonneg_params/`), which calls `range::interpret_with_param_seeds` |
 | Bodies carried from the stdlib build (generic) and machine frame bodies | Not re-interpreted by `range`; their decisions were frozen earlier | The skip in `bounds/range/driver.rs` (`run`) |
-| Product of non-zero floats, float narrowing (`FloatTruncation`) | Refused by design: the cast can underflow or flush to zero | Would need a float interval domain; the kernel carries integers only |
 | Integer variable divisor proven by surface arithmetic (`let d = 1; d += C`) | Refused by design: `+` wraps, so only `range`'s clamped intervals count | Not wired, and must stay so; the proof has to come from `range` |
 | A bounded divisor read through a widening cast (`x : i64 / d : i32<1..9>`) | Not read: the divisor node is the cast, not the slot | `Divisor::of` in `div_guard.rs`, peeling a value-preserving cast |
-| A bounded parameter of an exported or `extern` function | Read like any other: the window is the store check's premise, and a caller that is not Axle skips the check | Excluding C-callable entry points, the same exclusion any declared-window consumer needs |
+
+## See also
+
+- [range.md](range.md) — the interval-based recovery path via `positive_range`
+- [interval-domain.md](interval-domain.md) — the lattice predicates (`is_positive`, `excludes_zero`)
+- [bounds-dom.md](bounds-dom.md) — identical-guard elision
+- [../value-range.md](../value-range.md) — parent index

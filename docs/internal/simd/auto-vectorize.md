@@ -23,13 +23,27 @@ Axle vectorises along two complementary paths:
    is the engine's; the pass holds no second opinion on whether a loop
    vectorises.
 
-2. **LLVM-delegated hints.** Every other loop keeps the previous behaviour: sema
+2. **LLVM-delegated hints.** For every other loop, sema
    stamps a `LoopUnrollDirective` (`hir_analyses::loops::loop_unroll`) that
    codegen translates into `!llvm.loop.*` metadata, and **LLVM's** loop pipeline
    decides. This is the fallback for everything the rewrite leaves scalar.
 
 Explicit SIMD remains available through the typed builtins
 ([`builtins.md`](builtins.md)).
+
+## When the rewrite runs, and where it lives
+
+**It is a post-check, `Optimise` transform** on its own toggle (`auto_vectorize`),
+ordered after `dce`, `monotonic_break` and `div_guard`, so it reads the final loop
+shapes. The analyses that stamp bounds and unroll facts run after it.
+
+| Step | File, under `crates/2-sema/` |
+|---|---|
+| The schedule row | `axle_sema_passes/src/hir_passes/transforms_schedule/post_check.rs` |
+| Reading the loop | `axle_sema_passes/src/hir_passes/loops/auto_vectorize/enter/` |
+| Deciding | `axle_sema_kernel/src/vectorize/` (`legality/`, `verdict/`) |
+| Building the vector HIR | `axle_sema_passes/src/hir_passes/loops/auto_vectorize/leave/` |
+| Wording a refusal | `axle_sema_passes/src/hir_passes/loops/auto_vectorize/refusal.rs` |
 
 ## The two doors and the engine
 
@@ -185,17 +199,12 @@ vectorises under every contract.
 
 ## Remainder, accumulators and lane planning
 
-2. **LLVM-delegated hints.** Every other loop keeps the previous behaviour: sema
-   stamps a `LoopUnrollDirective` (`hir_analyses::loops::loop_unroll`) that
-   codegen translates into `!llvm.loop.*` metadata, and **LLVM's** loop pipeline
-   decides. This is the fallback for everything the rewrite leaves scalar.
-
 | Choice | Rule (all the engine's) |
 |---|---|
 | **Overlapping final vector** replaces the scalar remainder | the body only stores (no reduction), and every loaded buffer is *provably distinct* from every stored one, so replaying an iteration changes nothing |
 | **Interleaved accumulators** (up to `AUTOVEC_REDUCTION_ACCUMULATORS`) | a reduction with an exact operator: `accumulators` independent vector partials hide the latency of the dependent chain |
 | **Seed** | an idempotent operator (`& \| min max`) starts every lane from the accumulator's own value; `+ ^` start at `0`, `*` at `1`, and the scalar accumulator is folded in once |
-| **Lane register width** | the level the body runs at; `HirProgram::target_tier` names the level |
+| **Lane register width** | the widest register of the build target, `SimdCapabilities::max_lane_bits` |
 
 How each choice is settled:
 
@@ -221,13 +230,10 @@ asks every access what its scalar guard was
   `BufferCounts::len_source_of`, before reading the lowering stamp: a stamp read
   as `Unknown` here would leave the lanes unguarded where the scalar access
   traps.
-- **Nothing is owed** when that access emitted no guard: its `check` is `Elided`
-  or `Waived`, or its `len_source` is `Unknown` — a bare `ptr<T>`, which codegen
-  addresses with the flat GEP — or the buffer is a `new T[N]` local with constant
-  `N` (or a parameter whose one caller grants a count) and the literal
-  span, shifted by the access's offset, stays inside `[0, N)`. The `Unknown` case
-  is asked before `check`, because codegen refuses a precheck whose stamp names
-  no length.
+- **Nothing is owed** when that access emitted no guard, in any of these cases:
+  - its `check` is `Elided` or `Waived`;
+  - its `len_source` is `Unknown`, a bare `ptr<T>` that codegen addresses with the flat GEP. This case is asked before `check`, because codegen refuses a precheck whose stamp names no length;
+  - the buffer is a `new T[N]` local with constant `N` (or a parameter whose one caller grants a count), and the literal span, shifted by the access's offset, stays inside `[0, N)`.
 - **Otherwise a guard is owed.** The engine restates it once: a
   `HirBoundsPrecheck` per guarded access on the main loop, against the end of the
   whole range. It traps when the range leaves the buffer, which is exactly when
@@ -239,16 +245,10 @@ asks every access what its scalar guard was
   through the same accesses, so each access the precheck speaks for is stamped
   `Elided` in the remainder (`PassId::AutoVectorize`, `Reason::HoistedPrecheck`;
   `leave/covered.rs`). An access whose guard was not owed keeps its stamp.
-- **The restated guard is judged later, like an access.** The rewrite runs
-  before the bounds analyses, so at the entry door every guarded access still
-  carries its guard. The relational analysis then reads the main loop's
-  precheck as the access at the range's last index and removes it when a
-  dominating relation (`n <= a.length`) proves it
-  ([`../sema/analyses/relational/dataflow.md`](../sema/analyses/relational/dataflow.md)).
-  That is why the precheck is stated over the range's own end and not over the
-  aligned end of the vector span, which no relation can name. The remainder loop
-  starts at that aligned end, a non-affine term no analysis relates to the
-  buffer: the restated guard is what covers it.
+- **The restated guard is judged later, like an access.** The rewrite runs before the bounds analyses, so at the entry door every guarded access still carries its guard.
+  - The relational analysis reads the main loop's precheck as the access at the range's last index, and removes it when a dominating relation (`n <= a.length`) proves it ([`../sema/analyses/relational/dataflow.md`](../sema/analyses/relational/dataflow.md)).
+  - So the precheck is stated over the range's own end, not over the aligned end of the vector span, which no relation can name.
+  - The remainder loop starts at that aligned end, a non-affine term no analysis relates to the buffer: the restated guard is what covers it.
 
 ### Facts the emitted loops carry
 
@@ -261,12 +261,9 @@ The analyses run after the rewrite and read the emitted loops as written.
 | the remainder's guards | `auto_vectorize` for each access the restated guards cover; `range`, `relational`, `loop_bounds_hoist` for the rest | the cloned scalar body |
 | index exactness (`nuw` / `nsw`) of the vector `Load` / `Store` index | `auto_vectorize`, from the plan's `exact` list; the index is an argument of a builtin call, not a covered access, so no bounds analysis reaches it | on the `counter + k` addition of an access whose guard covered the range, the claim [the engine states](../overview/kernels/vectorize.md#the-claim-about-a-lane-index); wrapping on any other |
 
-A guard bounds the span from above, so an owed guard requires `lo` to be a
-non-negative literal that no negative offset takes below zero; otherwise the loop
-stays scalar. A parameter or a local of unknown length is guarded like any other
-buffer: reading it as "already unchecked" is the premise that let `sum_n(a, 100)`
-over a four-element `a` read ninety-six elements past it
-(`tests/samples/compile_pass/arrays/loop_hoist_bound_traps.axle`).
+A guard bounds the span from above, so an owed guard requires `lo` to be a non-negative literal that no negative offset takes below zero; otherwise the loop stays scalar.
+
+A parameter or a local of unknown length is guarded like any other buffer: reading it as "already unchecked" is the premise that let `sum_n(a, 100)` over a four-element `a` read ninety-six elements past it (`tests/samples/compile_pass/arrays/loop_hoist_bound_traps.axle`).
 
 ### Records read at a stride
 
@@ -334,13 +331,11 @@ parser's chain and nesting caps allow.
 
 ### Speculated lanes
 
-A select evaluates both arms for every lane, and a joined mask evaluates its right
-operand for every lane too. A load under an arm or under a right operand is
-therefore accepted only when the same offset of the same buffer is read
-unconditionally in the iteration (the left clause, another statement, the store's
-own destination): the scalar loop already reached it. Any other such load could
-touch memory the scalar loop never would, and an integer division is refused for
-the same reason.
+A select evaluates both arms for every lane, and a joined mask evaluates its right operand for every lane too.
+
+A load under an arm or under a right operand is therefore accepted only when the same offset of the same buffer is read unconditionally in the iteration (the left clause, another statement, the store's own destination): the scalar loop already reached it.
+
+Any other such load could touch memory the scalar loop never would, and an integer division is refused for the same reason.
 
 ### Dependence
 
@@ -355,12 +350,9 @@ statements.
 
 ### Degenerate runtime span (`hi < lo`) stays iso-semantic
 
-A scalar `for i of lo..hi` with `hi < lo` runs zero times; the rewrite preserves
-that for a runtime span through **signed** division in the `n_vec` computation.
-`n_vec = lo + ((hi - lo [+1]) / width) * width`: when `hi < lo`, `hi - lo` is
-negative, the signed `/ width` truncates toward zero, and `n_vec ≤ lo`, so the
-vector loop's `iv < n_vec` is false on the first test and the remainder
-`n_vec..hi` is empty.
+A scalar `for i of lo..hi` with `hi < lo` runs zero times; the rewrite preserves that for a runtime span through **signed** division in the `n_vec` computation.
+
+`n_vec = lo + ((hi - lo [+1]) / width) * width`: when `hi < lo`, `hi - lo` is negative, the signed `/ width` truncates toward zero, and `n_vec ≤ lo`, so the vector loop's `iv < n_vec` is false on the first test and the remainder `n_vec..hi` is empty.
 
 A change that recomputed the span as **unsigned** would break this (locked by
 the `vectorize_degenerate_runtime_range` sample). The overlapping vector is
@@ -407,12 +399,9 @@ Emits `!llvm.loop.vectorize.enable = true` at the loop latch. Forces LLVM to vec
 
 Without annotation, LLVM decides per its cost model. The annotation is a **user hint** to force the decision when we know it's worth it.
 
-`@vectorize(disable)` is honoured by the sema rewrite too: the entry door
-refuses a loop carrying it, with its own journal detail, and the loop reaches
-LLVM scalar with `llvm.loop.vectorize.enable = false`. It is also how a program
-or a test keeps one loop's scalar shape, for instance to read the covered-index
-arithmetic of a scalar loop. The other hints (`width`, `unroll`) leave the
-rewrite's decision to the engine.
+`@vectorize(disable)` is honoured by the sema rewrite too: the entry door refuses a loop carrying it, with its own journal detail, and the loop reaches LLVM scalar with `llvm.loop.vectorize.enable = false`.
+
+It is also how a program or a test keeps one loop's scalar shape, for instance to read the covered-index arithmetic of a scalar loop. The other hints (`width`, `unroll`) leave the rewrite's decision to the engine.
 
 ## `@unroll(factor)`
 
@@ -466,7 +455,7 @@ directive at the latch and turns it into `!llvm.loop.*` metadata.
 
 ## SimdCapabilities
 
-`axle_common::SimdCapabilities` carries the lane-relevant capabilities (`has_sse2_or_neon` / `has_avx2` / `has_avx512f` / `has_fma`) of the code being emitted and the `RuntimeUpgrade` the build may switch to.
+`axle_common::SimdCapabilities` carries the lane-relevant capabilities (`has_sse2_or_neon` / `has_avx2` / `has_avx512f` / `has_fma`) of the code being emitted.
 
 `SimdCapabilities::from_target` builds it from the CPU and feature pair the build stamps on its functions: the CPU name sets the starting level from two tables, then the feature string is applied token by token.
 
@@ -475,8 +464,6 @@ Sema consumes the snapshot via `AnalyzeOptions::simd_capabilities` (a `SimdCapab
 The CLI takes it from the compiler it emits with, so `--target`, `--target-cpu` and `--target-features` decide the lane widths.
 
 The LSP and the tests keep the default, `SimdCapabilities::baseline()`.
-
-Sema rejects `@vectorize(width: N)` requests the emitted target cannot satisfy through `vectorize_width_unsupported` (**E0292**, `error::msg::simd`).
 
 Sema rejects `@vectorize(width: N)` requests the emitted target cannot satisfy through `vectorize_width_unsupported` (**E0292**, `error::msg::simd`).
 
@@ -507,6 +494,8 @@ towards dropping a guard.
 | A load that reads what an earlier lane stores | `LoopCarriedDependence` | The dependence rule above |
 | The induction used as a value | `InductionUsedAsValue` | A lane's value of `i` differs from the scalar loop's |
 | A read of an accumulator, or of a local the body writes | `AccumulatorRead`, `Unsupported::Expression` | It changes every iteration, so it cannot be splatted |
+| A store at an offset from the induction (`d[i + 1] = …`) | `StoreNotAtInduction` | Every store sits at the induction's own element |
+| A body that neither stores nor reduces, one past the engine's walk bound, or two reductions into one accumulator | `NoEffect`, `TooLarge`, `AccumulatorReducedTwice` | There is nothing to vectorise, or no single fold to build |
 | An integer division or remainder by anything but a safe literal | `MayTrap` | A lane the scalar loop would skip could trap, changing which stores happened first |
 | A bitwise operator over floats; a remainder over floats | `BitwiseOnFloat`, `RemainderOnFloat` | They have no lane form: a float remainder is one library call per lane |
 | A float into an integer; a 64-bit or unsigned 32-bit integer into a float | `ConversionWithoutPackedForm` | The scalar `as` saturates and reads a NaN as zero, which no packed instruction does, and the baseline has no packed form for the others |
@@ -591,10 +580,6 @@ IR guards that pin the emitted shape:
 
 ## What the journal says of a loop
 
-A vectorised loop is filed with the plan it was given, not a fixed phrase: the
-lane count, how the remainder is covered (a scalar residual, an overlapping
-final vector, or none), the accumulators a reduction was split across, whether
-multiply-adds were fused, and how many masks the conditions computed (each
-comparison, join and negation counts one; a read of a named mask counts none). A refused
-loop is filed under the blocker of the premise it missed, with the remedy that
-blocker carries.
+A vectorised loop is filed with the plan it was given, not a fixed phrase: the lane count, how the remainder is covered (a scalar residual, an overlapping final vector, or none), the accumulators a reduction was split across, whether multiply-adds were fused, and how many masks the conditions computed (each comparison, join and negation counts one; a read of a named mask counts none).
+
+A refused loop is filed under the blocker of the premise it missed, with the remedy that blocker carries.

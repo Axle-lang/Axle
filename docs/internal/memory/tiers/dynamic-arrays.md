@@ -1,12 +1,33 @@
 # Dynamic arrays — `new T[n]` / `drop arr`
 
-`new T[n]` is the one spelling of a dynamic buffer. It lowers to a
+**What.** `new T[n]` is the one spelling of a dynamic buffer, a libc-backed block of `count` slots with a `[ capacity | length ]` header.
+
+**Why.** It is the building block under every pure-Axle collection, fully manual and predictable.
+
+**How to read it.** The table gives who releases each shape; the sections follow the life of a buffer.
+
+| Question | Section |
+|---|---|
+| Frame, arena or heap? | [At a glance](#at-a-glance), [frame](#the-frame-resident-buffer), [arena](#the-arena-resident-buffer) |
+| What do the elements owe? | [Element-type safety matrix](#element-type-safety-matrix) |
+| Aliasing and reassignment | [Aliasing](#aliasing--let-a--b-on-a-dynamic-array), [reassignment](#reassignment-without-double-free) |
+
+## In the code
+
+| Step | File (under `crates/`) |
+|---|---|
+| Release plan | `2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/` |
+| Index-only test | `2-sema/axle_sema_facts/src/ownership/locals/index_only.rs` (`IndexOnlyLocals`) |
+| Frame and arena emission | `3-codegen/axle_codegen_lowering/src/mem/` (`frame_buffer.rs`, `new_array/`) |
+
+## Lowering
+
+It lowers to a
 `NewArray` node whose slots are zero before the first write: its `data_init`
 stamp is `DataInit::Zeroed` unless `unzeroed_alloc` proved the buffer overwritten
 first (a plain-scalar buffer only — see [Skipping the clearing
 pass](#skipping-the-clearing-pass)), and the per-element teardown in [the element cleanup walk](element-cleanup-walk.md) can rely
-on it for every owning element. The expression `new T[n]` does not exist — not in user code, not in the stdlib —
-and `malloc` is the name of the libc allocator behind the heap tier, nothing more.
+on it for every owning element. The language has no `malloc` expression, in user code or in the stdlib: `malloc` here is only the name of the libc allocator behind the heap tier.
 
 `new T[count]` (`count : i64`, any integer expression) allocates a libc-backed contiguous buffer of
 `count` `T` slots. It is the building block under every pure-Axle collection
@@ -53,7 +74,7 @@ The plan is withheld in four cases, each of which keeps the dispatcher:
 - the elements **need a per-slot walk** — that release is a `FreeArray`.
 
 "Never bound again, and only indexed or measured" is one answer for the whole
-compiler, `axle_sema_facts::ownership::index_only::IndexOnlyLocals`: the escape
+compiler, `axle_sema_facts::ownership::locals::index_only::IndexOnlyLocals`: the escape
 stamp below and the release plan above read it, so the two cannot disagree about
 a local.
 
@@ -80,9 +101,9 @@ leaves its frame, so it is not allocated at all:
 - **Codegen.** `mem::frame_buffer` reserves one entry-block slot of the whole
   region and lays the `[capacity | length]` header down at the **allocation
   site**, then returns the pointer past it. The slot is shared by every iteration
-  of an enclosing loop and its header is written again on each; the contents are
-  uninitialised, as a `malloc`'s are, unless the site is a `new T[n]`, whose
-  slot is cleared by one `memset` before the header is laid. The header is laid out for any reader of
+  of an enclosing loop and its header is written again on each; the slot is
+  cleared by one `memset` before the header is laid, unless the site is written
+  `new unzeroed T[n]` (`DataInit::Unzeroed`), which leaves it uninitialised. The header is laid out for any reader of
   the user pointer, but none reads it: `hir_analyses::len_source` states every
   length of a frame-resident buffer — an index guard and `.length` alike — as the
   constant count. The slot's header is rewritten on every iteration, so a header
@@ -124,16 +145,11 @@ heap's coordinates.
 
 ## The header word is not invariant
 
-The `[capacity | length]` word is written after the allocator hands the block
-back, and again by a grow. The length load therefore states `!range` (a count is
-never negative) and **never** `!invariant.load`: that metadata promises the word
-is unchanged at every point where it is dereferenceable, which a block is from
-the allocator's return, before the header is laid. LLVM acted on the promise by
-answering the first length read from a zeroing allocation's zero and deleting the
-header stores, so a buffer grown from such a header was copied with length 0. The
-sema-side proofs that reuse a length (`bounds_dom`, `len_source`) rest on the
-place being unrewritten between two reads, not on any metadata. Detail:
-[`../../codegen/optimization/metadata.md`](../../codegen/optimization/metadata.md).
+The `[capacity | length]` word is written after the allocator hands the block back, and again by a grow. The length load therefore states `!range` (a count is never negative) and **never** `!invariant.load`: that metadata promises the word is unchanged at every point where it is dereferenceable, which a block is from the allocator's return, before the header is laid.
+
+LLVM acted on the promise by answering the first length read from a zeroing allocation's zero and deleting the header stores, so a buffer grown from such a header was copied with length 0. The sema-side proofs that reuse a length (`bounds_dom`, `len_source`) rest on the place being unrewritten between two reads, not on any metadata.
+
+Detail: [`../../codegen/optimization/metadata.md`](../../codegen/optimization/metadata.md).
 
 ## Surface syntax
 
@@ -373,12 +389,9 @@ The alias collapse above keys on the `let` initialiser; a later **reassignment**
 hold the *same* buffer — `a`'s free releases `c`'s buffer, then `c`'s free
 releases it again (double-free).
 
-Both are the same fact, and `drop_insertion` states it once. Every single-owner
-release is filed against the **backing** — the storage — rather than against the
-binding that names it, in the kernel's `ownership::ReleaseLedger`. A `let b = a`
-and a `let b = obj.buf` projection each merge two names onto one backing, and the
-second filing is refused rather than created, so the buffer is freed exactly
-once however many names reach it.
+Both are the same fact, and `drop_insertion` states it once. Every single-owner release is filed against the **backing** — the storage — rather than against the binding that names it, in the kernel's `ownership::ReleaseLedger`.
+
+A `let b = a` and a `let b = obj.buf` projection each merge two names onto one backing, and the second filing is refused rather than created, so the buffer is freed exactly once however many names reach it.
 
 ### A declaration merges; a reassignment moves one name
 

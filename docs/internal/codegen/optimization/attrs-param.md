@@ -15,18 +15,15 @@ The folder splits into sub-modules by the evidence each reads:
 - `ref_attrs.rs::attrs` — `abi_attrs.readonly` / `abi_attrs.writeonly` / `abi_attrs.nocapture`
 - `dereferenceable.rs::promised_layout` — the pointee's `dereferenceable(n)` / `align(n)`, via `attrs/pointee.rs::layout_of`
 - `attrs/value_window.rs::entry_range` — `range(iN lo, hi)` on a bounded integer, from `abi_attrs.window`
-- `mod.rs` — `contribute`, the single walk
+- `walk.rs` — `contribute`, the single walk; `mod.rs` is wiring
 
 Each answers for **one slot** and answers with data: no LLVM context, no
 attachment, nothing to sequence — so a derivation is testable by value
 equality.
 
-`contribute` is the one place that asks LLVM what shape a slot is
-(`SlotShape::Pointer` gates every pointer-only attribute) and files each
-answer into the plan, so a parameter's whole attribute set is a single entry
-rather than the residue of four independent passes. `functions::declare`
-then attaches the plan once, through the LLVM kernel's `apply_fn_plan`, which
-screens it whole before the first attribute lands.
+`contribute` is the one place that asks LLVM what shape a slot is (`SlotShape::Pointer` gates every pointer-only attribute) and files each answer into the plan, so a parameter's whole attribute set is a single entry rather than the residue of four independent passes.
+
+`functions::declare` then attaches the plan once, through the LLVM kernel's `apply_fn_plan`, which screens it whole before the first attribute lands.
 
 ```text
 sema (HirParameter.abi_attrs)              codegen                                  LLVM
@@ -99,13 +96,9 @@ The gate itself is sema's non-null stamp, projected; `dereferenceable.rs` only
 
 ## The `nonnull` classification (sema-owned)
 
-The predicate is `PointerNullability::admits_nonnull_attr(ty)` in
-`axle_hir_core` (`verdict/abi/nullability.rs`) — the single source of truth that sema's
-`hir_analyses::abi::param_abi_attrs` reads to stamp `abi_attrs.nonnull`, and
-`hir_analyses::abi::return_pointer_claim` reads against `HirFunction::return_nullability`
-to stamp `HirFunction::return_pointer_claim`, which the return plan reads. It builds on
-`HirType::is_nonnull_pointer()`, `true` for the five owning / borrowing
-pointer wrappers:
+The predicate is `PointerNullability::admits_nonnull_attr(ty)` in `axle_hir_core` (`verdict/abi/nullability.rs`) — the single source of truth that sema's `hir_analyses::abi::param_abi_attrs` reads to stamp `abi_attrs.nonnull`, and `hir_analyses::abi::return_pointer_claim` reads against `HirFunction::return_nullability` to stamp `HirFunction::return_pointer_claim`, which the return plan reads.
+
+It builds on `HirType::is_nonnull_pointer()`, `true` for the five owning / borrowing pointer wrappers:
 
 - `HeapOwned<T>` (always non-null)
 - `HeapShared<T>` — **only with a proof**. A zeroed `new Shared<T>[n]`
@@ -122,22 +115,22 @@ pointer wrappers:
 - `ArenaRef<T>` (always non-null)
 - **Not** `Nullable<T>` (can be null), and not a non-pointer primitive
 
-Codegen never calls this predicate: `nullness.rs::attrs` reads the
-already-stamped `HirParameter.abi_attrs` (`ParamAbiAttrs`, populated by
-`axle_sema`'s `hir_analyses::abi::param_abi_attrs::run`) and lowers each
-boolean — `nonnull` — to the matching LLVM attribute on every
-pointer-shaped slot, and `noundef` on every slot whatever its shape
-(`nullness.rs`'s `noundef` rule, which a non-pointer slot earns too).
+Codegen never calls this predicate: `nullness.rs::attrs` reads the already-stamped `HirParameter.abi_attrs` (`ParamAbiAttrs`, populated by `axle_sema`'s `hir_analyses::abi::param_abi_attrs::run`) and lowers each boolean — `nonnull` — to the matching LLVM attribute on every pointer-shaped slot, and `noundef` on every slot whatever its shape (`nullness.rs`'s `noundef` rule, which a non-pointer slot earns too).
+
 `annotated.rs::attrs` does the same for `noalias`.
 
-`noalias` on a parameter is the OR of two sources, decided only in
+`noalias` on a parameter is the OR of three sources, decided only in
 `param_abi_attrs::run`:
 
 1. the source `@noalias` annotation, which the author takes responsibility for;
 2. the **structural** rule: an `own<T>` pointer parameter that is the **lone
    pointer parameter** of its function and a provably unique owner. A function
    with two or more pointer parameters gets no structural `noalias`, since Axle
-   does not reject mutable aliasing (`let b = a; f(a, b)`).
+   does not reject mutable aliasing (`let b = a; f(a, b)`). An aggregate passed
+   by value that carries a pointer counts as a sibling;
+3. a struct passed as `ParamPassing::ByReadOnlyAddress`: its address is storage
+   nothing can write for the call (a copy made for it, or the caller's own
+   incoming copy passed on).
 
 `ParamAbiAttrs` is the single ABI-attribute surface a parameter carries —
 "sema decides, codegen transcribes". See
@@ -145,14 +138,11 @@ pointer-shaped slot, and `noundef` on every slot whatever its shape
 
 ## The `readonly` / `writeonly` / `nocapture` classification (sema-owned)
 
-`readonly`, `writeonly` and `nocapture` are **not** derived from an ownership
-keyword. `OwnershipKind::Borrowed` is the default and is *not* enforced
-read-only — every `self` is `Borrowed`, yet a method writes `this.field` — so
-reading these attributes off the keyword would be a miscompile. Instead
-`axle_sema`'s `hir_analyses::abi::param_ref_attrs` (its walk is `ParamAccessWalk` in `param_ref_walk.rs`) walks each function body
-once and stamps `ParamAbiAttrs.readonly` / `writeonly` / `nocapture`.
-`ref_attrs.rs::attrs` answers the matching LLVM attributes for a pointer slot,
-and nothing for a non-pointer one, where they are invalid.
+`readonly`, `writeonly` and `nocapture` are **not** derived from an ownership keyword. `OwnershipKind::Borrowed` is the default and is *not* enforced read-only — every `self` is `Borrowed`, yet a method writes `this.field` — so reading these attributes off the keyword would be a miscompile.
+
+Instead `axle_sema`'s `hir_analyses::abi::param_ref_attrs` (its walk is `ParamAccessWalk` in `param_ref_walk.rs`) walks each function body once and stamps `ParamAbiAttrs.readonly` / `writeonly` / `nocapture`.
+
+`ref_attrs.rs::attrs` answers the matching LLVM attributes for a pointer slot, and nothing for a non-pointer one, where they are invalid.
 
 The walk is a conservative over-approximation of "written-through",
 "read-through" and "escapes":
@@ -183,13 +173,9 @@ The walk is a conservative over-approximation of "written-through",
   `Future` / `Ptr` are excluded, their capture semantics the attribute would
   misstate.
 
-The only parameter use that leaves a pointer provably clean is a load
-*through* it (a read `Field`/`Index`/`Deref` receiver) or a comparison; every
-other syntactic occurrence marks it captured (and, for a direct write lvalue
-rooted at it, written). An unmodelled leak defaults to "captured" — never to a
-false attribute. A wrong `readonly` would let `-O2` delete a store, a wrong
-`writeonly` drop a load, a wrong `nocapture` reuse a live allocation; the
-soundness lives wholly in this sema proof.
+The only parameter use that leaves a pointer provably clean is a load *through* it (a read `Field`/`Index`/`Deref` receiver) or a comparison; every other syntactic occurrence marks it captured (and, for a direct write lvalue rooted at it, written). An unmodelled leak defaults to "captured" — never to a false attribute.
+
+A wrong `readonly` would let `-O2` delete a store, a wrong `writeonly` drop a load, a wrong `nocapture` reuse a live allocation; the soundness lives wholly in this sema proof.
 
 ## `range` on a bounded integer (sema-owned stamp, one linkage gate here)
 
@@ -214,12 +200,9 @@ stamps `ParamAbiAttrs.window` and `HirFunction.result_window` through
 A function that may raise states its parameters but not its result: its unwind
 edge returns a value nothing stored.
 
-Two things sema cannot see are asked in `attrs/value_window.rs`, because they are
-properties of the build and of the emitted slot. `WindowClaim::of` withholds the
-claim unless the definition has internal linkage (a relocatable blob, or an owned
-body of a split build, is called through a declaration this unit does not
-control) and is neither the entry, an export nor a native; `entry_range` states
-it only on an LLVM integer slot of the window's width.
+Two things sema cannot see are asked in `attrs/value_window.rs`, because they are properties of the build and of the emitted slot.
+
+`WindowClaim::of` withholds the claim unless the definition has internal linkage (a relocatable blob, or an owned body of a split build, is called through a declaration this unit does not control) and is neither the entry, an export nor a native; `entry_range` states it only on an LLVM integer slot of the window's width.
 
 The LLVM kernel door
 (`ValueRange::of`) refuses what LLVM rejects: a reversed window, one reaching
@@ -248,21 +231,17 @@ inspects HIR shape:
 | `range(iN lo, hi)` | `HirFunction::result_window`: a bounded integer result whose every return was held to the window, in a private definition that cannot raise (see the section above) | `hir_analyses::abi::window_claims` → `value_window::result_range` |
 
 `returns_fresh_alloc` has one write door, `HirFunction::set_returns_fresh_alloc`
-(`axle_hir/src/program/model/functions/function_methods.rs`). Three sites conclude it:
+(`axle_hir/src/program/model/functions/function_doors.rs`). Three sites conclude it:
 
 - `hir_passes::memory::drop_insertion` (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/program/program_facts.rs`), from the return paths.
   This is the freshness proof it shares with the drop logic.
-- `hir_passes::concurrency::machine_lowering`, when it replaces the declared
-  return.
+- `hir_passes::concurrency::machine_lowering`, which withdraws it
+  (`withdraw_returns_fresh_alloc`) when it replaces the declared return.
 - `hir_builder::stdlib_class::free_function`, from a stdlib export's stamp.
 
-`dereferenceable` on the return rests on the same filter as the parameter
-slots: `weak<T>` is excluded in both positions, because its payload may
-already have been freed. The byte count comes from the layout oracle and is
-never estimated — an over-stated `N` is UB on the caller's first speculative
-load past the object. What it buys is at the *caller*: a factory's result
-becomes a pointer LLVM may speculate loads through, so a field read after a
-`new` can be hoisted out of the branch or loop that guards it.
+`dereferenceable` on the return rests on the same filter as the parameter slots: `weak<T>` is excluded in both positions, because its payload may already have been freed. The byte count comes from the layout oracle and is never estimated — an over-stated `N` is UB on the caller's first speculative load past the object.
+
+What it buys is at the *caller*: a factory's result becomes a pointer LLVM may speculate loads through, so a field read after a `new` can be hoisted out of the branch or loop that guards it.
 
 A tagged declaration (a function whose failure travels in a return pair) earns
 no return-position attributes at all: its return slot holds the pair, not the
@@ -286,13 +265,9 @@ return-nullness / freshness is the FFI author's contract.
 
 ### `noalias` on the return
 
-`noalias` on the return is the malloc-style contract: the returned pointer is
-based on no pre-existing pointer and is not otherwise reachable to the caller.
-It is stamped **only** on a proven-fresh allocation. A move-through return
-(`return p;`), an interior projection (`return self.f;`), or any non-allocating
-path classifies `returns_fresh_alloc = false`, so a pointer that may alias the
-caller's own storage never earns `noalias`. A wrong stamp there would let LLVM
-assume no aliasing and reorder illegally.
+`noalias` on the return is the malloc-style contract: the returned pointer is based on no pre-existing pointer and is not otherwise reachable to the caller. It is stamped **only** on a proven-fresh allocation.
+
+A move-through return (`return p;`), an interior projection (`return self.f;`), or any non-allocating path classifies `returns_fresh_alloc = false`, so a pointer that may alias the caller's own storage never earns `noalias`. A wrong stamp there would let LLVM assume no aliasing and reorder illegally.
 
 `noalias` rests on **two** facts:
 

@@ -1,6 +1,31 @@
 # The CFG and forward must-dataflow
 
-## What, why, how
+**What.** The relational solver: a CFG of one function body and a forward
+must-dataflow over the difference-bound state.
+
+**Why.** A guard elision needs a relation that holds on **every** path to the access.
+
+**How to read it.** The CFG, what kills a relation, the transfer order, the closure
+steps, the merge, then the two consumers (fault elision, width stamping).
+
+| Question | Section |
+|---|---|
+| Why is the whole function skipped? | [what the CFG models](#what-the-cfg-models) |
+| Why did my relation disappear? | [what invalidates a relation](#what-invalidates-a-relation), [container size](#what-a-call-does-to-a-containers-size) |
+| In what order does a node apply its facts? | [the transfer](#the-transfer) |
+| Why is `i % m` or `2*i+1` not bounded? | [the closure steps](#the-closure-steps) |
+| Why does a fact die at a merge? | [merge strategies](#merge-strategies-meet_states_closing) |
+| Why is a `recv.get(i)` still checked, or a cast not `nsw`? | [fault bridge](#fault-elision-bridge), [width stamping](#width-stamping) |
+
+| In the code | File (under `bounds/relational/`) | Entry point |
+|---|---|---|
+| CFG build | `graph/cfg.rs`, `graph/cfg/{stmt,loops}.rs` | the per-statement walk |
+| solve | `dataflow/flow.rs` | `solve_unit`, `run_dataflow`, `Transfer::apply` |
+| read-back | `dataflow/read_solved.rs` | `solve` |
+
+It runs inside the `relational` row of the analyses table.
+
+## The two halves
 
 The relational solver answers one question per array access: does a
 difference relation hold at this point of the function? It works in two
@@ -636,13 +661,8 @@ The two passes write through two doors on `HirCastExpr`, which hold the
 who-wins rule in one place: `settle_value_fit` (range) rebuilds its own verdict
 and declines when the relational pass owns the stamp, and `refine_width_fit`
 (relational) only ever raises the fit. The private `set_narrowing_fit` beneath
-them is the only assignment of the field. The exclusion protects a case visible in `strmap_intensive`, whose truncations are
-SipHash digests cut down on purpose. A rise there would be a miscompile, not a
-gain.
-
-> **Unverified:** that `strmap_intensive` (`tests/bench/collections/`) truncates
-> SipHash digests was not traced in its source; the runtime hasher is SipHash-1-3
-> (`hash.rs`).
+them is the only assignment of the field. The exclusion protects a truncation that drops bits on purpose, such as a hash
+folded to an index: a rise there would be a miscompile, not a gain.
 
 This is why a truncation outside the index slot of a discharged
 bounded-accessor call is never in the set.

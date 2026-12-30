@@ -1,26 +1,26 @@
 # Match lowering
 
-How `match value { arm, … }` becomes a `HirExprKind::Match`, and how each
-AST `Pattern` becomes a `HirPattern`. A `match` is a chain of arms tested in
-source order: the first arm whose pattern matches and whose guard holds runs.
-Sema has to prove three things about that chain before codegen sees it: that
-the arms agree on one result type, that every value is covered, and that no
-arm is dead. Four files under `hir_builder/expr/ctrl/match_expr/`:
+**What.** How `match value { … }` becomes a `HirExprKind::Match` and each AST `Pattern` a `HirPattern`.
 
-- `mod.rs` — `check`, the orchestrator: lowers the scrutinee, lowers each
-  arm inside its own scope, settles the result type, runs the arm-type,
-  exhaustiveness, and reachability checks, and builds the `HirMatch`.
-- `pattern_lower.rs` — `convert_pattern` and the sub-converters for every
-  shape but the variant one.
-- `pattern_variant.rs` — `convert_variant_pattern` and its payload binding,
-  plus the bare-name-is-a-variant test `convert_pattern` routes through.
-- `exhaustive.rs` — `is_match_exhaustive`, `missing_enum_variants`,
-  `pattern_is_irrefutable` and `pattern_is_catch_all`: the coverage and
-  reachability predicates `mod.rs` asks.
+**Why.** Sema proves one result type, full coverage and no dead arm before codegen sees the match.
 
-The stamped facts each pattern carries (a variant's `discriminant` /
-`variant_index`, a payload field index) are decided here and read as-is by
-codegen — sema decides, codegen transcribes (CONV-001).
+**How to read.** [Per-pattern lowering](#per-pattern-lowering) for one pattern shape,
+[Arm orchestration](#arm-orchestration-check) for typing, exhaustiveness and reachability.
+
+A `match` is a chain of arms tested in source order: the first arm whose pattern matches and whose guard holds
+runs. The stamped facts of each pattern (a variant's `discriminant` / `variant_index`, a payload field index) are
+decided here and read as they are by codegen: sema decides, codegen transcribes (CONV-001).
+
+## In the code
+
+All under `hir_builder/expr/ctrl/match_expr/`; it runs during lowering.
+
+| File | Holds |
+|---|---|
+| `mod.rs` | `check`, the orchestrator: scrutinee, arms, result type, the three checks, the `HirMatch`; also reachability (`check_arm_reachability`) |
+| `pattern_lower.rs` | `convert_pattern` and every shape but the variant one |
+| `pattern_variant.rs` | `convert_variant_pattern`, payload binding, `bare_name_is_enum_variant` |
+| `exhaustive.rs` | `is_match_exhaustive`, `missing_enum_variants`, `pattern_is_irrefutable`, `pattern_is_catch_all` |
 
 ## The `HirPattern` surface
 
@@ -47,23 +47,21 @@ the exhaustiveness logic, not here).
 
 ### The `Unsupported` set
 
-`Unsupported` carries a description string and plays two roles:
+`Unsupported` carries a description string. **Every place that produces one has already raised a diagnostic**, so
+no valid program reaches codegen with it.
 
-- **Shapes codegen cannot lower**, reached on well-formed source — a
-  **float literal** pattern, and a **binding nested inside an
-  or-pattern** (`Some(x) | None`). These are the only patterns a valid
-  program can lower to `Unsupported`.
-- **Error recovery** — after a typed diagnostic already fired (a `null`
-  pattern on a non-`Nullable` scrutinee, a string literal against a
-  non-`string` scrutinee, an unknown / wrong-arity variant, a struct
-  pattern whose type is unknown or mismatches the scrutinee, a range
-  bound that is not an ordered scalar or whose two bounds disagree in
-  kind), the pattern lands as `Unsupported` so the arm still type-checks
-  structurally without a second cascade.
+| Cause (diagnostic already raised) | Notes |
+|---|---|
+| `null` pattern on a non-`Nullable` scrutinee | `null_pattern_on_non_nullable` |
+| a literal of the wrong kind, or a string literal on a non-`string` | `literal_pattern_kind_mismatch`, `string_pattern_on_non_string` |
+| a float literal or a non-literal expression | `pattern_form_unsupported`; the parser builds neither, so these arms are unreachable from source |
+| a binding inside an or-pattern | `or_pattern_binding` |
+| an unknown or wrong-arity variant | |
+| a struct pattern of unknown or mismatched type, or an unknown field | |
+| a range bound that is not an ordered scalar, or two bounds of different kinds | |
 
-Either way the `Unsupported` tag is defence-in-depth: codegen emits an
-explicit unsupported error rather than silently evaluating the arm to
-`false`.
+The arm still type-checks, without a cascade. The tag is defence in depth: codegen raises an explicit unsupported
+error rather than evaluating the arm to `false`.
 
 ## Per-pattern lowering
 
@@ -73,7 +71,7 @@ type, registers it in the current scope, and pushes it onto
 `current_locals` (so the arm body resolves references to it) — but only
 after two disambiguations run first, in this order (`pattern_lower.rs`):
 
-```
+```text
    AstPattern::Binding(name)
         │
         ▼
@@ -86,25 +84,27 @@ after two disambiguations run first, in this order (`pattern_lower.rs`):
    HirPattern::Binding(LocalId)   (fresh local, registered in scope, pushed onto current_locals)
 ```
 
-Reversing the order would be a soundness hole, not a style choice: skipping
-the const check turns `match cmd { START => … }` into an irrefutable
-binding that swallows every input silently, and skipping the variant check
-turns a bare `Red` into a catch-all that mis-flags every later arm
-unreachable.
+Reversing the order would be a soundness hole:
 
-- **Name naming a file-scope constant** (`const_value_ref`) — a global of
-  a type an arm can compare (integer / `bool` / `char` / `string`) is a
-  constant-equality pattern, lowered to `ConstEq`, not a fresh binding. A
-  name the arm's own scope binds — a local or a parameter, whatever its
-  mutability — or a constant of a type with no arm-emittable equality
-  (`float`, a class) stays a binding. The rule is deliberately not
-  scope-derived for locals: `let` is immutable by default, so keying on
-  mutability would turn `match x { n => … }` into a comparison against
-  whatever `n` holds, silently, for every immutable `n` in scope.
-  `string`
-  belongs in that set for the same reason the others do: as a binding it
-  would be irrefutable, so `match cmd { START => … }` took that arm for
-  every input and reported nothing.
+- Skipping the const check turns `match cmd { START => … }` into an irrefutable binding that swallows every input.
+- Skipping the variant check turns a bare `Red` into a catch-all that mis-flags every later arm unreachable.
+
+- **Name naming a file-scope constant** (`const_value_ref`) — a global of a type
+  an arm can compare (integer / `bool` / `char` / `string`) is a
+  constant-equality pattern, lowered to `ConstEq`, not a fresh binding.
+
+  A name the arm's own scope binds — a local or a parameter, whatever its
+  mutability — or a constant of a type with no arm-emittable equality (`float`,
+  a class) stays a binding.
+
+  The rule is deliberately not scope-derived for locals: `let` is immutable by
+  default, so keying on mutability would turn `match x { n => … }` into a
+  comparison against whatever `n` holds, silently, for every immutable `n` in
+  scope.
+
+  `string` belongs in that set for the same reason the others do: as a binding
+  it would be irrefutable, so `match cmd { START => … }` took that arm for every
+  input and reported nothing.
 - **Bare enum-variant name** (`bare_name_is_enum_variant`) — a bare `Red`
   (or qualified `Color::Red`) that names a nullary variant of the
   scrutinee's enum routes to the variant path, **not** a binding. This is
@@ -188,11 +188,12 @@ below).
   locals), so codegen evaluates them at the match site.
 - Codegen emits two `icmp`s over the *scrutinee's* integer type, ordered by that
   type's signedness (an unsigned scrutinee uses the unsigned predicates), and
-  extends each bound by its own type's signedness. All three of scrutinee,
-  `lo` and `hi` must lower to an integer or a `char`. Each is
-  checked and each raises a typed diagnostic (`range_pattern_on_non_integer`,
-  `range_pattern_bound_not_integer`, both E0001) before yielding
-  `Unsupported`.
+  extends each bound by its own type's signedness. All three of scrutinee, `lo`
+  and `hi` must lower to an integer or a `char`.
+
+  Each is checked and each raises a typed diagnostic
+  (`range_pattern_on_non_integer`, `range_pattern_bound_not_integer`, both
+  E0001) before yielding `Unsupported`.
 - Float is excluded deliberately: it is numeric and ordered, so it reads as a
   legitimate bound and lowers to an `IntRange` codegen cannot materialise, an
   internal error at build time on a program sema accepted.
@@ -203,13 +204,15 @@ below).
 
 ### `pattern_binds` and the or-pattern binding ban
 
-A branch of an or-pattern may not introduce a binding. `pattern_binds` is
-the recursive predicate that enforces it: it returns `true` for a root
-`Binding`, an `EnumVariant` with a non-empty payload binding list, a
-`Struct` whose sub-patterns bind, or an `Or` whose branches bind — so a
-binding nested arbitrarily deep (`Some(x) | None`) is caught, not just a
-top-level one. When `convert_or_pattern` sees a binding branch it raises
-E0001 (`or_pattern_binding`) and yields `Unsupported`.
+A branch of an or-pattern may not introduce a binding.
+
+`pattern_binds` is the recursive predicate that enforces it: it returns `true`
+for a root `Binding`, an `EnumVariant` with a non-empty payload binding list, a
+`Struct` whose sub-patterns bind, or an `Or` whose branches bind — so a binding
+nested arbitrarily deep (`Some(x) | None`) is caught, not just a top-level one.
+
+When `convert_or_pattern` sees a binding branch it raises E0001
+(`or_pattern_binding`) and yields `Unsupported`.
 
 The reason is a memory-safety one. Codegen folds the branches with `or` and
 evaluates the arm body once; the sibling branches never initialise the same
@@ -220,120 +223,95 @@ is rejected before it can reach codegen.
 
 ## Arm orchestration (`check`)
 
-```
-scrutinee ──► lower once
+```text
+scrutinee ──► lowered once
    │
-   ▼  for each arm, inside its own scope
+   ▼  each arm in its own scope (with_scope)
 pattern (convert_pattern) ─► guard (must be Bool) ─► body
    │
+   ▼  adopt_literal_widths_across   (untyped numeric literals take the other arms' width)
+result type  ──► first yielding, non-Error arm, joined losslessly if numeric
+   │             (Unit if any yielding arm is Unit)
    ▼
-result type settled (first non-Error arm; any unit arm makes the match Unit)
+later arms checked assignable (match_arm_mismatch) ─► every yielding body widened to the type
    │
    ▼
-arm types checked assignable (match_arm_mismatch)
-   │
-   ▼
-exhaustiveness (is_match_exhaustive / missing_enum_variants)
-   │
-   ▼
-reachability (unreachable_match_arm, duplicate_match_arm) ─► HirMatch
+exhaustiveness ─► reachability ─► HirMatch
 ```
 
-Each arm is lowered inside its own scope (`with_scope`) so a `Binding` from
-one arm cannot leak into the next; the guard **and** body are lowered
-inside that scope so a guard sees the arm's bindings (`Some(x) if x > 0`).
-A guard must be `Bool` — a non-`Bool`, non-`Error` guard fires
-`match_guard_not_bool` rather than handing codegen a non-`i1` condition.
+A `Binding` of one arm cannot leak into the next; the guard and body are lowered inside the arm's scope, so a
+guard sees the bindings (`Some(x) if x > 0`). A non-`Bool`, non-`Error` guard is `match_guard_not_bool`.
 
 ### Result type
 
 The match collapses to one value slot, so all arm bodies must share a type.
-The match's type is **the first non-`Error` arm's body type** — an
-already-diagnosed first arm (`HirType::Error`) must not poison the whole
-match and cascade false mismatches onto every later arm. It falls back to
-the first arm's type (all-`Error`) and then to `Unit` (no arms).
 
-A **diverging** arm contributes no type — the usual `never` rule. `1 => { return
-11; }` hands nothing back, and its body reads `Unit` only because a block that
-exits has no value to be typed by; measuring the match against it types
-`match m { 1 => { return 11; } _ => 22 }` as `Unit` while it plainly yields an
-`i32` on the second arm. What that costs is not a wrong diagnostic: the
-tail-expression router then declines to route the value, and the function runs
-off its own end.
+| Rule | Detail |
+|---|---|
+| Base | the first **yielding** arm whose type is not `Error`, so a diagnosed first arm does not poison the match; then any non-`Error` arm, the first arm, `Unit` |
+| Diverging arms contribute nothing | "yields" is `!HirExpr::leaves_join`: a `return` / `throw` arm, and one that `break`s or `continue`s the loop around |
+| Numeric arms join | a numeric base is widened with every other numeric arm by `join_lossless`, then each body is widened into the result (`widen_into`) |
+| One value-less yielding arm makes the match `Unit` | it overrides the rows above; the compatibility check is skipped whole |
+| Other mismatches | a later arm not assignable (`AssignContext::MatchArm`) fires `match_arm_mismatch`; the type does not change |
+| No least upper bound for classes | arms of related classes do not unify to their ancestor ([Limits](#limits--uncabled)) |
 
-An arm that jumps to the loop around the match, `4 => { break; }`, contributes none
-either: the question asked of an arm is `HirExpr::leaves_join`, which counts the jumps
-beside the exits. The function goes on after such an arm, so `diverges` alone would
-type the whole match `Unit`.
+**Why diverging arms are skipped.** `1 => { return 11; }` reads `Unit` only because a block that exits has no
+value. Measuring against it would type `match m { 1 => { return 11; } _ => 22 }` as `Unit`, and the function would
+run off its end. A `break` arm leaves the function running, so `diverges` alone would not do.
 
-Every
-later arm is then checked assignable to that type
-(`AssignContext::MatchArm`); an incompatible arm fires `match_arm_mismatch`
-without changing the settled type. There is no least-upper-bound across arm
-types, so arms of related class types do not unify to their common ancestor
-(see [Limits / Uncabled](#limits--uncabled)).
-
-**One arm that yields nothing makes the whole match yield nothing**, and it
-overrides the rule above. A block's value is its trailing expression, so the
-arm of a statement-position match — `Quit => { running = false; }` — has the
-type of the assignment it ends on, while the `_ => {}` beside it has `Unit`.
-Typed off the first arm the match claims `bool` and the empty arm then reaches
-the same slot with the unit value: an `i1` slot receiving an `i8`. With a
-`bool` target that is a refusal at the store; with an `i32` one it is a silent
-store of the wrong width, which is the same defect without the report.
-
-`Unit` is what the arms actually agree on, so a match with a value-less
-yielding arm is `Unit` and the arm-compatibility check is skipped whole —
-there is no slot left for the arms to disagree about, and what an arm computes
-on its way out is discarded. A *use* of such a match is then a typed error at
-the use, which is where it can be explained. Codegen mirrors it: an arm of a
-`Unit` match stores the unit value rather than coercing its own
-(`expr/match_expr.rs`), since asking a `bool` to become the unit's `i8` is not
-a conversion.
+**Why a `Unit` arm wins.** `Quit => { running = false; }` has the type of the assignment, `_ => {}` is `Unit`.
+Typed off the first arm, an `i1` slot would receive an `i8` (a refusal at the store), and an `i32` one a silent
+store of the wrong width. A *use* of such a match is a typed error at the use. Codegen mirrors it: an arm of a
+`Unit` match stores the unit value (`expr/match_expr.rs`).
 
 ### Exhaustiveness
 
 `check_exhaustiveness` skips an already-`Error` scrutinee, then asks
 `is_match_exhaustive`, which proves coverage in exactly two cases:
 
-1. Some arm is **irrefutable and unguarded** — a `Wildcard` / bare
-   `Binding`, an `Or` with at least one irrefutable branch
-   (`pattern_is_irrefutable` descends into `Or`, so `1 | _` counts), or a
-   `Struct` pattern whose every listed field is a wildcard / binding
-   (`Point { x: a, y: _ }` matches every `Point`). The struct arm is judged
-   against the scrutinee type: lowering already refused a pattern naming a
-   class the scrutinee is not, so the only value it can miss is `null`, and
-   a `Nullable` scrutinee keeps it refutable. A nested struct or or-pattern
-   in a field is not descended into (the walk holds no field types), so it
-   leaves the arm refutable — the safe direction.
+1. Some arm is **irrefutable and unguarded** — a `Wildcard` / bare `Binding`, an
+   `Or` with at least one irrefutable branch (`pattern_is_irrefutable` descends
+   into `Or`, so `1 | _` counts), or a `Struct` pattern whose every listed field
+   is a wildcard / binding (`Point { x: a, y: _ }` matches every `Point`).
+
+   The struct arm is judged against the scrutinee type: lowering already refused
+   a pattern naming a class the scrutinee is not, so the only value it can miss
+   is `null`, and a `Nullable` scrutinee keeps it refutable.
+
+   A nested struct or or-pattern in a field is not descended into (the walk
+   holds no field types), so it leaves the arm refutable — the safe direction.
 2. The scrutinee is `bool` and both `true` and `false` appear unguarded
    across the arms (`collect_bool_literals` flattens or-branches and also
    honours a `ConstEq` naming a file-scope `const bool` through the value
    the pre-pass evaluated into `HirGlobal::init`; a local never reaches a
    pattern as a comparison).
 
-For an **enum** scrutinee, `missing_enum_variants` names the uncovered
-variants (a guarded arm never contributes coverage). Coverage is by variant
-index only: `HirPattern::EnumVariant::bindings` holds `LocalId`s, never a
-nested pattern, so a variant arm cannot be refutable past its tag — the
-proof is sound by that type, and the field's doc names this walk as its
-dependent. A `Nullable<Enum>`
-carries `null` as an extra inhabitant no variant covers, so an
-all-variants-but-no-`null` match is reported non-exhaustive with `null`
-listed. Integer / class exhaustiveness is deliberately not proven (it would
-need range-coverage / closed-set analysis) — such a match needs an explicit
-irrefutable arm. The diagnostics are `match_not_exhaustive_enum` (named
-gaps), `match_not_exhaustive_nullable` (an uncovered `null`), and the
-generic `match_not_exhaustive`.
+For an **enum** scrutinee, `missing_enum_variants` names the uncovered variants
+(a guarded arm never contributes coverage).
+
+Coverage is by variant index only: `HirPattern::EnumVariant::bindings` holds
+`LocalId`s, never a nested pattern, so a variant arm cannot be refutable past
+its tag — the proof is sound by that type, and the field's doc names this walk
+as its dependent.
+
+A `Nullable<Enum>` carries `null` as an extra inhabitant no variant covers, so
+an all-variants-but-no-`null` match is reported non-exhaustive with `null`
+listed. Integer / class exhaustiveness is deliberately not proven (it would need
+range-coverage / closed-set analysis) — such a match needs an explicit
+irrefutable arm.
+
+The diagnostics are `match_not_exhaustive_enum` (named gaps),
+`match_not_exhaustive_nullable` (an uncovered `null`), and the generic
+`match_not_exhaustive`.
 
 ### Reachability
 
 `check_arm_reachability` walks the arms in source order and flags an arm
 the chain can never reach, two ways.
 
-**After an unguarded catch-all arm** (`unreachable_match_arm`) — codegen
-builds the if/else chain in that order, so a wildcard or bare binding
-consumes every remaining value (catches `match x { _ => 1, 2 => 3 }`).
+**After an unguarded catch-all arm** (`unreachable_match_arm`) — codegen builds the if/else chain in that order,
+so a wildcard or bare binding consumes every remaining value (catches `match x { _ => 1, 2 => 3 }`).
+
 "Catch-all" is the pattern's own shape (`pattern_is_catch_all`: `_`, a
 binding, an `Or` carrying one), narrower on purpose than the
 exhaustiveness proof: a struct pattern of bindings makes the match
@@ -341,13 +319,14 @@ exhaustive, but a `_` written after it is the arm the language required
 before that totality was proven, so it stays accepted rather than being
 reported dead.
 
-**After the same literal** (`duplicate_match_arm`) — `literal_keys`
-enumerates the values an arm claims, as a `LiteralKey` per int / bool /
-char / interned string (`Or` flattens; a string is keyed by `StringId`,
-which `intern_string` already dedupes). An arm is flagged only when it is
-*entirely* literal and **every** key it names is already claimed, so
-`0 => …, 0 | 1 => …` stays reachable. A guarded arm neither claims nor is
-flagged: its guard may fail.
+**After the same literal** (`duplicate_match_arm`) — `literal_keys` enumerates
+the values an arm claims, as a `LiteralKey` per int / bool / char / interned
+string (`Or` flattens; a string is keyed by `StringId`, which `intern_string`
+already dedupes).
+
+An arm is flagged only when it is *entirely* literal and **every** key it names
+is already claimed, so `0 => …, 0 | 1 => …` stays reachable. A guarded arm
+neither claims nor is flagged: its guard may fail.
 
 `literal_keys` answers `None` for a range, struct, const or variant
 pattern, and `None` runs toward **silence** — those shapes claim nothing
@@ -383,10 +362,15 @@ for the `Match` routing (`match_expr.rs` + `match_enum.rs`).
 - [`../../codegen/pipeline/dispatch.md`](../../codegen/pipeline/dispatch.md)
   — the codegen `Match` lowerers that read the stamped facts.
 
+Guard: `hir_builder/expr/ctrl/match_expr/tests.rs`
+(`test_match_unreachable_arm_after_wildcard_errors` and siblings) and the pattern tests at the end of
+`pattern_lower.rs` (`binding_naming_a_global_const_lowers_to_const_eq`).
+
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |
 |---|---|---|
 | Least-upper-bound of arm types (related class arms unify to a common ancestor) | not implemented; a mismatch is `match_arm_mismatch` | the result-type settlement in `match_expr/mod.rs` `check` |
 | Exhaustiveness for integer and class scrutinees | not proven; such a match needs an explicit irrefutable arm | range-coverage or closed-set analysis in `exhaustive.rs` |
+| Negative integer literal as a whole pattern (`-1 => …`) | refused by the parser (`expected a pattern`): `-` is read only in a range bound | a `Token::Minus` arm in `parse_base_pattern` (`axle_parser/src/patterns.rs`) |
 | Float literal pattern | refused by the parser (`expected a pattern, found 1.5`): a `match` on a float needs a guard or an `if` chain | a float arm in the pattern parser (`patterns.rs`), then a float comparison in `pattern_lower.rs` and codegen's `match_pattern.rs` |

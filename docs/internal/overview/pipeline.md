@@ -1,39 +1,66 @@
 # Compilation pipeline
 
-**What it is.** The fixed sequence of phases that turns one `.axle` file into
-a native executable. **Why it matters.** Every other design page assumes a
-phase boundary described here: a fact is decided in one phase and only read in
-the next. **How it runs.** The CLI calls the four stages in order, and the
-LSP runs the first three on every edit.
+**What.** The fixed sequence of phases that turns one `.axle` program into a
+native executable.
 
-Two terms recur below. The **AST** is the tree the parser builds from the
-tokens, close to the source text. The **HIR** (high-level IR) is the lowered
-tree that sema annotates and codegen reads; it is the only input codegen sees.
+**Why.** Every other design page assumes a phase boundary described here: a fact
+is decided in one phase and only read in the next.
 
+**How to read it.** [*Phase by phase*](#phase-by-phase) says what enters and
+leaves each phase, where it is coded and which page details it. The CLI runs all
+phases; the LSP runs lex, parse and sema on every edit.
+
+The CLI side is [`axle_cli::pipeline`](/crates/6-tools/axle_cli/README.md).
+
+Two terms recur below. The **AST** is the tree the parser builds from the tokens,
+close to the source text. The **HIR** (high-level IR) is the lowered tree that
+sema annotates and codegen reads; it is the only input codegen sees.
+
+## Phase by phase
+
+```text
+ .axle files
+    │  module resolution          axle_project::unit
+    ▼
+ one UnitFile per module
+    │  lex                        axle_lexer
+    ▼
+ Vec<SpannedToken>
+    │  parse                      axle_parser
+    ▼
+ Program (AST)
+    │  lower                      axle_sema_lowering
+    ▼
+ HirProgram (typed)
+    │  rewrite, check, stamp      axle_sema_passes
+    ▼
+ HirProgram (stamped)
+    │  lower to IR, 3 passes      axle_codegen_lowering
+    ▼
+ LLVM modules
+    │  fold bitcode, optimise     axle_codegen
+    ▼
+ object files
+    │  link                       axle_link
+    ▼
+ executable
 ```
-.axle source
-   │
-   ▼
-[L2] axle_lexer        : &str → Vec<SpannedToken>
-   │
-   ▼
-[L2] axle_parser       : Vec<SpannedToken> → Program (AST)
-   │
-   ▼
-[L2] axle_sema_lowering → axle_sema_passes         : &Program → HirProgram
-                         (typing + ownership + exceptions + escape
-                          + transforms + checks + analyses)
-   │
-   ▼
-[L3] axle_codegen      : &HirProgram → object file → executable
-                         linked against the four archives —
-                         libaxle_stdlib.a · libaxle_runtime.a ·
-                         libaxle_tls.a · libaxle_reactor.a — through lld,
-                         which is linked into the compiler and called
-                         in-process (R-05)
-```
 
-Orchestrated by [`axle_cli::pipeline`](/crates/6-tools/axle_cli/README.md).
+| Phase | In → out | Entry point | Page |
+|---|---|---|---|
+| Module resolution | entry file → `UnitFile`s | `axle_project::unit` | [`../lsp/project-model.md`](../lsp/project-model.md) |
+| Lex | `&str` → tokens | `axle_lexer::tokenize_with_source` | [`../frontend/README.md`](../frontend/README.md) |
+| Parse | tokens → `Program` | `axle_parser::parse_recovering` | [`../frontend/parse-errors.md`](../frontend/parse-errors.md) |
+| Sema, lowering | `Program` → typed HIR | `Lowering::run` | [`../sema/lowering/ast-to-hir-contract.md`](../sema/lowering/ast-to-hir-contract.md) |
+| Sema, passes | typed HIR → stamped HIR | `ProgramRun::run` | [`../sema/pipeline/sequence.md`](../sema/pipeline/sequence.md) |
+| Codegen, lowering | HIR → LLVM modules | `ProgramCodegen::compile` | [`../codegen/pipeline/overview.md`](../codegen/pipeline/overview.md) |
+| Codegen, driver | modules → objects | `Compiler::compile_hir_to_binary` | [`../codegen/binary/object-emit.md`](../codegen/binary/object-emit.md) |
+| Link | objects → executable | `axle_link::linker::link_to_executable` | [`../codegen/binary/linker.md`](../codegen/binary/linker.md) |
+
+The crate of each phase and its layer are in [`crate-layout.md`](crate-layout.md).
+The executable is linked against the four archives (`libaxle_stdlib.a`,
+`libaxle_runtime.a`, `libaxle_tls.a`, `libaxle_reactor.a`) through lld, which is
+linked into the compiler and called in-process (R-05).
 
 ## Key points
 
@@ -46,11 +73,15 @@ Orchestrated by [`axle_cli::pipeline`](/crates/6-tools/axle_cli/README.md).
 
 1. **Lexer** — `logos`, longest-match, escape sequences, doc-comments preserved. See `crates/1-frontend/axle_lexer/README.md`.
 2. **Parser** — recursive descent for decls/stmts/types, Pratt for expressions. Multi-level error recovery (accumulator + sync + speculation). See `crates/1-frontend/axle_parser/README.md`.
-3. **Sema** — driven by `driver::SemaPipeline`, which runs the lowering and then `ProgramRun`, the named-stage orchestrator of the passes (one method per phase).
+3. **Sema** — driven by `driver::SemaPipeline`, which runs the lowering and then `ProgramRun`, the orchestrator of the passes (one method per phase).
 
-   Stages: synthesis → name registration (preregister ids + signatures) → body lowering → freeze → pre-check transforms → blocking checks → post-check transforms → read-only analyses.
+   ```text
+   synthesis ─► name registration ─► body lowering ─► freeze
+        ─► pre-check transforms ─► blocking checks ─► machine lowering
+        ─► post-check transforms ─► analyses
+   ```
 
-   The list above is the coarse shape. The executed sequence, in the order `SemaPipeline::run_recovering` runs it, is in the sema pipeline page; the crate README gives a coarser split.
+   The executed sequence, in the order `SemaPipeline::run_recovering` runs it, is [`../sema/pipeline/sequence.md`](../sema/pipeline/sequence.md).
 
    The blocking-check order is held as data by the pass table in `pipeline/checks_schedule.rs`, run by the kernel driver `axle_sema_kernel::pass::Pipeline`.
 
@@ -75,24 +106,27 @@ Orchestrated by [`axle_cli::pipeline`](/crates/6-tools/axle_cli/README.md).
 ## Orchestration (axle_cli::pipeline)
 
 The CLI runs a fixed 4-step sequence (`crates/6-tools/axle_cli/src/pipeline/`),
-preceded by **module resolution**: `axle_project::unit` (driven through
-`axle_cli::project`) resolves the entry file's local `use` closure
-(`crate::a::b` → `<root>/a/b.axle`, plus `axle.toml` path dependencies)
-and renders it dependencies-first as one `UnitFile` per module. Each
-file's imports and alias qualifiers are blanked to equal-length spaces,
-so its byte offsets survive and the driver can lex and parse it under its
-own `SourceId` — which is what lets a diagnostic name the module it came
-from. The declarations are appended into one `Program`. The LSP builds
-its file set through `axle_project::model` instead, because an editor
-analyses files nobody imported yet.
+preceded by **module resolution**:
+
+1. `axle_project::unit` (driven through `axle_cli::project`) resolves the entry
+   file's local `use` closure (`crate::a::b` → `<root>/a/b.axle`, plus
+   `axle.toml` path dependencies).
+2. It renders that closure dependencies-first, one `UnitFile` per module.
+3. Each file's imports and alias qualifiers are blanked to equal-length spaces,
+   so byte offsets survive and the driver can lex and parse it under its own
+   `SourceId`. That is what lets a diagnostic name the module it came from.
+4. The declarations are appended into one `Program`.
+
+The LSP builds its file set through `axle_project::model` instead, because an
+editor analyses files nobody imported yet.
 
 ```rust
 let tokens   = axle_lexer::tokenize_with_source(source, source_id)?;
-let program  = axle_parser::parse(tokens)?;                            // → axle_ast::program::Program
+let (program, errs) = axle_parser::parse_recovering(tokens);           // per file
 var opts = AnalyzeOptions::with_stdlib(stdlib_metadata());
 opts.simd_capabilities = compiler.simd_capabilities();
 let hir      = axle_sema::analyze_with_opts(&program, opts)?;          // → axle_hir::program::HirProgram
-let bytes    = axle_codegen::Compiler::new(...).compile_hir_to_binary(&hir, &out)?;
+let bytes    = axle_codegen::Compiler::new(...).compile_hir_to_binary(&hir, &out, Some(prof))?;
 ```
 
 Notes:
@@ -229,7 +263,9 @@ Details of the longer rules above, by gate:
   - `axle_tls` is out of scope: `ring` compiles C, so cross-checking it needs a cross `cc`.
 
 The authoritative script → rule mapping is the `Enforcement:` line each rule
-carries in `.claude/rules/CONVENTIONS.md`; this table mirrors it.
+carries in `.claude/rules/CONVENTIONS.md`; this table mirrors it. The table is
+not the whole lint: every rule `axle_internal_lint` holds is a variant of `Rule`
+in `crates/7-dev/axle_internal_lint/src/report.rs`.
 `report_large_files.sh` and `track_hardcoded_strings.sh` are
 informational (no CI gate).
 
@@ -239,15 +275,20 @@ computes the inline-test **regions** to exclude: a region opens at a
 mid-file `#[cfg(test)] use …;` hides nothing and production code after a test
 module is still scanned.
 
-In addition, sema's debug-only post-conditions run under
-`#[cfg(debug_assertions)]` — `assert_well_formed()`,
-`assert_bodies_hold_no_placeholder()`, `assert_analyses_ran()` and
-`validate_references()` — so a `HirProgram` reaching codegen without every sema
-analysis having executed (one bit per pass on
-`HirProgram::analyses_run: AnalysesRun`) fails loudly in dev / CI. The bit list
-and the assertion are generated from one declaration, the macro over
-`crates/0-base/axle_hir/src/program/analyses_run.rs`, so a bit cannot be added
-without being checked.
+### Debug-build post-conditions of sema
+
+Under `#[cfg(debug_assertions)]`, sema also runs:
+
+- `assert_well_formed()`
+- `assert_bodies_hold_no_placeholder()`
+- `assert_analyses_ran()`
+- `validate_references()`
+
+So a `HirProgram` reaching codegen without every sema analysis having executed
+(one bit per pass on `HirProgram::analyses_run: AnalysesRun`) fails loudly in dev
+and CI. The bit list and the assertion are generated from one declaration, the
+macro over `crates/0-base/axle_hir/src/program/analyses_run.rs`, so a bit cannot
+be added without being checked.
 
 ## Memory-model guarantees emitted by the pipeline
 
@@ -265,8 +306,6 @@ without being checked.
 | **`huge_calloc` fallback.** The `zeroed` flag is honoured on the fallback path. | When the THP-backed path falls back to plain `malloc`, the implementation honours `zeroed: true` itself. |
 
 `handle_alloc_error` is the `Box::new` / `Rc::new` policy, which lets it fold in as an inlinable native-IR leaf with no post-alloc poll.
-
-> **Unverified:** the zero-fill on the fallback path was not traced to its line in `mem/heap/memory.rs`; the huge-page tests cover the zero-filled result only.
 
 ## Sema → codegen contract
 
