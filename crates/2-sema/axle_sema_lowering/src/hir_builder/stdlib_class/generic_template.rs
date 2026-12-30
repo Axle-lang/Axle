@@ -225,12 +225,12 @@ fn slot_table(ctx: &LowerCtx, class: TypeId, stdlib_names: &[String]) -> SlotTab
         _ => &[],
     };
     let mut user_slots: HashMap<&str, Vec<MethodId>> = HashMap::new();
-    for (slot, fid) in user_methods.iter().enumerate() {
+    for (method, fid) in MethodId::numbered(user_methods) {
         if let Some(f) = ctx.program.try_function(*fid) {
             user_slots
                 .entry(naming::short_method_name(&f.name))
                 .or_default()
-                .push(MethodId::new(slot as u32));
+                .push(method);
         }
     }
     let mut seen: HashMap<&str, usize> = HashMap::new();

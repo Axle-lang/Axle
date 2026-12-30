@@ -16,7 +16,7 @@ use super::scope_stacks::ScopeStacks;
 use crate::alloc::arena_inline::ChunkSlots;
 use crate::slot;
 
-/// Stored in [`BindingState::local_index`] for a `LocalId` with no
+/// Stored in [`BindingState::position_of_local`] for a `LocalId` with no
 /// `HirLocal`; `u32::MAX` cannot be a real `f.locals` position.
 pub(crate) const LOCAL_INDEX_NONE: u32 = u32::MAX;
 
@@ -100,7 +100,7 @@ pub(crate) struct BindingState<'ctx> {
     /// HIR's table, not a copy of a stamped field.
     /// [`LOCAL_INDEX_NONE`] marks an id with no `HirLocal` (a match binder the
     /// table never registered).
-    pub(crate) local_index: Vec<u32>,
+    pub(crate) position_of_local: Vec<u32>,
     /// The `axle_arena_mark` snapshot taken in the entry block when
     /// [`axle_hir::program::HirFunction::uses_arena`] is set. Every exit rewinds to it
     /// instead of freeing the chunk pool, so a callee cannot reclaim objects its

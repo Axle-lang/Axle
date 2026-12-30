@@ -95,7 +95,7 @@ the `HirFunction` it names through `ProgramCodegen::current_fn()` /
   absorbs the gaps as unused slots.
 - `params: DenseMap<ParamId, ParamSlot<'ctx>>` — the storage slot of each parameter.
   Same dense-monotone rationale as `locals`.
-- `local_index: Vec<u32>` — dense positional index `LocalId →
+- `position_of_local: Vec<u32>` — dense positional index `LocalId →
   position in f.locals`, rebuilt at `emit_body` entry. Not a CONV-004
   fact mirror: it stores no stamped `HirLocal` field, only the offset
   into the HIR's own locals table, so `current_local(id)` is an O(1)

@@ -97,13 +97,13 @@ pub(super) fn register_methods(
                 span,
             )
         };
-        let method_idx = method_ids.len();
+        let method = MethodId::at(method_ids.len());
         method_ids.push(fn_id);
         table
             .entry(method_name.clone())
             .or_default()
             .push(MethodEntry {
-                method: MethodId::new(method_idx as u32),
+                method,
                 function: fn_id,
                 visibility: from_export(export_fn.visibility),
                 declared_in: ctx.current_module,

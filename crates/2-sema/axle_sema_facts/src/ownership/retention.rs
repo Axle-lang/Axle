@@ -479,7 +479,7 @@ fn main() : i32 { return 0; }
             .unwrap_or_else(|| panic!("`{type_name}` declares no `{method}`"));
         HirCallTarget::Method {
             class: *class,
-            method: axle_hir_core::ids::MethodId::new(slot as u32),
+            method: axle_hir_core::ids::MethodId::at(slot),
         }
     }
 

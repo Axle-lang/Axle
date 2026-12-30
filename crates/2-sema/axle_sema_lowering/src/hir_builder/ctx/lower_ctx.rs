@@ -15,6 +15,7 @@ use std::mem;
 use std::sync::Arc;
 
 use axle_hir_core::ids::{HirNodeId, LocalId, StringId, TypeId};
+use axle_hir_core::positions::TypeParamIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::CallReturn;
 
@@ -256,7 +257,7 @@ impl LowerCtx {
     /// `Some(idx)` if `name` is in the current type-param scope —
     /// returned `idx` is the position in the scope (used to build
     /// `HirType::TypeParam(idx)`).
-    pub(crate) fn lookup_type_param(&self, name: &str) -> Option<u32> {
+    pub(crate) fn lookup_type_param(&self, name: &str) -> Option<TypeParamIndex> {
         types::type_param_index(&self.type_param_scope, name)
     }
 

@@ -263,6 +263,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
     use axle_hir_core::naming;
+    use axle_hir_core::positions::TypeParamIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{HirFunctionKind, MachineForm};
 
@@ -379,7 +380,11 @@ mod tests {
         let source = p.push_type(generic_iface(
             "Source",
             &["T"],
-            vec![contract("next", vec![], HirType::TypeParam(0))],
+            vec![contract(
+                "next",
+                vec![],
+                HirType::TypeParam(TypeParamIndex::new(0)),
+            )],
         ));
         let next = p.push_function(method_fn("Counter", "next", vec![], HirType::I32));
         let counter = p.push_type(class("Counter", vec![source], vec![next]));
@@ -397,7 +402,11 @@ mod tests {
         let source = p.push_type(generic_iface(
             "Source",
             &["T"],
-            vec![contract("next", vec![], HirType::TypeParam(0))],
+            vec![contract(
+                "next",
+                vec![],
+                HirType::TypeParam(TypeParamIndex::new(0)),
+            )],
         ));
         let next = p.push_function(method_fn("Counter", "next", vec![], HirType::I32));
         let counter = p.push_type(class("Counter", vec![source], vec![next]));
@@ -432,7 +441,11 @@ mod tests {
         let source = p.push_type(generic_iface(
             "Source",
             &["T"],
-            vec![contract("next", vec![], HirType::TypeParam(0))],
+            vec![contract(
+                "next",
+                vec![],
+                HirType::TypeParam(TypeParamIndex::new(0)),
+            )],
         ));
         let next = p.push_function(method_fn("Counter", "next", vec![], HirType::String));
         let counter = p.push_type(class("Counter", vec![source], vec![next]));
@@ -463,7 +476,11 @@ mod tests {
         let source = p.push_type(generic_iface(
             "Source",
             &["T"],
-            vec![contract("next", vec![], HirType::TypeParam(0))],
+            vec![contract(
+                "next",
+                vec![],
+                HirType::TypeParam(TypeParamIndex::new(0)),
+            )],
         ));
         let next = p.push_function(method_fn("Counter", "next", vec![], HirType::String));
         let counter = p.push_type(class("Counter", vec![source], vec![next]));
@@ -484,7 +501,11 @@ mod tests {
         let source = p.push_type(generic_iface(
             "Source",
             &["T"],
-            vec![contract("next", vec![], HirType::TypeParam(0))],
+            vec![contract(
+                "next",
+                vec![],
+                HirType::TypeParam(TypeParamIndex::new(0)),
+            )],
         ));
         let next = p.push_function(method_fn("Base", "next", vec![], HirType::String));
         let base = p.push_type(class("Base", vec![source], vec![next]));
@@ -501,14 +522,18 @@ mod tests {
     /// coincidence — the known limit of an argument-less edge.
     #[test]
     fn test_edge_less_closure_trait_accepts_either_class_parameter() {
-        const CLASS_FIRST_PARAM: u32 = 0;
-        const CLASS_SECOND_PARAM: u32 = 1;
+        const CLASS_FIRST_PARAM: TypeParamIndex = TypeParamIndex::new(0);
+        const CLASS_SECOND_PARAM: TypeParamIndex = TypeParamIndex::new(1);
         for returned in [CLASS_FIRST_PARAM, CLASS_SECOND_PARAM] {
             let mut p = HirProgram::new();
             let source = p.push_type(generic_iface(
                 "Source",
                 &["E"],
-                vec![contract("next", vec![], HirType::TypeParam(0))],
+                vec![contract(
+                    "next",
+                    vec![],
+                    HirType::TypeParam(TypeParamIndex::new(0)),
+                )],
             ));
             let sub = p.push_type(HirTypeDef::Trait {
                 name: "Sub".into(),
@@ -535,13 +560,17 @@ mod tests {
     /// slot is bound to the class's `V`, so the signature is refused.
     #[test]
     fn test_generic_class_returning_the_wrong_type_parameter_emits_e0029() {
-        const CLASS_FIRST_PARAM: u32 = 0;
-        const CLASS_SECOND_PARAM: u32 = 1;
+        const CLASS_FIRST_PARAM: TypeParamIndex = TypeParamIndex::new(0);
+        const CLASS_SECOND_PARAM: TypeParamIndex = TypeParamIndex::new(1);
         let mut p = HirProgram::new();
         let source = p.push_type(generic_iface(
             "Source",
             &["E"],
-            vec![contract("next", vec![], HirType::TypeParam(0))],
+            vec![contract(
+                "next",
+                vec![],
+                HirType::TypeParam(TypeParamIndex::new(0)),
+            )],
         ));
         let next = p.push_function(method_fn(
             "Pair",
@@ -563,12 +592,16 @@ mod tests {
     /// The control: `next` returning the parameter the clause bound is accepted.
     #[test]
     fn test_generic_class_returning_the_bound_type_parameter_conforms() {
-        const CLASS_SECOND_PARAM: u32 = 1;
+        const CLASS_SECOND_PARAM: TypeParamIndex = TypeParamIndex::new(1);
         let mut p = HirProgram::new();
         let source = p.push_type(generic_iface(
             "Source",
             &["E"],
-            vec![contract("next", vec![], HirType::TypeParam(0))],
+            vec![contract(
+                "next",
+                vec![],
+                HirType::TypeParam(TypeParamIndex::new(0)),
+            )],
         ));
         let next = p.push_function(method_fn(
             "Pair",

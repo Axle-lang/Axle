@@ -98,8 +98,7 @@ fn infer_type_args(template: &HirFunction, args: &[HirExpr], arity: usize) -> Op
 fn unify(param: &HirType, arg: &HirType, solved: &mut [Option<HirType>]) {
     match (param, arg) {
         (HirType::TypeParam(i), _) => {
-            let i = *i as usize;
-            if let Some(slot @ None) = solved.get_mut(i) {
+            if let Some(slot @ None) = solved.get_mut(i.index()) {
                 *slot = Some(arg.clone());
             }
         }

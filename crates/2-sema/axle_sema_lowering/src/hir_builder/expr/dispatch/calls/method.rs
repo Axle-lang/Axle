@@ -28,6 +28,7 @@ pub(crate) use safe_method::safe_method_call;
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::TypeParamIndex;
 use axle_hir_core::tables::primitive_methods;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::vector::VectorShape;
@@ -160,7 +161,7 @@ enum ReceiverKind {
     /// A number, a `bool`, a `char`, a `string`, or a proven nullable of one.
     Primitive,
     /// A value of a type parameter, answered by the traits that bound it.
-    TypeParam(usize),
+    TypeParam(TypeParamIndex),
     /// A value typed by a trait, answered by its contract.
     Trait(TypeId),
     /// A value of a declared type. Whatever has no method lands here too, and is
@@ -184,7 +185,7 @@ impl ReceiverKind {
             return Self::Primitive;
         }
         if let HirType::TypeParam(index) = ty {
-            return Self::TypeParam(*index as usize);
+            return Self::TypeParam(*index);
         }
         // The id may be absent from the table of a malformed program.
         let declared = ty

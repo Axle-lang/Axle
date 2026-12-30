@@ -79,13 +79,13 @@ pub(super) fn insert_reclaim_and_mark_moves(
     owned_string_fields: &HashSet<FieldIndex>,
     trait_ids: &HashSet<TypeId>,
 ) {
-    let mut marks: Vec<u32> = Vec::new();
+    let mut consumed: Vec<ParamId> = Vec::new();
     {
         let mut walker = ReclaimWalker {
             ids,
             owned_string_fields,
             trait_ids,
-            marks: &mut marks,
+            consumed: &mut consumed,
         };
         walker.rewrite_block(&mut new_fn.body);
     }
@@ -93,8 +93,8 @@ pub(super) fn insert_reclaim_and_mark_moves(
     // move-in store's parameter, marked so the E0501 consume site rejects a
     // later read of it in *user* code (the carried body itself is never
     // ownership-checked — `ownership::check` skips `carried_body`).
-    for pid in marks {
-        if let Some(p) = new_fn.params.get_mut(pid as usize) {
+    for source in consumed {
+        if let Some(p) = new_fn.params.get_mut(source.index()) {
             p.set_container_move(ContainerMove::Consumes);
         }
     }
@@ -267,7 +267,8 @@ struct ReclaimWalker<'a> {
     ids: &'a mut NodeIdAllocator,
     owned_string_fields: &'a HashSet<FieldIndex>,
     trait_ids: &'a HashSet<TypeId>,
-    marks: &'a mut Vec<u32>,
+    /// The parameters a store moved into the container.
+    consumed: &'a mut Vec<ParamId>,
 }
 
 impl ReclaimWalker<'_> {
@@ -429,7 +430,7 @@ impl ReclaimWalker<'_> {
             }
         }
         match store.acquire {
-            Acquire::Move => self.marks.push(u32::from(store.source)),
+            Acquire::Move => self.consumed.push(store.source),
             Acquire::CoOwned => {}
         }
     }

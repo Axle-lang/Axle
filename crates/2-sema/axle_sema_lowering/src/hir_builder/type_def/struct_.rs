@@ -120,7 +120,7 @@ pub(in crate::hir_builder) fn build_struct_method_table(
         let Some(fid) = fids.get(pos).copied() else {
             continue;
         };
-        let meth_id = MethodId::new(method_ids.len() as u32);
+        let meth_id = MethodId::at(method_ids.len());
         method_ids.push(fid);
         method_table
             .entry(m.name.clone())

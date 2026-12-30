@@ -420,6 +420,7 @@ impl ArrayElementCleanup {
 
 #[cfg(test)]
 mod tests {
+    use crate::positions::TypeParamIndex;
     use crate::ty::ElementClassFacts;
 
     use super::*;
@@ -763,7 +764,7 @@ mod tests {
             },
             HirType::Future(Box::new(HirType::I32)),
             HirType::Range(Box::new(HirType::I64)),
-            HirType::TypeParam(0),
+            HirType::TypeParam(TypeParamIndex::new(0)),
             HirType::Error,
             HirType::Unit,
         ];

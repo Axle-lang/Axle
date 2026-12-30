@@ -2,20 +2,22 @@
 //!
 //! A position is counted from the declaration, where an id ([`crate::ids`]) is handed
 //! out by a minter. Both are declared by `id!`, so a field cannot be read as a variant,
-//! nor either as a count.
+//! nor either as a count. [`MethodId`] is an id by its name and a position by its
+//! value, the rank of a method in its type's list, so it is counted the same way.
 //!
 //! | Type | Counts | In |
 //! |---|---|---|
 //! | [`FieldIndex`] | the fields, inherited ones first | a class, a struct, a tuple, a variant's payload, a frame, a closure's environment |
 //! | [`VariantIndex`] | the variants | an enum |
 //! | [`TraitMethodIndex`] | the methods of the contract | a trait |
+//! | [`TypeParamIndex`] | the type parameters | a generic class, trait or function |
 //!
 //! A position says nothing about bytes. The slot a field takes in the emitted struct is
 //! `HirProgram::field_slots`' answer, and stays a plain number for LLVM.
 
-use crate::ids::id;
+use crate::ids::{id, MethodId};
 
-/// The way in from a walk over the members, which counts in `usize`.
+/// A typed position, declared and counted.
 macro_rules! position {
     ($(#[$attribute:meta])* $name:ident) => {
         id! {
@@ -23,6 +25,13 @@ macro_rules! position {
             $name
         }
 
+        counted!($name);
+    };
+}
+
+/// The way in from a walk over the members, which counts in `usize`.
+macro_rules! counted {
+    ($name:ident) => {
         impl $name {
             /// The member `position`-th from zero, as `enumerate` or `position` counts.
             pub const fn at(position: usize) -> Self {
@@ -47,6 +56,8 @@ macro_rules! position {
     };
 }
 
+counted!(MethodId);
+
 position! {
     /// Position of a field in the value that holds it.
     ///
@@ -64,6 +75,12 @@ position! {
 position! {
     /// Position of a method in its trait's contract.
     TraitMethodIndex
+}
+
+position! {
+    /// Position of a type parameter in the declaration it is written on. Two declarations
+    /// number theirs apart, so equal positions name the same parameter only inside one.
+    TypeParamIndex
 }
 
 #[cfg(test)]

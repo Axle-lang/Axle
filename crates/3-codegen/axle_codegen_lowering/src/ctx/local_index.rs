@@ -22,7 +22,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         id: axle_hir_core::ids::LocalId,
     ) -> Option<&'hir axle_hir::program::HirLocal> {
         let f = self.current_fn()?;
-        let pos = *self.state.bindings.local_index.get(id.index())?;
+        let pos = *self.state.bindings.position_of_local.get(id.index())?;
         if pos == LOCAL_INDEX_NONE {
             return None;
         }
@@ -50,7 +50,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         f: &axle_hir::program::HirFunction,
     ) -> Result<(), CodegenError> {
-        fill_positions(&mut self.state.bindings.local_index, &f.name, &f.locals)
+        fill_positions(
+            &mut self.state.bindings.position_of_local,
+            &f.name,
+            &f.locals,
+        )
     }
 }
 

@@ -4,6 +4,7 @@ use axle_common::IntKind;
 
 use super::EnumPayloadDrop;
 use crate::ids::{ArenaId, TypeId};
+use crate::positions::TypeParamIndex;
 use crate::ty::{ArraySize, HirType, ProvenAlign, ScalarSignedness};
 #[test]
 fn test_scalar_signedness_unsigned_types_are_unsigned() {
@@ -251,7 +252,7 @@ fn is_handle_portable_admits_the_round_trip_set_and_refuses_the_rest() {
         HirType::Range(Box::new(HirType::I32)),
         HirType::Nullable(Box::new(HirType::I32)),
         HirType::Future(Box::new(HirType::I32)),
-        HirType::TypeParam(0),
+        HirType::TypeParam(TypeParamIndex::new(0)),
         HirType::Error,
     ] {
         assert!(!ty.is_handle_portable(), "{ty:?} must NOT be portable");

@@ -169,10 +169,8 @@ impl HirProgram {
     /// up while it holds the type table mutably.
     pub fn method_functions(&self) -> impl Iterator<Item = ((TypeId, MethodId), FunctionId)> + '_ {
         self.types.iter().flat_map(|(id, def)| {
-            def.method_slots()
-                .iter()
-                .enumerate()
-                .map(move |(index, function)| ((*id, MethodId::new(index as u32)), *function))
+            MethodId::numbered(def.method_slots())
+                .map(move |(method, function)| ((*id, method), *function))
         })
     }
 
@@ -349,6 +347,7 @@ pub(super) fn simple_method_name(name: &str) -> &str {
 mod tests {
     use axle_common::limits;
     use axle_diagnostics::Span;
+    use axle_hir_core::positions::TypeParamIndex;
     use axle_hir_core::ty::HirType;
 
     use super::*;
@@ -742,7 +741,7 @@ mod tests {
         p.record_trait_edge_args(crate::program::TraitEdgeArgs {
             class: iterable,
             trait_id: iterator,
-            args: vec![HirType::TypeParam(0)],
+            args: vec![HirType::TypeParam(TypeParamIndex::new(0))],
         });
         (p, class, iterable, iterator)
     }
@@ -771,7 +770,7 @@ mod tests {
         p.record_trait_edge_args(crate::program::TraitEdgeArgs {
             class: iterator,
             trait_id: iterable,
-            args: vec![HirType::TypeParam(0)],
+            args: vec![HirType::TypeParam(TypeParamIndex::new(0))],
         });
         let unrelated = p.push_type(trait_def("Unrelated", Vec::new()));
         assert_eq!(p.closure_args_of(class, unrelated), None);

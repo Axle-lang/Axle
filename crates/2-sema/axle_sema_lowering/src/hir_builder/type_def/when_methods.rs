@@ -17,6 +17,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::TypeParamIndex;
 
 use axle_ast::declaration::{ClassDecl, WhenBlock};
 use axle_hir::program::WhenMethod;
@@ -28,7 +29,7 @@ use crate::hir_builder::function::{self, MethodCtx};
 /// index plus the bound trait ids it requires. Borrows the AST block so its
 /// methods can be lowered after the predicate is resolved.
 struct ResolvedWhen<'a> {
-    param_idx: usize,
+    param_idx: TypeParamIndex,
     bound_trait_ids: Vec<TypeId>,
     block: &'a WhenBlock,
 }
@@ -107,6 +108,7 @@ fn resolve_block<'a>(
         .generic_params
         .iter()
         .position(|p| p.name == wb.type_param)
+        .map(TypeParamIndex::at)
     else {
         let unknown = ctx.naming.ids.undefined_type(&wb.type_param, wb.span);
         ctx.err(unknown);
@@ -149,7 +151,7 @@ fn install_gated_bounds(
         augmented.resize(param_count, Vec::new());
     }
     for rw in resolved {
-        if let Some(slot) = augmented.get_mut(rw.param_idx) {
+        if let Some(slot) = augmented.get_mut(rw.param_idx.index()) {
             slot.extend(rw.bound_trait_ids.iter().copied());
         }
     }

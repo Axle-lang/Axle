@@ -105,13 +105,13 @@ fn ops_of(
 ) -> Option<MapUpsertOps> {
     let mut claimed: HashMap<UpsertRole, MethodId> = HashMap::new();
     let mut duplicated: Option<UpsertRole> = None;
-    for (slot, fid) in methods.iter().enumerate() {
+    for (method, fid) in MethodId::numbered(methods) {
         let Some(role) = program.try_function(*fid).and_then(|f| f.upsert_role) else {
             continue;
         };
         // A second claimant makes the role ambiguous, and picking either would
         // be this pass deciding what the container declined to.
-        if claimed.insert(role, MethodId::new(slot as u32)).is_some() {
+        if claimed.insert(role, method).is_some() {
             duplicated = Some(role);
         }
     }

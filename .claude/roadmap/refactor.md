@@ -331,16 +331,10 @@ stamp sema does not yet emit — both cross-crate, not codegen-local:
   (`hir_builder/ctx/generics.rs:49`, injective only because `HirType`'s
   derived `Debug` happens to be) is the adjacent half, already recorded in
   `§0.05` as disproportionate to make structural.
-- **`HirCallTarget::TraitMethod` carries a bare `u32`.**
-  `crates/0-base/axle_hir/src/expr/calls/call_target.rs:45` — `method_index: u32` indexes
-  `HirTypeDef::Trait.methods`. CONV-016 wants a newtype; no neighbour can
-  be swapped for it today, so this is low value, but a second bare index of
-  the same shape would be silently interchangeable. Fold into whoever
-  touches the dispatch target next.
 
 **Where**: `crates/3-codegen/axle_codegen_lowering/src/alloc/refcount/inc.rs` and `dec.rs`
 (`if let HirExprKind::Param(pid) = &inner.kind`) ; `crates/3-codegen/axle_codegen_lowering/src/types/table.rs:215` ;
-`crates/0-base/axle_hir/src/expr/calls/call_target.rs:36` ; lint `crates/7-dev/axle_internal_lint/src/passes/kind_match_outside_dispatcher.rs`
+lint `crates/7-dev/axle_internal_lint/src/passes/kind_match_outside_dispatcher.rs`
 (visits only the `match` arms and `matches!`).
 **Docs**: `docs/internal/codegen/` (refcount, type mapping) ; `docs/internal/codegen/` `type-mapping.md` > **To reconfirm:** exact path.
 **Reference audit**: `.claude/audit/contract/CONTRACT_GENERIC_MONO_KEY_2026-07-13.md`
@@ -2898,17 +2892,6 @@ Repro: none (structural). The divergence is a reading of the two matches.
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/dataflow/nonneg/def_scan.rs`, `crates/0-base/axle_hir/src/expr/places/writes.rs`, `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/dataflow/nonneg.rs:201`.
 **Size**: S
 **Source**: `.claude/audit/decisions/2026-11-18-deciders-hir-analyses.md`, C3 and Limits table.
-
-### §904 — The `synchronized` monitor exclusion keys its sets on bare `u32` ids 🟢
-
-`monitor_exclusion` keeps its read-only and confined sets as `HashSet<u32>` of local ids (`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/monitor_exclusion.rs:44,63,68,69,107,112`), where CONV-016 asks for the `LocalId` newtype. Found by reading; no misbehaviour known.
-
-Repro: none. The fault would be a `u32` of another id space passed in; no such caller found.
-
-**Guard**: the type itself (`HashSet<LocalId>`); no sample needed.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/monitor_exclusion.rs`.
-**Size**: S
-**Source**: `.claude/audit/decisions/2026-11-18-deciders-hir-analyses.md`, F15 and Limits table.
 
 ### §919 — The ownership decision centre's planned guards are not written, and the Counted balance has no pinned relation to the decision table 🟡
 

@@ -141,7 +141,7 @@ impl HirType {
     /// `bound_count` — one a list of `bound_count` arguments has no entry for.
     pub fn names_unbound_type_param(&self, bound_count: usize) -> bool {
         if let HirType::TypeParam(index) = self {
-            return *index as usize >= bound_count;
+            return index.index() >= bound_count;
         }
         self.contained_types()
             .iter()
@@ -158,7 +158,7 @@ impl HirType {
         }
         self.map_leaves(&|leaf| {
             if let HirType::TypeParam(index) = leaf {
-                return args.get(*index as usize).cloned();
+                return args.get(index.index()).cloned();
             }
             None
         })
@@ -167,6 +167,7 @@ impl HirType {
 
 #[cfg(test)]
 mod tests {
+    use crate::positions::TypeParamIndex;
     use crate::ty::{ArraySize, FnAbi};
 
     use super::*;
@@ -184,7 +185,10 @@ mod tests {
     /// reaches both the parameter and the return.
     #[test]
     fn test_with_type_params_bound_reaches_a_function_slot() {
-        let slot = function(vec![HirType::TypeParam(0)], HirType::TypeParam(0));
+        let slot = function(
+            vec![HirType::TypeParam(TypeParamIndex::new(0))],
+            HirType::TypeParam(TypeParamIndex::new(0)),
+        );
         let bound = slot.with_type_params_bound(&[HirType::I32]);
         assert_eq!(bound, function(vec![HirType::I32], HirType::I32));
     }
@@ -193,7 +197,7 @@ mod tests {
     #[test]
     fn test_with_type_params_bound_reaches_an_array_element() {
         let array = HirType::Array {
-            elem: Box::new(HirType::TypeParam(0)),
+            elem: Box::new(HirType::TypeParam(TypeParamIndex::new(0))),
             size: ArraySize::Dynamic,
         };
         assert_eq!(
@@ -209,7 +213,7 @@ mod tests {
     /// argument list is the identity.
     #[test]
     fn test_with_type_params_bound_leaves_an_uncovered_position() {
-        let slot = HirType::TypeParam(1);
+        let slot = HirType::TypeParam(TypeParamIndex::new(1));
         assert_eq!(slot.with_type_params_bound(&[HirType::I32]), slot);
         assert_eq!(slot.with_type_params_bound(&[]), slot);
     }
@@ -218,7 +222,7 @@ mod tests {
     /// whatever wraps it.
     #[test]
     fn test_names_unbound_type_param_looks_through_wrappers() {
-        let wrapped = HirType::Nullable(Box::new(HirType::TypeParam(1)));
+        let wrapped = HirType::Nullable(Box::new(HirType::TypeParam(TypeParamIndex::new(1))));
         assert!(wrapped.names_unbound_type_param(1));
         assert!(!wrapped.names_unbound_type_param(2));
         assert!(!HirType::I32.names_unbound_type_param(0));

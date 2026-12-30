@@ -40,8 +40,8 @@ impl MethodTable {
         let mut slots = HashMap::new();
         for (id, def) in &program.types {
             if let HirTypeDef::Class { methods, .. } = def {
-                for (slot, &fid) in methods.iter().enumerate() {
-                    slots.insert((*id, MethodId::new(slot as u32)), fid);
+                for (method, &fid) in MethodId::numbered(methods) {
+                    slots.insert((*id, method), fid);
                 }
             }
         }

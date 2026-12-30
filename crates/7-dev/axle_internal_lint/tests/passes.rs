@@ -1255,6 +1255,61 @@ pub fn prepend(args: &mut Vec<u32>, first: u32) {
     assert!(findings(&t, Rule::StaticFnSelfArg).is_empty());
 }
 
+/// Every shape an id reaches a declaration in: a field, a parameter, a collection, the
+/// key of a map, a short name.
+#[test]
+fn test_bare_id_carried_as_an_integer_is_rejected() {
+    let t = tree_at(&[(
+        "crates/2-sema/axle_sema_passes/src/hir_analyses/slots.rs",
+        r#"
+pub struct Slot {
+    pub class_id: u32,
+    pub field_index: Option<usize>,
+}
+pub fn owners(method_ids: &[u32], fid: u32) -> usize {
+    let local_ids: std::collections::HashMap<u32, bool> = Default::default();
+    method_ids.len() + fid as usize + local_ids.len()
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::BareId).len(), 5);
+}
+
+/// A typed id, a count, a domain with no type of its own, a map from an id to a number
+/// and a test helper all stand.
+#[test]
+fn test_bare_id_a_number_that_is_no_id_is_accepted() {
+    let t = tree_at(&[(
+        "crates/2-sema/axle_sema_passes/src/hir_analyses/slots.rs",
+        r#"
+pub struct Slot {
+    pub class_id: TypeId,
+    pub next_local_id: u32,
+    pub argument_index: usize,
+    pub uses_by_local_id: std::collections::HashMap<LocalId, u32>,
+}
+
+#[cfg(test)]
+mod tests {
+    fn call_of(function_id: u32) -> u32 {
+        function_id
+    }
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::BareId).is_empty());
+}
+
+/// A kernel numbers the nodes of a graph, whatever its caller calls them.
+#[test]
+fn test_bare_id_in_a_kernel_is_accepted() {
+    let t = tree_at(&[(
+        "crates/2-sema/axle_sema_kernel/src/graph/nodes.rs",
+        "pub fn enter(node_id: u32) -> u32 {\n    node_id\n}\n",
+    )]);
+    assert!(findings(&t, Rule::BareId).is_empty());
+}
+
 /// An ABI symbol has one home, so a second copy is a violation wherever it is
 /// written — a private `const` included, because a rename does not reach it.
 #[test]

@@ -422,6 +422,7 @@ pub(crate) fn field_cleanup_stmt_over(
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ids::{ArenaId, TypeId};
+    use axle_hir_core::positions::TypeParamIndex;
     use axle_hir_core::ty::{ArraySize, FnAbi, FunctionSig, HirType};
     use axle_hir_core::verdict::SlotOwnership;
 
@@ -582,7 +583,7 @@ mod tests {
                 is_variadic: false,
                 abi: FnAbi::default(),
             }),
-            HirType::TypeParam(0),
+            HirType::TypeParam(TypeParamIndex::new(0)),
             HirType::Error,
         ] {
             assert!(cleanup(&ty).is_none(), "{ty:?} is not a released field");

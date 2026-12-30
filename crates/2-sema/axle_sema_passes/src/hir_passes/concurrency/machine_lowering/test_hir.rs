@@ -31,10 +31,10 @@ pub(super) fn bool_expr(value: bool) -> HirExpr {
     expr(HirExprKind::BoolLiteral(value), HirType::Bool)
 }
 
-/// A call to function `fid` with `args`, typed `ty`.
-pub(super) fn call_expr(fid: u32, args: Vec<HirExpr>, ty: HirType) -> HirExpr {
+/// A call to function number `callee` with `args`, typed `ty`.
+pub(super) fn call_expr(callee: u32, args: Vec<HirExpr>, ty: HirType) -> HirExpr {
     let call = HirCallExpr {
-        target: HirCallTarget::Function(FunctionId::new(fid)),
+        target: HirCallTarget::Function(FunctionId::new(callee)),
         args,
         callee_span: sp(),
         effect: Default::default(),
@@ -43,8 +43,8 @@ pub(super) fn call_expr(fid: u32, args: Vec<HirExpr>, ty: HirType) -> HirExpr {
 }
 
 /// `g()` typed as the `Future<i32>` an `await` consumes.
-pub(super) fn future_call(fid: u32) -> HirExpr {
-    call_expr(fid, Vec::new(), HirType::Future(Box::new(HirType::I32)))
+pub(super) fn future_call(callee: u32) -> HirExpr {
+    call_expr(callee, Vec::new(), HirType::Future(Box::new(HirType::I32)))
 }
 
 pub(super) fn await_of(future: HirExpr) -> HirExpr {

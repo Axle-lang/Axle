@@ -15,6 +15,7 @@
 //! types in user-facing strings.
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::TypeParamIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
 
 use crate::program::HirTypeDef;
@@ -83,7 +84,7 @@ fn names_an_object(types: &[(TypeId, HirTypeDef)], ty: &HirType) -> bool {
 pub fn pretty_type_named(types: &[(TypeId, HirTypeDef)], ty: &HirType, names: &[String]) -> String {
     pretty_with(types, ty, Spelling::Source, &|idx| {
         names
-            .get(idx as usize)
+            .get(idx.index())
             .cloned()
             .unwrap_or_else(|| format!("T{idx}"))
     })
@@ -101,7 +102,7 @@ fn pretty_with(
     types: &[(TypeId, HirTypeDef)],
     ty: &HirType,
     spelling: Spelling,
-    render_param: &dyn Fn(u32) -> String,
+    render_param: &dyn Fn(TypeParamIndex) -> String,
 ) -> String {
     let rec = |inner: &HirType| pretty_with(types, inner, spelling, render_param);
     match ty {
@@ -250,6 +251,7 @@ pub fn type_name(types: &[(TypeId, HirTypeDef)], id: TypeId) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::positions::TypeParamIndex;
     use axle_hir_core::ty::FnAbi;
 
     use super::*;
@@ -364,13 +366,22 @@ mod tests {
     #[test]
     fn test_pretty_type_named_resolves_type_param_by_name() {
         let names = vec!["T".to_string(), "U".to_string()];
-        assert_eq!(pretty_type_named(&[], &HirType::TypeParam(0), &names), "T");
-        assert_eq!(pretty_type_named(&[], &HirType::TypeParam(1), &names), "U");
+        assert_eq!(
+            pretty_type_named(&[], &HirType::TypeParam(TypeParamIndex::new(0)), &names),
+            "T"
+        );
+        assert_eq!(
+            pretty_type_named(&[], &HirType::TypeParam(TypeParamIndex::new(1)), &names),
+            "U"
+        );
     }
 
     #[test]
     fn test_pretty_type_named_falls_back_when_idx_out_of_range() {
-        assert_eq!(pretty_type_named(&[], &HirType::TypeParam(5), &[]), "T5");
+        assert_eq!(
+            pretty_type_named(&[], &HirType::TypeParam(TypeParamIndex::new(5)), &[]),
+            "T5"
+        );
     }
 
     #[test]
@@ -380,7 +391,7 @@ mod tests {
         // can fall back to the unnamed `T0` spelling.
         let names = vec!["T".to_string()];
         let ty = HirType::Vec {
-            elem: Box::new(HirType::TypeParam(0)),
+            elem: Box::new(HirType::TypeParam(TypeParamIndex::new(0))),
             lanes: 4,
         };
         assert_eq!(pretty_type_named(&[], &ty, &names), "Tx4");
@@ -508,7 +519,10 @@ mod tests {
 
     #[test]
     fn test_pretty_type_unnamed_type_param_falls_back_to_its_index() {
-        assert_eq!(pretty_type(&[], &HirType::TypeParam(7)), "T7");
+        assert_eq!(
+            pretty_type(&[], &HirType::TypeParam(TypeParamIndex::new(7))),
+            "T7"
+        );
     }
 
     #[test]
@@ -553,7 +567,7 @@ mod tests {
         assert_eq!(
             pretty_type_named(
                 &[],
-                &HirType::HeapOwned(Box::new(HirType::TypeParam(0))),
+                &HirType::HeapOwned(Box::new(HirType::TypeParam(TypeParamIndex::new(0)))),
                 &names,
             ),
             "T*"

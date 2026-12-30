@@ -84,6 +84,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{ParamId, TypeId};
+    use axle_hir_core::positions::TypeParamIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;
 
@@ -180,7 +181,7 @@ mod tests {
             fields: vec![],
             methods: vec![],
             type_params: vec![],
-            type_args: vec![HirType::TypeParam(0)],
+            type_args: vec![HirType::TypeParam(TypeParamIndex::new(0))],
             template_id: Some(template),
             span: sp(),
             facts: Default::default(),

@@ -88,7 +88,7 @@ pub(super) fn owned_string_array_fields(
             let HirType::TypeParam(idx) = elem.as_ref() else {
                 return None;
             };
-            matches!(resolved_args.get(*idx as usize), Some(HirType::String))
+            matches!(resolved_args.get(idx.index()), Some(HirType::String))
                 .then_some(FieldIndex::at(i))
         })
         .collect()

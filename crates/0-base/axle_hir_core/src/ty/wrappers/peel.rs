@@ -392,6 +392,7 @@ impl HirType {
 mod tests {
     use super::*;
     use crate::ids::ArenaId;
+    use crate::positions::TypeParamIndex;
     use crate::ty::ArraySize;
 
     /// The class the `Future` / `Range` peeling tests name.
@@ -475,7 +476,7 @@ mod tests {
             HirType::String,
             HirType::Error,
             HirType::Tuple(vec![HirType::I64].into()),
-            HirType::TypeParam(0),
+            HirType::TypeParam(TypeParamIndex::new(0)),
             HirType::Ptr(None),
         ]
     }

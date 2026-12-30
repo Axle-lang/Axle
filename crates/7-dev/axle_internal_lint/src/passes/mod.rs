@@ -17,6 +17,7 @@ use crate::report::{Report, Rule};
 
 pub mod address_space_outside_kernel;
 pub mod alloca_outside_entry;
+pub mod bare_id;
 pub mod blocker_has_a_producer;
 mod comments;
 pub mod confine;
@@ -112,6 +113,7 @@ pub fn all() -> Vec<Box<dyn Pass>> {
         Box::new(int_to_ptr_sites::IntToPtrSites),
         Box::new(no_dummy_span::NoDummySpan),
         Box::new(no_typeid_zero::NoTypeIdZero),
+        Box::new(bare_id::BareId),
         Box::new(static_fn_self_arg::StaticFnSelfArg),
         Box::new(diag_message_inline::DiagMessageInline),
         Box::new(structure::HandwrittenHirFunction),

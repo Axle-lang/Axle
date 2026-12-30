@@ -304,6 +304,7 @@ pub struct HirGlobal {
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ids::ParamId;
+    use axle_hir_core::positions::TypeParamIndex;
 
     use super::*;
 
@@ -332,7 +333,10 @@ mod tests {
     /// the parameter and the return both bind to the argument.
     #[test]
     fn test_with_type_params_bound_binds_a_parameter_and_the_return() {
-        let contract = pull_contract(vec![param(0, HirType::TypeParam(0))], HirType::TypeParam(0));
+        let contract = pull_contract(
+            vec![param(0, HirType::TypeParam(TypeParamIndex::new(0)))],
+            HirType::TypeParam(TypeParamIndex::new(0)),
+        );
         let bound = contract.with_type_params_bound(&[HirType::I64]);
         assert_eq!(bound.params[0].ty, HirType::I64);
         assert_eq!(bound.return_type, HirType::I64);
@@ -343,7 +347,7 @@ mod tests {
     #[test]
     fn test_with_type_params_bound_binds_a_parameter_inside_a_tuple() {
         let shape = HirType::Tuple(axle_hir_core::ty::TupleShape::unlabelled(vec![
-            HirType::TypeParam(0),
+            HirType::TypeParam(TypeParamIndex::new(0)),
             HirType::I32,
         ]));
         let contract = pull_contract(Vec::new(), shape);
@@ -361,7 +365,10 @@ mod tests {
     /// the receiver convention, the default flag and the parameter names.
     #[test]
     fn test_with_type_params_bound_keeps_the_name_receiver_and_default_flag() {
-        let contract = pull_contract(vec![param(0, HirType::TypeParam(0))], HirType::Unit);
+        let contract = pull_contract(
+            vec![param(0, HirType::TypeParam(TypeParamIndex::new(0)))],
+            HirType::Unit,
+        );
         let bound = contract.with_type_params_bound(&[HirType::I32]);
         assert_eq!(bound.name, "pull");
         assert_eq!(bound.receiver, Some(OwnershipKind::Mutable));
@@ -373,19 +380,31 @@ mod tests {
     /// type the contract wrote rather than being rebound to a neighbouring argument.
     #[test]
     fn test_with_type_params_bound_leaves_an_unbound_index_as_written() {
-        let contract = pull_contract(Vec::new(), HirType::TypeParam(1));
+        let contract = pull_contract(Vec::new(), HirType::TypeParam(TypeParamIndex::new(1)));
         let bound = contract.with_type_params_bound(&[HirType::I64]);
-        assert_eq!(bound.return_type, HirType::TypeParam(1));
+        assert_eq!(
+            bound.return_type,
+            HirType::TypeParam(TypeParamIndex::new(1))
+        );
     }
 
     /// No arguments is the identity: a contract outside a generic instance is read
     /// exactly as it was declared.
     #[test]
     fn test_with_type_params_bound_without_arguments_is_the_identity() {
-        let contract = pull_contract(vec![param(0, HirType::TypeParam(0))], HirType::TypeParam(0));
+        let contract = pull_contract(
+            vec![param(0, HirType::TypeParam(TypeParamIndex::new(0)))],
+            HirType::TypeParam(TypeParamIndex::new(0)),
+        );
         let bound = contract.with_type_params_bound(&[]);
-        assert_eq!(bound.params[0].ty, HirType::TypeParam(0));
-        assert_eq!(bound.return_type, HirType::TypeParam(0));
+        assert_eq!(
+            bound.params[0].ty,
+            HirType::TypeParam(TypeParamIndex::new(0))
+        );
+        assert_eq!(
+            bound.return_type,
+            HirType::TypeParam(TypeParamIndex::new(0))
+        );
     }
 
     /// A parameter whose type names no type parameter is left alone, whatever the

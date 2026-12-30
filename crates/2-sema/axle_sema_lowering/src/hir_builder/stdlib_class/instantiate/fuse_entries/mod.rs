@@ -47,7 +47,7 @@ mod verify;
 
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming::Visibility;
-use axle_hir_core::positions::FieldIndex;
+use axle_hir_core::positions::{FieldIndex, TypeParamIndex};
 use axle_hir_core::ty::{ArraySize, HirType};
 
 use axle_hir::program::{HirField, HirTypeDef};
@@ -64,7 +64,7 @@ use verify::uses_are_rewritable;
 /// *name* is what keeps this general: it is the property that makes two fields a
 /// candidate pair, and it excludes the control-byte array (`meta : i8[]`, a
 /// concrete element) without naming anything.
-fn type_param_array(ty: &HirType) -> Option<u32> {
+fn type_param_array(ty: &HirType) -> Option<TypeParamIndex> {
     match ty {
         HirType::Array { elem, .. } => match elem.as_ref() {
             HirType::TypeParam(i) => Some(*i),
@@ -293,8 +293,8 @@ mod tests {
     fn test_candidate_pair_skips_the_concrete_element_array() {
         let fields = vec![
             field("meta", arr(HirType::I8)),
-            field("keys", arr(HirType::TypeParam(0))),
-            field("values", arr(HirType::TypeParam(1))),
+            field("keys", arr(HirType::TypeParam(TypeParamIndex::new(0)))),
+            field("values", arr(HirType::TypeParam(TypeParamIndex::new(1)))),
             field("cap", HirType::I64),
         ];
         assert_eq!(candidate_pair(&fields), Some((KEYS, VALUES)));
@@ -305,9 +305,9 @@ mod tests {
     #[test]
     fn test_candidate_pair_declines_three_type_param_arrays() {
         let fields = vec![
-            field("a", arr(HirType::TypeParam(0))),
-            field("b", arr(HirType::TypeParam(1))),
-            field("c", arr(HirType::TypeParam(2))),
+            field("a", arr(HirType::TypeParam(TypeParamIndex::new(0)))),
+            field("b", arr(HirType::TypeParam(TypeParamIndex::new(1)))),
+            field("c", arr(HirType::TypeParam(TypeParamIndex::new(2)))),
         ];
         assert_eq!(candidate_pair(&fields), None);
     }
@@ -315,7 +315,7 @@ mod tests {
     /// A single one is not a pair either.
     #[test]
     fn test_candidate_pair_declines_a_lone_type_param_array() {
-        let fields = vec![field("a", arr(HirType::TypeParam(0)))];
+        let fields = vec![field("a", arr(HirType::TypeParam(TypeParamIndex::new(0))))];
         assert_eq!(candidate_pair(&fields), None);
     }
 

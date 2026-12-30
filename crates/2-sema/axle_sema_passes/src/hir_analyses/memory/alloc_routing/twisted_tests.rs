@@ -10,6 +10,7 @@ use axle_hir::expr::{
 };
 use axle_hir::visitor::HirVisitMut;
 use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+use axle_hir_core::positions::TypeParamIndex;
 use axle_hir_core::stamp::Reason;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
@@ -216,7 +217,7 @@ fn grid_elements() -> Vec<HirType> {
         HirType::String,
         HirType::User(TypeId::new(1)),
         HirType::HeapShared(Box::new(HirType::I64)),
-        HirType::TypeParam(0),
+        HirType::TypeParam(TypeParamIndex::new(0)),
         HirType::Nullable(Box::new(HirType::I64)),
         HirType::Array {
             elem: Box::new(HirType::I64),

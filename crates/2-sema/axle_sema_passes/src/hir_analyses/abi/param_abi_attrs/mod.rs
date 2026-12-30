@@ -285,6 +285,7 @@ pub(in crate::hir_analyses) fn derive(
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ids::{ArenaId, ParamId, TypeId};
+    use axle_hir_core::positions::TypeParamIndex;
     use axle_hir_core::stamp::Reason;
     use axle_hir_core::ty::{FnAbi, HirType};
 
@@ -914,7 +915,7 @@ mod tests {
     #[test]
     fn test_stamp_type_param_sibling_withholds_noalias() {
         let mut generic = own_ptr_param(1);
-        generic.ty = HirType::TypeParam(0);
+        generic.ty = HirType::TypeParam(TypeParamIndex::new(0));
         let attrs = stamp_one_function(vec![own_ptr_param(0), generic]);
         assert!(!attrs[0].noalias);
     }

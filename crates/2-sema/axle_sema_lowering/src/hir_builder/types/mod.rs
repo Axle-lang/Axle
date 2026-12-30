@@ -43,6 +43,7 @@ use resolve_ctx::ResolveCtx;
 pub(crate) use resolve_ctx::UnknownExceptionPolicy;
 
 use axle_diagnostics::Span;
+use axle_hir_core::positions::TypeParamIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_ast::types::AxleType;
@@ -50,14 +51,17 @@ use axle_ast::types::AxleType;
 use super::ctx::LowerCtx;
 use crate::SemanticError;
 
-/// Position of `name` in a positional type-parameter list, as the
-/// `u32` index a `HirType::TypeParam` carries. First match wins, so an
+/// Position of `name` in a positional type-parameter list, as a
+/// `HirType::TypeParam` carries it. First match wins, so an
 /// outer parameter shadows an inner one of the same name. This is the
 /// single home of the type-parameter shadowing rule: both the read-only
 /// resolver (`ResolveCtx::resolve_named`) and [`LowerCtx::lookup_type_param`]
 /// delegate here, so the two lookups cannot drift.
-pub(super) fn type_param_index(params: &[String], name: &str) -> Option<u32> {
-    params.iter().position(|p| p == name).map(|i| i as u32)
+pub(super) fn type_param_index(params: &[String], name: &str) -> Option<TypeParamIndex> {
+    params
+        .iter()
+        .position(|p| p == name)
+        .map(TypeParamIndex::at)
 }
 
 /// Resolve an `AxleType` into its `HirType` counterpart.

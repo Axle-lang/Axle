@@ -183,6 +183,7 @@ impl HirNewArray {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, TypeId};
+    use axle_hir_core::positions::TypeParamIndex;
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::HirAllocStrategy;
 
@@ -242,7 +243,7 @@ mod tests {
 
     #[test]
     fn test_settle_unzeroed_request_waits_for_a_generic_element() {
-        let mut m = unzeroed(HirType::TypeParam(0));
+        let mut m = unzeroed(HirType::TypeParam(TypeParamIndex::new(0)));
         m.settle_unzeroed_request();
         assert_eq!(m.data_init, DataInit::Unzeroed);
     }
@@ -331,7 +332,10 @@ mod tests {
     fn test_lives_in_arena_refuses_an_element_that_owns_storage() {
         let m = confined(buffer(HirType::String, dynamic_count()));
         assert!(!m.lives_in_arena());
-        let generic = confined(buffer(HirType::TypeParam(0), dynamic_count()));
+        let generic = confined(buffer(
+            HirType::TypeParam(TypeParamIndex::new(0)),
+            dynamic_count(),
+        ));
         assert!(!generic.lives_in_arena());
     }
 
@@ -377,7 +381,7 @@ mod tests {
             HirType::String,
             HirType::User(TypeId::new(1)),
             HirType::HeapShared(Box::new(HirType::I64)),
-            HirType::TypeParam(0),
+            HirType::TypeParam(TypeParamIndex::new(0)),
             HirType::Nullable(Box::new(HirType::I64)),
             HirType::Array {
                 elem: Box::new(HirType::I64),

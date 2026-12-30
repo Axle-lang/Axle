@@ -300,6 +300,7 @@ impl HirType {
 mod tests {
     use super::*;
     use crate::ids::{ArenaId, TypeId};
+    use crate::positions::TypeParamIndex;
     use crate::ty::TupleShape;
 
     const CLASS: TypeId = TypeId::new(3);
@@ -481,7 +482,7 @@ mod tests {
                 trait_id: CLASS,
                 args: Vec::new(),
             },
-            HirType::TypeParam(0),
+            HirType::TypeParam(TypeParamIndex::new(0)),
         ] {
             assert!(!ty.fits_in_ssa_value(), "{ty:?} needs addressable storage");
         }

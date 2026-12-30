@@ -360,13 +360,21 @@ it at `id.index()`, a set or a map is keyed by the id itself, and a message prin
 `{id:?}`. The number inside is private: `u32::from(id)` is the one way out, for a
 constant of the emitted program, a hash, or a kernel that knows no HIR.
 
+The place of a member in its declaration is typed the same way
+(`axle_hir_core/src/positions.rs`): `FieldIndex`, `VariantIndex`, `TraitMethodIndex`,
+`TypeParamIndex`. A walk over the members builds it with `FieldIndex::numbered(fields)`,
+never by casting the counter of an `enumerate`. The LLVM slot of a field is another
+number, and stays a `u32`.
+
 **✅**: `HirExprKind::Local(LocalId)`; `HashSet<FunctionId>`;
 `program.try_type_def(id)`.
 
 **❌**: `fn resolve(id: u32)` instead of `fn resolve(id: TypeId)`;
 `program.functions.get(u32::from(id) as usize)`; a `HashSet<u32>` of functions.
 
-**Enforcement**: `reviewer`.
+**Enforcement**: `axle_internal_lint`, rule `bare-id` — a field or a parameter whose
+name announces an id or a position of the HIR and whose type is an integer, alone or in
+a collection. `reviewer` for the ones a name does not give away.
 
 ### CONV-041 — Behaviour has a receiver: a method on the type it works on
 

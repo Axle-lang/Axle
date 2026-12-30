@@ -78,6 +78,8 @@ pub enum Rule {
     ProcessDocumentPointer,
     /// CONV-017 — a production file past the line cap.
     FileTooLong,
+    /// CONV-016 - an id or a position carried as a bare integer.
+    BareId,
     /// CONV-012 - a synthetic `self` prepended to a static call.
     StaticFnSelfArg,
     /// CONV-008 / CONV-009 - a message written at the site, or a `{:?}` type.
@@ -160,6 +162,7 @@ impl Rule {
             Rule::TemporalMarker => "temporal-marker",
             Rule::ProcessDocumentPointer => "process-document-pointer",
             Rule::FileTooLong => "file-too-long",
+            Rule::BareId => "bare-id",
             Rule::StaticFnSelfArg => "static-fn-self-arg",
             Rule::DiagMessageInline => "diag-message-inline",
             Rule::HandwrittenHirFunction => "handwritten-hir-function",
@@ -220,6 +223,7 @@ impl Rule {
             Rule::TemporalMarker => "CONV-031",
             Rule::ProcessDocumentPointer => "CONV-031",
             Rule::FileTooLong => "CONV-017",
+            Rule::BareId => "CONV-016",
             Rule::StaticFnSelfArg => "CONV-012",
             Rule::DiagMessageInline => "CONV-008 / CONV-009",
             Rule::HandwrittenHirFunction => "CONV-026",
@@ -275,6 +279,7 @@ impl Rule {
         Rule::TemporalMarker,
         Rule::ProcessDocumentPointer,
         Rule::FileTooLong,
+        Rule::BareId,
         Rule::StaticFnSelfArg,
         Rule::DiagMessageInline,
         Rule::HandwrittenHirFunction,

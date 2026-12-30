@@ -104,6 +104,27 @@ pub const NAME_TABLE_READERS: Scope = Scope {
     ],
 };
 
+/// Every crate that names a thing of the HIR by its id: the vocabulary, the tree and its
+/// exported form, the phases, and the tools that read them. The kernels are left out:
+/// they number the nodes of a graph.
+pub const ID_CARRIERS: Scope = Scope {
+    crates: &[
+        "axle_hir_core",
+        "axle_hir",
+        "axle_hir_exports",
+        "axle_sema",
+        "axle_sema_core",
+        "axle_sema_facts",
+        "axle_sema_decisions",
+        "axle_sema_lowering",
+        "axle_sema_passes",
+        "axle_codegen_lowering",
+        "axle_codegen",
+        "axle_lsp",
+        "axle_mcp",
+    ],
+};
+
 /// The crates that write a fact onto the HIR: the one that declares the
 /// field and its accessors, and the sema crates that conclude it. A fact is written
 /// from sema and declared in `axle_hir`, so a rule about its writers has to see
