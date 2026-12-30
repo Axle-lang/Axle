@@ -84,7 +84,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1031` | The `HashMap` key is drawn from the same generator user code can read and reseed | 🟠 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1032` | `Pattern.matches` recompiles the pattern on every call and reads a compile error as `false`; `split` joins by newline | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1046` | `padStart` / `padEnd` accept a pad target no ceiling refuses | 🟢 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
-| `§1047` | A string above the payload bound is reported as out of memory | 🟢 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1048` | `Socket.read(0)` is read as one byte where the stream read refuses it | 🟢 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1049` | `System.getProperty` cannot tell an unset key from an empty value | 🟢 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1050` | Every `Random` instance is the one process-wide stream, and `seed` reseeds them all | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
@@ -1792,23 +1791,11 @@ MISSING FACT: a generator the program cannot reach for the hash key (a private `
 
 ### §1046 — `padStart` / `padEnd` accept a pad target no ceiling refuses 🟢
 
-`"x".padStart(2147483647, 48)` asks for a result of `padCount * 4` bytes and gets it: about 8 GiB are requested with no refusal that names the pad, and a machine that cannot supply them reports a plain out-of-memory. The count is exact (computed in `i64`); what is missing is a ceiling shared with the string payload bound, and a typed refusal above it, so that an oversized pad reads as a length error and not as an exhausted machine (the same split `§1047` asks of the allocator door).
+`"x".padStart(2147483647, 48)` asks for a result of `padCount * 4` bytes and gets it: about 8 GiB are requested with no refusal that names the pad, and a machine that cannot supply them reports a plain out-of-memory. The count is exact (computed in `i64`); what is missing is a ceiling shared with the string payload bound, and a typed refusal above it, so that an oversized pad reads as a length error and not as an exhausted machine.
 
 **Repro**: `"x".padStart(2147483647, 48)`.
 **Guard**: a `compile_pass` sample expecting the refusal for a target above the ceiling; red before the fix.
 **Where**: `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`__stringPadStart`, `__stringPadEnd`).
-**Size**: S
-**Source**: scout hunt of stdlib and runtime natives.
-
-### §1047 — A string above the payload bound is reported as out of memory 🟢
-
-`alloc_string_uninit` returns null both when `len` exceeds `STRING_MAX_PAYLOAD_BYTES` and when the recycler fails, and `AxleString::build` raises `ILLEGAL_STATE` with the out-of-memory text for either. A concat or a repeat that is merely too long reads as an exhausted machine.
-
-MISSING FACT: the two refusals told apart at the allocator door (a typed result, not a null) and one message per cause.
-
-**Repro**: `"ab".repeat(n)` whose result exceeds `STRING_MAX_PAYLOAD_BYTES`; the raised message is the out-of-memory text.
-**Guard**: a runtime test that builds `STRING_MAX_PAYLOAD_BYTES + 1` and asserts the message is not the out-of-memory one; red before the fix.
-**Where**: `crates/4-runtime/axle_runtime/src/ffi/marshal/mod.rs` (`alloc_string_uninit`, `AxleString::build`), `crates/5-stdlib/axle_stdlib/native/text/text.rs` (`__string_concat`, `__stringRepeat`).
 **Size**: S
 **Source**: scout hunt of stdlib and runtime natives.
 

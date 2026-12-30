@@ -607,7 +607,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1044` | Doc and comment drift on stdlib handles and natives | [`docs.md`](docs.md) |
 | `§1045` | Sema demands a `_new` symbol for a class it only calls static methods of | [`refactor.md`](refactor.md) |
 | `§1046` | `padStart` / `padEnd` accept a pad target no ceiling refuses | [`bugs.md`](bugs.md) |
-| `§1047` | A string above the payload bound is reported as out of memory | [`bugs.md`](bugs.md) |
 | `§1048` | `Socket.read(0)` is read as one byte where the stream read refuses it | [`bugs.md`](bugs.md) |
 | `§1049` | `System.getProperty` cannot tell an unset key from an empty value | [`bugs.md`](bugs.md) |
 | `§1050` | Every `Random` instance is the one process-wide stream, and `seed` reseeds them all | [`bugs.md`](bugs.md) |

@@ -26,7 +26,7 @@ use super::AxleString;
 ///
 /// `count <= 0`, a null `parts`, or an all-empty set yields the empty string.
 /// A pathological total length that overflows the allocation ceiling surfaces
-/// as an OOM `IllegalStateException` + null sentinel (via [`AxleString::build`])
+/// as a "too long" `IllegalStateException` + null sentinel (via [`AxleString::build`])
 /// rather than a panic across the FFI boundary or a heap overrun.
 ///
 /// # Safety
