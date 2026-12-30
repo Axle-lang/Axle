@@ -493,9 +493,7 @@ fn pick(yes : bool) : {ty} {
                 (Item::Array, 2),
                 (Item::Objects, 14),
                 (Item::Rows, 14),
-                (Item::Shared, 2),
                 (Item::EnumPayload, 8),
-                (Item::Struct, 4),
                 (Item::Holder, 6),
             ],
             Journey::StructEaten => &[(Item::Rows, 6), (Item::EnumPayload, 4)],
@@ -515,9 +513,9 @@ fn pick(yes : bool) : {ty} {
                 (Item::Array, 4),
                 (Item::Objects, 28),
                 (Item::Rows, 22),
-                (Item::Shared, 4),
+                (Item::Shared, 2),
                 (Item::EnumPayload, 12),
-                (Item::Struct, 8),
+                (Item::Struct, 4),
                 (Item::Holder, 12),
             ],
             Journey::StructInLoop => &[
@@ -525,9 +523,7 @@ fn pick(yes : bool) : {ty} {
                 (Item::Array, 8),
                 (Item::Objects, 56),
                 (Item::Rows, 38),
-                (Item::Shared, 8),
                 (Item::EnumPayload, 20),
-                (Item::Struct, 16),
                 (Item::Holder, 24),
             ],
             Journey::ObjectBuilt
@@ -536,9 +532,7 @@ fn pick(yes : bool) : {ty} {
             | Journey::DeferredDrop
             | Journey::StaticFactory
             | Journey::GenericBox => &[(Item::Rows, 6)],
-            Journey::ObjectFieldReplaced => {
-                &[(Item::Objects, 36), (Item::Rows, 24), (Item::Struct, 12)]
-            }
+            Journey::ObjectFieldReplaced => &[(Item::Objects, 36), (Item::Rows, 24)],
             Journey::EnumReplaced => &[(Item::Rows, 24)],
             Journey::ArraySlot | Journey::SlotDropped => &[(Item::Rows, 18)],
             Journey::ArraySlotReplaced => &[

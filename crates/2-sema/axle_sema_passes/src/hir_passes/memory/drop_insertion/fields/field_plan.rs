@@ -4,7 +4,8 @@
 //! proves — conservatively, leaking on any doubt — that freeing the *old* value
 //! at every `receiver.field = V` store can neither double-free nor dangle:
 //! (1) its type is a single-owner owned heap slot whose release is a `FreeArray`,
-//! a `DropObject`, a `FreeString` or an `EnumPayload` (refcounted `HeapShared` /
+//! a `DropObject`, a `FreeString` or an `EnumPayload`, or a struct whose own
+//! fields each meet conditions 1 to 4 (refcounted `HeapShared` /
 //! `HeapWeak` slots are excluded — their balance is `refcount_balance`'s; a
 //! `Shared<T>` held *inside* an enum payload is balanced by the constructor's
 //! increment and the payload release's decrement); (2) the key names one physical
@@ -54,10 +55,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::positions::FieldIndex;
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{
-    ArrayElementCleanup, ElementOwnership, FieldSlot, LocalRole, SlotOwnership,
-};
+use axle_hir_core::verdict::{ArrayElementCleanup, FieldSlot, LocalRole};
 
 use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::visitor::walk_hir_function;
@@ -80,19 +78,12 @@ use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
     CalleeReturns, TraitDispatch,
 };
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
-use crate::hir_passes::memory::slot_tables::SlotTables;
-use crate::hir_passes::synth_destructors::field_cleanup::{owned_field_cleanup, FieldCleanup};
+use crate::hir_passes::synth_destructors::field_cleanup::FieldCleanup;
 
 use super::accessor_views::AccessorViews;
 use super::disqualifier::FieldDisqualifier;
+use super::field_release::{FieldRelease, FieldReleases};
 use super::whole_values::{StructHolders, WholeValues};
-
-/// The release a displaced value of an eligible field gets — the cleanup the
-/// destructor emits for the same field, addressed at the store's own receiver.
-pub(super) struct FieldRelease {
-    pub(super) ty: HirType,
-    pub(super) cleanup: FieldCleanup,
-}
 
 /// What [`FieldPlan::build`] reads about the program, every table derived by
 /// its caller and none of them here.
@@ -192,7 +183,7 @@ impl FieldPlan {
             if !evidence.has_one_holder(field) {
                 continue;
             }
-            let Some(release) = releases.of_field(field) else {
+            let Some(release) = releases.of_field(field, &evidence) else {
                 continue;
             };
             if matches!(&release.cleanup, FieldCleanup::FreeArray(elem) if elem.releases_a_moved_element())
@@ -259,7 +250,7 @@ impl FieldPlan {
 /// What the bodies of the program say about its fields: a field disqualified in
 /// **any** function stays disqualified, a field stored in **any** function is a
 /// candidate.
-struct FieldEvidence {
+pub(super) struct FieldEvidence {
     stored: HashSet<FieldSlot>,
     disqualified: HashSet<FieldSlot>,
     /// The fields some function returns bare.
@@ -330,95 +321,13 @@ impl FieldEvidence {
 
     /// `true` when `field` is the only name of every value it holds: nothing
     /// disqualifies it, and no copy of its struct carries its handle away.
-    fn has_one_holder(&self, field: FieldSlot) -> bool {
-        !self.disqualified.contains(&field) && self.holders.arity(&field.origin) == Arity::Sole
-    }
-}
-
-/// The release each field's type calls for, read as its destructor reads it.
-struct FieldReleases<'a> {
-    program: &'a HirProgram,
-    destructor_classes: HashSet<TypeId>,
-    /// A `Trait[]` field's slots are released by the run-time dispatch the
-    /// synthesised destructor emits, so its element type is read against these.
-    traits: HashSet<TypeId>,
-}
-
-impl<'a> FieldReleases<'a> {
-    fn of(program: &'a HirProgram) -> Self {
-        Self {
-            program,
-            destructor_classes: program.destructor_classes(),
-            traits: program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. })),
-        }
+    pub(super) fn has_one_holder(&self, field: FieldSlot) -> bool {
+        !self.disqualified.contains(&field) && self.is_never_copied(field.origin)
     }
 
-    /// What the slots of a field's array hold, under these tables.
-    fn slots(&self) -> SlotTables<'_> {
-        SlotTables {
-            destructors: &self.destructor_classes,
-            traits: &self.traits,
-            types: &self.program.types,
-            handle_classes: &self.program.stdlib_handle_classes,
-        }
-    }
-
-    /// The release of a value `field` alone holds, `None` when its type owns no
-    /// allocation one owner frees.
-    ///
-    /// What a field owns of its payload is the decision its destructor was
-    /// written from: asking the program again here could answer differently.
-    fn of_field(&self, field: FieldSlot) -> Option<FieldRelease> {
-        let program = self.program;
-        let declared = program.type_def(field.origin).declared_fields();
-        let ty = declared.get(field.index.index())?.ty.clone();
-
-        let proofs = &program.ownership_proofs;
-        let elements = ElementOwnership {
-            strings: string_elem_ownership(program, field),
-            objects: match proofs.slots_may_be_shared(field) {
-                true => SlotOwnership::Borrowed,
-                false => SlotOwnership::Owned,
-            },
-            // No field proof reaches a `T[][]`'s inner buffers.
-            buffers: SlotOwnership::Borrowed,
-        };
-        let cleanup =
-            owned_field_cleanup(&ty, self.slots(), elements, proofs.owns_string_field(field))?;
-        is_field_single_owner_free(&cleanup).then_some(FieldRelease { ty, cleanup })
-    }
-}
-
-/// `true` for the field cleanup shapes whose release frees a single-owner
-/// allocation outright — the ones safe to run on a displaced value. A
-/// refcounted `RefcountDec` / `WeakDec` is excluded: overwriting the slot
-/// should decrement, but that coordination is left to `refcount_balance`.
-///
-/// `FreeString` belongs here for the same reason the other two do, and only
-/// because the shape reached it: the field is on the `owned_string_fields`
-/// set, which admits a field solely when **every** store into it program-wide
-/// writes a fresh producer, a sole-use temp holding one, or a sole-use read of
-/// an `own` parameter. `EnumPayload` is admitted on the plan's own proof: the
-/// enum value is read by no binding, return or aggregate, and every store moves
-/// in a freshly built enum, so the field is the only holder of its payload.
-/// `NestedValue` is excluded on the opposite ground: it frees nothing, it runs a
-/// teardown over storage laid out inside the object, and that storage is not
-/// displaced by a store, it is overwritten by it.
-fn is_field_single_owner_free(cleanup: &FieldCleanup) -> bool {
-    matches!(
-        cleanup,
-        FieldCleanup::FreeArray(_)
-            | FieldCleanup::DropObject(_)
-            | FieldCleanup::FreeString
-            | FieldCleanup::EnumPayload(_)
-    )
-}
-
-/// Whether a `string[]` field owns its elements (stamped at instantiation).
-fn string_elem_ownership(program: &HirProgram, field: FieldSlot) -> SlotOwnership {
-    match program.owned_string_array_fields.contains(&field) {
-        true => SlotOwnership::Owned,
-        false => SlotOwnership::Borrowed,
+    /// `true` when no value of `struct_ty` has a second holder in the program.
+    pub(super) fn is_never_copied(&self, struct_ty: TypeId) -> bool {
+        self.holders.arity(&struct_ty) == Arity::Sole
     }
 }
 
@@ -430,7 +339,7 @@ mod tests {
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ops::CastKind;
     use axle_hir_core::positions::TraitMethodIndex;
-    use axle_hir_core::ty::{ArraySize, ScalarSignedness};
+    use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
     use axle_hir_core::verdict::{AccessBytes, HirAllocStrategy, ResultAlias};
 
     use axle_hir::expr::{

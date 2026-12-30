@@ -405,7 +405,8 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
-    use crate::hir_passes::memory::drop_insertion::fields::field_plan::{FieldPlan, FieldRelease};
+    use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
+    use crate::hir_passes::memory::drop_insertion::fields::field_release::FieldRelease;
     use crate::hir_passes::memory::drop_insertion::fields::store_rule::FieldStoreRule;
     use crate::hir_passes::memory::drop_insertion::ledger::release::FieldReaders;
     use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};

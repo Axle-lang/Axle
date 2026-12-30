@@ -16,8 +16,8 @@ this order:
    release. It is owed at that local's own block.
 2. Otherwise, when `field_plan` proves the field single-owner, the old value is
    snapshotted before the store and released from the snapshot right after it. The
-   release uses the destructor's own `FreeArray`, `DropObject`, `FreeString` or
-   `EnumPayload` shape (`synth_destructors::field_cleanup`).
+   release uses the destructor's own `FreeArray`, `DropObject`, `FreeString`,
+   `EnumPayload` or `NestedValue` shape (`synth_destructors::field_cleanup`).
 3. Otherwise the old value is left alone, and the ledger holds the `Decline` that
    says why.
 
@@ -89,6 +89,31 @@ holds a value its own name keeps releasing, so the literal disqualifies it: a la
 displaces. Which fields a literal carries is `Premises::takeover_of`, asked with the temps the release side asks
 the same literal with (`fields/disqualifier.rs`). The literal is not counted as a store, so a field only literals
 write never becomes a candidate.
+
+### A field holding a struct
+
+A struct is laid out in its holder, so there is no allocation to free: releasing the
+displaced value is releasing each field it owns, through the struct's own teardown
+(`StackDtor` over the snapshot).
+
+```
+ s.kept = Pack { .. };      old Pack ─┬─ node ──► one object   its own proof
+                                      ├─ rows ──► one buffer   its own proof
+                                      └─ k                     nothing to release
+```
+
+`fields/field_release.rs` admits it when every part passes the test the outer field
+passes, structs inside structs included:
+
+| Part of the old struct | Released when |
+|---|---|
+| an object, a string, an enum payload | nothing else in the program names that field's value |
+| an array | the same, and its slots release nothing a move could have taken |
+| a struct | each of its own parts passes |
+| a `Shared<T>` | always: the teardown lowers the count the struct held |
+
+One part refused keeps the whole value. A name read out of it (`let n = s.kept.node`)
+is one of those refusals, by [the rule below](#a-value-read-inside-what-a-store-displaces).
 
 ### A field holding an enum
 

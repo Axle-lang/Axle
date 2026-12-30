@@ -1,0 +1,95 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// EXPECTED_STDOUT: literal 2 | call 3 | loop 9 | one path 5 1 | read 2 | buffer 4 | deep 6 | thrown 1 7
+//
+// A struct stored in a field is laid out in its holder. Replacing it releases each
+// thing the old one owned, once: an object, a buffer of numbers, or what a struct
+// inside it owns. The value is computed before anything is released, so it may read
+// the struct it replaces, and a store that never happens releases nothing.
+
+class Node {
+    pub v : i32;
+    Node(v : i32) { self.v = v; }
+}
+
+struct Pack { pub node : Node; pub k : i32; }
+struct Buffer { pub xs : i32[]; }
+struct Deep { pub pack : Pack; }
+
+class Holder {
+    pub kept : Pack;
+    Holder() { self.kept = Pack { node: new Node(1), k: 0 }; }
+}
+
+class BufferHolder {
+    pub kept : Buffer;
+    BufferHolder() { self.kept = Buffer { xs: new i32[2 as i64] }; }
+}
+
+class DeepHolder {
+    pub kept : Deep;
+    DeepHolder() { self.kept = Deep { pack: Pack { node: new Node(1), k: 0 } }; }
+}
+
+fn packed(v : i32) : Pack { return Pack { node: new Node(v), k: v }; }
+
+fn checked(v : i32) : Pack !Exception {
+    if (v < 0) { throw Exception("refused"); }
+    return packed(v);
+}
+
+fn literal() : i32 {
+    let h = new Holder();
+    h.kept = Pack { node: new Node(2), k: 1 };
+    return h.kept.node.v;
+}
+
+fn call() : i32 {
+    let h = new Holder();
+    h.kept = packed(3);
+    return h.kept.node.v;
+}
+
+fn looped() : i32 {
+    let h = new Holder();
+    for i of 0..10 { h.kept = packed(i); }
+    return h.kept.node.v;
+}
+
+fn onePath(yes : bool) : i32 {
+    let h = new Holder();
+    if (yes) { h.kept = packed(5); }
+    return h.kept.node.v;
+}
+
+fn readsTheOld() : i32 {
+    let h = new Holder();
+    h.kept = packed(h.kept.node.v + 1);
+    return h.kept.node.v;
+}
+
+fn buffer() : i32 {
+    let h = new BufferHolder();
+    h.kept = Buffer { xs: new i32[4 as i64] };
+    return h.kept.xs.length as i32;
+}
+
+fn deep() : i32 {
+    let h = new DeepHolder();
+    h.kept = Deep { pack: packed(6) };
+    return h.kept.pack.node.v;
+}
+
+fn thrown(v : i32) : i32 {
+    let h = new Holder();
+    try { h.kept = checked(v); } catch e : Exception { return h.kept.node.v; }
+    return h.kept.node.v;
+}
+
+fn main() : i32 {
+    let first = "literal ${literal()} | call ${call()} | loop ${looped()}";
+    let paths = "one path ${onePath(true)} ${onePath(false)} | read ${readsTheOld()}";
+    let shapes = "buffer ${buffer()} | deep ${deep()} | thrown ${thrown(-1)} ${thrown(7)}";
+    Console::println("${first} | ${paths} | ${shapes}");
+    return 0;
+}
