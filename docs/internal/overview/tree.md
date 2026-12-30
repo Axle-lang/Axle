@@ -615,7 +615,7 @@ src/
     type_id_rewrite.rs                       352
     type_id_rewrite/                           0  (1 files)
       tests.rs                              1177  [test]
-  expr/                                     9233  (63 files)
+  expr/                                     9248  (63 files)
     kind.rs                                  472
     mod.rs                                    78
     node.rs                                   64
@@ -656,7 +656,7 @@ src/
       tests.rs                               220  [test]
       type_ops.rs                            138
       window_check.rs                         39
-    places/                                 1117  (11 files)
+    places/                                 1127  (11 files)
       access_bytes.rs                         26
       buffer_scalar.rs                        67
       enclosing.rs                            45
@@ -664,11 +664,11 @@ src/
       field_write.rs                          81
       handle_read_through.rs                  47
       mod.rs                                  16
-      place_root.rs                          253
+      place_root.rs                          263
       projection_root.rs                     109
       store_shape.rs                          83
       writes.rs                              242
-    values/                                 1966  (15 files)
+    values/                                 1971  (15 files)
       branching.rs                            95
       carried.rs                              19
       effect.rs                              146
@@ -681,7 +681,7 @@ src/
       pure_leaf.rs                           127
       roundtrip.rs                            71
       runs_apart.rs                           91
-      shifted_width.rs                       140
+      shifted_width.rs                       145
       trivial_leaf.rs                        197
       value_children.rs                      234
   integrity/                                 843  (5 files)
@@ -701,7 +701,7 @@ src/
       mod.rs                                 291
       ops.rs                                  45
       stmt.rs                                430
-  program/                                  7963  (66 files)
+  program/                                  7989  (66 files)
     analyses_run.rs                          150
     doors.rs                                 197
     fact_doors.rs                            295
@@ -749,7 +749,7 @@ src/
         object_address.rs                    117
         owned_resource.rs                    156
         value_type.rs                        320
-    query/                                  2232  (26 files)
+    query/                                  2258  (26 files)
       function_scan.rs                        59
       mod.rs                                  19
       queries.rs                             345
@@ -778,8 +778,8 @@ src/
         trait_queries.rs                     117
         trait_slot.rs                        112
         value_type_traits.rs                  42
-      zeroed_value/                          151  (2 files)
-        mod.rs                               151
+      zeroed_value/                          177  (2 files)
+        mod.rs                               177
         tests.rs                             188  [test]
   query/                                    4777  (51 files)
     mod.rs                                    40
