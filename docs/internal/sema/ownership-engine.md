@@ -528,13 +528,18 @@ of them for certain. The engine never accuses a program it cannot follow.
 ### The walk that feeds it
 
 `hir_checks::ownership::final_exit` runs between the last transform and the
-analyses. It reads the finished HIR and refuses nothing: it files what it finds
-on `Subject::FinalRelease`, and runs only while a recorder is live.
+analyses, on every build that emits code. It reads the finished HIR and rewrites
+nothing.
 
 ```text
- body ─► flow graph ─► effects of each node ─► solve ─► journal lines
-         (descent)     (final_exit::effects)   (final_exit::solve)
+ body ─► flow graph ─► effects of each node ─► solve ─┬─► a second release: refused, E0001
+         (descent)     (final_exit::effects)          └─► a leak: a journal line
+                                              (final_exit::solve)
 ```
+
+A second release would corrupt the memory of the program, so the build stops on it as
+on any broken invariant of the compiler. A leak leaves the program right, and is filed
+on `Subject::FinalRelease` with everything else the walk reads.
 
 Each value is read with the use the code around it makes of it: given a name,
 looked at, or given away. A construct with no rule gives away what it reads,
@@ -549,8 +554,8 @@ which is the silent direction.
 | what a raise leaves owed | not judged: it is in the replay list of the raise |
 
 The corpus test `axle_sema/tests/final_release_agreement.rs` holds that no
-finished body of a `compile_pass` sample releases a value twice, and prints the
-leaks.
+finished body of a `compile_pass` sample releases a value twice, that the walk
+still follows the corpus, and prints the leaks.
 
 ## What rides it
 

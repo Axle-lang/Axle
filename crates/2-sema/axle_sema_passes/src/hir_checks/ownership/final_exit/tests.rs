@@ -143,6 +143,38 @@ fn test_final_exit_a_release_written_twice_is_a_second_release() {
     assert_eq!(verdict(&program, &broken), expected);
 }
 
+/// What the check refuses in `program` once `work` is `broken`.
+fn refusals(program: &HirProgram, broken: HirFunction) -> Vec<String> {
+    let mut program = program.clone();
+    let mut functions = program.functions.iter_mut();
+    let work = functions.find(|function| function.id == broken.id);
+    *work.expect("the program declares `work`") = broken;
+    let mut errors = Vec::new();
+    super::check(&program, &mut errors);
+    errors.into_iter().map(|error| error.message).collect()
+}
+
+/// A second release is refused. A leak is not: the program answers right.
+#[test]
+fn test_final_exit_only_a_second_release_is_refused() {
+    let program = program(TWO_OBJECTS);
+    let balanced = user_fn(&program, "work").clone();
+    let release = first_release(&balanced.body.stmts);
+
+    let mut leaking = balanced.clone();
+    leaking.body.stmts.remove(release);
+
+    let mut doubled = balanced.clone();
+    let again = doubled.body.stmts[release].clone();
+    doubled.body.stmts.insert(release, again);
+
+    assert!(refusals(&program, balanced).is_empty());
+    assert!(refusals(&program, leaking).is_empty());
+    let refused = refusals(&program, doubled);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].contains("a second time"), "{refused:?}");
+}
+
 /// The other exit still releases it, and this one is judged on its own.
 #[test]
 fn test_final_exit_a_release_missing_from_one_exit_is_a_leak() {
