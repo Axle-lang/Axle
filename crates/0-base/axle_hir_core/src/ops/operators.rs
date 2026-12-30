@@ -226,13 +226,13 @@ pub enum CastKind {
     /// access. The handle addresses the array's `[capacity | length]`
     /// header, with the refcount header in front of it, so the array's own
     /// pointer is the handle advanced past the array header. Sema inserts it
-    /// at an index and at `.length` and never binds it: a view, not an owner.
+    /// at an index, at `.length` and at `*handle`: a view, which nothing may keep.
     SharedArrayPayload,
-    /// `Shared<T> → T` — the object a shared handle holds, lent as the
-    /// receiver of one method call. The refcount header sits in front of the
-    /// object, so the handle already is the object's address: codegen emits
-    /// nothing. Sema inserts it at a method receiver and never binds it, so
-    /// the handle's own node keeps its `Shared<T>` type and its count.
+    /// `Shared<T> → T` — the object a shared handle holds, lent for one use: the
+    /// receiver of a method, or `*handle`. The refcount header sits in front of the
+    /// object, so the handle already is the object's address: codegen emits nothing.
+    /// Nothing may keep the view, so the handle's own node keeps its `Shared<T>` type
+    /// and its count.
     SharedPayload,
 }
 

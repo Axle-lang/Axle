@@ -31,6 +31,8 @@ fn cleared(mut h : Holder, n : Shared<Node> | null) : i64 { h.maybe = null; retu
 fn replace(mut h : Holder, n : Shared<Node>) : i64 { swap(mut h); return n.v; }
 fn replace_leaf(mut h : Holder, l : Leaf) : i64 { swap(mut h); return l.v; }
 fn replace_plain(mut h : Holder, n : Node) : i64 { swap(mut h); return n.v; }
+fn look(n : Node) : i64 { return turns(n.v); }
+fn made() : Shared<Node> { return share new Node(turns(5)); }
 fn count(mut h : Holder, n : i64) : i64 { swap(mut h); return n; }
 ";
 
@@ -73,6 +75,22 @@ fn test_held_handles_names_the_field_the_callee_may_store_over() {
 fn test_held_handles_names_the_handle_under_what_is_read_through_it() {
     assert_held("return replace_leaf(mut h, h.node.leaf);");
     assert_held("return h.node.cut(mut h);");
+}
+
+/// `*handle` lends the object with no count, so the handle is held as it is when it is
+/// passed itself. An unnamed one is given a name, to be released under.
+#[test]
+fn test_held_handles_names_the_handle_under_the_object_it_lends() {
+    assert_held("return replace_plain(mut h, *h.node);");
+    assert_held("return replace_plain(mut h, *h.many[1]);");
+    assert_held("return look(*made());");
+    assert_held("return h.plain.v > 1 ? look(*made()) : 0;");
+}
+
+#[test]
+fn test_held_handles_leaves_the_handle_of_an_object_nothing_releases() {
+    assert_lent_as_it_is("return look(*h.node);");
+    assert_lent_as_it_is("let n = h.node; return replace_plain(mut h, *n);");
 }
 
 /// The callee stores into nothing, or a number and a text into the object itself: the

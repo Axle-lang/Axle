@@ -421,6 +421,14 @@ impl SemanticError {
         hint = "The caller may release it right after the call. Declare the parameter \
                 `own {name}`, or `Shared<T>` if the caller keeps it too."
     );
+
+    def_error!(
+        shared_object_kept(how: &str) = E0513,
+        "`*` only lends what a `Shared<T>` holds, and it is {how} here",
+        label = "lent for one use",
+        hint = "Keep the `Shared<T>` itself: write it without the `*`. It reads the same \
+                object and keeps it alive."
+    );
 }
 
 /// Secondary-label text for the ownership family, kept out of the call site so

@@ -16,6 +16,7 @@ mod place_aliases;
 mod projection;
 pub mod receiver_move;
 pub mod receiver_mut;
+mod shared_view;
 
 use axle_hir::program::HirProgram;
 
@@ -50,6 +51,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         receiver_move::check_function(program, &facts, f, errors);
         receiver_mut::check_function(program, &sources, f, errors);
         mut_value::check_function(program, f, errors);
+        shared_view::check_function(&facts, f, errors);
     });
 }
 

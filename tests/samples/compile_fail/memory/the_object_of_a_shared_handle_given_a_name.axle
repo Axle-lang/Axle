@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0513
+// `*p` lends the object of a `Shared<T>` for one use. A name bound to it would hold the
+// object without counting it, and outlive it once the last handle is gone.
+
+class Box {
+    pub n : i32;
+
+    Box(n : i32) {
+        self.n = n;
+    }
+}
+
+fn main() : i32 {
+    let p = share new Box(1);
+    let b = *p;
+    return b.n - 1;
+}

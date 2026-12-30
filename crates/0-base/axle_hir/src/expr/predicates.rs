@@ -157,6 +157,18 @@ impl HirExpr {
         expr
     }
 
+    /// The `Shared<T>` handle whose object or array `self` is a view of, `None` when
+    /// `self` is no such view. A cast around the view retypes what it lends.
+    pub fn shared_view_handle(&self) -> Option<&HirExpr> {
+        let HirExprKind::Cast(cast) = &self.kind else {
+            return None;
+        };
+        match cast.kind.is_shared_payload() {
+            true => Some(&cast.expr),
+            false => cast.expr.shared_view_handle(),
+        }
+    }
+
     /// The **destination** `self` stores into, or `None` when it names no
     /// destination. Canonical accessor so write-tracking passes (ownership,
     /// slot-class, escape, …) don't each re-match the mutation variants to reach
@@ -433,6 +445,40 @@ mod tests {
     const LITERAL: i128 = 42;
     const FIRST_FIELD: FieldIndex = FieldIndex::new(0);
     const OWNER_TYPE: TypeId = TypeId::new(1);
+
+    fn cast_of(kind: CastKind, inner: HirExpr) -> HirExpr {
+        let to = HirType::I32;
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            to.clone(),
+            HirExprKind::Cast(HirCastExpr {
+                signedness: ScalarSignedness::default(),
+                expr: Box::new(inner),
+                to,
+                kind,
+                narrowing_fit: Default::default(),
+            }),
+        )
+    }
+
+    #[test]
+    fn test_shared_view_handle_is_found_under_either_view_and_a_cast_around_it() {
+        let is_a_local = |handle: &HirExpr| handle.reads_local().is_some();
+        for view in [CastKind::SharedPayload, CastKind::SharedArrayPayload] {
+            let lent = cast_of(view, local_read());
+            assert!(lent.shared_view_handle().is_some_and(is_a_local));
+            let widened = cast_of(CastKind::Upcast, lent);
+            assert!(widened.shared_view_handle().is_some_and(is_a_local));
+        }
+    }
+
+    #[test]
+    fn test_shared_view_handle_of_a_handle_or_a_plain_cast_is_none() {
+        assert!(local_read().shared_view_handle().is_none());
+        let cast = cast_of(CastKind::Upcast, local_read());
+        assert!(cast.shared_view_handle().is_none());
+    }
 
     fn local_read() -> HirExpr {
         HirExpr::new(

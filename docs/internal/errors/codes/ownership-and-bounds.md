@@ -291,7 +291,8 @@ inside a struct, a tuple, an array or an enum literal as much as by itself.
 Only `own` values and `Shared<T>` may outlive the call. The receiver `self` is
 exempt, so returning `self` for chaining is accepted. A function may hand back a
 part of what it borrowed (`return s.card;`): its caller may read the result, not
-store it or give it away.
+store it or give it away. `*p` over a `Shared<T>` lends its object for one use:
+to keep it, keep the handle (`let b = p;`).
 
 **E0514.** A borrowed buffer is still owned by the caller, which releases it too.
 The callee's `drop` would not leak it; it would double-free it, and the crash

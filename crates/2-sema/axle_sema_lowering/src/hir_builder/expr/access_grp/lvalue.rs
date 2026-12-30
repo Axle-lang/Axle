@@ -18,6 +18,7 @@ use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 
 use super::access::{self, self_field_ref};
+use super::pointee::Pointee;
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::check_index_access;
 use crate::hir_builder::ctx::LowerCtx;
@@ -196,14 +197,21 @@ fn deref_lvalue(ctx: &mut LowerCtx, inner: &AstExpression, span: Span) -> HirLVa
     // would hand to `into_pointer_value()` (an inkwell panic, not a
     // typed error). `Unit` / `Error` are post-error sentinels and skip
     // the cascade — the operand already failed upstream.
-    if inner_hir.ty.peel_pointer().is_none()
-        && !matches!(inner_hir.ty, HirType::Unit | HirType::Error)
-    {
-        let p = ctx.pretty_type(&inner_hir.ty);
-        ctx.err(SemanticError::deref_non_pointer(&p, span));
-        return HirLValue::Error;
+    match Pointee::of(&ctx.program, &inner_hir.ty) {
+        Some(Pointee::Stored(_)) => HirLValue::Deref(Box::new(inner_hir)),
+        // The store would write the new object's address over the old one's fields.
+        Some(Pointee::Itself | Pointee::Lent) => {
+            ctx.err(SemanticError::object_replaced_through_star(span));
+            HirLValue::Error
+        }
+        None => {
+            if !matches!(inner_hir.ty, HirType::Unit | HirType::Error) {
+                let p = ctx.pretty_type(&inner_hir.ty);
+                ctx.err(SemanticError::deref_non_pointer(&p, span));
+            }
+            HirLValue::Error
+        }
     }
-    HirLValue::Deref(Box::new(inner_hir))
 }
 
 /// `true` when `expr` ultimately refers to an addressable storage

@@ -10,6 +10,7 @@ pub mod access;
 /// walk that asks the question.
 pub mod builtin_property_lowering;
 pub mod lvalue;
+mod pointee;
 pub mod pointer_ops;
 mod range_access;
 /// The refusal of a write into a value a `let` keeps, or a `var` holds as a

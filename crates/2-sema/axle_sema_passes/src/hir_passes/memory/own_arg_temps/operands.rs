@@ -289,7 +289,7 @@ impl Binder<'_> {
             let expr = turn.operand.expr;
             let lifted = match turn.lends_a_handle {
                 true => self.name_the_handle(expr),
-                false => self.lift_at(expr, turn.lifted_for, turn.index),
+                false => self.lift_at(expr, turn.lifted_for),
             };
             if !lifted.is_empty() {
                 for acting in acting_before.drain(..) {
@@ -321,7 +321,6 @@ impl Binder<'_> {
                 let waits_for_a_raise = last_raise.is_some_and(|raise| index < raise);
                 let is_kept = waits_for_a_raise && Self::is_kept_by_the_object_made(&operand);
                 Turn {
-                    index,
                     lends_a_handle: operand.is_lent_through_a_stored_handle()
                         && holder == HolderDuringUse::MayBeReleased,
                     lifted_for: match is_kept {
@@ -343,6 +342,13 @@ impl Binder<'_> {
             handed_to,
             released_by,
         } = operand;
+        if let Some(handle) = Self::payload_handle(expr) {
+            return self.name_behind_a_pin(Operand {
+                expr: handle,
+                handed_to,
+                released_by,
+            });
+        }
         let owed = released_by == ReleasedBy::Caller
             && handed_to.is_some_and(|owner| self.owes_release(owner, expr));
         if owed && Self::can_start_at_null(&expr.ty) {
@@ -352,20 +358,14 @@ impl Binder<'_> {
         None
     }
 
-    /// What operand number `index` lifts: itself when it is an owed argument,
-    /// otherwise whatever its own operands owe.
-    fn lift_at(
-        &mut self,
-        expr: &mut HirExpr,
-        handed_to: Option<ArgsOwner>,
-        index: usize,
-    ) -> Vec<HirStmt> {
+    /// What an operand lifts: itself when it is an owed argument, otherwise whatever
+    /// its own operands owe.
+    fn lift_at(&mut self, expr: &mut HirExpr, handed_to: Option<ArgsOwner>) -> Vec<HirStmt> {
         let Some(owner) = handed_to else {
             return self.lift_operand(expr);
         };
-        let is_receiver = owner == ArgsOwner::Method && index == 0;
-        if let Some(handle) = Self::payload_handle(expr).filter(|_| is_receiver) {
-            return self.name_receiver_handle(handle);
+        if let Some(handle) = Self::payload_handle(expr) {
+            return self.name_viewed_handle(handle);
         }
         match self.owes_release(owner, expr) {
             true => self.name_owed(expr),
@@ -373,12 +373,13 @@ impl Binder<'_> {
         }
     }
 
-    /// The receiver of a method or of a read on a `Shared<T>` is the handle seen
-    /// as its payload. The payload is the lent view; the handle underneath is the
-    /// value that owns a count, and an unbound call result there has no name to
-    /// release it under. A handle that has an owner (`slots[i].m(make())`)
-    /// is not named, and its payload view pins the order.
-    fn name_receiver_handle(&mut self, handle: &mut HirExpr) -> Vec<HirStmt> {
+    /// The receiver of a method or of a read on a `Shared<T>`, and an argument
+    /// written `*handle`, are the handle seen as its payload. The payload is the
+    /// lent view; the handle underneath is the value that owns a count, and an
+    /// unbound call result there has no name to release it under. A handle that
+    /// has an owner (`slots[i].m(make())`) is not named, and its payload view pins
+    /// the order.
+    fn name_viewed_handle(&mut self, handle: &mut HirExpr) -> Vec<HirStmt> {
         match self.owes_release(ArgsOwner::Call, handle) {
             true => self.name_owed(handle),
             false => self.lift_operand(handle),

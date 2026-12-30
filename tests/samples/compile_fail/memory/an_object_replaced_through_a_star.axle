@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0001
+// `*b` is the object `b` already names, not a slot that holds one: nothing can be put in
+// its place. A variable is given another object by its name.
+
+class Box {
+    pub n : i32;
+
+    Box(n : i32) {
+        self.n = n;
+    }
+}
+
+fn main() : i32 {
+    let b = new Box(1);
+    *b = new Box(2);
+    return b.n - 2;
+}

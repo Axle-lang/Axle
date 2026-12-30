@@ -1,0 +1,76 @@
+// `*&x` is what the name `x` holds, whatever that is: an object, an array, a trait value,
+// a struct. The name of an array holds an address already, so `&xs` leads to the name and
+// not to the array.
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: object 5
+// EXPECTED_STDOUT: array 7
+// EXPECTED_STDOUT: written 11
+// EXPECTED_STDOUT: trait 9
+// EXPECTED_STDOUT: struct 2
+// EXPECTED_STDOUT: number 6
+
+trait Named {
+    fn id(self) : i32;
+}
+
+class Tag : Named {
+    pub v : i32;
+
+    Tag(v : i32) {
+        self.v = v;
+    }
+
+    pub fn id(self) : i32 {
+        return self.v;
+    }
+}
+
+struct Pair {
+    a : i32;
+    b : i32;
+}
+
+fn look(tag : Tag) : i32 {
+    return tag.v;
+}
+
+fn ask(named : Named) : i32 {
+    unsafe {
+        return askAgain(*&named);
+    }
+}
+
+fn askAgain(named : Named) : i32 {
+    return named.id();
+}
+
+fn sum(numbers : i32[]) : i32 {
+    return numbers[0] + numbers[1];
+}
+
+fn fill(mut numbers : i32[]) : void {
+    unsafe {
+        (*&numbers)[0] = 7;
+    }
+}
+
+fn main() : i32 {
+    let tag = new Tag(5);
+    let named : Named = new Tag(9);
+    var numbers = new i32[2];
+    numbers[0] = 3;
+    numbers[1] = 4;
+    let pair = Pair { a: 1, b: 2 };
+    let six = 6;
+
+    unsafe {
+        println(`object ${look(*&tag)}`);
+        println(`array ${sum(*&numbers)}`);
+        fill(mut numbers);
+        println(`written ${sum(*&numbers)}`);
+        println(`trait ${ask(named)}`);
+        println(`struct ${(*&pair).b}`);
+        println(`number ${*&six}`);
+    }
+    return 0;
+}

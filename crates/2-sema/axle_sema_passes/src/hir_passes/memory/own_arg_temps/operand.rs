@@ -23,7 +23,6 @@ pub(super) struct Operand<'e> {
 
 /// An operand at its place in the sequence, with what the rest of the sequence does to it.
 pub(super) struct Turn<'e> {
-    pub(super) index: usize,
     pub(super) operand: Operand<'e>,
     /// It is lent through a stored handle that something may release before the operation
     /// is over.

@@ -201,6 +201,25 @@ fn main() : i32 {
 }
 ```
 
+A function that takes a plain object is lent the one in the handle with `*`:
+
+```axle
+fn show(c : Cache) { println(`${c.count()}`); }
+
+let c = share new Cache();
+show(*c);                         // `show` reads the object
+show(*c);                         // `c` is still yours
+```
+
+`*c` is a loan for that one use. To keep the object, keep the handle, which counts:
+
+| Written | Result |
+|---|---|
+| `show(*c)`, `bump(mut *c)`, `(*c).count()` | the object, lent |
+| `let d = c;` | a second handle |
+| `let d = *c;`, `h.field = *c;`, `return *c;` | refused (**E0513**): nothing would count it |
+| `*c = new Cache();` | refused (**E0001**): an object is not overwritten, a variable is given another one |
+
 The one method a handle cannot call is an `own self` one: it would take the
 object away from every other handle still holding it (**E0504**). Declare it
 `self` or `mut self`, or call it on an owned object. To get an owned object

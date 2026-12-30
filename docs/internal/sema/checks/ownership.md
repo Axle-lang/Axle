@@ -18,6 +18,7 @@ hir_checks/ownership/
 ├── closeable_check/   E0511         a resource that does not reach its release on every path
 ├── borrow_escape.rs   E0513         a borrow leaves the call that lent it
 ├── lent_result.rs     E0513         what a call hands back of a borrow, given to a new owner
+├── shared_view.rs     E0513         the object of a `Shared<T>`, kept through a `*`
 ├── receiver_move.rs   E0765, E0788  a field of self handed on, or returned from an own self with a drop()
 ├── place_aliases.rs                 which locals name a place somebody else owns
 ├── projection.rs                    a field projection spelled as the source wrote it
@@ -34,6 +35,7 @@ hir_checks/ownership/
 | `flow/` | E0501-E0506 | Fixpoint walker on the binding lattice |
 | `borrow_escape.rs` | E0513 | A `borrowed`/`mut` reference binding — or an owning field read out of one — escaping its owner |
 | `lent_result.rs` | E0513 | What a function hands back of a borrowed object, given to a new owner |
+| `shared_view.rs` | E0513 | `*p` over a `Shared<T>` bound, stored, returned, thrown, given away or left to a task ([the view](../../memory/tiers/shared-refcount.md#the-object-lent-pmethod-and-readp)) |
 | `launch_borrow.rs` | E0509 | A borrowed object (parameter, receiver, a field of either, a local bound to one) handed to `spawn`, `Thread::run` or `Thread::create` |
 | `closeable_check/` | E0511 | A binding of a closeable type that does not reach its release, or hand the duty on, on every path |
 | `place_aliases.rs` | — | The one tracker of which locals name a place somebody else owns, shared by the walkers above |

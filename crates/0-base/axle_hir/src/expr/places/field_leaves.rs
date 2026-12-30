@@ -88,7 +88,7 @@ impl HirExpr {
     /// anything else, the elements of an array being [`Self::value_children`]'s.
     // Any other kind is one value, held whole.
     #[allow(clippy::wildcard_enum_match_arm)]
-    fn aggregate_literal_parts(&self) -> Option<Vec<&HirExpr>> {
+    pub fn aggregate_literal_parts(&self) -> Option<Vec<&HirExpr>> {
         match &self.kind {
             HirExprKind::StructInit(init) => {
                 Some(init.fields.iter().map(|field| &field.value).collect())

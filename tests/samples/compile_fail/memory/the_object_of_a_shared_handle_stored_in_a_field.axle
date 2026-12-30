@@ -1,0 +1,25 @@
+// EXPECT_ERROR: E0513
+// `h` would release the object `p` releases too.
+
+class Box {
+    pub n : i32;
+
+    Box(n : i32) {
+        self.n = n;
+    }
+}
+
+class Holder {
+    pub box : Box;
+
+    Holder() {
+        self.box = new Box(0);
+    }
+}
+
+fn main() : i32 {
+    let p = share new Box(1);
+    let h = new Holder();
+    h.box = *p;
+    return h.box.n - 1;
+}
