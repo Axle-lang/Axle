@@ -33,7 +33,7 @@ use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
 use self::held_views::ViewingBody;
-use super::arg_owner::{ArgsOwner, CtorArgument};
+use super::arg_owner::ArgsOwner;
 use super::caller_reach::{CallerReach, FieldWriters};
 use crate::hir_passes::LocalMinter;
 
@@ -151,7 +151,7 @@ impl Binder<'_> {
     /// Whether `call` takes argument `index`, `arg`, for its own. A counted
     /// handle is never given: the callee raises a count of its own beside the
     /// caller's.
-    fn is_given(&self, call: &HirExpr, index: usize, arg: &HirExpr) -> bool {
+    fn callee_takes(&self, call: &HirExpr, index: usize, arg: &HirExpr) -> bool {
         let HirExprKind::Call(c) = &call.kind else {
             return false;
         };
@@ -205,18 +205,25 @@ impl Binder<'_> {
         }
     }
 
-    /// What the constructor `allocation` runs does with each argument, in
-    /// order; empty for anything that is not a `new T(…)`.
-    fn constructor_arguments(&self, allocation: &HirExpr) -> Vec<CtorArgument> {
-        self.known
-            .facts
-            .allocation_ctor_args(allocation)
-            .into_iter()
-            .map(|argument| match argument.retains() {
-                true => CtorArgument::Kept,
-                false => CtorArgument::Lent,
-            })
-            .collect()
+    /// Who receives each argument of `call`, in order. A constructor that only reads an
+    /// argument is a call for that argument: the object does not take it over.
+    fn receivers_of_arguments(&self, call: &HirExpr) -> Vec<ArgsOwner> {
+        match Self::args_of(call) {
+            None => Vec::new(),
+            Some((args, receiver @ (ArgsOwner::Call | ArgsOwner::Method))) => {
+                vec![receiver; args.len()]
+            }
+            Some((_, ArgsOwner::Constructor)) => self
+                .known
+                .facts
+                .allocation_ctor_args(call)
+                .iter()
+                .map(|argument| match argument.retains() {
+                    true => ArgsOwner::Constructor,
+                    false => ArgsOwner::Call,
+                })
+                .collect(),
+        }
     }
 
     /// The handle under a payload cast, when `arg` is one.

@@ -93,19 +93,19 @@ impl Binder<'_> {
         if Self::has_acting_callee(call) {
             return Vec::new();
         }
-        let constructor_arguments = self.constructor_arguments(call);
+        let receivers = self.receivers_of_arguments(call);
         let releasers = self.argument_releasers(call);
         let holders = self.holders_during(call);
-        let Some((args, owner)) = Self::root_args(call) else {
+        let Some((args, _)) = Self::root_args(call) else {
             return Vec::new();
         };
         let operands = args
             .iter_mut()
+            .zip(receivers)
             .zip(releasers)
-            .enumerate()
-            .map(|(index, (expr, released_by))| Operand {
+            .map(|((expr, receiver), released_by)| Operand {
                 expr,
-                handed_to: Some(owner.seen_by(constructor_arguments.get(index).copied())),
+                handed_to: Some(receiver),
                 released_by,
             })
             .collect();
@@ -117,7 +117,7 @@ impl Binder<'_> {
         let args = Self::args_of(call).map_or(&[][..], |(args, _)| args);
         args.iter()
             .enumerate()
-            .map(|(index, arg)| match self.is_given(call, index, arg) {
+            .map(|(index, arg)| match self.callee_takes(call, index, arg) {
                 true => ReleasedBy::Callee,
                 false => ReleasedBy::Caller,
             })

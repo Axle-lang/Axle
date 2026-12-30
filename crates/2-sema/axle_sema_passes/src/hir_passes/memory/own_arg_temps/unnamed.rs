@@ -89,15 +89,14 @@ impl Unnamed<'_, '_> {
         let Some((args, owner)) = Binder::args_of(call) else {
             return;
         };
-        let constructor_arguments = self.binder.constructor_arguments(call);
-        for (index, arg) in args.iter().enumerate() {
+        let receivers = self.binder.receivers_of_arguments(call);
+        for (index, (arg, handed_to)) in args.iter().zip(receivers).enumerate() {
             if owner == ArgsOwner::Method && index == 0 {
                 self.note_receiver(arg);
                 continue;
             }
-            let handed_to = owner.seen_by(constructor_arguments.get(index).copied());
             let owed = self.binder.owes_release(handed_to, arg);
-            if owed && !self.binder.is_given(call, index, arg) {
+            if owed && !self.binder.callee_takes(call, index, arg) {
                 self.note(arg, Position::Argument { index });
             }
         }

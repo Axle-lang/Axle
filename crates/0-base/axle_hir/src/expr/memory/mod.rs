@@ -10,5 +10,6 @@ pub mod buffer_fill;
 pub mod count_proof;
 pub mod literal_block;
 pub mod new_array;
+pub mod owned_value;
 pub mod realloc;
 pub mod storage_origin;
