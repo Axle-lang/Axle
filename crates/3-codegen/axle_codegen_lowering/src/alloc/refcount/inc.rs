@@ -14,9 +14,10 @@ use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::compare::IntCmp;
 use axle_codegen_llvm_kernel::ir::{Pointer, Value};
-use axle_codegen_llvm_kernel::regions::{NullGuard, NullGuardLabels};
+use axle_codegen_llvm_kernel::regions::NullGuardLabels;
 
 use super::count::StrongCount;
+use super::null_guard;
 use crate::ctx::llvm_helpers::ExpectPointer;
 use crate::error::CodegenError;
 use crate::labels;
@@ -59,22 +60,16 @@ pub(crate) fn emit_refcount_inc_ptr<'ctx, 'hir>(
     ptr: Pointer<'ctx>,
     nullability: PointerNullability,
 ) -> Result<(), CodegenError> {
-    // Incrementing a null handle is a no-op, so the null path is the branch itself
-    // and needs no block. Opening the guard here and closing it below is the shape
-    // it exists for: the overflow guard between the two splits the do-path, and a
-    // hand-rolled `br` to a remembered `cont_bb` leaves an unterminated block.
-    let guard = match nullability {
-        PointerNullability::MaybeNull => Some(NullGuard::open(
-            &cg.ir(),
-            ptr,
-            NullGuardLabels {
-                compare: labels::LL_REFCOUNT_INC_NULL_CMP,
-                work: labels::LL_REFCOUNT_INC_DO_BB,
-                join: labels::LL_REFCOUNT_INC_CONT_BB,
-            },
-        )?),
-        PointerNullability::NonNull => None,
-    };
+    let guard = null_guard::open(
+        cg,
+        ptr,
+        nullability,
+        NullGuardLabels {
+            compare: labels::LL_REFCOUNT_INC_NULL_CMP,
+            work: labels::LL_REFCOUNT_INC_DO_BB,
+            join: labels::LL_REFCOUNT_INC_CONT_BB,
+        },
+    )?;
 
     let count = StrongCount::of(cg, ptr)?;
     let prev = count.increment(cg, atomicity)?;

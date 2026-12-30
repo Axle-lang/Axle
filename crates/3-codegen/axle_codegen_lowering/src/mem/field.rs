@@ -17,12 +17,12 @@ use axle_hir_core::verdict::{FieldReceiverStorage, LoadAbiAttrs};
 use axle_hir::expr::{HirExpr, HirFieldExpr};
 
 use axle_codegen_llvm_kernel::ir::{Pointer, Value};
-use axle_codegen_llvm_kernel::regions::{NullGuard, NullGuardLabels};
+use axle_codegen_llvm_kernel::regions::NullGuardLabels;
 
 use super::{cached_struct_field_gep, place_base_ptr, GepLabels};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use crate::optimization::metadata::branch_weights::{self, BranchProfile};
+use crate::optimization::metadata::branch_weights;
 use crate::optimization::tbaa::{self, AliasTag};
 use crate::optimization::{dereferenceable_md, nonnull_md};
 use crate::{nullable, read, ProgramCodegen};
@@ -189,8 +189,8 @@ pub(crate) fn safe_field<'ctx, 'hir>(
     let zero = cg.zero_of(result_llvm);
     cg.typed_store(slot, zero, result_ty)?;
 
-    let guard = NullGuard::open(
-        &cg.ir(),
+    let guard = branch_weights::open_rarely_null(
+        cg,
         recv_ptr,
         NullGuardLabels {
             compare: labels::LL_SAFE_ISNULL,
@@ -198,7 +198,6 @@ pub(crate) fn safe_field<'ctx, 'hir>(
             join: labels::LL_SAFE_MERGE,
         },
     )?;
-    branch_weights::attach_flipped(cg.md(), guard.branch(), BranchProfile::NullCheck)?;
 
     let slot_index = cg.phys_field_index(origin, index);
     let addr = cached_struct_field_gep(

@@ -125,7 +125,6 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 887 | The Rust staticlibs rely on rustc's default function and data sections | 🟢 | Open items consolidated from the audits |
 | 888 | No observability for what `--gc-sections` removes | 🟢 | Open items consolidated from the audits |
 | 891 | A `match` arm carries no branch weight, so its cold arms are laid out as likely | 🟡 | Open items consolidated from the audits |
-| 892 | The refcount null-skip branch is not weighted | 🟢 | Open items consolidated from the audits |
 | 893 | The `switch` of the enum drop and of the trait dispatch carries no weight (deferred) | 🟢 | Open items consolidated from the audits |
 | 894 | A `tail` call is not a guarantee: mutual tail recursion grows the stack on every backend level | 🟠 | Open items consolidated from the audits |
 | 895 | Indirect calls in tail position are never marked `tail` | 🟢 | Open items consolidated from the audits |
@@ -3044,17 +3043,6 @@ MISSING FACT: a sema bit "this arm is cold" (an arm that throws, or calls a `col
 **Where**: `crates/3-codegen/axle_codegen_lowering/src/expr/match_expr.rs`, `crates/3-codegen/axle_codegen_lowering/src/optimization/metadata/branch_weights.rs` (`BranchProfile::UserColdArm`), `crates/3-codegen/axle_codegen_lowering/src/stmt/if_stmt.rs` (the pattern to copy), `crates/2-sema/axle_sema` (the stamp, beside `cold_if_arms`).
 **Size**: M
 **Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_BRANCH_WEIGHTS_2026-07-13.md` (S2).
-
-### §892 — The refcount null-skip branch is not weighted 🟢
-
-`emit_refcount_inc_ptr` and its decrement twin (`crates/3-codegen/axle_codegen_lowering/src/alloc/refcount/mod.rs`) emit `cond_br(is_null, cont_bb, do_bb)` for a `MaybeNull` pointer without a `NullCheck` profile; the field read (`mem/field.rs`) and the control-flow narrowing (`expr/control.rs`) already attach the same predicate with `attach_flipped(NullCheck)`. Shared pointers that are not proven non-null therefore keep an equiprobable skip branch on their hot clone and drop path.
-
-MISSING FACT: none: the predicate and the helper exist. The change is one `attach_flipped(cg.context, br, NullCheck)` on each of the two branches.
-
-**Guard**: an IR test that the refcount null-skip carries the `NullCheck` profile, and that a `NonNull` pointer still emits no branch.
-**Where**: `crates/3-codegen/axle_codegen_lowering/src/alloc/refcount/mod.rs` (`emit_refcount_inc_ptr`, the decrement), `crates/3-codegen/axle_codegen_lowering/src/optimization/metadata/branch_weights.rs`.
-**Size**: S
-**Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_BRANCH_WEIGHTS_2026-07-13.md` (S3 refcount).
 
 ### §893 — The `switch` of the enum drop and of the trait dispatch carries no weight (deferred) 🟢
 

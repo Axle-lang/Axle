@@ -476,7 +476,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§889` | The internalisation knob is off by default: a binary path that forgets it emits external user functions | [`refactor.md`](refactor.md) |
 | `§890` | A `match` over dense integers or enum tags lowers to a compare cascade, not to an LLVM `switch` | [`optimisations.md`](optimisations.md) |
 | `§891` | A `match` arm carries no branch weight, so its cold arms are laid out as likely | [`perf.md`](perf.md) |
-| `§892` | The refcount null-skip branch is not weighted | [`perf.md`](perf.md) |
 | `§893` | The `switch` of the enum drop and of the trait dispatch carries no weight (deferred) | [`perf.md`](perf.md) |
 | `§894` | A `tail` call is not a guarantee: mutual tail recursion grows the stack on every backend level | [`perf.md`](perf.md) |
 | `§895` | Indirect calls in tail position are never marked `tail` | [`perf.md`](perf.md) |

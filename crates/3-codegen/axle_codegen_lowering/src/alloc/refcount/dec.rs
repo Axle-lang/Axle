@@ -25,6 +25,7 @@ use axle_codegen_llvm_kernel::regions::{
 };
 
 use super::count::{StrongCount, REFCOUNT_LAST_DROP};
+use super::null_guard;
 use crate::abi_resolver::runtime_symbol;
 use crate::alloc::dtor;
 use crate::ctx::llvm_helpers::ExpectPointer;
@@ -93,18 +94,16 @@ fn open_dec_null_guard<'ctx, 'hir>(
     ptr: Pointer<'ctx>,
     nullability: PointerNullability,
 ) -> Result<Option<NullGuard<'ctx>>, CodegenError> {
-    match nullability {
-        PointerNullability::MaybeNull => Ok(Some(NullGuard::open(
-            &cg.ir(),
-            ptr,
-            NullGuardLabels {
-                compare: labels::LL_REFCOUNT_DEC_NULL_CMP,
-                work: labels::LL_REFCOUNT_DEC_DO_BB,
-                join: labels::LL_REFCOUNT_DEC_CONT_BB,
-            },
-        )?)),
-        PointerNullability::NonNull => Ok(None),
-    }
+    null_guard::open(
+        cg,
+        ptr,
+        nullability,
+        NullGuardLabels {
+            compare: labels::LL_REFCOUNT_DEC_NULL_CMP,
+            work: labels::LL_REFCOUNT_DEC_DO_BB,
+            join: labels::LL_REFCOUNT_DEC_CONT_BB,
+        },
+    )
 }
 
 /// Decrement the strong count, returning the `i1` "this was the last strong

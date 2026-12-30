@@ -16,6 +16,7 @@ use axle_codegen_llvm_kernel::ir::Context;
 use super::REFCOUNT_LAST_DROP;
 use crate::compile_hir_to_module;
 use crate::labels;
+use crate::optimization::branch_weights::BranchProfile;
 use crate::test_support::{defining_line, function_body, position_of};
 
 /// Name of the function every fixture touches the count from.
@@ -59,6 +60,11 @@ fn add_cell_class(hir: &mut HirProgram) -> TypeId {
 /// The body of `fn touch(c : shared<Cell>) { <site> }`, `site` building the
 /// count operation over the parameter.
 fn touch_body(site: impl FnOnce(TypeId, HirExpr) -> HirExprKind) -> String {
+    function_body(&touch_module(site), TOUCH)
+}
+
+/// The whole module [`touch_body`] cuts its function from, metadata included.
+fn touch_module(site: impl FnOnce(TypeId, HirExpr) -> HirExprKind) -> String {
     let mut hir = HirProgram::new();
     let cell = add_cell_class(&mut hir);
     let shared_ty = HirType::HeapShared(Box::new(HirType::User(cell)));
@@ -93,7 +99,7 @@ fn touch_body(site: impl FnOnce(TypeId, HirExpr) -> HirExprKind) -> String {
     let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").expect("the program compiles");
     module.verify().expect("the emitted IR verifies");
-    function_body(&module.ir_text(), TOUCH)
+    module.ir_text()
 }
 
 fn increment_body(atomicity: RefcountAtomicity) -> String {
@@ -270,4 +276,52 @@ fn test_strong_count_orderings_are_monotonic_for_bump_and_release_for_drop() {
         !drop.contains("monotonic"),
         "a drop must not weaken itself to monotonic — body:\n{drop}"
     );
+}
+
+/// The weights on the branch that tests a nullable handle, `(null, not null)`.
+fn null_test_weights(ir: &str, null_test: &str) -> String {
+    let body = function_body(ir, TOUCH);
+    let branch = line_with(&body, &["br i1", null_test]);
+    let (_, node) = branch
+        .split_once("!prof ")
+        .unwrap_or_else(|| panic!("the null test carries no weight: {branch}"));
+    line_with(ir, &[&format!("{node} = ")]).to_owned()
+}
+
+/// A nullable handle is rarely null: both updates weigh the skipping edge cold.
+#[test]
+fn test_strong_count_of_a_nullable_handle_weighs_the_null_edge_cold() {
+    let increment = touch_module(|cell, operand| HirExprKind::RefcountInc {
+        nullability: PointerNullability::MaybeNull,
+        class_id: Some(cell),
+        inner: Box::new(operand),
+        atomicity: RefcountAtomicity::Atomic,
+    });
+    let decrement = touch_module(|cell, operand| HirExprKind::RefcountDec {
+        nullability: PointerNullability::MaybeNull,
+        class_id: Some(cell),
+        inner: Box::new(operand),
+        atomicity: RefcountAtomicity::Atomic,
+        last_drop: LastDrop::Possible,
+    });
+
+    let (hot, cold) = BranchProfile::NullCheck.weights();
+    let expected = format!("i32 {cold}, i32 {hot}");
+    let cases = [
+        (increment, labels::LL_REFCOUNT_INC_NULL_CMP),
+        (decrement, labels::LL_REFCOUNT_DEC_NULL_CMP),
+    ];
+    for (ir, null_test) in cases {
+        let weights = null_test_weights(&ir, null_test);
+        assert!(weights.contains(&expected), "{null_test}: {weights}");
+    }
+}
+
+/// A handle proven non-null is updated with no test of it.
+#[test]
+fn test_strong_count_of_a_non_null_handle_tests_no_null() {
+    for atomicity in BOTH_ATOMICITIES {
+        assert!(!increment_body(atomicity).contains(labels::LL_REFCOUNT_INC_NULL_CMP));
+        assert!(!decrement_body(atomicity).contains(labels::LL_REFCOUNT_DEC_NULL_CMP));
+    }
 }
