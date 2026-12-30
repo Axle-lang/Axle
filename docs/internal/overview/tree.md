@@ -448,14 +448,14 @@ src/
       query.rs                               139
       table.rs                               387
       tests.rs                               189  [test]
-  ty/                                       4746  (37 files)
+  ty/                                       4756  (37 files)
     mod.rs                                   320
     render.rs                                 83
     tuple.rs                                 191
-    classify/                               1411  (7 files)
+    classify/                               1421  (7 files)
       contents.rs                             98
       mod.rs                                  22
-      ownership.rs                           427
+      ownership.rs                           437
       pointer.rs                             188
       scalar.rs                              378
       storage.rs                             298
@@ -610,7 +610,7 @@ src/
     type_id_rewrite.rs                       352
     type_id_rewrite/                           0  (1 files)
       tests.rs                              1176  [test]
-  expr/                                     8477  (58 files)
+  expr/                                     8487  (58 files)
     kind.rs                                  472
     mod.rs                                    78
     node.rs                                   64
@@ -625,7 +625,7 @@ src/
       hand_off.rs                            114
       mod.rs                                  11
       unwind_edge.rs                         302
-    memory/                                 1181  (10 files)
+    memory/                                 1182  (10 files)
       aggregate_flow.rs                      248
       allocation.rs                           69
       allocation_site.rs                     256
@@ -635,9 +635,9 @@ src/
       new_array.rs                           181
       realloc.rs                              70
       slot_fill.rs                            81
-      storage_origin.rs                      160
-    payloads/                               1549  (12 files)
-      access.rs                              110
+      storage_origin.rs                      161
+    payloads/                               1558  (12 files)
+      access.rs                              119
       alloc.rs                               322
       arena_finalizer.rs                      15
       call.rs                                 44
@@ -691,7 +691,7 @@ src/
       mod.rs                                 291
       ops.rs                                  45
       stmt.rs                                430
-  program/                                  7748  (64 files)
+  program/                                  7771  (64 files)
     analyses_run.rs                          150
     doors.rs                                 197
     fact_doors.rs                            274
@@ -737,7 +737,7 @@ src/
         mod.rs                                 6
         object_address.rs                    181
         value_type.rs                        419
-    query/                                  2194  (26 files)
+    query/                                  2217  (26 files)
       function_scan.rs                        40
       mod.rs                                  19
       queries.rs                             345
@@ -752,9 +752,9 @@ src/
         launch_storage.rs                     31
         mod.rs                                 9
         native_result.rs                      77
-      classes/                               447  (5 files)
+      classes/                               444  (5 files)
         class_members.rs                      44
-        class_queries.rs                     171
+        class_queries.rs                     168
         class_shape.rs                        69
         hierarchy.rs                         155
         mod.rs                                 8
@@ -766,8 +766,8 @@ src/
         trait_queries.rs                     117
         trait_slot.rs                        112
         value_type_traits.rs                  42
-      zeroed_value/                          151  (2 files)
-        mod.rs                               151
+      zeroed_value/                          177  (2 files)
+        mod.rs                               177
         tests.rs                             188  [test]
   query/                                    4531  (49 files)
     mod.rs                                    40
@@ -828,16 +828,16 @@ src/
       raw_gather.rs                           60
       raw_reader.rs                          167
       vector_lanes.rs                         35
-  stmt/                                     2102  (19 files)
+  stmt/                                     2115  (19 files)
     block.rs                                  91
     bulk_array.rs                             86
     kind.rs                                  345
     mod.rs                                   129
     select_diamond.rs                        182
-    effects/                                 314  (5 files)
+    effects/                                 327  (5 files)
       mod.rs                                   8
       once_evaluated.rs                       57
-      released_object.rs                      90
+      released_object.rs                     103
       scope_state.rs                          54
       side_effect.rs                         105
     iteration/                               325  (4 files)
