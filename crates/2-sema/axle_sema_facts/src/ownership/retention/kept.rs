@@ -230,7 +230,8 @@ impl OwnershipFacts {
     /// Whether the value a call to `target` yields, typed `result`, is certain
     /// not to be a view of one of its arguments.
     ///
-    /// Two proofs answer it. The type: a primitive or `void` names no storage.
+    /// Two proofs answer it. The type: a number, `void` or a struct
+    /// of plain data names no storage ([`Self::names_no_storage`]).
     /// And the callee's result alias ([`Self::result_alias`], the verdict the
     /// release side reads): a `string` result of a body whose verdict is
     /// [`ResultAlias::NoInput`] is a copy that names no argument, which is
@@ -243,7 +244,7 @@ impl OwnershipFacts {
     /// the callee's retention states, and that is what [`Self::nobody_keeps`] asks
     /// of the parameter, not of the result.
     fn result_cannot_name_an_argument(&self, target: &HirCallTarget, result: &HirType) -> bool {
-        if result.is_primitive_or_void() || matches!(target, HirCallTarget::VectorBuiltin { .. }) {
+        if self.names_no_storage(result) || matches!(target, HirCallTarget::VectorBuiltin { .. }) {
             return true;
         }
         let is_a_string = matches!(result.peel_nullable(), HirType::String);

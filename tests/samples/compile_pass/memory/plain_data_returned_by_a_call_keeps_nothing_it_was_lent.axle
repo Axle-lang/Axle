@@ -1,0 +1,66 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: tag 2
+// EXPECTED_STDOUT: element 2
+// EXPECTED_STDOUT: size 12
+// EXPECTED_STDOUT: nested 7 2
+// EXPECTED_STDOUT: tail 9
+// An enum without a payload and a struct of numbers are copied out of a function: a
+// call that returns one keeps nothing it was lent, so the locals are released.
+enum Kind { One, Two }
+struct Told { pub size : i64; }
+struct Both { pub told : Told; pub kind : Kind; }
+
+class Doc {
+    pub held : i64[];
+    Doc(n : i64) { self.held = new i64[n]; self.held[0] = n; }
+}
+
+class Seat {
+    doc : Shared<Doc>;
+    Seat(n : i64) { self.doc = share new Doc(n); }
+    pub fn get(self) : Shared<Doc> { return self.doc; }
+}
+
+fn kindOf(doc : Doc) : Kind { return doc.held[0] > 1 ? Kind::Two : Kind::One; }
+fn rank(kind : Kind) : i32 { return kind == Kind::Two ? 2 : 1; }
+fn tell(doc : Shared<Doc>) : Told { return Told { size: doc.held.length }; }
+fn both(doc : Doc) : Both { return Both { told: Told { size: doc.held[0] }, kind: kindOf(doc) }; }
+
+fn tag() : Kind {
+    let doc = new Doc(4);
+    let kind = kindOf(doc);
+    return kind;
+}
+
+fn element(i : i32) : Kind {
+    let kinds : Kind[] = [Kind::One, Kind::Two];
+    return kinds[i];
+}
+
+fn size() : Told {
+    let seat = new Seat(12);
+    let doc = seat.get();
+    return tell(doc);
+}
+
+fn nested() : Both {
+    let doc = new Doc(7);
+    return both(doc);
+}
+
+fn tail() : Told {
+    let doc = new Doc(9);
+    match kindOf(doc) {
+        Kind::Two => Told { size: doc.held[0] },
+        Kind::One => Told { size: 0 },
+    }
+}
+
+fn main() : void {
+    println("tag ${rank(tag())}");
+    println("element ${rank(element(1))}");
+    println("size ${size().size}");
+    let b = nested();
+    println("nested ${b.told.size} ${rank(b.kind)}");
+    println("tail ${tail().size}");
+}

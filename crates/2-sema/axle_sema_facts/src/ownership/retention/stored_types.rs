@@ -1,8 +1,8 @@
 //! What [`OwnershipFacts`] answers about a **type** rather than a call: whether
-//! storing a value of it moves, shares or copies, and whether an array of it
-//! lays values out in its slots.
+//! storing a value of it moves, shares or copies, whether an array of it lays
+//! values out in its slots, and whether a value of it can name storage at all.
 //!
-//! Entry: a `HirType` and the two per-`TypeId` tables the facts were built
+//! Entry: a `HirType` and the per-`TypeId` tables the facts were built
 //! with. Exit: one verdict per question, each leaning the way its doc states
 //! when the table does not reach the id.
 
@@ -41,6 +41,24 @@ impl OwnershipFacts {
             return false;
         };
         self.value_types.get(id.index()).copied().unwrap_or(false)
+    }
+
+    /// Whether a value of type `ty` cannot name storage another value owns, so
+    /// whatever it was computed from may be released under it: the answer of
+    /// [`HirProgram::names_no_storage`](axle_hir::program::HirProgram::names_no_storage),
+    /// kept for the readers that hold the facts and not the program.
+    ///
+    /// An id the table does not reach may name anything, which costs a leak.
+    pub fn names_no_storage(&self, ty: &HirType) -> bool {
+        match ty {
+            HirType::User(id) => self
+                .plain_value_types
+                .get(id.index())
+                .copied()
+                .unwrap_or(false),
+            HirType::Nullable(inner) => self.names_no_storage(inner),
+            other => other.is_primitive_or_void(),
+        }
     }
 
     /// Whether `ty` is a value type that owns no resource, transitively

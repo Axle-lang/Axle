@@ -168,9 +168,10 @@ release wrongly marked ruled out emits no free at all.
 It first stamps the throwing calls in the returned expression, then picks one of
 three shapes:
 
-- a scalar value that reads through a local while an owning binding is in scope is
-  hoisted into a temporary, the owning bindings are released, and the temporary is
-  returned. A scalar copy cannot alias freed storage;
+- a value of plain data (`ExitRetention::leaves_as_plain_data`: a number, an enum
+  with no payload, a struct of those) that reads through a local while an owning
+  binding is in scope is hoisted into a temporary, the owning bindings are released,
+  and the temporary is returned. A copy of plain data cannot alias freed storage;
 - a value hiding a freeable scratch is hoisted, and every binding it does not alias
   is released;
 - otherwise every binding the value reads (`read_at_exit`) is spared, and the chain

@@ -122,14 +122,11 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1212` | One checked nullable stored in an array, and no element is freed any more | 🔴 | Requested by a server program |
 | `§1214` | A method that takes a generic instance cannot be called from a method declared above it | 🟠 | Requested by a server program |
 | `§1215` | `axle check --deep` fails with codegen errors on an `ArrayList` of a `std::concurrent` class, though the program builds | 🟠 | Requested by a server program |
-| `§1216` | A class local lent to a call is never freed when the function returns the `enum` that call made | 🔴 | Requested by a server program |
 | `§1217` | A class local assigned to a nullable local that the function returns is never freed | 🔴 | Requested by a server program |
 | `§1219` | An array literal kept in a local and returned is released by nobody | 🟠 | `sema · drop_insertion` |
 | `§1220` | An `https://` exchange blocks the carrier that runs its task | 🟠 | `stdlib · axle_tls` |
 | `§1221` | A `Shared` made by a getter and passed straight to a method that stores it is never released | 🔴 | Requested by a server program |
 | `§1222` | An object made by a method call and passed straight as an argument, in a constructor, is never freed | 🔴 | Requested by a server program |
-| `§1223` | A local array of `enum` values is never freed when the function returns one of its elements | 🔴 | Requested by a server program |
-| `§1224` | A `Shared` local lent to a call whose struct result is returned at once is never released | 🔴 | Requested by a server program |
 | `§1226` | The leaks the ownership journeys pin, reduced | 🟠 | `sema · drop_insertion` |
 | `§1227` | A second name of an object given away still reads it | 🔴 | `sema · ownership flow` |
 | `§1228` | A store between owners in a loop header stops the build | 🟠 | `sema · drop_insertion × loops` |
@@ -3199,46 +3196,6 @@ fn main() : i32 {
 **Size**: to be measured.
 **Source**: requested by a server program, axle 0.25.0, 2026-12-23.
 
-### §1216 — A class local lent to a call is never freed when the function returns the `enum` that call made 🔴
-
-No message. The enum has no payload and refers to nothing, yet the local is kept as if the result held it. It is the
-usual shape of a function that answers a fault code.
-
-```axle
-class Doc {
-    pub held : i32[];
-    Doc() { self.held = new i32[64]; }
-}
-enum Fault { None, Absent }
-fn write(doc : Doc) : Fault { return Fault::None; }
-fn once() : Fault {
-    var doc : Doc = new Doc();
-    let fault : Fault = write(doc);
-    return fault;
-}
-fn main() : void {
-    for (i of 0..1000) { let f : Fault = once(); }
-}
-```
-
-Measured with `--alloc-stats` at `-O 0`, 1000 calls:
-
-| what `once` returns | allocations | frees |
-|---|---|---|
-| the enum, through a local or directly | 2000 | 0 |
-| an `i32` made by the same call | 1000 | 1000 |
-| a struct of one `i32` made by the same call | 1000 | 1000 |
-| an enum constant chosen by comparing the one received | 1000 | 1000 |
-| the enum, after `drop doc;` | 2000 | 2000 |
-
-At `-O 2` LLVM removes the allocations of this small program; a real one keeps the leak. Same family as `§1203`, but nothing
-of the local can be in the result here.
-
-**Workaround**: `drop` the local before the `return`.
-**Guard**: the program above frees as many blocks as it allocates.
-**Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-24.
-
 ### §1217 — A class local assigned to a nullable local that the function returns is never freed 🔴
 
 ```axle
@@ -3385,63 +3342,6 @@ Measured with `--alloc-stats` at `-O 0`: 3000 allocations, 1000 frees; the `Box`
 allocations of this small program.
 
 **Workaround**: name the object before the call.
-**Guard**: the program above frees as many blocks as it allocates.
-**Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-24.
-
-### §1223 — A local array of `enum` values is never freed when the function returns one of its elements 🔴
-
-```axle
-enum Kind { One, Two }
-fn kindOf(i : i32) : Kind {
-    let kinds : Kind[] = [Kind::One, Kind::Two];
-    return kinds[i];
-}
-fn main() : void {
-    var twos : i32 = 0;
-    for (i of 0..1000) { if (kindOf(i % 2) == Kind::Two) { twos += 1; } }
-    println("${twos}");
-}
-```
-
-Measured with `--alloc-stats`, the same at `-O 0` and `-O 2`: 1000 allocations, 0 frees. The same function over `i32`:
-1000 and 1000. Same family as `§1216`: an `enum` without a payload is taken for a value that may hold the local.
-
-**Workaround**: a `match`, or `Kind::from` on an `enum ... as i32`.
-**Guard**: the program above frees as many blocks as it allocates.
-**Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-24.
-
-### §1224 — A `Shared` local lent to a call whose struct result is returned at once is never released 🔴
-
-```axle
-class Held { pub values : i64[]; Held(n : i64) { self.values = new i64[n]; } }
-class Seat {
-    held : Shared<Held>;
-    Seat(n : i64) { self.held = share new Held(n); }
-    pub fn get(self) : Shared<Held> { return self.held; }
-}
-struct Told { pub size : i64; }
-fn tell(held : Shared<Held>) : Told { return Told { size: held.values.length }; }
-fn returned(seat : Seat) : Told {
-    let held : Shared<Held> = seat.get();
-    return tell(held);
-}
-fn once(n : i64) : i64 {
-    let seat : Seat = new Seat(n);
-    return returned(seat).size;
-}
-fn main() : void {
-    var a : i64 = 0;
-    for (i of 0..1000) { a += once(64 + i % 2); }
-    println("returned ${a}");
-}
-```
-
-Measured with `--alloc-stats`, the same at `-O 0`, `-O 1` and `-O 2`: 1000 allocations, 0 frees. With
-`let told : Told = tell(held); return told;`, 1000 and 1000. The struct holds one `i64` and cannot refer to the local.
-
-**Workaround**: name the result before the `return`.
 **Guard**: the program above frees as many blocks as it allocates.
 **Size**: to be measured.
 **Source**: requested by a server program, axle 0.25.0, 2026-12-24.

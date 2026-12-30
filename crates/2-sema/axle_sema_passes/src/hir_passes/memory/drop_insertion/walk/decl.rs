@@ -267,13 +267,14 @@ impl Walker<'_> {
     /// nothing, so the walk over every declaration costs only the shapes that
     /// do reach one.
     ///
-    /// Two refusals. A **value primitive** is excluded for the reason the exit
-    /// excludes it: a scalar copy cannot alias freed storage. A call **proven**
+    /// Two refusals. **Plain data** is excluded for the reason the exit
+    /// excludes it: its copy cannot alias freed storage. A call **proven**
     /// to hand the caller sole ownership is excluded because its result aliases
     /// nothing that existed before it, and recording against it would keep a
     /// receiver alive for a buffer it never owned.
     fn record_borrow_alias(&mut self, local: LocalId, init: &HirExpr) {
-        if init.ty.is_value_primitive() || self.call_returns_fresh_owned(Some(init)) {
+        let is_plain_data = self.tables.exit_retention.leaves_as_plain_data(init);
+        if is_plain_data || self.call_returns_fresh_owned(Some(init)) {
             return;
         }
         let sources: Vec<LocalId> = self

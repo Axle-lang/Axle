@@ -1,6 +1,9 @@
-//! Whether a value of a type can carry the address of an object, or of a place
-//! inside one — the question a value asks when it may outlive the object it was
-//! computed from.
+//! What a value of a type can address: nothing, a buffer, or an object — the
+//! question a value asks when it may outlive what it was computed from.
+//!
+//! One walk of the type gives an [`Addressed`], and two questions read it:
+//! [`HirProgram::object_address_in`], for the holder of an object, and
+//! [`HirProgram::names_no_storage`], for the owner of anything at all.
 //!
 //! It is not "does this lower to a pointer". A `string` does, and it addresses
 //! its own buffer, a literal or a block of its own: never the inside of an
@@ -8,14 +11,13 @@
 //! so a copy of one carries no address either. A class value, a `Shared<T>`, a
 //! raw `ptr` and a closure can each carry one.
 //!
-//! Entry: any [`HirType`]. Exit: an [`ObjectAddress`] verdict, answered for
-//! every type, with [`ObjectAddress::Possible`] for whatever the walk cannot see
-//! through.
+//! Entry: any [`HirType`]. Exit: a verdict for every type, the widest one for
+//! whatever the walk cannot see through.
 
 use std::collections::HashSet;
 
 use axle_hir_core::ids::TypeId;
-use axle_hir_core::ty::HirType;
+use axle_hir_core::ty::{ArraySize, HirType};
 
 use crate::program::{HirProgram, HirTypeDef};
 
@@ -31,13 +33,22 @@ pub enum ObjectAddress {
     Possible,
 }
 
-impl ObjectAddress {
-    /// `Absent` when every part answers `Absent`.
-    fn all(parts: impl IntoIterator<Item = Self>) -> Self {
-        match parts.into_iter().all(|part| part == Self::Absent) {
-            true => Self::Absent,
-            false => Self::Possible,
-        }
+/// The widest thing a value can address. Declared narrowest first, so an
+/// aggregate reaches the `max` of its parts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Addressed {
+    /// Nothing: the value is its numbers.
+    Nothing,
+    /// A buffer of its own kind, a `string`'s or an array's, and no object.
+    Buffer,
+    /// An object, or something the walk could not see through.
+    Object,
+}
+
+impl Addressed {
+    /// What an aggregate laid out by value reaches.
+    fn of_parts(parts: impl IntoIterator<Item = Self>) -> Self {
+        parts.into_iter().max().unwrap_or(Self::Nothing)
     }
 }
 
@@ -59,11 +70,31 @@ impl HirProgram {
     /// `string` be released uniformly. A dynamic array addresses its own block
     /// the same way, and answers for its elements.
     pub fn object_address_in(&self, ty: &HirType) -> ObjectAddress {
-        let mut visiting = HashSet::new();
-        self.object_address_under(ty, &mut visiting)
+        match self.addressed_by(ty) {
+            Addressed::Nothing | Addressed::Buffer => ObjectAddress::Absent,
+            Addressed::Object => ObjectAddress::Possible,
+        }
     }
 
-    fn object_address_under(&self, ty: &HirType, visiting: &mut HashSet<TypeId>) -> ObjectAddress {
+    /// `true` when a value of `ty` cannot name storage another value owns: a
+    /// number, an `enum` without a payload, a `struct` or a tuple of those.
+    ///
+    /// It sees through a value type's fields. Not [`Self::is_inert_value_ty`], which asks what a
+    /// value *owns*: a struct holding a raw pointer owns nothing and still names
+    /// what the pointer was taken from.
+    ///
+    /// **Which way it errs.** A wrong `true` releases storage the value still
+    /// points into; a wrong `false` leaks what was lent to compute it. Whatever
+    /// the walk cannot see through answers `false`.
+    pub fn names_no_storage(&self, ty: &HirType) -> bool {
+        self.addressed_by(ty) == Addressed::Nothing
+    }
+
+    fn addressed_by(&self, ty: &HirType) -> Addressed {
+        self.addressed_under(ty, &mut HashSet::new())
+    }
+
+    fn addressed_under(&self, ty: &HirType, visiting: &mut HashSet<TypeId>) -> Addressed {
         match ty {
             HirType::I8
             | HirType::I16
@@ -78,19 +109,26 @@ impl HirProgram {
             | HirType::Bool
             | HirType::Char
             | HirType::Unit
-            | HirType::String
-            | HirType::Bounded { .. } => ObjectAddress::Absent,
+            | HirType::Bounded { .. } => Addressed::Nothing,
+            HirType::String => Addressed::Buffer,
+            HirType::Array {
+                elem,
+                size: ArraySize::Dynamic,
+            } => self.addressed_under(elem, visiting).max(Addressed::Buffer),
             HirType::Nullable(inner)
             | HirType::Range(inner)
-            | HirType::Array { elem: inner, .. }
-            | HirType::Vec { elem: inner, .. } => self.object_address_under(inner, visiting),
-            HirType::Tuple(shape) => ObjectAddress::all(
+            | HirType::Array {
+                elem: inner,
+                size: ArraySize::Static(_),
+            }
+            | HirType::Vec { elem: inner, .. } => self.addressed_under(inner, visiting),
+            HirType::Tuple(shape) => Addressed::of_parts(
                 shape
                     .elems
                     .iter()
-                    .map(|elem| self.object_address_under(elem, visiting)),
+                    .map(|elem| self.addressed_under(elem, visiting)),
             ),
-            HirType::User(id) => self.object_address_in_value_type(*id, visiting),
+            HirType::User(id) => self.addressed_by_value_type(*id, visiting),
             HirType::ArenaRef(..)
             | HirType::HeapOwned(_)
             | HirType::HeapShared(_)
@@ -101,36 +139,32 @@ impl HirProgram {
             | HirType::Function(_)
             | HirType::Future(_)
             | HirType::TypeParam(_)
-            | HirType::Error => ObjectAddress::Possible,
+            | HirType::Error => Addressed::Object,
         }
     }
 
     /// A `struct` or an `enum` answers for its fields; a class, an exception
     /// and a trait are object addresses themselves.
-    fn object_address_in_value_type(
-        &self,
-        id: TypeId,
-        visiting: &mut HashSet<TypeId>,
-    ) -> ObjectAddress {
+    fn addressed_by_value_type(&self, id: TypeId, visiting: &mut HashSet<TypeId>) -> Addressed {
         // A value type cannot contain itself by value, so a type met twice on one
-        // path is a malformed program; answering `Possible` keeps it from hanging
+        // path is a malformed program; answering `Object` keeps it from hanging
         // the compiler.
         if !visiting.insert(id) {
-            return ObjectAddress::Possible;
+            return Addressed::Object;
         }
         // A reservation has no fields yet, and an empty fold would answer
-        // `Absent` by vacuity.
+        // `Nothing` by vacuity.
         let verdict = match self.resolved_def(id) {
-            Some(HirTypeDef::Struct { fields, .. }) => ObjectAddress::all(
+            Some(HirTypeDef::Struct { fields, .. }) => Addressed::of_parts(
                 fields
                     .iter()
-                    .map(|field| self.object_address_under(&field.ty, visiting)),
+                    .map(|field| self.addressed_under(&field.ty, visiting)),
             ),
-            Some(HirTypeDef::Enum { variants, .. }) => ObjectAddress::all(
+            Some(HirTypeDef::Enum { variants, .. }) => Addressed::of_parts(
                 variants
                     .iter()
                     .flat_map(|variant| &variant.fields)
-                    .map(|field| self.object_address_under(field, visiting)),
+                    .map(|field| self.addressed_under(field, visiting)),
             ),
             Some(
                 HirTypeDef::Class { .. }
@@ -138,7 +172,7 @@ impl HirProgram {
                 | HirTypeDef::Trait { .. }
                 | HirTypeDef::Alias { .. },
             )
-            | None => ObjectAddress::Possible,
+            | None => Addressed::Object,
         };
         visiting.remove(&id);
         verdict
@@ -149,7 +183,7 @@ impl HirProgram {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::naming::Visibility;
-    use axle_hir_core::ty::{ArraySize, TupleShape};
+    use axle_hir_core::ty::TupleShape;
 
     use super::*;
     use crate::program::{DeclaredKind, HirEnumVariant, HirField};
@@ -270,6 +304,56 @@ mod tests {
             p.object_address_in(&HirType::User(object)),
             ObjectAddress::Possible
         );
+    }
+
+    /// Plain data at any depth names nothing; one buffer anywhere in it does.
+    #[test]
+    fn test_names_no_storage_sees_through_a_value_type() {
+        let mut p = HirProgram::new();
+        let tag = p.push_type(enum_def(Vec::new()));
+        let plain = p.push_type(struct_def(
+            "Plain",
+            vec![field(HirType::I64), field(HirType::User(tag))],
+        ));
+        let named = p.push_type(struct_def("Named", vec![field(HirType::String)]));
+        let plain = HirType::User(plain);
+        let named = HirType::User(named);
+        let types = [
+            HirType::I32,
+            HirType::Unit,
+            plain.clone(),
+            HirType::Nullable(Box::new(plain.clone())),
+            HirType::Tuple(TupleShape::unlabelled(vec![plain.clone(), HirType::Bool])),
+        ];
+        for ty in types {
+            assert!(p.names_no_storage(&ty), "{ty:?} is its numbers");
+        }
+        let types = [
+            HirType::String,
+            named.clone(),
+            HirType::Tuple(TupleShape::unlabelled(vec![plain.clone(), named])),
+            dynamic(plain),
+        ];
+        for ty in types {
+            assert!(!p.names_no_storage(&ty), "{ty:?} names a buffer");
+        }
+    }
+
+    /// A struct holding a raw pointer owns nothing, and still names what the
+    /// pointer was taken from: the two questions part here.
+    #[test]
+    fn test_names_no_storage_refuses_a_struct_holding_a_raw_pointer() {
+        let mut p = HirProgram::new();
+        let view = p.push_type(struct_def("View", vec![field(HirType::Ptr(None))]));
+        assert!(p.is_inert_value_type(view));
+        assert!(!p.names_no_storage(&HirType::User(view)));
+    }
+
+    #[test]
+    fn test_names_no_storage_refuses_a_reserved_enum() {
+        let mut p = HirProgram::new();
+        let id = p.reserve_type(DeclaredKind::Enum, "Later", Span::dummy());
+        assert!(!p.names_no_storage(&HirType::User(id)));
     }
 
     /// A reservation has no fields yet: `Absent` there would be a verdict by

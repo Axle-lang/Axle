@@ -25,9 +25,12 @@ and the caller cannot see the body. `drop_insertion`'s
 of the call unless a property of the result proves it reaches no operand's
 storage:
 
-- **A scalar.** `is_value_primitive` (numeric, `Bool`, `Char`) is its bits and
-  the caller receives a copy; `Unit` is not even that. Nothing is reachable
-  through it, so the operands are pruned — bar the ones the callee's own
+- **Plain data.** A number, a `bool`, a `char`, an `enum` without a payload, a
+  `struct` or a tuple of those: the caller receives a copy of its bits
+  (`HirProgram::names_no_storage`, read through `OwnershipFacts`). `Unit` is not
+  even that. A struct holding a raw pointer is not plain data: it owns nothing,
+  and still names what the pointer was taken from. Nothing is reachable
+  through plain data, so the operands are pruned — bar the ones the callee's own
   convention parks past its return (`OwnershipFacts::retains_arg`: an `own`
   argument, a container that retains).
 - **A `string` the callee is proven to mint.** The callees
@@ -46,9 +49,9 @@ storage:
   `return x` passes. `hir_passes::drop_insertion::elements::fresh_arrays`
   collects the set. A local re-bound, stored, captured, read into a second
   name or passed to a call that may keep it stays outside it.
-- **Everything else holds.** A `string` nothing proved to mint, a `T | null`, a
-  `Shared<U>`, a raw pointer, an array not built as above, a struct, an owned
-  object. Which way it
+- **Everything else holds.** A `string` nothing proved to mint, a
+  `Shared<U>`, a raw pointer, an array not built as above, a struct holding one of
+  those, an owned object. Which way it
   errs: towards **holding**, so towards leaking — an open leak, described
   below.
 

@@ -28,6 +28,7 @@
 
 use axle_common::OwnershipKind;
 use axle_hir_core::ids::{FunctionId, LocalId};
+use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{BodyKeep, ContainerMove, MachineForm, ResultAlias, Retention};
 
 use axle_hir::expr::{HirCallTarget, HirExpr};
@@ -79,6 +80,9 @@ pub struct OwnershipFacts {
     value_types: Vec<bool>,
     /// …of those, the ones owning nothing, transitively.
     inert_value_types: Vec<bool>,
+    /// …and the ones that name no storage either
+    /// ([`OwnershipFacts::names_no_storage`]).
+    plain_value_types: Vec<bool>,
     /// The bodies a trait slot can run. A call through one keeps an argument
     /// at the join of what each declarer does with it: the body is a
     /// run-time choice, the set it is chosen from is not.
@@ -173,6 +177,11 @@ impl OwnershipFacts {
             .iter()
             .map(|(id, _)| program.is_inert_value_type(*id))
             .collect();
+        let plain_value_types = program
+            .types
+            .iter()
+            .map(|(id, _)| program.names_no_storage(&HirType::User(*id)))
+            .collect();
         Self {
             param_ownership,
             param_declared,
@@ -182,6 +191,7 @@ impl OwnershipFacts {
             store_away,
             value_types,
             inert_value_types,
+            plain_value_types,
             trait_rows,
             declarers: ImplementerSet::of(program),
             receivers,

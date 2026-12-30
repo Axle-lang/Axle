@@ -33,8 +33,8 @@ use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::
 /// The difference from [`HirExpr::local_reads`] is the pruning at a call.
 ///
 /// Every operand is kept by default, and an operand is dropped only where the
-/// result cannot name what it owns — a scalar, a `string` of a proven producer,
-/// a scalar buffer built at the return
+/// result cannot name what it owns — plain data, a `string` of a proven
+/// producer, a scalar buffer built at the return
 /// ([`ExitEscapeCollector::result_may_name_an_operand`]); on the pruned path,
 /// the operands the callee keeps past its return are kept anyway, for the other
 /// reason: it parked them.
@@ -61,6 +61,14 @@ impl ExitRetention<'_> {
         };
         collector.visit_expr(result);
         collector.locals
+    }
+
+    /// `true` when `value` leaves as a copy of its own numbers: every binding it
+    /// was read from may be released once it is computed.
+    ///
+    /// `void` is out: nothing leaves, so there is nothing to compute first.
+    pub(in super::super) fn leaves_as_plain_data(&self, value: &HirExpr) -> bool {
+        value.ty != HirType::Unit && self.facts.names_no_storage(&value.ty)
     }
 }
 
@@ -207,7 +215,7 @@ impl ExitEscapeCollector<'_> {
         if ty.is_strong_refcounted() {
             return false;
         }
-        let carries_no_pointer = ty.is_primitive_or_void() || ty.is_scalar_buffer();
+        let carries_no_pointer = self.retention.facts.names_no_storage(ty) || ty.is_scalar_buffer();
         arg.retains() || matches!(ty, HirType::Function(_)) || !carries_no_pointer
     }
 
@@ -243,11 +251,14 @@ impl ExitEscapeCollector<'_> {
     /// owns — the only ground on which those operands are withheld from the
     /// scope-exit release.
     ///
-    /// Asked of the result, where the evidence is: a scalar is its bits, a
-    /// `Unit` is not even that, and a `string` the callee is proven to mint
+    /// Asked of the result, where the evidence is: a number is its bits, an
+    /// `enum` without a payload and a struct of numbers are no more
+    /// ([`OwnershipFacts::names_no_storage`]), and a `string` the callee is
+    /// proven to mint
     /// ([`OwnedStringProducers::call_returns_owned`]) reaches none of its
     /// operands. Every other result holds them — a `string` nothing proved to
-    /// mint, a `T | null`, a `Shared<U>`, a raw pointer, an array, a struct.
+    /// mint, a `Shared<U>`, a raw pointer, an array, a struct holding any of
+    /// those.
     ///
     /// A callee every return of which *is* a new buffer of scalars
     /// ([`FreshArrayProducers`]) reaches none of its operands either: the buffer
@@ -269,7 +280,7 @@ impl ExitEscapeCollector<'_> {
     /// array whose slots the callee proved the caller owns. A result that may be
     /// made of its operands stays held.
     fn result_may_name_an_operand(&self, call: &HirCallExpr, result: &HirType) -> bool {
-        if result.is_value_primitive() || matches!(result, HirType::Unit) {
+        if self.retention.facts.names_no_storage(result) {
             return false;
         }
         if matches!(result, HirType::String) {

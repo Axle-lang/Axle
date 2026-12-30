@@ -704,14 +704,11 @@ The table below says where each id lives today. It is the only place to update w
 | `§1212` | One checked nullable stored in an array, and no element is freed any more | [`bugs.md`](bugs.md) |
 | `§1214` | A method that takes a generic instance cannot be called from a method declared above it | [`bugs.md`](bugs.md) |
 | `§1215` | `axle check --deep` fails with codegen errors on an `ArrayList` of a `std::concurrent` class, though the program builds | [`bugs.md`](bugs.md) |
-| `§1216` | A class local lent to a call is never freed when the function returns the `enum` that call made | [`bugs.md`](bugs.md) |
 | `§1217` | A class local assigned to a nullable local that the function returns is never freed | [`bugs.md`](bugs.md) |
 | `§1219` | An array literal kept in a local and returned is released by nobody | [`bugs.md`](bugs.md) |
 | `§1220` | An `https://` exchange blocks the carrier that runs its task | [`bugs.md`](bugs.md) |
 | `§1221` | A `Shared` made by a getter and passed straight to a method that stores it is never released | [`bugs.md`](bugs.md) |
 | `§1222` | An object made by a method call and passed straight as an argument, in a constructor, is never freed | [`bugs.md`](bugs.md) |
-| `§1223` | A local array of `enum` values is never freed when the function returns one of its elements | [`bugs.md`](bugs.md) |
-| `§1224` | A `Shared` local lent to a call whose struct result is returned at once is never released | [`bugs.md`](bugs.md) |
 | `§1226` | The leaks the ownership journeys pin, reduced | [`bugs.md`](bugs.md) |
 | `§1227` | A second name of an object given away still reads it | [`bugs.md`](bugs.md) |
 | `§1228` | A store between owners in a loop header stops the build | [`bugs.md`](bugs.md) |

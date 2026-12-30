@@ -12,8 +12,8 @@ A `match` arm body such as `=> { let s = …; s.n }` lives in expression positio
 `visitor::rewrite_value_blocks` reaches it, and the arm is rewritten as its own scope,
 so an owning binding declared inside it is cleaned up.
 
-- A scalar tail result (`is_returnable_pod`) lets the arm free its owning bindings. A
-  copy of a scalar cannot alias freed storage.
+- A tail of plain data (`ExitRetention::leaves_as_plain_data`) lets the arm free its
+  owning bindings. A copy of plain data cannot alias freed storage.
 - An owning tail result is kept alive, because ownership transfers out of the arm.
   The same hoist applies on the `Return` path.
 - A `Unit` tail runs ahead of its frame's releases whenever the frame owes any. It
