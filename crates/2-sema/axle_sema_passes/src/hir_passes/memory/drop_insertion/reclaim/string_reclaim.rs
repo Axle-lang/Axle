@@ -33,7 +33,7 @@
 use std::collections::HashSet;
 use std::mem;
 
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{FunctionId, LocalId};
 
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
@@ -57,8 +57,8 @@ pub(in super::super) struct CalleeFacts<'a> {
     pub(in super::super) ownership: &'a OwnershipFacts,
     /// The callees proven to hand back a fresh owned `string`.
     pub(in super::super) strings: &'a OwnedStringProducers,
-    /// `FunctionId.0` of every function with no body in this compilation.
-    pub(in super::super) native_fns: &'a HashSet<u32>,
+    /// The functions with no body in this compilation.
+    pub(in super::super) native_fns: &'a HashSet<FunctionId>,
 }
 
 impl StringCallees for CalleeFacts<'_> {

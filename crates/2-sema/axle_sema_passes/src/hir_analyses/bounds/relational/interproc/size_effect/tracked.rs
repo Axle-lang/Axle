@@ -45,7 +45,7 @@ impl TrackedBinding<'_> {
     pub(super) fn reads(&self, e: &HirExpr) -> bool {
         match &e.kind {
             HirExprKind::SelfExpr => self.param == 0,
-            HirExprKind::Param(p) => p.0 as usize == self.param,
+            HirExprKind::Param(p) => p.index() == self.param,
             _ => false,
         }
     }
@@ -79,7 +79,7 @@ impl TrackedBinding<'_> {
                     false => Some(SizeEffect::Unknown),
                 }
             }
-            ExprWrite::Place(HirLValue::Param(p)) if p.0 as usize == self.param => {
+            ExprWrite::Place(HirLValue::Param(p)) if p.index() == self.param => {
                 Some(SizeEffect::Unknown)
             }
             ExprWrite::Place(HirLValue::Deref(_)) => Some(SizeEffect::Unknown),

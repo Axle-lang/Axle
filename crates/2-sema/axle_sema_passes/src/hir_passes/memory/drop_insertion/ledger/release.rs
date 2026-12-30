@@ -440,7 +440,7 @@ mod tests {
     use crate::hir_passes::memory::drop_insertion::test_support::{local_operand, Fixture};
 
     /// The class a stack-promoted value in these tests is an instance of.
-    const STACK_CLASS: u32 = 3;
+    const STACK_CLASS: TypeId = TypeId::new(3);
 
     /// The local a release statement frees, `None` for any other statement.
     fn released_by(stmt: &HirStmt) -> Option<LocalId> {
@@ -526,7 +526,7 @@ mod tests {
         let mut fx = Fixture::new();
         let mut w = fx.walker();
         w.file_release_acquired(LocalId::new(0), ReleasePlan::ByType);
-        assert!(w.join_backing(LocalId::new(1), Some(&local_operand(0))));
+        assert!(w.join_backing(LocalId::new(1), Some(&local_operand(LocalId::new(0)))));
         w.file_release_acquired(LocalId::new(1), ReleasePlan::Container);
         assert_eq!(w.release_plan(LocalId::new(1)), Some(&ReleasePlan::ByType));
     }
@@ -536,11 +536,8 @@ mod tests {
     fn test_stack_dtor_class_answers_only_for_a_stack_dtor_plan() {
         let mut fx = Fixture::new();
         let mut w = fx.walker();
-        w.file_release_acquired(
-            LocalId::new(0),
-            ReleasePlan::StackDtor(TypeId::new(STACK_CLASS)),
-        );
-        assert!(w.stack_dtor_class(LocalId::new(0)) == Some(TypeId::new(STACK_CLASS)));
+        w.file_release_acquired(LocalId::new(0), ReleasePlan::StackDtor(STACK_CLASS));
+        assert!(w.stack_dtor_class(LocalId::new(0)) == Some(STACK_CLASS));
         assert!(w.stack_dtor_class(LocalId::new(1)).is_none());
     }
 

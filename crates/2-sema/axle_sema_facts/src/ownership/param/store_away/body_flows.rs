@@ -114,7 +114,7 @@ impl BodyFlows {
                         // Unreachable out of range (`stored` has one row per
                         // parameter), and checked because a dropped rung reads as
                         // "not kept", the double-free direction.
-                        if let Some(rung) = stored.get_mut(param.0 as usize) {
+                        if let Some(rung) = stored.get_mut(param.index()) {
                             *rung = rung.join(keep);
                         }
                     }
@@ -196,9 +196,9 @@ impl Aliases {
 mod tests {
     use super::*;
 
-    const XS: Slot = Slot::Param(ParamId(1));
-    const YS: Slot = Slot::Local(LocalId(0));
-    const ZS: Slot = Slot::Local(LocalId(1));
+    const XS: Slot = Slot::Param(ParamId::new(1));
+    const YS: Slot = Slot::Local(LocalId::new(0));
+    const ZS: Slot = Slot::Local(LocalId::new(1));
     const PARAMS: usize = 2;
 
     fn settled(flows: &BodyFlows) -> (Vec<Keep>, Vec<Forward>) {
@@ -246,7 +246,7 @@ mod tests {
     /// body put there.
     #[test]
     fn test_settle_a_rewritten_parameter_slot_keeps_both_values() {
-        const SELF: Slot = Slot::Param(ParamId(0));
+        const SELF: Slot = Slot::Param(ParamId::new(0));
         let mut flows = BodyFlows::default();
         flows.bind(XS, vec![SELF]);
         flows.keep(vec![XS], Keep::Retained);
@@ -258,7 +258,7 @@ mod tests {
     /// lands on, and keeps nothing by itself.
     #[test]
     fn test_settle_hands_over_every_parameter_an_argument_may_be() {
-        const CALLEE: FunctionId = FunctionId(7);
+        const CALLEE: FunctionId = FunctionId::new(7);
         const POSITION: usize = 3;
         let mut flows = BodyFlows::default();
         flows.hand(vec![YS], CALLEE, POSITION);
@@ -268,7 +268,7 @@ mod tests {
         let expected = Forward {
             callee: CALLEE,
             callee_param: POSITION,
-            ours: ParamId(1),
+            ours: ParamId::new(1),
         };
         assert_eq!(stored, vec![Keep::Nothing; PARAMS]);
         assert_eq!(forwards, vec![expected]);

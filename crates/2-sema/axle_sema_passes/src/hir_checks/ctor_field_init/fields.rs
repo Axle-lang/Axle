@@ -29,7 +29,7 @@ pub(super) struct RequiredField {
 /// ([`HirProgram::null_places_when_zeroed`]). A class with a base is skipped
 /// (see the module doc).
 pub(super) fn required_fields(program: &HirProgram, class: TypeId) -> Vec<RequiredField> {
-    let Some((_, def)) = program.types.get(class.0 as usize) else {
+    let Some(def) = program.try_type_def(class) else {
         return Vec::new();
     };
     let (fields, base) = match def {
@@ -115,7 +115,7 @@ pub(super) fn inherited_field_indices(program: &HirProgram, class: TypeId) -> Ve
     let Some(base) = base else {
         return Vec::new();
     };
-    match program.types.get(base.0 as usize).map(|(_, def)| def) {
+    match program.try_type_def(base) {
         Some(HirTypeDef::Class { fields, .. } | HirTypeDef::Exception { fields, .. }) => {
             (0..fields.len() as u32).collect()
         }

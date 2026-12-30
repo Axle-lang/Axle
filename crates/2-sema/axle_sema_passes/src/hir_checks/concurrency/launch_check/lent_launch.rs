@@ -222,7 +222,7 @@ impl LeavingHandles<'_> {
         self.f
             .local(local)
             .map(|l| l.name.clone())
-            .unwrap_or_else(|| naming::fallback_local_label(local.0))
+            .unwrap_or_else(|| naming::fallback_local_label(local))
     }
 
     /// The arguments a callee keeps past its return; a machine callee keeps all.

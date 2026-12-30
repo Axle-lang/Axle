@@ -633,7 +633,7 @@ mod tests {
         };
         assert_eq!(read(&with_window, CLASS, 2), Interval::range(0, 27));
         assert_eq!(read(&with_window, CLASS, 1), Interval::top());
-        assert_eq!(read(&with_window, TypeId(4), 2), Interval::top());
+        assert_eq!(read(&with_window, TypeId::new(4), 2), Interval::top());
         assert_eq!(read(&ctx(), CLASS, 2), Interval::top());
     }
 
@@ -860,9 +860,9 @@ mod tests {
         );
     }
 
-    const CLASS: TypeId = TypeId(3);
-    const SLOT: MethodId = MethodId(1);
-    const WRAP: FunctionId = FunctionId(5);
+    const CLASS: TypeId = TypeId::new(3);
+    const SLOT: MethodId = MethodId::new(1);
+    const WRAP: FunctionId = FunctionId::new(5);
 
     /// A context where the method `(CLASS, SLOT)` runs `WRAP`, whose summary says
     /// `result` for arguments inside `premise`.
@@ -974,7 +974,7 @@ mod tests {
         let ctx = ctx_summarising_wrap(Interval::top(), Interval::range(0, 16));
         let trait_call = HirCallTarget::TraitMethod {
             trait_id: CLASS,
-            method_index: SLOT.0,
+            method_index: u32::from(SLOT),
         };
         let indirect = HirCallTarget::Indirect(Box::new(node(HirExprKind::FnValue(WRAP))));
         for target in [trait_call, indirect] {
@@ -991,7 +991,7 @@ mod tests {
     fn test_eval_method_call_of_a_class_without_a_summary_is_top() {
         let ctx = ctx_summarising_wrap(Interval::top(), Interval::range(0, 16));
         let other_class = HirCallTarget::Method {
-            class: TypeId(4),
+            class: TypeId::new(4),
             method: SLOT,
         };
         assert_eq!(

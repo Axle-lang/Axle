@@ -65,7 +65,7 @@ mod launch;
 mod payload_transfer;
 mod target;
 
-/// `FunctionId.0` → parameter index → the rung of what the callee does with
+/// `FunctionId` → parameter index → the rung of what the callee does with
 /// that parameter once it outlives the call.
 pub(crate) type StoreAwayTable = Vec<Vec<Keep>>;
 
@@ -112,7 +112,7 @@ pub(crate) fn build(program: &HirProgram, trait_rows: &TraitRows) -> StoreAwayTa
         // inherit). An edge that cannot be made is a retention nobody learns, so
         // our parameter reads as retained instead.
         for forward in &forwards {
-            let Some(ours) = index.of(fid, forward.ours.0 as usize) else {
+            let Some(ours) = index.of(fid, forward.ours.index()) else {
                 continue;
             };
             let theirs = functions
@@ -414,7 +414,7 @@ mod tests {
         });
         let table = build(&program, &TraitRows::default());
         assert_eq!(
-            table[declaration.0 as usize],
+            table[declaration.index()],
             vec![Keep::Nothing, Keep::Sole, Keep::Retained]
         );
     }

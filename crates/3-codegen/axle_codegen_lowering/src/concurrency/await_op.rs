@@ -250,7 +250,7 @@ fn unbox_composite_result<'ctx, 'hir>(
 mod tests {
     use axle_common::IntBits;
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ids::{HirNodeId, LocalId};
 
     use axle_hir::expr::HirExprKind;
     use axle_hir::program::HirProgram;
@@ -284,7 +284,7 @@ mod tests {
         let entry = cg.ir().append_in(host, "entry");
         cg.ir().position(entry);
         let seed = cg.unit_placeholder();
-        cg.record_local_load(7, seed);
+        cg.record_local_load(LocalId::new(7), seed);
         cg
     }
 
@@ -323,7 +323,7 @@ mod tests {
         handle_is_alive(&mut cg, &handle_expr()).expect("the liveness peek must lower");
 
         assert!(
-            cg.cached_local_load(7).is_some(),
+            cg.cached_local_load(LocalId::new(7)).is_some(),
             "a peek must not drop the cached loads"
         );
     }
@@ -344,7 +344,7 @@ mod tests {
         consume(&mut cg, handle).expect("the consuming await must lower");
 
         assert!(
-            cg.cached_local_load(7).is_none(),
+            cg.cached_local_load(LocalId::new(7)).is_none(),
             "a call that can park must drop the cached loads"
         );
     }

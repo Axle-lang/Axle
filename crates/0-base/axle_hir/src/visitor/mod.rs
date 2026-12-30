@@ -117,7 +117,7 @@ mod tests {
 
     impl HirVisit for PostOrderRecorder {
         fn visit_expr_post(&mut self, expr: &HirExpr) {
-            self.seen.push(expr.id.0);
+            self.seen.push(u32::from(expr.id));
         }
     }
 
@@ -181,7 +181,7 @@ mod tests {
     }
     impl HirVisit for IdCollector {
         fn visit_expr(&mut self, expr: &HirExpr) {
-            self.ids.push(expr.id.0);
+            self.ids.push(u32::from(expr.id));
             walk_hir_expr(self, expr);
         }
     }
@@ -193,7 +193,7 @@ mod tests {
     }
     impl HirVisitMut for IdCollectorMut {
         fn visit_expr(&mut self, expr: &mut HirExpr) {
-            self.ids.push(expr.id.0);
+            self.ids.push(u32::from(expr.id));
             walk_hir_expr_mut(self, expr);
         }
     }

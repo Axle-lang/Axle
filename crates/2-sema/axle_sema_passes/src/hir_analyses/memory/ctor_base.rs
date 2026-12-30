@@ -70,10 +70,10 @@ pub(super) fn fields_written_by(
     if !total.contains(&base_ctor) {
         return 0;
     }
-    let Some(base_fn) = program.functions.get(base_ctor.0 as usize) else {
+    let Some(base_fn) = program.try_function(base_ctor) else {
         return 0;
     };
-    let Some(base_shape) = shapes.get(base_class.0 as usize).and_then(Option::as_ref) else {
+    let Some(base_shape) = shapes.get(base_class.index()).and_then(Option::as_ref) else {
         return 0;
     };
     let is_the_base_constructor =

@@ -1,5 +1,7 @@
 //! The exit-state readers of the class-invariant tiers, over hand-built stores.
 
+use axle_hir_core::ids::ParamId;
+
 use axle_common::IntKind;
 use axle_interval::Interval;
 
@@ -13,7 +15,7 @@ fn test_field_edges_extracts_a_transitive_field_relation() {
     // Intern cap=Field(0), mask=Field(1); relate them transitively through a
     // constructor argument Param(1): mask == cap − 1.
     let mut keys = KeyMap::new();
-    let (cap, mask, n) = (Term::Field(0), Term::Field(1), Term::Param(1));
+    let (cap, mask, n) = (Term::Field(0), Term::Field(1), Term::Param(ParamId::new(1)));
     let d = build_dbc(
         &mut keys,
         &[

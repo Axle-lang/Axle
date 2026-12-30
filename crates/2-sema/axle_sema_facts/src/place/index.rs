@@ -214,7 +214,7 @@ mod tests {
         LoopInductions::own(induction).class_of(e)
     }
 
-    const IND: LocalId = LocalId(7);
+    const IND: LocalId = LocalId::new(7);
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)

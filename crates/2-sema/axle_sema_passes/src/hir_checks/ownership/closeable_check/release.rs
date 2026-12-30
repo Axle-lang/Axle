@@ -97,8 +97,7 @@ impl ReleaseRules<'_> {
         constructor: Option<FunctionId>,
         arguments: &'e [HirExpr],
     ) -> Vec<&'e HirExpr> {
-        let Some(ctor) = constructor.and_then(|id| self.program.functions.get(id.0 as usize))
-        else {
+        let Some(ctor) = constructor.and_then(|id| self.program.try_function(id)) else {
             return Vec::new();
         };
         ctor.params

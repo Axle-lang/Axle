@@ -60,7 +60,7 @@ impl ExceptionVisitor<'_> {
         let origins = self.origins;
         for handle in origins.unread_at_exit(&callees, f) {
             let mut minters: Vec<FunctionId> = origins.of_local(handle).collect();
-            minters.sort_by_key(|fid| fid.0);
+            minters.sort();
             let span = f
                 .locals
                 .iter()

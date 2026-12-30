@@ -144,7 +144,7 @@ impl Walker<'_> {
         let ty = self.local_tys.get(&local).cloned();
         if ty.is_none() {
             self.errors.push(SemanticError::cleanup_local_type_missing(
-                local.0,
+                local,
                 self.fn_span,
             ));
         }
@@ -205,7 +205,7 @@ impl Walker<'_> {
         for local in unmatched {
             let Some(handle) = f.local(local) else {
                 self.errors.push(SemanticError::cleanup_local_type_missing(
-                    local.0,
+                    local,
                     self.fn_span,
                 ));
                 continue;
@@ -239,7 +239,7 @@ mod tests {
     const STORE_NODE: HirNodeId = HirNodeId::new(100);
 
     /// The local the pointee store below writes through.
-    const POINTER_SLOT: u32 = 9;
+    const POINTER_SLOT: LocalId = LocalId::new(9);
 
     /// A block whose tail is `*p = first`, the shape `if (c) { *p = g; }` leaves.
     fn block_ending_in_a_store() -> HirBlock {
@@ -249,7 +249,7 @@ mod tests {
             HirType::I64,
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Deref(Box::new(local_operand(POINTER_SLOT))),
-                value: Box::new(local_operand(FIRST.0)),
+                value: Box::new(local_operand(FIRST)),
             }),
         );
         HirBlock::with_result(Vec::new(), store, Span::new(0, 1))

@@ -217,7 +217,7 @@ mod tests {
     fn test_peel_transparent_bare_local_is_its_own_place() {
         assert!(matches!(
             local(3).peel_transparent().kind,
-            HirExprKind::Local(id) if id.0 == 3
+            HirExprKind::Local(id) if id == LocalId::new(3)
         ));
     }
 
@@ -230,7 +230,7 @@ mod tests {
         )))));
         assert!(matches!(
             chain.peel_transparent().kind,
-            HirExprKind::Local(id) if id.0 == 5
+            HirExprKind::Local(id) if id == LocalId::new(5)
         ));
     }
 
@@ -243,7 +243,7 @@ mod tests {
         ))));
         assert!(matches!(
             block.peel_transparent().kind,
-            HirExprKind::Local(id) if id.0 == 9
+            HirExprKind::Local(id) if id == LocalId::new(9)
         ));
     }
 

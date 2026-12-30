@@ -79,13 +79,13 @@ mod tests {
     use super::*;
     use crate::expr::HirCastExpr;
 
-    const OPERAND_ID: u32 = 7;
+    const OPERAND_ID: HirNodeId = HirNodeId::new(7);
     const INNER_ID: u32 = 8;
     const OUTER_ID: u32 = 9;
 
     fn operand() -> HirExpr {
         HirExpr::new(
-            HirNodeId::new(OPERAND_ID),
+            OPERAND_ID,
             Span::dummy(),
             HirType::I64,
             HirExprKind::Local(LocalId::new(0)),
@@ -139,7 +139,7 @@ mod tests {
         let folded = pair
             .take_proven_round_trip()
             .expect("a proven signed round trip folds");
-        assert_eq!(folded.operand.id, HirNodeId::new(OPERAND_ID));
+        assert_eq!(folded.operand.id, OPERAND_ID);
         assert_eq!(folded.operand.ty, HirType::I64);
         assert_eq!(folded.proven_by, Reason::ContainerWidthBound);
     }
@@ -178,7 +178,7 @@ mod tests {
     #[test]
     fn test_take_proven_round_trip_refuses_an_operand_of_another_width() {
         let narrower = HirExpr::new(
-            HirNodeId::new(OPERAND_ID),
+            OPERAND_ID,
             Span::dummy(),
             HirType::I16,
             HirExprKind::Local(LocalId::new(0)),

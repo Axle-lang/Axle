@@ -72,25 +72,25 @@ pub(in super::super) struct ProgramTables<'a> {
     /// candidate) and by the exit's third producer fact.
     pub(in super::super) owned_arrays: &'a OwnedArrayProducers,
     pub(in super::super) returns_owned_fresh: &'a [ReturnedStorage],
-    /// `returns_owned_closure[fid.0]` — see
+    /// `returns_owned_closure[fid.index()]` — see
     /// `program::closure_env::compute_returns_owned_closure`.
     pub(in super::super) returns_owned_closure: &'a [Option<ClosureEnvDrop>],
-    /// `FunctionId.0` of every function with no body in this compilation.
-    pub(in super::super) native_fns: &'a HashSet<u32>,
-    /// `FunctionId.0` of every method that answers a handle's registry index
+    /// The functions with no body in this compilation.
+    pub(in super::super) native_fns: &'a HashSet<FunctionId>,
+    /// The methods that answer a handle's registry index
     /// as a bare `i64` — read by `ledger::withheld::withheld_by_name`.
-    pub(in super::super) raw_index_fns: &'a HashSet<u32>,
-    /// What a call to each function can raise, by `FunctionId.0`
+    pub(in super::super) raw_index_fns: &'a HashSet<FunctionId>,
+    /// What a call to each function can raise, by `FunctionId`
     /// (`unwind::unwind_reach::Raised`).
     pub(in super::super) declared_throws: &'a [Raised],
     /// The program's type table, for the `base` chain that says which `catch`
     /// clause receives which raised class (`unwind::unwind_reach`).
     pub(in super::super) types: &'a [(TypeId, HirTypeDef)],
-    /// `FunctionId.0` of every stdlib function whose result the call did not
+    /// The stdlib functions whose result the call did not
     /// mint: a receiver field it hands back
     /// ([`axle_hir::program::HirProgram::stdlib_opaque_returns`]), or an argument whole
     /// ([`axle_hir::program::HirProgram::stdlib_returned_arguments`]).
-    pub(in super::super) unminted_returns: &'a HashSet<u32>,
+    pub(in super::super) unminted_returns: &'a HashSet<FunctionId>,
     /// Per handle-class `TypeId` → its native `close` teardown `FunctionId`
     /// ([`axle_hir::program::HirProgram::stdlib_handle_teardowns`]). Gates the scope-exit
     /// `CloseStdlibHandle` a handle local receives.

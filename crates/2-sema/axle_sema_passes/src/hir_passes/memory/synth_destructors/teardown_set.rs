@@ -145,16 +145,9 @@ fn closed_over(
     seeds: HashSet<TypeId>,
     successors: &HashMap<TypeId, Vec<TypeId>>,
 ) -> HashSet<TypeId> {
-    dataflow::propagate(seeds.iter().map(|tid| tid.0), |node| {
-        successors
-            .get(&TypeId::new(node))
-            .into_iter()
-            .flatten()
-            .map(|tid| tid.0)
+    dataflow::propagate(seeds, |ty| {
+        successors.get(&ty).into_iter().flatten().copied()
     })
-    .into_iter()
-    .map(TypeId::new)
-    .collect()
 }
 
 /// Held type → the types holding a value of it in a field: the inverted field

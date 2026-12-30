@@ -80,7 +80,7 @@ fn declared_equals(ctx: &LowerCtx, lhs: &HirType, rhs: &HirType) -> Option<Decla
     let owner = ctx.program.equality_owner(lhs)?;
     ctx.program.base_chain(owner).find_map(|class| {
         let entry = ctx.naming.sigs.method_overloads(class, EQUALS)?.first()?;
-        let function = ctx.program.functions.get(entry.function.0 as usize)?;
+        let function = ctx.program.try_function(entry.function)?;
         // The receiver and one operand, and not a static function.
         let takes_one_operand = function.params.len() == 2 && !function.kind.is_static_method();
         takes_one_operand.then_some(DeclaredEquals {

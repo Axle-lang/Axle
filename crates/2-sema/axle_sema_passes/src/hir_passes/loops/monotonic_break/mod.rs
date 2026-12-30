@@ -608,7 +608,7 @@ mod tests {
             panic!("first rewritten stmt must be the break-check `if`");
         };
         assert!(
-            matches!(check.condition.kind, HirExprKind::Local(LocalId(_))),
+            matches!(check.condition.kind, HirExprKind::Local(_)),
             "break-check condition must be the bare flag local (not negated)"
         );
         assert!(check.else_block().is_none() && check.else_if().is_none());

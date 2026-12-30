@@ -79,8 +79,7 @@ fn super_required(
         if !ctors.is_empty() {
             let zero_arg = ctors.iter().any(|ctor| {
                 program
-                    .functions
-                    .get(ctor.0 as usize)
+                    .try_function(*ctor)
                     // The receiver is the first parameter.
                     .is_some_and(|f| f.params.len() <= 1)
             });

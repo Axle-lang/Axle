@@ -16,7 +16,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::ParamId;
+use axle_hir_core::ids::{LocalId, ParamId};
 
 use axle_hir::expr::{Binding, ExprWrite, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::HirBlock;
@@ -138,7 +138,7 @@ enum Stored {
 /// One walk over a body.
 struct Scan<'a> {
     fields: &'a HashSet<u32>,
-    aliases: &'a HashSet<u32>,
+    aliases: &'a HashSet<LocalId>,
     recv: Option<ParamId>,
     seen: HashMap<u32, Stored>,
 }

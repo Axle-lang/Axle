@@ -100,7 +100,7 @@ fn test_declare_shaped_fn_refuses_a_second_shape_for_one_symbol() {
 /// The function table is write-once between pass 2 and pass 3:
 /// `freeze()` locks it, and any subsequent `declare_function` must
 /// panic by construction. A late push would shift
-/// `FunctionId.0` indices already observed by lowered callers,
+/// `FunctionId` indices already observed by lowered callers,
 /// silently corrupting the IR — so the guard is a hard `assert!`,
 /// not a recoverable error.
 #[test]

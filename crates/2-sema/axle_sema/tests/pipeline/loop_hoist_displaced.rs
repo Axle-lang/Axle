@@ -3,6 +3,7 @@
 //! reproduces, and the shapes — cursors, windows, products, nests — are the
 //! ones the language actually lowers.
 
+use axle_hir_core::ids::ParamId;
 use axle_hir_core::verdict::BoundsCheckPolicy;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
@@ -84,7 +85,7 @@ fn test_loop_hoist_displaced_access_is_prechecked_from_its_first_index() {
     assert_eq!(h.prechecks.len(), 1, "one array, one precheck");
     let pre = &h.prechecks[0];
     assert!(
-        matches!(&pre.levels[0].limit.kind, HirExprKind::Param(id) if id.0 == 2),
+        matches!(&pre.levels[0].limit.kind, HirExprKind::Param(id) if *id == ParamId::new(2)),
         "the precheck counts the loop's own bound"
     );
     assert_eq!(strides(pre), vec![1]);

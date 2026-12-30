@@ -52,7 +52,7 @@ impl CalleeLists {
         &self,
         function: FunctionId,
     ) -> Option<&[FunctionId]> {
-        self.by_function.get(function.0 as usize).map(Vec::as_slice)
+        self.by_function.get(function.index()).map(Vec::as_slice)
     }
 }
 
@@ -127,8 +127,8 @@ mod tests {
 
     use super::*;
 
-    const CALLEE: u32 = 1;
-    const UNKNOWN_FUNCTION: u32 = 9;
+    const CALLEE: FunctionId = FunctionId::new(1);
+    const UNKNOWN_FUNCTION: FunctionId = FunctionId::new(9);
 
     fn call_to(target: HirCallTarget, node: u32) -> HirStmt {
         let span = Span::new(0, 1);
@@ -153,8 +153,8 @@ mod tests {
         HirFunction {
             body: HirBlock::new(
                 vec![
-                    call_to(HirCallTarget::Function(FunctionId::new(CALLEE)), 10),
-                    call_to(HirCallTarget::Function(FunctionId::new(CALLEE)), 11),
+                    call_to(HirCallTarget::Function(CALLEE), 10),
+                    call_to(HirCallTarget::Function(CALLEE), 11),
                     call_to(HirCallTarget::Constructor(TypeId::new(0)), 12),
                 ],
                 span,
@@ -169,11 +169,8 @@ mod tests {
         program.push_function(caller());
         program.push_function(HirFunction::default());
         let lists = CalleeLists::of(&program);
-        assert_eq!(
-            lists.callees_of(FunctionId::new(0)),
-            Some(&[FunctionId::new(CALLEE)][..])
-        );
-        assert_eq!(lists.callees_of(FunctionId::new(CALLEE)), Some(&[][..]));
+        assert_eq!(lists.callees_of(FunctionId::new(0)), Some(&[CALLEE][..]));
+        assert_eq!(lists.callees_of(CALLEE), Some(&[][..]));
     }
 
     /// A function the table was not built for is unknown, not a function that
@@ -183,7 +180,7 @@ mod tests {
         let mut program = HirProgram::new();
         program.push_function(caller());
         let lists = CalleeLists::of(&program);
-        assert_eq!(lists.callees_of(FunctionId::new(UNKNOWN_FUNCTION)), None);
+        assert_eq!(lists.callees_of(UNKNOWN_FUNCTION), None);
     }
 
     /// Every body naming a function is found from it, once however many times it
@@ -194,11 +191,11 @@ mod tests {
         let first = program.push_function(caller());
         let callee = program.push_function(HirFunction::default());
         let second = program.push_function(caller());
-        assert_eq!(callee, FunctionId::new(CALLEE));
+        assert_eq!(callee, CALLEE);
 
         let lists = CallerLists::of(&program);
         assert_eq!(lists.callers_of(callee), &[first, second][..]);
         assert_eq!(lists.callers_of(first), &[][..]);
-        assert_eq!(lists.callers_of(FunctionId::new(UNKNOWN_FUNCTION)), &[][..]);
+        assert_eq!(lists.callers_of(UNKNOWN_FUNCTION), &[][..]);
     }
 }

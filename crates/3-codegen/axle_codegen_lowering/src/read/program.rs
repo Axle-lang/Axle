@@ -80,7 +80,7 @@ pub(crate) fn interned_string<'hir>(
     cg: &ProgramCodegen<'_, 'hir>,
     id: StringId,
 ) -> Option<&'hir str> {
-    cg.hir.strings.get(id.0 as usize).map(String::as_str)
+    cg.hir.strings.get(id.index()).map(String::as_str)
 }
 
 /// The definition of a top-level global, or `None` for an out-of-range id.
@@ -92,7 +92,7 @@ pub(crate) fn global_const<'hir>(
     cg: &ProgramCodegen<'_, 'hir>,
     id: GlobalId,
 ) -> Option<&'hir HirGlobal> {
-    cg.hir.globals.get(id.0 as usize)
+    cg.hir.globals.get(id.index())
 }
 
 #[cfg(test)]

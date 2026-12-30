@@ -222,11 +222,11 @@ struct UnstableSite {
 /// the AND of "the argument dominates the call" over all its call sites; a
 /// slot with no recorded call site is absent (→ not dominated).
 struct CallSiteDominance {
-    /// `(FunctionId.0, param index)` → the first call that passed an
+    /// `(FunctionId, param index)` → the first call that passed an
     /// unstable argument, or `None` when every observed call passed a
     /// dominating one. Absent when the callee has no free-function
     /// call site the pass can see.
-    verdict: HashMap<(u32, usize), Option<UnstableSite>>,
+    verdict: HashMap<(FunctionId, usize), Option<UnstableSite>>,
 }
 
 impl CallSiteDominance {
@@ -251,7 +251,7 @@ impl CallSiteDominance {
     /// free-function caller) is refused — the conservative default that keeps it
     /// `Consumes`.
     fn refusal(&self, fid: FunctionId, i: usize) -> Option<Refusal> {
-        match self.verdict.get(&(fid.0, i)) {
+        match self.verdict.get(&(fid, i)) {
             None => Some(Refusal::NoCallSite),
             Some(Some(site)) => Some(Refusal::UnstableArgument(site.clone())),
             Some(None) => None,
@@ -262,7 +262,7 @@ impl CallSiteDominance {
 /// Program-wide walk folding the per-slot dominance verdict from every
 /// free-function call site.
 struct DominanceCollector {
-    verdict: HashMap<(u32, usize), Option<UnstableSite>>,
+    verdict: HashMap<(FunctionId, usize), Option<UnstableSite>>,
     /// The function whose body is being walked.
     caller: String,
 }
@@ -275,7 +275,7 @@ impl HirVisit for DominanceCollector {
         if let HirExprKind::Call(c) = &expr.kind {
             if let HirCallTarget::Function(fid) = &c.target {
                 for (i, arg) in c.args.iter().enumerate() {
-                    let slot = self.verdict.entry((fid.0, i)).or_insert(None);
+                    let slot = self.verdict.entry((*fid, i)).or_insert(None);
                     if slot.is_none() {
                         *slot = UnstableArgument::of(arg).map(|argument| UnstableSite {
                             caller: self.caller.clone(),

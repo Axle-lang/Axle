@@ -12,8 +12,8 @@ use axle_hir::expr::{HirArithBinary, HirArrayLen, HirCastExpr, HirExpr, HirExprK
 
 use super::mark_exact;
 
-const NONNEG: LocalId = LocalId(1);
-const UNKNOWN: LocalId = LocalId(2);
+const NONNEG: LocalId = LocalId::new(1);
+const UNKNOWN: LocalId = LocalId::new(2);
 
 fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
     HirExpr::new(HirNodeId::FIRST, Span::dummy(), ty, kind)

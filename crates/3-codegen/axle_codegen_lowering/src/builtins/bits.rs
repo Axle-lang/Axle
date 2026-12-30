@@ -248,7 +248,7 @@ mod tests {
     use axle_common::abi::fn_name;
     use axle_common::IntBits;
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{BuiltinId, HirNodeId};
+    use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::tables::builtins;
     use axle_hir_core::ty::HirType;
 
@@ -415,15 +415,13 @@ mod tests {
     }
 
     fn builtin_call(name: &str, args: Vec<HirExpr>, ret: HirType) -> HirExpr {
-        let id = builtins::id_for(name)
-            .expect("builtin name must resolve to an id")
-            .0;
+        let id = builtins::id_for(name).expect("builtin name must resolve to an id");
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
             ret,
             HirExprKind::Call(HirCallExpr {
-                target: HirCallTarget::Builtin(BuiltinId::new(id)),
+                target: HirCallTarget::Builtin(id),
                 args,
                 callee_span: Span::dummy(),
                 effect: Default::default(),

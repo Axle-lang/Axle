@@ -40,7 +40,7 @@ impl WindowNonneg {
             .filter(|local| {
                 slots
                     .local(local.id)
-                    .is_some_and(|window| window_proves_nonneg(window, local.id.0))
+                    .is_some_and(|window| window_proves_nonneg(window, u32::from(local.id)))
             })
             .map(|local| local.id)
             .collect();
@@ -50,7 +50,7 @@ impl WindowNonneg {
             .filter(|param| {
                 slots
                     .param(param.id)
-                    .is_some_and(|window| window_proves_nonneg(window, param.id.0))
+                    .is_some_and(|window| window_proves_nonneg(window, u32::from(param.id)))
             })
             .map(|param| param.id)
             .collect();

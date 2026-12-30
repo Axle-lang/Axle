@@ -273,7 +273,7 @@ mod tests {
     }
 
     fn describe_node(e: &HirExpr) -> String {
-        format!("n{}", e.id.0)
+        format!("n{}", e.id)
     }
 
     #[test]

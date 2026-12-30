@@ -192,7 +192,7 @@ impl OwnedGraphInputs<'_> {
         let class = container.class;
         let Some(children) = self
             .types
-            .get(class.0 as usize)
+            .get(class.index())
             .and_then(|(_, definition)| definition.owned_children_of_plain_owner())
             .filter(|children| !children.is_empty())
         else {

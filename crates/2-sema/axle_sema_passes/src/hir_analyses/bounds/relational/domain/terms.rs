@@ -32,8 +32,8 @@ use super::field_classes::{FieldClasses, Rooting};
 pub(crate) enum Term {
     /// The constant `0` (κ0) — lets `i ≥ 0` ride the same constraint graph.
     Zero,
-    Local(u32),
-    Param(u32),
+    Local(LocalId),
+    Param(ParamId),
     /// `place.length` — the element count of the array bound to `place`. The
     /// length term of a receiver, related to an index by a `< length` guard.
     Len(Place),
@@ -71,8 +71,8 @@ pub(crate) enum Term {
 impl From<Binding> for Term {
     fn from(binding: Binding) -> Term {
         match binding {
-            Binding::Local(id) => Term::Local(id.0),
-            Binding::Param(id) => Term::Param(id.0),
+            Binding::Local(id) => Term::Local(id),
+            Binding::Param(id) => Term::Param(id),
         }
     }
 }
@@ -80,8 +80,8 @@ impl From<Binding> for Term {
 impl From<Binding> for Place {
     fn from(binding: Binding) -> Place {
         match binding {
-            Binding::Local(id) => Place::Local(id.0),
-            Binding::Param(id) => Place::Param(id.0),
+            Binding::Local(id) => Place::Local(id),
+            Binding::Param(id) => Place::Param(id),
         }
     }
 }
@@ -110,8 +110,8 @@ impl Term {
     /// call, and so may a `*p = …` once `&q` escapes to a pointer `p`.
     pub(crate) fn reassigned_in(body: &HirBlock) -> HashSet<Term> {
         let writes = body.binding_writes();
-        let locals = writes.locals.iter().map(|id| Term::Local(id.0));
-        let params = writes.params.iter().map(|id| Term::Param(id.0));
+        let locals = writes.locals.iter().map(|id| Term::Local(*id));
+        let params = writes.params.iter().map(|id| Term::Param(*id));
         locals.chain(params).collect()
     }
 
@@ -122,8 +122,8 @@ impl Term {
     pub(crate) fn frozen_across(&self, writes: &BindingWrites) -> bool {
         match self {
             Term::Zero => true,
-            Term::Local(id) => !writes.locals.contains(&LocalId::new(*id)),
-            Term::Param(id) => !writes.params.contains(&ParamId::new(*id)),
+            Term::Local(id) => !writes.locals.contains(id),
+            Term::Param(id) => !writes.params.contains(id),
             _ => false,
         }
     }
@@ -134,8 +134,8 @@ impl Term {
 /// stable across a mutation the coarse invalidation cannot see).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Place {
-    Local(u32),
-    Param(u32),
+    Local(LocalId),
+    Param(ParamId),
 }
 
 /// What a store overwrites, in the terms the kill rule reads.
@@ -374,14 +374,14 @@ mod tests {
     fn eight_term_map() -> KeyMap {
         let mut m = KeyMap::new();
         for t in [
-            Term::Len(Place::Local(7)),
-            Term::Local(3),
+            Term::Len(Place::Local(LocalId::new(7))),
+            Term::Local(LocalId::new(3)),
             Term::FieldLen(2),
-            Term::Param(1),
-            Term::ContainerSize(Place::Param(4)),
+            Term::Param(ParamId::new(1)),
+            Term::ContainerSize(Place::Param(ParamId::new(4))),
             Term::Field(9),
-            Term::Local(0),
-            Term::PlaceField(Place::Local(5), 6),
+            Term::Local(LocalId::new(0)),
+            Term::PlaceField(Place::Local(LocalId::new(5)), 6),
         ] {
             m.intern(t).expect("eight terms fit under REL_MAX_KEYS");
         }
@@ -431,7 +431,7 @@ mod tests {
         let mut m = KeyMap::new();
         let mut minted = 1; // the sentinel
         for i in 0..axle_common::limits::REL_MAX_KEYS as u32 + 8 {
-            if m.intern(Term::Local(i)).is_some() {
+            if m.intern(Term::Local(LocalId::new(i))).is_some() {
                 minted += 1;
             }
         }
@@ -453,16 +453,16 @@ mod tests {
         let killed_by_field_zero = [
             (Term::Field(0), true),
             (Term::FieldLen(0), true),
-            (Term::PlaceField(Place::Local(7), 0), true),
-            (Term::PlaceFieldLen(Place::Local(7), 0), true),
-            (Term::PlaceField(Place::Param(2), 0), true),
-            (Term::ContainerSize(Place::Local(7)), true),
-            (Term::ContainerSize(Place::Param(2)), true),
+            (Term::PlaceField(Place::Local(LocalId::new(7)), 0), true),
+            (Term::PlaceFieldLen(Place::Local(LocalId::new(7)), 0), true),
+            (Term::PlaceField(Place::Param(ParamId::new(2)), 0), true),
+            (Term::ContainerSize(Place::Local(LocalId::new(7))), true),
+            (Term::ContainerSize(Place::Param(ParamId::new(2))), true),
             (Term::Field(1), false),
-            (Term::PlaceField(Place::Local(7), 1), false),
-            (Term::Local(9), false),
-            (Term::Param(2), false),
-            (Term::Len(Place::Local(7)), false),
+            (Term::PlaceField(Place::Local(LocalId::new(7)), 1), false),
+            (Term::Local(LocalId::new(9)), false),
+            (Term::Param(ParamId::new(2)), false),
+            (Term::Len(Place::Local(LocalId::new(7))), false),
         ];
         let mut m = KeyMap::new();
         for (t, _) in killed_by_field_zero {
@@ -502,19 +502,19 @@ mod tests {
     #[test]
     fn test_kill_keys_binding_store_kills_the_place_and_its_rooted_terms() {
         let (m, _) = field_map();
-        let killed = m.kill_keys(Overwrite::Binding(Term::Local(7)), None);
+        let killed = m.kill_keys(Overwrite::Binding(Term::Local(LocalId::new(7))), None);
         let dies = [
-            Term::PlaceField(Place::Local(7), 0),
-            Term::PlaceFieldLen(Place::Local(7), 0),
-            Term::PlaceField(Place::Local(7), 1),
-            Term::ContainerSize(Place::Local(7)),
-            Term::Len(Place::Local(7)),
+            Term::PlaceField(Place::Local(LocalId::new(7)), 0),
+            Term::PlaceFieldLen(Place::Local(LocalId::new(7)), 0),
+            Term::PlaceField(Place::Local(LocalId::new(7)), 1),
+            Term::ContainerSize(Place::Local(LocalId::new(7))),
+            Term::Len(Place::Local(LocalId::new(7))),
         ];
         for t in dies {
             assert!(killed.contains(&m.get(t).expect("interned")), "{t:?}");
         }
         let lives = m
-            .get(Term::PlaceField(Place::Param(2), 0))
+            .get(Term::PlaceField(Place::Param(ParamId::new(2)), 0))
             .expect("interned");
         assert!(!killed.contains(&lives));
     }

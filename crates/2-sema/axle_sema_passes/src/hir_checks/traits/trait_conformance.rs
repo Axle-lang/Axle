@@ -818,7 +818,7 @@ mod tests {
         // the `class_id`-referencing method body before the class itself
         // is pushed, with no post-hoc patching.
         let iface_id = TypeId::new(p.types.len() as u32);
-        let class_id = TypeId::new(iface_id.0 + 1);
+        let class_id = TypeId::new(u32::from(iface_id) + 1);
         // `clone(self) : Self` — `Self` resolves to `User(iface_id)` on
         // the trait contract.
         let self_contract = contract("clone", vec![], HirType::User(iface_id));

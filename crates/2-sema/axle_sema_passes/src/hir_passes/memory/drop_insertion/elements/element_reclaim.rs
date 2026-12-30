@@ -447,14 +447,14 @@ mod tests {
         LocalElementOwners::of(f, seeds, callees, &clean_move_in_locals(f, ownership))
     }
 
-    fn destinations(f: &HirFunction) -> HashSet<u32> {
+    fn destinations(f: &HirFunction) -> HashSet<LocalId> {
         let program = HirProgram::new();
         let ownership = OwnershipFacts::build(&program);
         let seeds = HashSet::from([LocalId::new(0)]);
         let owners = owners_among(f, &seeds, &ownership);
         let mut out = HashSet::new();
         if owners.owns(LocalId::new(0)) {
-            out.insert(LocalId::new(0).0);
+            out.insert(LocalId::new(0));
         }
         out
     }
@@ -467,7 +467,7 @@ mod tests {
             statement(element_store(int(0), fresh_object())),
             statement(element_store(int(1), fresh_object())),
         ]);
-        assert!(destinations(&f).contains(&0));
+        assert!(destinations(&f).contains(&LocalId::new(0)));
     }
 
     /// The rows refine the teardown proof's seeds and never add one: the same
@@ -507,7 +507,7 @@ mod tests {
             statement(element_store(int(0), fresh_object())),
             statement(read),
         ]);
-        assert!(destinations(&f).contains(&0));
+        assert!(destinations(&f).contains(&LocalId::new(0)));
     }
 
     /// A field that names storage hands out a borrowed view of the object; the
@@ -802,7 +802,7 @@ mod tests {
             statement(write),
             statement(read),
         ]);
-        assert!(destinations(&f).contains(&0));
+        assert!(destinations(&f).contains(&LocalId::new(0)));
     }
 
     /// The slot's buffer read whole is a second name for it.
@@ -864,6 +864,6 @@ mod tests {
             statement(element_store(int(0), fresh_object())),
             HirStmt::new(HirStmtKind::Free(slot), sp()),
         ]);
-        assert!(destinations(&f).contains(&0));
+        assert!(destinations(&f).contains(&LocalId::new(0)));
     }
 }

@@ -237,7 +237,7 @@ mod tests {
 
     fn key_of(cfg: &Cfg<'_>, id: u32) -> u32 {
         cfg.keys
-            .get(Term::Local(id))
+            .get(Term::Local(LocalId::new(id)))
             .expect("the walk interned every local the assignment names")
     }
 

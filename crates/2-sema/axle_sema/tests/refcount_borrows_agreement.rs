@@ -65,7 +65,7 @@ fn test_no_count_operation_names_a_borrows_parameter() {
             counted.visit_block(&f.body);
             counted_params += counted.params.len();
             for id in counted.params.into_iter().filter(|id| borrows(f, *id)) {
-                disagreements.push(format!("  {name}: `{}` param#{}", f.name, id.0));
+                disagreements.push(format!("  {name}: `{}` param#{}", f.name, id));
             }
         }
     }

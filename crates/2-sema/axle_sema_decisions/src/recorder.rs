@@ -58,7 +58,7 @@ mod tests {
         Decision {
             pass: "test",
             function: None,
-            node: Some(HirNodeId(7)),
+            node: Some(HirNodeId::new(7)),
             subject,
             outcome,
             detail: String::new(),

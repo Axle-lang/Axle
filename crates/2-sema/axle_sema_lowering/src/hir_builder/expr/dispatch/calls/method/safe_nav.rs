@@ -50,7 +50,7 @@ pub(crate) struct SafeNavRecv {
 fn bind_receiver(ctx: &mut LowerCtx, recv: HirExpr, span: Span) -> (LocalId, HirStmt, SafeNavRecv) {
     let ty = recv.ty.clone();
     let tmp = ctx.alloc_local_id();
-    let name = format!("safe$recv${}", tmp.0);
+    let name = format!("safe$recv${tmp}");
     ctx.push_local(tmp, &name, ty.clone(), span);
     ctx.fn_ctx.scope.declare(
         name.clone(),

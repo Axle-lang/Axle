@@ -125,18 +125,17 @@ impl HirProgram {
     /// Closed over nested applications, so `Wrapper<Pair<T, T>>` answers `true`
     /// through its argument.
     pub fn class_is_abstract_instance(&self, id: TypeId) -> bool {
-        match self.types.get(id.0 as usize) {
-            Some((_, HirTypeDef::Class { type_args, .. })) => {
+        match self.try_type_def(id) {
+            Some(HirTypeDef::Class { type_args, .. }) => {
                 type_args.iter().any(|arg| self.type_is_abstract(arg))
             }
-            Some((
-                _,
+            Some(
                 HirTypeDef::Exception { .. }
                 | HirTypeDef::Struct { .. }
                 | HirTypeDef::Trait { .. }
                 | HirTypeDef::Enum { .. }
                 | HirTypeDef::Alias { .. },
-            ))
+            )
             | None => false,
         }
     }

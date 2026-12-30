@@ -55,7 +55,7 @@ use crate::hir_analyses::relational::methods::MethodTable;
 #[derive(Clone)]
 pub(crate) struct GrowHelper {
     pub(crate) field: u32,
-    pub(crate) param: u32,
+    pub(crate) param: ParamId,
     pub(crate) rebound: Vec<u32>,
 }
 
@@ -140,7 +140,7 @@ pub(crate) fn validated_helper<'a>(
         GrowCallee::Method { class, method } => table.method(class, method)?,
     };
     let helper = helpers.get(&fid)?;
-    (helper.field == rec.field && helper.param as usize == rec.arg_pos).then_some(helper)
+    (helper.field == rec.field && helper.param.index() == rec.arg_pos).then_some(helper)
 }
 
 /// One validated grow at a CFG node.
@@ -231,7 +231,7 @@ pub(crate) fn grow_helpers(program: &HirProgram) -> HashMap<FunctionId, GrowHelp
             continue;
         }
         // field -> (write count, the single param the value came from)
-        let mut rebinds: HashMap<u32, (u32, Option<u32>)> = HashMap::new();
+        let mut rebinds: HashMap<u32, (u32, Option<ParamId>)> = HashMap::new();
         let Some(class) = f.kind.class() else {
             continue;
         };
@@ -247,7 +247,7 @@ pub(crate) fn grow_helpers(program: &HirProgram) -> HashMap<FunctionId, GrowHelp
             // not store.
             entry.1 = match (w.receiver, w.value) {
                 (WriteReceiver::SelfItself, Some(v)) => match &v.kind {
-                    HirExprKind::Param(p) => Some(p.0),
+                    HirExprKind::Param(p) => Some(*p),
                     _ => None,
                 },
                 _ => None,

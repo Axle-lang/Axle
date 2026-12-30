@@ -27,6 +27,8 @@
 //! are taking its address and capturing it; both are refused structurally rather
 //! than by reasoning about what `CaptureMode` supports.
 
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -35,7 +37,7 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 /// value satisfies `ok`, and no write escapes enumeration.
 pub(crate) fn every_written_value(
     body: &HirBlock,
-    id: u32,
+    id: LocalId,
     ok: impl FnMut(&HirExpr) -> bool,
 ) -> bool {
     let mut w = Walk {
@@ -79,7 +81,7 @@ impl WriteSet {
 }
 
 struct Walk<F> {
-    id: u32,
+    id: LocalId,
     ok: F,
     writes: WriteSet,
 }
@@ -98,14 +100,14 @@ impl<F: FnMut(&HirExpr) -> bool> Walk<F> {
 
     /// `true` when `lv` names the local under test.
     fn targets_local(&self, lv: &HirLValue) -> bool {
-        matches!(lv, HirLValue::Local(l) if l.0 == self.id)
+        matches!(lv, HirLValue::Local(l) if *l == self.id)
     }
 }
 
 impl<F: FnMut(&HirExpr) -> bool> HirVisit for Walk<F> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
-            if d.local.0 == self.id {
+            if d.local == self.id {
                 match &d.init {
                     Some(init) => self.note(init),
                     // A declaration with no initialiser: what the binding holds
@@ -125,7 +127,7 @@ impl<F: FnMut(&HirExpr) -> bool> HirVisit for Walk<F> {
             HirExprKind::Compound(c) if self.targets_local(&c.target) => self.withdraw(),
             HirExprKind::IncDec(d) if self.targets_local(&d.target) => self.withdraw(),
             HirExprKind::AddrOf(inner) => {
-                if matches!(&inner.kind, HirExprKind::Local(l) if l.0 == self.id) {
+                if matches!(&inner.kind, HirExprKind::Local(l) if *l == self.id) {
                     self.withdraw();
                 }
             }
@@ -136,7 +138,7 @@ impl<F: FnMut(&HirExpr) -> bool> HirVisit for Walk<F> {
             HirExprKind::Closure(c) => {
                 if c.captures
                     .iter()
-                    .any(|cap| matches!(cap.source, CaptureSource::Local(l) if l.0 == self.id))
+                    .any(|cap| matches!(cap.source, CaptureSource::Local(l) if l == self.id))
                 {
                     self.withdraw();
                 }
@@ -287,7 +289,7 @@ mod tests {
     #[test]
     fn test_every_written_value_all_positive_literals_is_proven() {
         let b = body(vec![decl(Some(lit(2))), stmt(assign_to_local(lit(4)))]);
-        assert!(every_written_value(&b, ID, ge_one));
+        assert!(every_written_value(&b, LocalId::new(ID), ge_one));
     }
 
     /// The control the covered sample's twin encodes: one write fails the test,
@@ -295,14 +297,14 @@ mod tests {
     #[test]
     fn test_every_written_value_one_failing_write_is_not_proven() {
         let b = body(vec![decl(Some(lit(2))), stmt(assign_to_local(lit(0)))]);
-        assert!(!every_written_value(&b, ID, ge_one));
+        assert!(!every_written_value(&b, LocalId::new(ID), ge_one));
     }
 
     /// A local this body never writes is one it does not own.
     #[test]
     fn test_every_written_value_unwritten_local_is_not_proven() {
         let b = body(vec![stmt(lit(2))]);
-        assert!(!every_written_value(&b, ID, ge_one));
+        assert!(!every_written_value(&b, LocalId::new(ID), ge_one));
     }
 
     /// A declaration with no initialiser: what the binding holds first is not
@@ -310,7 +312,7 @@ mod tests {
     #[test]
     fn test_every_written_value_uninitialised_declaration_is_not_proven() {
         let b = body(vec![decl(None), stmt(assign_to_local(lit(4)))]);
-        assert!(!every_written_value(&b, ID, ge_one));
+        assert!(!every_written_value(&b, LocalId::new(ID), ge_one));
     }
 
     /// `x += e` reads the old value, which this sweep does not have.
@@ -325,7 +327,7 @@ mod tests {
                 value: Box::new(lit(1)),
             }))),
         ]);
-        assert!(!every_written_value(&b, ID, ge_one));
+        assert!(!every_written_value(&b, LocalId::new(ID), ge_one));
     }
 
     /// `x++` likewise.
@@ -339,7 +341,7 @@ mod tests {
                 op: IncDecOp::PreInc,
             }))),
         ]);
-        assert!(!every_written_value(&b, ID, ge_one));
+        assert!(!every_written_value(&b, LocalId::new(ID), ge_one));
     }
 
     /// `&x` opens a store channel the sweep cannot see at all.
@@ -349,7 +351,7 @@ mod tests {
             decl(Some(lit(2))),
             stmt(expr(HirExprKind::AddrOf(Box::new(local())))),
         ]);
-        assert!(!every_written_value(&b, ID, ge_one));
+        assert!(!every_written_value(&b, LocalId::new(ID), ge_one));
     }
 
     /// Captured into a closure environment: the write would happen in a body that
@@ -371,7 +373,7 @@ mod tests {
                 env_tier: EnvTier::Stack,
             }))),
         ]);
-        assert!(!every_written_value(&b, ID, ge_one));
+        assert!(!every_written_value(&b, LocalId::new(ID), ge_one));
     }
 
     /// A closure that captures a *different* local says nothing about this one.
@@ -392,7 +394,7 @@ mod tests {
                 env_tier: EnvTier::Stack,
             }))),
         ]);
-        assert!(every_written_value(&b, ID, ge_one));
+        assert!(every_written_value(&b, LocalId::new(ID), ge_one));
     }
 
     /// A write nested inside an `if` is still a write: the sweep descends.
@@ -411,7 +413,7 @@ mod tests {
             ),
         ]);
         assert!(
-            !every_written_value(&b, ID, ge_one),
+            !every_written_value(&b, LocalId::new(ID), ge_one),
             "a failing write under an `if` must still be seen — missing it would \
              prove a floor the body does not keep"
         );

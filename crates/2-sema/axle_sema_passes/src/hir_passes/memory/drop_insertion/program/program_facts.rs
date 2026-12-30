@@ -62,13 +62,13 @@ pub(in super::super) struct ProgramFacts {
     elements: ElementVerdicts,
     returns_owned_closure: Vec<Option<ClosureEnvDrop>>,
     /// Functions with no body in this compilation.
-    native_fns: HashSet<u32>,
+    native_fns: HashSet<FunctionId>,
     /// Stdlib functions whose result the call did not mint: a receiver field
     /// handed back, or one of the arguments, whole.
-    unminted_returns: HashSet<u32>,
+    unminted_returns: HashSet<FunctionId>,
     /// Methods that answer a handle's registry index as a bare `i64`: the
     /// holder is out of reach of any name, so the scope withholds the release.
-    raw_index_fns: HashSet<u32>,
+    raw_index_fns: HashSet<FunctionId>,
     /// What a call to each function can raise, from its declared `throws`: the
     /// callee's body is not the caller's to read.
     declared_throws: Vec<Raised>,
@@ -174,13 +174,13 @@ impl ElementVerdicts {
     }
 }
 
-/// `FunctionId.0` of every function `keep` accepts.
-fn function_ids(program: &HirProgram, keep: impl Fn(&HirFunction) -> bool) -> HashSet<u32> {
+/// The functions `keep` accepts.
+fn function_ids(program: &HirProgram, keep: impl Fn(&HirFunction) -> bool) -> HashSet<FunctionId> {
     program
         .functions
         .iter()
         .filter(|f| keep(f))
-        .map(|f| f.id.0)
+        .map(|f| f.id)
         .collect()
 }
 
@@ -254,7 +254,7 @@ impl ProgramFacts {
             fresh_arrays: FreshArrayProducers::of(program, ownership),
             returns_owned_closure: compute_returns_owned_closure(program, ownership),
             native_fns: function_ids(program, |f| f.is_native),
-            unminted_returns: program.unminted_stdlib_results().map(|f| f.0).collect(),
+            unminted_returns: program.unminted_stdlib_results().collect(),
             // The member name is qualified (`SocketInputStream.rawHandle`) like
             // every method's, hence `member_name`.
             raw_index_fns: function_ids(program, |f| {

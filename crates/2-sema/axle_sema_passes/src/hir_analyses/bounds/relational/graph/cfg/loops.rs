@@ -125,11 +125,11 @@ impl Cfg<'_> {
             HirForPattern::Identifier(local) => self
                 .cur
                 .writes
-                .push(Overwrite::Binding(Term::Local(local.0))),
+                .push(Overwrite::Binding(Term::Local(*local))),
             HirForPattern::Destructure(locals) => self.cur.writes.extend(
                 locals
                     .iter()
-                    .map(|local| Overwrite::Binding(Term::Local(local.0))),
+                    .map(|local| Overwrite::Binding(Term::Local(*local))),
             ),
         }
 
@@ -300,7 +300,7 @@ impl Cfg<'_> {
         if writes.locals.contains(v) {
             return Payload::default();
         }
-        let binding = Term::Local(v.0);
+        let binding = Term::Local(*v);
         let mut payload = Payload::default();
         // `lo <= v`, with `lo = lt + loff`: `lt − v <= −loff`.
         if let Some((lt, loff)) = operand_affine(&range.lo, self.receiver) {

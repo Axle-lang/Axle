@@ -151,7 +151,7 @@ impl<'a> HirVisitMut for MethodSlotRemapper<'a> {
             }
             return;
         };
-        match table.get(method.0 as usize) {
+        match table.get(method.index()) {
             Some(Some(new_slot)) => *method = *new_slot,
             Some(None) | None => {
                 if self.drift.is_none() {

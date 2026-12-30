@@ -23,7 +23,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir_core::ids::FunctionId;
+use axle_hir_core::ids::{FunctionId, ParamId};
 
 use axle_hir::program::{HirAccessor, HirFunction, HirProgram};
 
@@ -39,7 +39,7 @@ pub(crate) fn stamp(program: &mut HirProgram) {
     // later rewrite changed must not keep the shape it had.
     let stamps: Vec<(usize, Option<HirAccessor>)> = program
         .iter_user_functions()
-        .map(|f| (f.id.0 as usize, shape_of(f, &summaries)))
+        .map(|f| (f.id.index(), shape_of(f, &summaries)))
         .collect();
     for (index, accessor) in stamps {
         if let Some(f) = program.functions.get_mut(index) {
@@ -73,7 +73,7 @@ fn shape_of(f: &HirFunction, summaries: &HashMap<FunctionId, FaultSummary>) -> O
     {
         if let Some(happy_path) = non_fault_return(&f.body) {
             return Some(HirAccessor::BoundedRead {
-                index_param: guard.index_param.0,
+                index_param: guard.index_param,
                 bound_field: guard.bound_field,
                 happy_path: Box::new(happy_path),
             });
@@ -92,8 +92,8 @@ fn shape_of(f: &HirFunction, summaries: &HashMap<FunctionId, FaultSummary>) -> O
             // writes a by-parameter value at a by-parameter index.
             if value_param != guard.index_position() {
                 return Some(HirAccessor::BoundedWrite {
-                    index_param: guard.index_param.0,
-                    value_param: value_param as u32,
+                    index_param: guard.index_param,
+                    value_param: ParamId::new(value_param as u32),
                     bound_field: guard.bound_field,
                     store: Box::new(store),
                 });

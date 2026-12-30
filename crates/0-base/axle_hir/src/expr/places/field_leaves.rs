@@ -78,7 +78,7 @@ mod tests {
     };
     use crate::pattern::HirPattern;
 
-    const OWNER: u32 = 1;
+    const OWNER: TypeId = TypeId::new(1);
     const FIRST: u32 = 0;
     const SECOND: u32 = 1;
 
@@ -88,7 +88,7 @@ mod tests {
 
     fn slot(index: u32) -> FieldSlot {
         FieldSlot {
-            origin: TypeId::new(OWNER),
+            origin: OWNER,
             index,
         }
     }
@@ -100,11 +100,7 @@ mod tests {
     fn field(index: u32) -> HirExpr {
         node(
             HirType::I32,
-            HirExprKind::Field(HirFieldExpr::new(
-                Box::new(local()),
-                index,
-                TypeId::new(OWNER),
-            )),
+            HirExprKind::Field(HirFieldExpr::new(Box::new(local()), index, OWNER)),
         )
     }
 

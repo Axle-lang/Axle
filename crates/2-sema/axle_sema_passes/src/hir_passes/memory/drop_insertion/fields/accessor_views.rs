@@ -64,7 +64,7 @@ impl ViewSource {
             return None;
         }
         if let Some(callee) = callees.facts.resolve(&call.target) {
-            return Some(ViewSource::Callee(FunctionId::new(callee)));
+            return Some(ViewSource::Callee(callee));
         }
         match &call.target {
             // Each may run a user body, one a failed lookup could not name.

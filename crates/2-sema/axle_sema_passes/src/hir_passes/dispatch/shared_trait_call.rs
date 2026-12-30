@@ -102,7 +102,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     // Ascending ids, so the synthesized functions (and their `FunctionId`s) are
     // reproducible from one build to the next.
     let mut keys: Vec<TraitCallSlot> = sites.keys.iter().copied().collect();
-    keys.sort_by_key(|slot| (slot.receiver_trait.0, slot.slot_trait.0, slot.method_index));
+    keys.sort_by_key(|slot| (slot.receiver_trait, slot.slot_trait, slot.method_index));
 
     let mut ids = program.take_node_id_allocator();
     let mut dispatchers = HashMap::with_capacity(keys.len());
@@ -397,7 +397,7 @@ fn main() : i32 {
 
         let published = program
             .functions
-            .get(dispatcher.0 as usize)
+            .get(dispatcher.index())
             .expect("the table names a function");
         assert_eq!(published.kind, HirFunctionKind::Free);
         let mut body = Calls::default();
@@ -436,7 +436,7 @@ fn main() : i32 ! IOException {
             .expect("one dispatcher per dispatched method");
         let published = program
             .functions
-            .get(dispatcher.0 as usize)
+            .get(dispatcher.index())
             .expect("the table names a function");
         assert_eq!(
             published.throws.len(),

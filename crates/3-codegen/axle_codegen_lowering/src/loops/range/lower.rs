@@ -63,7 +63,7 @@ pub(in crate::loops) fn for_of_range<'ctx, 'hir>(
     cg.state
         .bindings
         .locals
-        .insert(local_id.0, LocalSlot::Direct(i_value));
+        .insert(local_id, LocalSlot::Direct(i_value));
 
     let upper = UpperBound::of(range);
     emit_range_compare(
@@ -163,7 +163,7 @@ fn close_induction(
     phi.seal()?;
 
     // An unbound or already removed `LocalId` is an error, not a release-mode crash.
-    if cg.state.bindings.locals.remove(&local_id.0).is_none() {
+    if cg.state.bindings.locals.remove(&local_id).is_none() {
         return Err(internal_err(msg::FOR_OF_RANGE_INDUCTION_UNBOUND));
     }
     Ok(())

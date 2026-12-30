@@ -86,7 +86,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 
     let (seeds, causes) = free_seeds(program, &sites);
 
-    // Node **positions** throughout, never `FunctionId.0`: the graph is indexed
+    // Node **positions** throughout, never a `FunctionId`: the graph is indexed
     // by position, the two coincide only because ids are minted densely, and
     // mixing them carries a taint to whichever function sits at that row rather
     // than panicking. The ids come back once, at the end, off the payloads.

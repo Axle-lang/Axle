@@ -97,8 +97,8 @@ mod tests {
     use super::*;
     use crate::expr::HirFieldExpr;
 
-    const OWNER: TypeId = TypeId(1);
-    const ROOT: LocalId = LocalId(3);
+    const OWNER: TypeId = TypeId::new(1);
+    const ROOT: LocalId = LocalId::new(3);
     const OUTER: FieldSlot = FieldSlot {
         origin: OWNER,
         index: 4,
@@ -127,7 +127,7 @@ mod tests {
     #[test]
     fn test_place_of_a_name_is_its_root_alone() {
         let named = |kind| Place::read_by(&node(kind)).expect("a name is a place");
-        let param = named(HirExprKind::Param(ParamId(3)));
+        let param = named(HirExprKind::Param(ParamId::new(3)));
         let local = named(HirExprKind::Local(ROOT));
         let receiver = named(HirExprKind::SelfExpr);
         assert!([&param, &local, &receiver]

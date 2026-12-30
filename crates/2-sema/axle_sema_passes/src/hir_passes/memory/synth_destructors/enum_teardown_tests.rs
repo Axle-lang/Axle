@@ -21,7 +21,7 @@ use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
 
 /// The one field of the holder, and the one local of a destructor body.
 const FIELD_INDEX: u32 = 0;
-const COPY_LOCAL: u32 = 0;
+const COPY_LOCAL: LocalId = LocalId::new(0);
 
 fn span() -> Span {
     Span::new(0, 1)
@@ -82,7 +82,7 @@ fn field_of_self(holder: TypeId, slot: TypeId) -> HirExpr {
 fn copy_of_the_field(holder: TypeId, slot: TypeId) -> HirStmt {
     HirStmt::new(
         HirStmtKind::VariableDecl(HirVariableDecl {
-            local: LocalId::new(COPY_LOCAL),
+            local: COPY_LOCAL,
             name: "copy".to_string(),
             ty: HirType::User(slot),
             init: Some(field_of_self(holder, slot)),
@@ -104,14 +104,14 @@ pub(crate) fn destructor_binding_the_field(
     if releases {
         stmts.push(HirStmt::new(
             HirStmtKind::DropEnumPayload {
-                storage: ReleasedStorage::Local(LocalId::new(COPY_LOCAL)),
+                storage: ReleasedStorage::Local(COPY_LOCAL),
                 enum_ty: slot,
             },
             span(),
         ));
     }
     let mut local = HirLocal {
-        id: LocalId::new(COPY_LOCAL),
+        id: COPY_LOCAL,
         name: "copy".to_string(),
         ty: HirType::User(slot),
         span: span(),

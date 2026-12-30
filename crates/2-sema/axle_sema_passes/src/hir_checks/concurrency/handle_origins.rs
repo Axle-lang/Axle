@@ -102,9 +102,8 @@ impl CalleeResolver<'_, '_> {
     pub(in crate::hir_checks) fn ctor_fid(&self, class: TypeId) -> Option<FunctionId> {
         self.indices.constructor(class).or_else(|| {
             self.program
-                .types
-                .get(class.0 as usize)
-                .and_then(|(_, def)| def.class_facts())
+                .try_type_def(class)
+                .and_then(|def| def.class_facts())
                 .and_then(|facts| facts.handle_ctor)
         })
     }
@@ -226,7 +225,7 @@ impl HandleOrigins<FunctionId> {
         expr: &HirExpr,
     ) -> Vec<FunctionId> {
         let mut ordered: Vec<FunctionId> = self.reached(callees, expr).into_iter().collect();
-        ordered.sort_by_key(|fid| fid.0);
+        ordered.sort();
         ordered
     }
 }

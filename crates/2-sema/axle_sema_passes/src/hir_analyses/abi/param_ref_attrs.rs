@@ -632,7 +632,7 @@ mod tests {
         function
             .params
             .iter()
-            .find(|p| p.id.0 == receiver.0)
+            .find(|p| p.id == receiver)
             .expect("the receiver is one of the parameters")
             .abi_attrs
             .nocapture

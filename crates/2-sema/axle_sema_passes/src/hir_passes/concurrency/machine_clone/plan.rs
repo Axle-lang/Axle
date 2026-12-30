@@ -216,16 +216,16 @@ impl Planner<'_> {
 fn struck_by_a_callee(
     candidates: &HashMap<FunctionId, Vec<FunctionId>>,
 ) -> Vec<(FunctionId, CloneRefusal)> {
-    let mut awaited_by: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
+    let mut awaited_by: BTreeMap<FunctionId, BTreeSet<FunctionId>> = BTreeMap::new();
     for (caller, callees) in candidates {
         for callee in callees {
-            awaited_by.entry(callee.0).or_default().insert(caller.0);
+            awaited_by.entry(*callee).or_default().insert(*caller);
         }
     }
-    let without_a_clone: Vec<u32> = awaited_by
+    let without_a_clone: Vec<FunctionId> = awaited_by
         .keys()
         .copied()
-        .filter(|&callee| !candidates.contains_key(&FunctionId::new(callee)))
+        .filter(|&callee| !candidates.contains_key(&callee))
         .collect();
     let struck = dataflow::propagate_traced(without_a_clone, |callee| {
         awaited_by.get(&callee).cloned().unwrap_or_default()
@@ -234,10 +234,7 @@ fn struck_by_a_callee(
         .into_iter()
         .filter_map(|(caller, entry)| match entry {
             Entry::Seed => None,
-            Entry::From(callee) => Some((
-                FunctionId::new(caller),
-                CloneRefusal::AwaitsAFunctionWithoutOne(FunctionId::new(callee)),
-            )),
+            Entry::From(callee) => Some((caller, CloneRefusal::AwaitsAFunctionWithoutOne(callee))),
         })
         .collect()
 }

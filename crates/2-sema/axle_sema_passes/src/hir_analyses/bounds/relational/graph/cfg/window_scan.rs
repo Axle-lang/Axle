@@ -13,7 +13,7 @@
 use std::collections::HashSet;
 
 use axle_common::limits;
-use axle_hir_core::ids::ParamId;
+use axle_hir_core::ids::{LocalId, ParamId};
 use axle_interval::Interval;
 
 use axle_hir::expr::HirExpr;
@@ -47,7 +47,7 @@ impl Cfg<'_> {
 /// expression names: the receiver and the locals proven to alias it.
 struct WindowScan<'s> {
     windows: &'s mut TypeWindows<Term>,
-    self_aliases: &'s HashSet<u32>,
+    self_aliases: &'s HashSet<LocalId>,
     receiver: Option<ParamId>,
 }
 

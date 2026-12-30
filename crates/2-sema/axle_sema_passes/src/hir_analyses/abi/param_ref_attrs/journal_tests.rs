@@ -17,7 +17,7 @@ use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
 
 use super::run;
 
-const CLASS: u32 = 1;
+const CLASS: TypeId = TypeId::new(1);
 const STORED: i128 = 5;
 
 fn span() -> Span {
@@ -25,7 +25,7 @@ fn span() -> Span {
 }
 
 fn pointer_type() -> HirType {
-    HirType::HeapOwned(Box::new(HirType::User(TypeId::new(CLASS))))
+    HirType::HeapOwned(Box::new(HirType::User(CLASS)))
 }
 
 fn dynamic_array_type() -> HirType {
@@ -56,7 +56,7 @@ fn field_of_parameter() -> HirExpr {
     expr(HirExprKind::Field(HirFieldExpr {
         receiver: Box::new(parameter()),
         index: 0,
-        origin: TypeId::new(CLASS),
+        origin: CLASS,
         load_attrs: Default::default(),
         bytes: AccessBytes::default(),
         receiver_storage: Default::default(),
@@ -67,7 +67,7 @@ fn field_target() -> HirLValue {
     HirLValue::Field {
         receiver: Box::new(parameter()),
         index: 0,
-        origin: TypeId::new(CLASS),
+        origin: CLASS,
         bytes: AccessBytes::default(),
     }
 }

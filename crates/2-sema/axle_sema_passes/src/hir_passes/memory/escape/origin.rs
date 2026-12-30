@@ -268,8 +268,8 @@ mod tests {
 
     use super::*;
 
-    const CONTAINER: LocalId = LocalId(0);
-    const ALIAS: LocalId = LocalId(1);
+    const CONTAINER: LocalId = LocalId::new(0);
+    const ALIAS: LocalId = LocalId::new(1);
 
     fn owned_ty() -> HirType {
         HirType::HeapOwned(Box::new(HirType::User(TypeId::new(0))))
@@ -310,7 +310,7 @@ mod tests {
         HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local,
-                name: format!("v{}", local.0),
+                name: format!("v{local}"),
                 ty: owned_ty(),
                 mutability: Mutability::Mutable,
                 init: Some(init),

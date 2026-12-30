@@ -185,7 +185,7 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert_eq!(
             (out[0].hi, out[0].lo, out[0].c),
-            (Term::Local(1), Term::Zero, 4)
+            (Term::Local(LocalId::new(1)), Term::Zero, 4)
         );
     }
 
@@ -198,7 +198,7 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert_eq!(
             (out[0].hi, out[0].lo, out[0].c),
-            (Term::Zero, Term::Local(1), -1)
+            (Term::Zero, Term::Local(LocalId::new(1)), -1)
         );
     }
 
@@ -211,7 +211,11 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert_eq!(
             (out[0].hi, out[0].lo, out[0].c),
-            (Term::Local(1), Term::Local(2), -2)
+            (
+                Term::Local(LocalId::new(1)),
+                Term::Local(LocalId::new(2)),
+                -2
+            )
         );
     }
 
@@ -222,8 +226,8 @@ mod tests {
         let mut out = Vec::new();
         decompose(&c, GuardOutcome::Holds, &mut out, None);
         assert_eq!(out.len(), 1);
-        assert_eq!(out[0].hi, Term::Local(1));
-        assert_eq!(out[0].lo, Term::Local(2));
+        assert_eq!(out[0].hi, Term::Local(LocalId::new(1)));
+        assert_eq!(out[0].lo, Term::Local(LocalId::new(2)));
         assert_eq!(out[0].c, -1);
     }
 
@@ -235,8 +239,8 @@ mod tests {
         let mut out = Vec::new();
         decompose(&c, GuardOutcome::Fails, &mut out, None);
         assert_eq!(out.len(), 1);
-        assert_eq!(out[0].hi, Term::Local(3));
-        assert_eq!(out[0].lo, Term::Local(4));
+        assert_eq!(out[0].hi, Term::Local(LocalId::new(3)));
+        assert_eq!(out[0].lo, Term::Local(LocalId::new(4)));
         assert_eq!(out[0].c, -1);
     }
 

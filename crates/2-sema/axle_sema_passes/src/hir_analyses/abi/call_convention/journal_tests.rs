@@ -12,8 +12,8 @@ use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
 
 use super::run;
 
-const CLASS: u32 = 1;
-const SELF_PARAM: u32 = 0;
+const CLASS: TypeId = TypeId::new(1);
+const SELF_PARAM: ParamId = ParamId::new(0);
 
 fn free() -> HirFunction {
     HirFunction {
@@ -94,8 +94,8 @@ fn test_journal_program_entry_names_the_foreign_caller() {
 fn test_journal_method_names_the_other_lowerers() {
     let method = HirFunction {
         kind: HirFunctionKind::Method {
-            class: TypeId::new(CLASS),
-            self_param: ParamId::new(SELF_PARAM),
+            class: CLASS,
+            self_param: SELF_PARAM,
         },
         ..free()
     };
@@ -110,8 +110,8 @@ fn test_journal_method_names_the_other_lowerers() {
 fn test_journal_taken_address_is_named_before_the_kind() {
     let method = HirFunction {
         kind: HirFunctionKind::Method {
-            class: TypeId::new(CLASS),
-            self_param: ParamId::new(SELF_PARAM),
+            class: CLASS,
+            self_param: SELF_PARAM,
         },
         ..free()
     };

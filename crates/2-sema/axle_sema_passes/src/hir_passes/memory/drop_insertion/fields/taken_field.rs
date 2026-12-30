@@ -189,7 +189,7 @@ impl Teardowns<'_> {
     /// runs no code a user wrote, base chain included.
     fn release_fields_only(&self, class: TypeId) -> bool {
         self.types
-            .get(class.0 as usize)
+            .get(class.index())
             .and_then(|(_, def)| def.class_facts())
             .is_some_and(|facts| matches!(facts.finalization, Finalization::FieldRelease))
     }

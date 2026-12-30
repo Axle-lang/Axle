@@ -122,7 +122,7 @@ fn return_source(
         return ReturnSource::Unread;
     };
     ReturnSource::Forwarded {
-        callee: FunctionId::new(callee),
+        callee,
         inputs: call.args.iter().map(|arg| input_position(f, arg)).collect(),
     }
 }
@@ -221,7 +221,7 @@ fn main() : i32 {
         });
         declare(&mut program, native);
         run(&mut program);
-        program.functions[native.0 as usize].result_alias
+        program.functions[native.index()].result_alias
     }
 
     /// A native the stdlib declares as handing back a field of its receiver

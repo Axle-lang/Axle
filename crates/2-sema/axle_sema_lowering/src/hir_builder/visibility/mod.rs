@@ -211,7 +211,7 @@ mod tests {
 
     fn other_crate() -> ModuleKey {
         ModuleKey::User {
-            krate: CrateId(9),
+            krate: CrateId::new(9),
             file: SourceId(7),
         }
     }

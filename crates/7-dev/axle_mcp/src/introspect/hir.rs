@@ -113,7 +113,7 @@ fn const_init_json(hir: &HirProgram, init: &HirConstValue) -> Value {
         HirConstValue::Bool(b) => json!(b),
         HirConstValue::Char(c) => json!(c.to_string()),
         HirConstValue::Str(sid) => {
-            json!(hir.strings.get(sid.0 as usize).cloned().unwrap_or_default())
+            json!(hir.strings.get(sid.index()).cloned().unwrap_or_default())
         }
     }
 }
@@ -157,7 +157,7 @@ fn summary(hir: &HirProgram) -> Envelope {
     let types: Vec<Value> = hir
         .types
         .iter()
-        .map(|(id, def)| type_json(id.0, def))
+        .map(|(id, def)| type_json(u32::from(*id), def))
         .collect();
     let globals: Vec<Value> = hir.globals.iter().map(|g| global_json(hir, g)).collect();
     let summary = format!(

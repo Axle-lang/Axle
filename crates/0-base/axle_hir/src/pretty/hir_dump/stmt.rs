@@ -142,7 +142,7 @@ impl StatementWriter<'_> {
                             self.out,
                             "free_array({}) [dtor_then_free class#{}];",
                             expr_to_str(self.program, ptr),
-                            id.0
+                            id
                         );
                     }
                     ArrayElementCleanup::FreeString => {
@@ -164,7 +164,7 @@ impl StatementWriter<'_> {
                             self.out,
                             "free_array({}) [trait_object trait#{}];",
                             expr_to_str(self.program, ptr),
-                            trait_id.0
+                            trait_id
                         );
                     }
                     ArrayElementCleanup::ValueDtor(id) => {
@@ -172,7 +172,7 @@ impl StatementWriter<'_> {
                             self.out,
                             "free_array({}) [value_dtor class#{}];",
                             expr_to_str(self.program, ptr),
-                            id.0
+                            id
                         );
                     }
                     ArrayElementCleanup::FreeBuffer => {
@@ -216,7 +216,7 @@ impl StatementWriter<'_> {
                 let _ = writeln!(
                     self.out,
                     "close_stdlib_handle[fn#{}]({});",
-                    teardown.0,
+                    teardown,
                     expr_to_str(self.program, handle)
                 );
             }
@@ -234,7 +234,7 @@ impl StatementWriter<'_> {
                 nullable,
             } => {
                 write_indent(self.out, indent);
-                let dtor = class_id.map_or_else(|| "-".to_string(), |c| format!("class#{}", c.0));
+                let dtor = class_id.map_or_else(|| "-".to_string(), |c| format!("class#{c}"));
                 let _ = writeln!(
                     self.out,
                     "drop_owned[dtor={}{}]({});",
@@ -252,7 +252,7 @@ impl StatementWriter<'_> {
                 let _ = writeln!(
                     self.out,
                     "drop_trait[trait#{}]({}){};",
-                    trait_id.0,
+                    trait_id,
                     expr_to_str(self.program, ptr),
                     if *nullable { " [nullable]" } else { "" }
                 );
@@ -262,7 +262,7 @@ impl StatementWriter<'_> {
                 let _ = writeln!(
                     self.out,
                     "drop_enum[enum#{}]({});",
-                    enum_ty.0,
+                    enum_ty,
                     storage_to_str(*storage)
                 );
             }
@@ -302,7 +302,7 @@ impl StatementWriter<'_> {
                 let _ = writeln!(
                     self.out,
                     "stack_dtor[class#{}]({});",
-                    class.0,
+                    class,
                     expr_to_str(self.program, ptr)
                 );
             }
@@ -417,7 +417,7 @@ impl StatementWriter<'_> {
 
 fn storage_to_str(storage: ReleasedStorage) -> String {
     match storage {
-        ReleasedStorage::Local(local) => format!("local#{}", local.0),
+        ReleasedStorage::Local(local) => format!("local#{local}"),
         ReleasedStorage::FrameField(index) => format!("frame.field#{index}"),
     }
 }

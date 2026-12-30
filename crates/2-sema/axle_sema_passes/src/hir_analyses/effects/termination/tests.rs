@@ -406,7 +406,7 @@ fn test_will_return_fixpoint_result_equals_expected_set() {
 
     let proven = will_return_fixpoint(&locals, natives);
 
-    assert_eq!(proven, HashSet::from([2, 3, 4, 5]));
+    assert_eq!(proven, HashSet::from([2, 3, 4, 5].map(FunctionId::new)));
 }
 
 /// A minimal class type def named `name`, enough for the ctor/dtor name

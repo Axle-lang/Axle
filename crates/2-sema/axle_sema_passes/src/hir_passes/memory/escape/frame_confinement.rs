@@ -233,7 +233,7 @@ mod tests {
     use super::*;
 
     /// The buffer the fixtures bind.
-    const BUFFER: LocalId = LocalId(0);
+    const BUFFER: LocalId = LocalId::new(0);
     /// The element count the fixtures allocate.
     const SLOTS: i128 = 16;
 
@@ -409,15 +409,15 @@ mod tests {
     }
 
     /// A local declared before the loop, which an escaping fixture stores into.
-    const OUTER: LocalId = LocalId(7);
+    const OUTER: LocalId = LocalId::new(7);
     /// The object an escaping fixture allocates in the loop body.
-    const OBJECT: LocalId = LocalId(8);
+    const OBJECT: LocalId = LocalId::new(8);
 
     /// The class every object fixture allocates.
-    const OBJECT_CLASS: u32 = 0;
+    const OBJECT_CLASS: TypeId = TypeId::new(0);
 
     fn object_ty() -> HirType {
-        HirType::HeapOwned(Box::new(HirType::User(TypeId::new(OBJECT_CLASS))))
+        HirType::HeapOwned(Box::new(HirType::User(OBJECT_CLASS)))
     }
 
     /// `let obj = new T(); outer = obj;` — an object that may still become an
@@ -427,7 +427,7 @@ mod tests {
         let object = expr(
             object_ty(),
             HirExprKind::HeapAlloc(HirAllocation {
-                ty: TypeId::new(OBJECT_CLASS),
+                ty: OBJECT_CLASS,
                 args: Vec::new(),
                 strategy: HirAllocStrategy::default(),
                 ctor: Default::default(),

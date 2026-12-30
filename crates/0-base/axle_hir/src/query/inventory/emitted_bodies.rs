@@ -99,7 +99,7 @@ mod tests {
         fn at_stmt(&mut self, _: BodyPosition, _: &HirStmt) {}
 
         fn at_expr(&mut self, at: BodyPosition, expr: &HirExpr) {
-            self.expressions.push((expr.id.0, at.loop_depth));
+            self.expressions.push((u32::from(expr.id), at.loop_depth));
         }
     }
 

@@ -174,7 +174,7 @@ fn refusal(
     fid: axle_hir_core::ids::FunctionId,
     span: Span,
 ) -> Option<SemanticError> {
-    let f = ctx.program.functions.get(fid.0 as usize)?;
+    let f = ctx.program.try_function(fid)?;
     if !f.throws.is_empty() {
         return Some(SemanticError::not_a_c_function_pointer_throws(
             &f.name, span,

@@ -40,6 +40,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
+use axle_hir_core::ids::ParamId;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, PlaceRef};
@@ -61,7 +62,7 @@ pub(crate) fn check_function(
     errors: &mut Vec<SemanticError>,
 ) {
     // Reference-typed `borrowed`/`mut` params, `self` exempted.
-    let mut borrow_params: HashMap<u32, String> = HashMap::new();
+    let mut borrow_params: HashMap<ParamId, String> = HashMap::new();
     let receiver = f.receiver_param();
     for p in &f.params {
         let is_borrow = matches!(
@@ -75,7 +76,7 @@ pub(crate) fn check_function(
             && p.ty.is_escapable_ref()
             && !program.is_inert_value_ty(&p.ty)
         {
-            borrow_params.insert(p.id.0, p.name.clone());
+            borrow_params.insert(p.id, p.name.clone());
         }
     }
     if borrow_params.is_empty() {
@@ -86,7 +87,7 @@ pub(crate) fn check_function(
     debug_assert!(
         {
             let mut seen = HashSet::new();
-            f.locals.iter().all(|l| seen.insert(l.id.0))
+            f.locals.iter().all(|l| seen.insert(l.id))
         },
         "borrow_escape assumes per-function-unique LocalIds; a duplicate id \
          would make the flat alias tracking unsound"
@@ -135,8 +136,8 @@ enum Position {
 struct BorrowEscapeVisitor<'a> {
     /// The type table an owning field projection is judged and named against.
     program: &'a HirProgram,
-    /// `ParamId.0` → name for every tracked borrow parameter.
-    borrow_params: HashMap<u32, String>,
+    /// `ParamId` → name for every tracked borrow parameter.
+    borrow_params: HashMap<ParamId, String>,
     /// The borrow a local carries via `let r = p;` or `r = p;`. A rebinding to a
     /// non-borrow clears it only on a path that cannot be skipped.
     borrow_locals: PlaceAliases<Carried>,
@@ -171,7 +172,7 @@ impl BorrowEscapeVisitor<'_> {
             }
             PlaceRef::Param(id) => self
                 .borrow_params
-                .get(&id.0)
+                .get(id)
                 .map(|name| Carried {
                     name: name.clone(),
                     shape: BorrowShape::Binding,
@@ -193,7 +194,7 @@ impl BorrowEscapeVisitor<'_> {
         match root {
             PlaceRef::Param(id) => self
                 .borrow_params
-                .get(&id.0)
+                .get(id)
                 .filter(|_| candidate == 0)
                 .cloned(),
             PlaceRef::Local(id) => self
@@ -393,7 +394,7 @@ mod tests {
     /// definition, so these hand-built functions need one to read.
     fn program_with_box_class() -> axle_hir::program::HirProgram {
         let mut program = HirProgram::default();
-        while program.types.len() <= BOX_TY.0 as usize {
+        while program.types.len() <= BOX_TY.index() {
             program.push_type(HirTypeDef::Class {
                 name: format!("T{}", program.types.len()),
                 base: None,

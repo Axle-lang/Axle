@@ -66,6 +66,8 @@ pub use visibility::Visibility;
 
 #[cfg(test)]
 mod tests {
+    use crate::ids::{LocalId, ParamId};
+
     use super::*;
 
     #[test]
@@ -144,33 +146,33 @@ mod tests {
 
     #[test]
     fn machine_operand_temp_name_formats_id() {
-        assert_eq!(machine_operand_temp_name(7), "__op_7");
+        assert_eq!(machine_operand_temp_name(LocalId::new(7)), "__op_7");
     }
 
     #[test]
     fn machine_await_temp_name_formats_id() {
-        assert_eq!(machine_await_temp_name(7), "__aw_7");
+        assert_eq!(machine_await_temp_name(LocalId::new(7)), "__aw_7");
     }
 
     #[test]
     fn machine_throw_temp_name_formats_id() {
-        assert_eq!(machine_throw_temp_name(7), "__thw_7");
+        assert_eq!(machine_throw_temp_name(LocalId::new(7)), "__thw_7");
     }
 
     #[test]
     fn test_shared_read_temp_name_formats_id() {
-        assert_eq!(shared_read_temp_name(4), "__shr4");
+        assert_eq!(shared_read_temp_name(LocalId::new(4)), "__shr4");
     }
 
     #[test]
     fn string_temp_name_formats_id() {
-        assert_eq!(string_temp_name(3), "__strtmp3");
+        assert_eq!(string_temp_name(LocalId::new(3)), "__strtmp3");
     }
 
     #[test]
     fn fallback_labels_format_id() {
-        assert_eq!(fallback_local_label(4), "local#4");
-        assert_eq!(fallback_param_label(9), "param#9");
+        assert_eq!(fallback_local_label(LocalId::new(4)), "local#4");
+        assert_eq!(fallback_param_label(ParamId::new(9)), "param#9");
         assert_eq!(fallback_field_label(2), "field#2");
     }
 
@@ -181,7 +183,7 @@ mod tests {
 
     #[test]
     fn return_temp_name_formats_id() {
-        assert_eq!(return_temp_name(3), "__ret3");
+        assert_eq!(return_temp_name(LocalId::new(3)), "__ret3");
     }
 
     #[test]

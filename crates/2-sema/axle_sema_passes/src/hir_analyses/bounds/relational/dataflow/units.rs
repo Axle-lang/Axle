@@ -150,7 +150,7 @@ impl<'a> UnitSources<'a> {
             .filter(|p| receiver != Some(p.id))
             .filter_map(|p| {
                 let class = p.ty.pointee_class_id()?;
-                Some((Place::Param(p.id.0), self.invariants.get(&class)?))
+                Some((Place::Param(p.id), self.invariants.get(&class)?))
             })
             .flat_map(|(place, edges)| {
                 edges

@@ -126,7 +126,7 @@ pub(in crate::hir_builder) fn enum_def(
 
 /// Pair each inherent enum method with the `FunctionId` reserved by
 /// `preregister_ids::on_enum` (declaration-order-aligned in
-/// `class_method_decl_fids`), producing the method-id list (`MethodId.0`
+/// `class_method_decl_fids`), producing the method-id list (`MethodId`
 /// indexes it) and the name → `MethodEntry` overload table method
 /// resolution consults. Mirrors the struct path's `build_struct_method_table`.
 pub(in crate::hir_builder) fn build_enum_method_table(

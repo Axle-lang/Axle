@@ -9,7 +9,7 @@
 //! per-module bitcode blobs are merged into one, which would renumber every id
 //! a stamped tag had baked in.
 //!
-//! A throwable class holds its `TypeId.0`, the number `main`'s prologue
+//! A throwable class holds its `TypeId`, the number `main`'s prologue
 //! registers under the class's name in the runtime's exception-class table
 //! (`axle_register_exception_classes`, built from
 //! `read::class::exception_registrations`) so a native throw can find the class
@@ -185,7 +185,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 
     /// The number stamped into `ty`'s `__type_id` and compared by every reader:
-    /// the class's `TypeId.0` for a throwable, else the hash of its qualified
+    /// the class's `TypeId` for a throwable, else the hash of its qualified
     /// name (see the module docs).
     ///
     /// # Errors
@@ -194,7 +194,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// definition behind it disagree.
     pub(crate) fn rtti_tag_value(&self, ty: TypeId) -> Result<u32, CodegenError> {
         if read::class::is_throwable(self, ty) {
-            return Ok(ty.0);
+            return Ok(u32::from(ty));
         }
         let name = read::class::qualified_name(self, ty)
             .ok_or_else(|| internal_err(msg::rtti_tag_type_has_no_name(ty)))?;

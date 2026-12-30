@@ -53,7 +53,7 @@ pub(crate) fn emit_enter<'ctx>(
         return Ok(None);
     }
     let i64_ty = cg.types().int(IntBits::B64);
-    let id = cg.ir().const_exact(i64_ty, i128::from(f.id.0))?;
+    let id = cg.ir().const_exact(i64_ty, i128::from(u32::from(f.id)))?;
     let depth = RuntimeCall::new(cg, symbol::PROF_ENTER)
         .arg(id)
         .build(LL_PROF_ENTER)?;

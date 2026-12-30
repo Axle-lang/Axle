@@ -34,7 +34,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hash};
 use std::ops::{Deref, DerefMut};
 
-use crate::dense_map::DenseMap;
+use crate::dense_map::{DenseKey, DenseMap};
 
 /// How long a cached value stays valid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,7 +99,7 @@ impl<T> Clearable for Option<T> {
     }
 }
 
-impl<T: Copy> Clearable for DenseMap<T> {
+impl<K: DenseKey, T: Copy> Clearable for DenseMap<K, T> {
     fn clear_entries(&mut self) {
         self.clear();
     }

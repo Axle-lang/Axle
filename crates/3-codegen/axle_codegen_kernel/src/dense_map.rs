@@ -1,12 +1,12 @@
-//! Dense vec-backed map keyed by a monotone `u32` — an id → slot store.
+//! Dense vec-backed map keyed by an id that converts to its number — an id → slot store.
 //!
 //! A caller that keys state by ids minted in registration order (a write-once
 //! table hands out `0, 1, 2, …`) pays a
 //! `HashMap`'s probe-and-hash for what amounts to direct indexing. This
 //! is that store with a `HashMap`-shaped surface (`get` / `insert` /
 //! `remove`) so call sites read the same, backed by a `Vec<Option<T>>`
-//! indexed directly by the key. It names no source-language type — the value
-//! is the caller's own `T: Copy` — so it stays a kernel (R-09).
+//! indexed directly by the key. It names no source-language type — the key
+//! and the value are the caller's own — so it stays a kernel (R-09).
 //!
 //! A key past [`DENSE_KEY_CEILING`] is kept in a side `HashMap` instead of
 //! growing the vector, so a hostile id costs one entry. A key at or below the
@@ -18,20 +18,32 @@
 //! `#[derive(Copy)]`.
 
 use std::collections::HashMap;
+use std::hash::Hash;
 
 /// Largest key stored in the dense vector; ids minted in registration order
 /// stay far below it, and a key above it takes the sparse side map.
-const DENSE_KEY_CEILING: u32 = 1 << 20;
+const DENSE_KEY_CEILING: usize = 1 << 20;
 
-/// Dense `u32 → T` map backed by a `Vec<Option<T>>`. Grows on insert past
-/// the current end, padding with `None`; monotone keys keep that growth
-/// amortised. Keys above [`DENSE_KEY_CEILING`] live in `sparse`.
-pub struct DenseMap<T: Copy> {
-    entries: Vec<Option<T>>,
-    sparse: HashMap<u32, T>,
+/// A key the map can index by: an id its owner minted from zero upwards.
+pub trait DenseKey: Copy + Eq + Hash + Into<u32> {}
+
+impl<K: Copy + Eq + Hash + Into<u32>> DenseKey for K {}
+
+/// Where `id` stands in the dense vector.
+fn position(id: impl DenseKey) -> usize {
+    let number: u32 = id.into();
+    number as usize
 }
 
-impl<T: Copy> Default for DenseMap<T> {
+/// Dense `K → T` map backed by a `Vec<Option<T>>`. Grows on insert past
+/// the current end, padding with `None`; monotone keys keep that growth
+/// amortised. Keys above [`DENSE_KEY_CEILING`] live in `sparse`.
+pub struct DenseMap<K: DenseKey, T: Copy> {
+    entries: Vec<Option<T>>,
+    sparse: HashMap<K, T>,
+}
+
+impl<K: DenseKey, T: Copy> Default for DenseMap<K, T> {
     fn default() -> Self {
         Self {
             entries: Vec::new(),
@@ -40,23 +52,23 @@ impl<T: Copy> Default for DenseMap<T> {
     }
 }
 
-impl<T: Copy> DenseMap<T> {
+impl<K: DenseKey, T: Copy> DenseMap<K, T> {
     /// `HashMap`-style lookup by reference to the key.
-    pub fn get(&self, id: &u32) -> Option<&T> {
-        if *id > DENSE_KEY_CEILING {
+    pub fn get(&self, id: &K) -> Option<&T> {
+        if position(*id) > DENSE_KEY_CEILING {
             return self.sparse.get(id);
         }
-        self.entries.get(*id as usize).and_then(|opt| opt.as_ref())
+        self.entries.get(position(*id)).and_then(|opt| opt.as_ref())
     }
 
     /// `HashMap`-style insert; returns the previous occupant, if any.
     /// Grows the backing vec with `None` padding when `id` is past the
     /// current end.
-    pub fn insert(&mut self, id: u32, value: T) -> Option<T> {
-        if id > DENSE_KEY_CEILING {
+    pub fn insert(&mut self, id: K, value: T) -> Option<T> {
+        if position(id) > DENSE_KEY_CEILING {
             return self.sparse.insert(id, value);
         }
-        let idx = id as usize;
+        let idx = position(id);
         if idx >= self.entries.len() {
             self.entries.resize(idx + 1, None);
         }
@@ -65,11 +77,11 @@ impl<T: Copy> DenseMap<T> {
 
     /// `HashMap`-style remove by reference; returns the prior value if it
     /// was set. No vec shrink — the slot just becomes `None`.
-    pub fn remove(&mut self, id: &u32) -> Option<T> {
-        if *id > DENSE_KEY_CEILING {
+    pub fn remove(&mut self, id: &K) -> Option<T> {
+        if position(*id) > DENSE_KEY_CEILING {
             return self.sparse.remove(id);
         }
-        self.entries.get_mut(*id as usize).and_then(|o| o.take())
+        self.entries.get_mut(position(*id)).and_then(|o| o.take())
     }
 
     /// Drop every entry, keeping the allocated capacity.
@@ -106,14 +118,14 @@ mod tests {
 
     #[test]
     fn get_of_unset_key_is_none() {
-        let m: DenseMap<i32> = DenseMap::default();
+        let m: DenseMap<u32, i32> = DenseMap::default();
         assert_eq!(m.get(&0), None);
         assert_eq!(m.get(&999), None);
     }
 
     #[test]
     fn insert_then_get_roundtrips_and_returns_prior() {
-        let mut m = DenseMap::default();
+        let mut m: DenseMap<u32, _> = DenseMap::default();
         assert_eq!(m.insert(5, 42), None);
         assert_eq!(m.get(&5), Some(&42));
         // Re-insert returns the previous occupant.
@@ -123,7 +135,7 @@ mod tests {
 
     #[test]
     fn insert_past_end_grows_with_none_padding() {
-        let mut m = DenseMap::default();
+        let mut m: DenseMap<u32, _> = DenseMap::default();
         m.insert(3, 100);
         // Holes below the inserted index read as unset, not garbage.
         assert_eq!(m.get(&0), None);
@@ -133,7 +145,7 @@ mod tests {
 
     #[test]
     fn clear_empties_a_populated_map_and_len_counts_occupied_slots() {
-        let mut m = DenseMap::default();
+        let mut m: DenseMap<u32, _> = DenseMap::default();
         m.insert(0, 1);
         m.insert(7, 2);
         // `len` counts occupants, not the 8 backing slots the sparse key
@@ -154,19 +166,19 @@ mod tests {
 
     #[test]
     fn test_dense_map_a_key_near_the_u32_ceiling_is_kept_without_a_huge_vector() {
-        let mut m = DenseMap::default();
+        let mut m: DenseMap<u32, _> = DenseMap::default();
         assert_eq!(m.insert(u32::MAX, 5), None);
         assert_eq!(m.insert(u32::MAX, 6), Some(5));
         assert_eq!(m.get(&u32::MAX), Some(&6));
         assert_eq!(m.len(), 1);
-        assert!(m.entries.len() <= DENSE_KEY_CEILING as usize);
+        assert!(m.entries.len() <= DENSE_KEY_CEILING);
         assert_eq!(m.remove(&u32::MAX), Some(6));
         assert!(m.is_empty());
     }
 
     #[test]
     fn remove_clears_the_slot_and_returns_prior() {
-        let mut m = DenseMap::default();
+        let mut m: DenseMap<u32, _> = DenseMap::default();
         m.insert(2, 9);
         assert_eq!(m.remove(&2), Some(9));
         assert_eq!(m.get(&2), None);

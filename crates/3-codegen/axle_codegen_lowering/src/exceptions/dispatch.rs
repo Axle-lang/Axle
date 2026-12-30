@@ -182,7 +182,7 @@ fn match_any_id<'ctx, 'hir>(
             IntCmp::Eq,
             class_val,
             cg.ir()
-                .const_of_kind(EXCEPTION_CLASS_ID_KIND, i128::from(id.0)),
+                .const_of_kind(EXCEPTION_CLASS_ID_KIND, i128::from(u32::from(*id))),
             &labels::ll_try_dispatch_cmp_sub(dispatch_idx, j),
         )?;
         acc = Some(match acc {

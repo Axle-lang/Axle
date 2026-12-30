@@ -4,7 +4,7 @@
 //! Entry: a whole [`HirProgram`] whose `purity` table holds what the purity
 //! classifier and `nofree` proved, and whose `uses_arena` stamps are final.
 //! Exit: one summary per function, indexed by position in
-//! `program.functions`, never by `FunctionId.0`.
+//! `program.functions`, never by `FunctionId`.
 //!
 //! # How a summary is built
 //!

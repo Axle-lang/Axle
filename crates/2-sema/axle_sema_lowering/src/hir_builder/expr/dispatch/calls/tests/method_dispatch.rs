@@ -96,7 +96,7 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
         (
             id,
             HirTypeDef::Class {
-                name: format!("T{}", id.0),
+                name: format!("T{id}"),
                 base: None,
                 traits: Vec::new(),
                 fields: Vec::new(),

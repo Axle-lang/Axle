@@ -168,6 +168,6 @@ fn source_methods_by_class(program: &HirProgram) -> Vec<(TypeId, Vec<&HirFunctio
         }
     }
     let mut classes: Vec<_> = by_class.into_iter().collect();
-    classes.sort_by_key(|(class, _)| class.0);
+    classes.sort_by_key(|(class, _)| *class);
     classes
 }

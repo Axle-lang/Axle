@@ -210,10 +210,10 @@ fn test_array_arg_pointer_local_slot_passes_alloca_address_directly() {
     let mut cg = cg_with_entry(&context, &hir);
     let arr_ty = array_type_of(cg.types().int(IntBits::B32), 4).expect("four i32s fit LLVM");
     let alloca = cg.ir().alloca_in_entry(arr_ty, "arr").expect("alloca");
-    cg.state
-        .bindings
-        .locals
-        .insert(0, slot::LocalSlot::Alloca(Addr::assume(alloca, arr_ty)));
+    cg.state.bindings.locals.insert(
+        LocalId::new(0),
+        slot::LocalSlot::Alloca(Addr::assume(alloca, arr_ty)),
+    );
 
     let arg = HirExpr::new(
         HirNodeId::new(0),
@@ -250,7 +250,7 @@ fn test_array_arg_pointer_param_slot_loads_indirect_pointer() {
         .alloca_in_entry(ptr_ty, "arr_param_slot")
         .expect("alloca");
     cg.state.bindings.params.insert(
-        0,
+        ParamId::new(0),
         slot::ParamSlot::Alloca(Addr::assume(slot_alloca, ptr_ty)),
     );
 
@@ -278,7 +278,7 @@ fn test_array_arg_pointer_param_slot_loads_indirect_pointer() {
 /// argument's storage.
 #[test]
 fn test_array_arg_pointer_spills_each_computed_argument_for_itself() {
-    const SHARED_NODE_ID: u32 = 0;
+    const SHARED_NODE_ID: HirNodeId = HirNodeId::new(0);
     const FIRST_VALUE: i128 = 42;
     const SECOND_VALUE: i128 = 77;
 
@@ -287,7 +287,7 @@ fn test_array_arg_pointer_spills_each_computed_argument_for_itself() {
     let mut cg = cg_with_entry(&context, &hir);
     let computed = |value: i128| {
         HirExpr::new(
-            HirNodeId::new(SHARED_NODE_ID),
+            SHARED_NODE_ID,
             Span::dummy(),
             HirType::I32,
             HirExprKind::IntLiteral(value),
@@ -357,7 +357,7 @@ fn test_lower_args_prepended_places_receiver_first_then_args_in_order() {
 /// storage.
 #[test]
 fn test_lower_read_only_stamp_naming_a_parameter_the_argument_is_not_is_a_fresh_copy() {
-    const NAMED_PARAM: u32 = 0;
+    const NAMED_PARAM: ParamId = ParamId::new(0);
     const ARGUMENT_VALUE: i128 = 91;
 
     let context = Context::new();
@@ -369,7 +369,7 @@ fn test_lower_read_only_stamp_naming_a_parameter_the_argument_is_not_is_a_fresh_
         HirType::I32,
         HirExprKind::IntLiteral(ARGUMENT_VALUE),
     );
-    let stamp = ReadOnlyArgSource::CallersIncomingCopy(ParamId::new(NAMED_PARAM));
+    let stamp = ReadOnlyArgSource::CallersIncomingCopy(NAMED_PARAM);
 
     lower_read_only(&mut cg, &argument, stamp)
         .expect("a stamp the argument does not honour degrades to a copy");

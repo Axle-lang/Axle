@@ -198,21 +198,21 @@ impl HirCallTarget {
     /// variant added later would silently join it.
     pub fn describe(&self) -> String {
         match self {
-            HirCallTarget::Function(f) => format!("fn#{}", f.0),
+            HirCallTarget::Function(f) => format!("fn#{f}"),
             HirCallTarget::Method { class, method } => {
-                format!("method#{}.{}", class.0, method.0)
+                format!("method#{}.{}", class, method)
             }
             HirCallTarget::TraitMethod {
                 trait_id,
                 method_index,
-            } => format!("trait#{}.{}", trait_id.0, method_index),
-            HirCallTarget::Builtin(b) => format!("builtin#{}", b.0),
-            HirCallTarget::Constructor(t) => format!("ctor#{}", t.0),
+            } => format!("trait#{}.{}", trait_id, method_index),
+            HirCallTarget::Builtin(b) => format!("builtin#{b}"),
+            HirCallTarget::Constructor(t) => format!("ctor#{t}"),
             HirCallTarget::VectorBuiltin { shape, op } => {
                 format!("vector#{}.{op:?}", shape.name())
             }
             HirCallTarget::Indirect(_) => "indirect call".to_string(),
-            HirCallTarget::Import(i) => format!("import#{}", i.0),
+            HirCallTarget::Import(i) => format!("import#{i}"),
         }
     }
 }
@@ -465,12 +465,12 @@ mod tests {
     const LOCAL_ARRAY: u32 = 1;
     const LOCAL_RECORD: u32 = 2;
     const LOCAL_DYNAMIC: u32 = 3;
-    const RECORD_CLASS: u32 = 4;
+    const RECORD_CLASS: TypeId = TypeId::new(4);
     const ARRAY_LEN: u64 = 4;
-    const CLASS: u32 = 5;
-    const SLOT: u32 = 6;
-    const BUILTIN: u32 = 3;
-    const UNRELATED_FUNCTION: u32 = 99;
+    const CLASS: TypeId = TypeId::new(5);
+    const SLOT: MethodId = MethodId::new(6);
+    const BUILTIN: BuiltinId = BuiltinId::new(3);
+    const UNRELATED_FUNCTION: FunctionId = FunctionId::new(99);
     const FIRST_FIELD: u32 = 0;
 
     fn expr_of(kind: HirExprKind, ty: HirType) -> HirExpr {
@@ -530,7 +530,7 @@ mod tests {
             HirExprKind::Field(HirFieldExpr::new(
                 Box::new(local_of(LOCAL_RECORD, record_ty)),
                 FIRST_FIELD,
-                TypeId::new(RECORD_CLASS),
+                RECORD_CLASS,
             )),
             field_ty,
         )
@@ -545,12 +545,11 @@ mod tests {
     #[test]
     fn test_named_function_method_target_asks_the_table_for_its_class_and_slot() {
         let target = HirCallTarget::Method {
-            class: TypeId::new(CLASS),
-            method: MethodId::new(SLOT),
+            class: CLASS,
+            method: SLOT,
         };
         let resolved = target.named_function(|class, slot| {
-            (class == TypeId::new(CLASS) && slot == MethodId::new(SLOT))
-                .then_some(FunctionId::new(9))
+            (class == CLASS && slot == SLOT).then_some(FunctionId::new(9))
         });
         assert_eq!(resolved, Some(FunctionId::new(9)));
     }
@@ -561,7 +560,7 @@ mod tests {
     fn test_named_function_targets_without_one_body_name_nothing() {
         let targets = [
             HirCallTarget::TraitMethod {
-                trait_id: TypeId::new(CLASS),
+                trait_id: CLASS,
                 method_index: 0,
             },
             HirCallTarget::Indirect(Box::new(expr_of(HirExprKind::SelfExpr, HirType::Unit))),
@@ -569,7 +568,7 @@ mod tests {
         ];
         for target in targets {
             assert_eq!(
-                target.named_function(|_, _| Some(FunctionId::new(UNRELATED_FUNCTION))),
+                target.named_function(|_, _| Some(UNRELATED_FUNCTION)),
                 None,
                 "{target:?}"
             );
@@ -579,13 +578,10 @@ mod tests {
     #[test]
     fn test_as_method_method_target_yields_its_pair_and_a_function_yields_none() {
         let method = HirCallTarget::Method {
-            class: TypeId::new(CLASS),
-            method: MethodId::new(SLOT),
+            class: CLASS,
+            method: SLOT,
         };
-        assert_eq!(
-            method.as_method(),
-            Some((TypeId::new(CLASS), MethodId::new(SLOT)))
-        );
+        assert_eq!(method.as_method(), Some((CLASS, SLOT)));
         assert_eq!(
             HirCallTarget::Function(FunctionId::new(0)).as_method(),
             None
@@ -653,7 +649,7 @@ mod tests {
     /// forms, not by their Debug rendering.
     #[test]
     fn test_describe_builtin_names_its_number() {
-        let target = HirCallTarget::Builtin(BuiltinId::new(BUILTIN));
+        let target = HirCallTarget::Builtin(BUILTIN);
         assert_eq!(target.describe(), "builtin#3");
     }
 
@@ -672,7 +668,7 @@ mod tests {
     #[test]
     fn test_local_root_element_of_a_field_is_none() {
         let element = index_lvalue(record_field(
-            HirType::User(TypeId::new(RECORD_CLASS)),
+            HirType::User(RECORD_CLASS),
             static_array_of(HirType::I32),
         ));
         assert_eq!(element.local_root(), None);
@@ -686,7 +682,7 @@ mod tests {
             HirLValue::Field {
                 receiver: Box::new(base()),
                 index: FIRST_FIELD,
-                origin: TypeId::new(RECORD_CLASS),
+                origin: RECORD_CLASS,
                 bytes: Default::default(),
             },
             HirLValue::Deref(Box::new(base())),
@@ -714,7 +710,7 @@ mod tests {
     #[test]
     fn test_inline_index_root_static_array_in_a_record_walks_to_the_record() {
         let element = index_lvalue(record_field(
-            HirType::User(TypeId::new(RECORD_CLASS)),
+            HirType::User(RECORD_CLASS),
             static_array_of(HirType::I32),
         ));
         assert_eq!(
@@ -727,7 +723,7 @@ mod tests {
     /// pointer, so the record's slot is not the one the write redefines.
     #[test]
     fn test_inline_index_root_record_behind_an_owned_pointer_is_refused() {
-        let owned = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(RECORD_CLASS))));
+        let owned = HirType::HeapOwned(Box::new(HirType::User(RECORD_CLASS)));
         let element = index_lvalue(record_field(owned, static_array_of(HirType::I32)));
         assert_eq!(element.inline_index_root(), None);
     }

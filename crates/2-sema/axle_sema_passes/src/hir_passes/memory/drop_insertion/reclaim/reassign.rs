@@ -183,14 +183,19 @@ mod tests {
     };
     use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
+    /// The locals the fixtures declare, by the names their comments use.
+    const A: LocalId = LocalId::new(0);
+    const B: LocalId = LocalId::new(1);
+    const C: LocalId = LocalId::new(2);
+
     /// A reassignment `a = c`, the shape `defuse_realiased_assigns` is handed.
-    fn assign(target: u32, src: u32) -> HirExpr {
+    fn assign(target: LocalId, src: LocalId) -> HirExpr {
         HirExpr::new(
-            HirNodeId::new(200 + target),
+            HirNodeId::new(200 + u32::from(target)),
             Span::new(0, 1),
             HirType::Unit,
             HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
-                target: HirLValue::Local(LocalId::new(target)),
+                target: HirLValue::Local(target),
                 value: Box::new(local_operand(src)),
             }),
         )
@@ -198,22 +203,19 @@ mod tests {
 
     /// Seed a binding the way the declaration path does: a granted claim on
     /// storage it acquired, a scope entry, and the block it was declared in.
-    fn declare_owner(w: &mut Walker<'_>, slot: u32) {
-        let name = Backed::Local(LocalId::new(slot));
+    fn declare_owner(w: &mut Walker<'_>, local: LocalId) {
+        let name = Backed::Local(local);
         w.releases.originate(name, Origin::Acquired);
         assert!(w.releases.claim(name, ReleasePlan::ByType).is_granted());
-        w.register_cleanup(LocalId::new(slot));
-        w.decl_scope.insert(LocalId::new(slot), w.current_scope());
+        w.register_cleanup(local);
+        w.decl_scope.insert(local, w.current_scope());
     }
 
     /// Seed `let b = a`: a second name on `a`'s storage, owing nothing.
-    fn declare_alias(w: &mut Walker<'_>, slot: u32, of: u32) {
-        let displaced = w.releases.alias(
-            Backed::Local(LocalId::new(slot)),
-            Backed::Local(LocalId::new(of)),
-        );
+    fn declare_alias(w: &mut Walker<'_>, local: LocalId, of: LocalId) {
+        let displaced = w.releases.alias(Backed::Local(local), Backed::Local(of));
         w.honour(displaced);
-        w.decl_scope.insert(LocalId::new(slot), w.current_scope());
+        w.decl_scope.insert(local, w.current_scope());
     }
 
     /// The statement walk's order for one top-level store: the ledger pass
@@ -247,13 +249,13 @@ mod tests {
     fn test_reassignment_hands_the_release_to_the_name_that_still_reaches_it() {
         with_walker(|w| {
             push_scope(w);
-            declare_owner(w, 0);
-            declare_alias(w, 1, 0);
-            declare_owner(w, 2);
-            let _ = store(w, &assign(0, 2));
+            declare_owner(w, A);
+            declare_alias(w, B, A);
+            declare_owner(w, C);
+            let _ = store(w, &assign(A, C));
             assert_eq!(
                 pending(w),
-                vec![LocalId::new(0), LocalId::new(1)],
+                vec![A, B],
                 "the moved name takes the release of what it joined, and the old backing's passes to the alias",
             );
         });
@@ -268,12 +270,12 @@ mod tests {
     fn test_reassignment_with_no_surviving_name_registers_no_inheritor() {
         let errors = with_walker(|w| {
             push_scope(w);
-            declare_owner(w, 0);
-            declare_owner(w, 2);
-            let _ = store(w, &assign(0, 2));
+            declare_owner(w, A);
+            declare_owner(w, C);
+            let _ = store(w, &assign(A, C));
             assert_eq!(
                 pending(w),
-                vec![LocalId::new(0)],
+                vec![A],
                 "an abandoned backing has no name to emit its release; the moved name releases what it joined",
             );
         });
@@ -291,12 +293,12 @@ mod tests {
     fn test_reassignment_to_storage_the_name_already_reaches_keeps_its_release() {
         with_walker(|w| {
             push_scope(w);
-            declare_owner(w, 0);
-            declare_alias(w, 1, 0);
-            let _ = store(w, &assign(0, 1));
+            declare_owner(w, A);
+            declare_alias(w, B, A);
+            let _ = store(w, &assign(A, B));
             assert_eq!(
                 pending(w),
-                vec![LocalId::new(0)],
+                vec![A],
                 "a name rebound to its own storage still emits its release",
             );
         });
@@ -308,15 +310,15 @@ mod tests {
     fn test_reassignment_of_a_strong_shared_target_keeps_its_scope_entry() {
         with_walker(|w| {
             push_scope(w);
-            declare_owner(w, 0);
-            declare_owner(w, 2);
+            declare_owner(w, A);
+            declare_owner(w, C);
             let shared = HirType::HeapShared(Box::new(HirType::I32));
-            w.local_tys.insert(LocalId::new(0), shared.clone());
-            w.local_tys.insert(LocalId::new(2), shared);
-            let _ = store(w, &assign(0, 2));
+            w.local_tys.insert(A, shared.clone());
+            w.local_tys.insert(C, shared);
+            let _ = store(w, &assign(A, C));
             assert_eq!(
                 pending(w),
-                vec![LocalId::new(0), LocalId::new(2)],
+                vec![A, C],
                 "a Shared target keeps the entry that releases its final value",
             );
         });
@@ -331,15 +333,15 @@ mod tests {
     fn test_inherited_release_is_declined_when_the_successors_block_has_closed() {
         let errors = with_walker(|w| {
             push_scope(w);
-            declare_owner(w, 0);
+            declare_owner(w, A);
             push_scope(w);
-            declare_alias(w, 1, 0);
+            declare_alias(w, B, A);
             w.exits.close().expect("the inner block closes");
-            declare_owner(w, 2);
-            let _ = store(w, &assign(0, 2));
+            declare_owner(w, C);
+            let _ = store(w, &assign(A, C));
             assert_eq!(
                 pending(w),
-                vec![LocalId::new(0)],
+                vec![A],
                 "a closed block cannot be given a release to emit",
             );
         });
@@ -358,12 +360,12 @@ mod tests {
     fn test_tail_store_to_a_target_of_the_same_block_passes_it_the_release() {
         with_walker(|w| {
             push_scope(w);
-            declare_owner(w, 0);
-            declare_owner(w, 2);
-            let _ = store(w, &assign(0, 2));
+            declare_owner(w, A);
+            declare_owner(w, C);
+            let _ = store(w, &assign(A, C));
             assert_eq!(
                 pending(w),
-                vec![LocalId::new(0)],
+                vec![A],
                 "the target releases what it joined, once",
             );
         });
@@ -375,13 +377,13 @@ mod tests {
     fn test_tail_defuse_moves_a_target_declared_in_an_enclosing_block() {
         with_walker(|w| {
             push_scope(w);
-            declare_owner(w, 0);
+            declare_owner(w, A);
             push_scope(w);
-            declare_owner(w, 2);
-            let _ = store(w, &assign(0, 2));
+            declare_owner(w, C);
+            let _ = store(w, &assign(A, C));
             assert_eq!(
                 pending(w),
-                vec![LocalId::new(0)],
+                vec![A],
                 "the outer target outlives the inner source, so the release passes to it",
             );
         });
@@ -394,15 +396,15 @@ mod tests {
     fn test_reclaim_is_refused_for_a_local_whose_release_is_filed_elsewhere() {
         with_walker(|w| {
             push_scope(w);
-            declare_owner(w, 0);
-            w.local_tys.insert(LocalId::new(0), owned_buffer());
-            w.reclaim_locals.insert(LocalId::new(0));
+            declare_owner(w, A);
+            w.local_tys.insert(A, owned_buffer());
+            w.reclaim_locals.insert(A);
             let displaced = w
                 .releases
-                .withhold(Backed::Local(LocalId::new(0)), Withheld::TransitionConsumed);
+                .withhold(Backed::Local(A), Withheld::TransitionConsumed);
             w.honour(displaced);
             let mut out = Vec::new();
-            w.reclaim_reassigned_local(&assign(0, 2), Span::new(0, 1), &mut out);
+            w.reclaim_reassigned_local(&assign(A, C), Span::new(0, 1), &mut out);
             assert!(
                 out.is_empty(),
                 "a release filed elsewhere is not the reclaim's to emit"
@@ -417,11 +419,11 @@ mod tests {
     fn test_reclaim_fires_for_a_store_the_flow_analysis_proved_unique() {
         with_walker(|w| {
             push_scope(w);
-            declare_owner(w, 0);
-            w.local_tys.insert(LocalId::new(0), owned_buffer());
+            declare_owner(w, A);
+            w.local_tys.insert(A, owned_buffer());
             w.reclaim_flow_sites.insert(HirNodeId::new(200));
             let mut out = Vec::new();
-            w.reclaim_reassigned_local(&assign(0, 2), Span::new(0, 1), &mut out);
+            w.reclaim_reassigned_local(&assign(A, C), Span::new(0, 1), &mut out);
             assert_eq!(
                 out.len(),
                 1,
@@ -437,12 +439,12 @@ mod tests {
     fn test_reclaim_stands_down_for_a_store_already_handed_on_to_a_successor() {
         with_walker(|w| {
             push_scope(w);
-            declare_owner(w, 0);
-            w.local_tys.insert(LocalId::new(0), owned_buffer());
-            w.reclaim_locals.insert(LocalId::new(0));
+            declare_owner(w, A);
+            w.local_tys.insert(A, owned_buffer());
+            w.reclaim_locals.insert(A);
             w.handed_on.insert(HirNodeId::new(200));
             let mut out = Vec::new();
-            w.reclaim_reassigned_local(&assign(0, 2), Span::new(0, 1), &mut out);
+            w.reclaim_reassigned_local(&assign(A, C), Span::new(0, 1), &mut out);
             assert!(
                 out.is_empty(),
                 "a store the successor releases must not also be reclaimed"
@@ -451,10 +453,10 @@ mod tests {
     }
 
     /// Open a loop body in which `t` is declared as a second name of `a`.
-    fn declare_alias_in_a_loop_body(w: &mut Walker<'_>, slot: u32, of: u32) {
+    fn declare_alias_in_a_loop_body(w: &mut Walker<'_>, local: LocalId, of: LocalId) {
         w.exits.enter_loop();
         push_scope(w);
-        declare_alias(w, slot, of);
+        declare_alias(w, local, of);
     }
 
     /// `for (..) { let t = a; a = b; }` — from the second turn `t` reads the
@@ -463,12 +465,12 @@ mod tests {
     fn test_name_declared_in_a_loop_body_inherits_nothing_from_a_lent_target() {
         with_walker(|w| {
             push_scope(w);
-            declare_owner(w, 0);
-            declare_owner(w, 1);
-            declare_alias_in_a_loop_body(w, 2, 0);
-            w.reclaim_locals.insert(LocalId::new(0));
-            let released = store(w, &assign(0, 1));
-            assert_eq!(pending(w), vec![LocalId::new(1)], "`b` alone releases");
+            declare_owner(w, A);
+            declare_owner(w, B);
+            declare_alias_in_a_loop_body(w, C, A);
+            w.reclaim_locals.insert(A);
+            let released = store(w, &assign(A, B));
+            assert_eq!(pending(w), vec![B], "`b` alone releases");
             assert!(released.is_empty(), "`t` still reads the displaced buffer");
         });
     }
@@ -480,13 +482,13 @@ mod tests {
     fn test_name_declared_in_a_loop_body_inherits_when_the_target_owns_its_new_value() {
         with_walker(|w| {
             push_scope(w);
-            declare_owner(w, 0);
-            declare_alias_in_a_loop_body(w, 2, 0);
-            declare_owner(w, 1);
-            let _ = store(w, &assign(0, 1));
+            declare_owner(w, A);
+            declare_alias_in_a_loop_body(w, C, A);
+            declare_owner(w, B);
+            let _ = store(w, &assign(A, B));
             assert_eq!(
                 pending(w),
-                vec![LocalId::new(0), LocalId::new(2)],
+                vec![A, C],
                 "the target takes the release of what it joined, `t` that of what it left",
             );
         });
@@ -497,12 +499,12 @@ mod tests {
     fn test_name_declared_in_a_branch_inherits_from_a_lent_target() {
         with_walker(|w| {
             push_scope(w);
-            declare_owner(w, 0);
-            declare_owner(w, 1);
+            declare_owner(w, A);
+            declare_owner(w, B);
             push_scope(w);
-            declare_alias(w, 2, 0);
-            let _ = store(w, &assign(0, 1));
-            assert_eq!(pending(w), vec![LocalId::new(1), LocalId::new(2)]);
+            declare_alias(w, C, A);
+            let _ = store(w, &assign(A, B));
+            assert_eq!(pending(w), vec![B, C]);
         });
     }
 
@@ -512,13 +514,13 @@ mod tests {
     fn test_name_declared_before_the_loop_inherits_from_a_store_inside_it() {
         with_walker(|w| {
             push_scope(w);
-            declare_owner(w, 0);
-            declare_owner(w, 1);
-            declare_alias(w, 2, 0);
+            declare_owner(w, A);
+            declare_owner(w, B);
+            declare_alias(w, C, A);
             w.exits.enter_loop();
             push_scope(w);
-            let _ = store(w, &assign(0, 1));
-            assert_eq!(pending(w), vec![LocalId::new(1), LocalId::new(2)]);
+            let _ = store(w, &assign(A, B));
+            assert_eq!(pending(w), vec![B, C]);
         });
     }
 }

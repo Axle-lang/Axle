@@ -37,6 +37,7 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::FunctionId;
 use axle_hir_core::ty::{ArraySize, HirType};
 
 use axle_hir::program::{HirFunction, HirProgram};
@@ -51,7 +52,7 @@ use crate::hir_passes::memory::drop_insertion::elements::taken_element::TakenEle
 use super::callee_returns::{CalleeReturns, TraitDispatch};
 use super::return_paths::ReturnPaths;
 
-/// What each function leaves the caller holding, at index `fid.0`.
+/// What each function leaves the caller holding, at index `fid`.
 ///
 /// A monotone fixpoint: every function starts at [`imported_verdict`], and one
 /// climbs when every return path is proven under the verdicts so far — a call
@@ -111,15 +112,16 @@ pub(in crate::hir_passes) fn compute_taking(
     .widened()
 }
 
-/// `FunctionId.0` of every function whose verdict leaves its caller the sole
+/// The functions whose verdict leaves its caller the sole
 /// owner — the set a launch's proof reads
 /// ([`crate::hir_analyses::memory::launch_result`]).
-pub(in crate::hir_passes) fn sole_owner_fids(verdicts: &[ReturnedStorage]) -> HashSet<u32> {
+pub(in crate::hir_passes) fn sole_owner_fids(verdicts: &[ReturnedStorage]) -> HashSet<FunctionId> {
     verdicts
         .iter()
         .enumerate()
         .filter(|(_, verdict)| verdict.caller_solely_owns())
         .filter_map(|(index, _)| u32::try_from(index).ok())
+        .map(FunctionId::new)
         .collect()
 }
 
@@ -1189,7 +1191,7 @@ mod tests {
             .unwrap_or_else(|| panic!("the fixture declares `{name}`"));
         let facts = OwnershipFacts::build(&program);
         let verdicts = compute(&program, &facts, &TraitDispatch::of(&program));
-        verdicts[function.id.0 as usize]
+        verdicts[function.id.index()]
     }
 
     /// The nullable returns the next tests ask about.
@@ -1387,7 +1389,7 @@ fn main() : i32 {
         let facts = OwnershipFacts::build(&program);
         let verdicts = compute(&program, &facts, &TraitDispatch::of(&program));
         assert_eq!(
-            verdicts[make.id.0 as usize],
+            verdicts[make.id.index()],
             ReturnedStorage::FreshAlloc,
             "the caller owns the returned trait application"
         );

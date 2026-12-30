@@ -116,7 +116,7 @@ fn reaches_user(
     }
     // A `.get`: a program reached through recovering analysis may carry an id
     // on a poisoned node that was never minted here.
-    let Some((_, def)) = program.types.get(id.0 as usize) else {
+    let Some(def) = program.try_type_def(id) else {
         return false;
     };
     let in_own_parts = match def {

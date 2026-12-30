@@ -70,7 +70,7 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
                 return Err(internal_err(msg::BY_ADDRESS_PARAM_DIRECT_SLOT));
             }
         };
-        cg.state.bindings.params.insert(p.id.0, s);
+        cg.state.bindings.params.insert(p.id, s);
     }
     Ok(())
 }

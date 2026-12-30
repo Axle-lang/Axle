@@ -128,7 +128,7 @@ mod tests {
         scope
             .narrowed(Binding::Local(LocalId::new(local)))
             .and_then(|ty| ty.peel_class_id())
-            .map(|id| id.0)
+            .map(u32::from)
     }
 
     #[test]

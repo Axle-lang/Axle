@@ -68,7 +68,7 @@ pub(crate) fn nonneg_edges(keys: &KeyMap, nonneg: &HashSet<LocalId>) -> Vec<(Dif
     nonneg
         .iter()
         .filter_map(|id| {
-            keys.get(Term::Local(id.0))
+            keys.get(Term::Local(*id))
                 .map(|k| (DiffKey::new(0, k), MaxBound { limit: 0 }))
         })
         .collect()

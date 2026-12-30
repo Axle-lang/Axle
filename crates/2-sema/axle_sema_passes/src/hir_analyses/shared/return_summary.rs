@@ -318,7 +318,7 @@ mod tests {
     }
 
     /// The node id of the summed expression fixtures return.
-    const SUM_NODE: u32 = 90;
+    const SUM_NODE: HirNodeId = HirNodeId::new(90);
 
     /// The addend the callee-result fixture sums onto `CALLEE_RESULT`.
     const ADDEND: i128 = 3;
@@ -328,7 +328,7 @@ mod tests {
     /// the bound only once the callee's summary is published.
     fn sum_of(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         HirExpr::new(
-            HirNodeId::new(SUM_NODE),
+            SUM_NODE,
             Span::dummy(),
             HirType::I64,
             HirExprKind::ArithBinary(HirArithBinary {

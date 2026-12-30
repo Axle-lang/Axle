@@ -362,13 +362,13 @@ fn fail() : void ! Bad {
         );
         let branch = HirConditional {
             cond: Box::new(cond),
-            then_expr: Box::new(local_operand(local.0)),
-            else_expr: Box::new(local_operand(local.0)),
+            then_expr: Box::new(local_operand(local)),
+            else_expr: Box::new(local_operand(local)),
         };
         HirExpr::new(
             HirNodeId::SYNTHETIC,
             span,
-            local_operand(local.0).ty,
+            local_operand(local).ty,
             HirExprKind::Ternary(branch),
         )
     }
@@ -388,7 +388,7 @@ fn fail() : void ! Bad {
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local: BINDING,
                 name: "binding".to_string(),
-                ty: local_operand(BOUND.0).ty,
+                ty: local_operand(BOUND).ty,
                 init: Some(synthetic_branch_of(BOUND)),
                 mutability: Default::default(),
             }),
@@ -419,7 +419,7 @@ fn fail() : void ! Bad {
     fn test_departure_kinds_a_dropped_local_is_dropped() {
         let program = tests::analyze_code_uninlined("fn scenario() : void {}");
         let span = Span::new(0, 1);
-        let dropped = HirStmt::new(HirStmtKind::Free(local_operand(LOCAL.0)), span);
+        let dropped = HirStmt::new(HirStmtKind::Free(local_operand(LOCAL)), span);
         let f = HirFunction {
             body: HirBlock::new(vec![dropped], span),
             ..Default::default()

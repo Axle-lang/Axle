@@ -11,7 +11,7 @@
 //! only by its `Function`, never a `FunctionId`, under a synthesised
 //! `__axle_spawn_thunk_<n>` symbol captured into the spawn call site.
 //! Declaring it there would push it into `mcg.functions` and shift the
-//! `FunctionId.0` index pass 3 relies on; thunks stay outside it.
+//! `FunctionId` index pass 3 relies on; thunks stay outside it.
 //!
 //! **Why the return is not routed through `emit_function_exit`**: `EmitState`
 //! (cleanup, try and arena stacks) belongs to the *outer* function holding

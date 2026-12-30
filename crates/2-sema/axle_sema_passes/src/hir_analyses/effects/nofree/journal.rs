@@ -80,7 +80,7 @@ impl FreeVerdict {
 
     fn callee_words(callee: Option<FunctionId>) -> String {
         match callee {
-            Some(callee) => format!("the function calls fn#{}, which may free", callee.0),
+            Some(callee) => format!("the function calls fn#{callee}, which may free"),
             None => "a function it calls may free".to_string(),
         }
     }

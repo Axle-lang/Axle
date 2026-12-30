@@ -30,11 +30,11 @@ const OUTER_LOCAL: u32 = 1;
 /// A local declared in the body and bound to something that is not arena.
 const BODY_ALIAS: u32 = 2;
 /// The class every fixture allocates.
-const OBJECT_CLASS: u32 = 0;
+const OBJECT_CLASS: TypeId = TypeId::new(0);
 /// The class of a callee's receiver that parks its argument.
-const HOLDER_CLASS: u32 = 2;
+const HOLDER_CLASS: TypeId = TypeId::new(2);
 /// A function id no fixture declares.
-const UNDECLARED_FUNCTION: u32 = 99;
+const UNDECLARED_FUNCTION: FunctionId = FunctionId::new(99);
 
 fn sp() -> Span {
     Span::new(0, 1)
@@ -45,14 +45,14 @@ fn expr(kind: HirExprKind, ty: HirType) -> HirExpr {
 }
 
 fn object_ty() -> HirType {
-    HirType::HeapOwned(Box::new(HirType::User(TypeId::new(OBJECT_CLASS))))
+    HirType::HeapOwned(Box::new(HirType::User(OBJECT_CLASS)))
 }
 
 /// An auto-promoted object: `ArenaAlloc` kind, still typed `HeapOwned<T>`.
 fn arena_object() -> HirExpr {
     expr(
         HirExprKind::ArenaAlloc(HirArenaAllocation {
-            ty: TypeId::new(OBJECT_CLASS),
+            ty: OBJECT_CLASS,
             args: vec![],
             arena: ArenaId::new(0),
             strategy: HirAllocStrategy::ArenaBump,
@@ -257,13 +257,13 @@ fn test_arena_value_moved_into_a_container_disqualifies() {
 /// the call: the body, not the convention, says so.
 #[test]
 fn test_arena_value_parked_in_a_field_by_the_callee_disqualifies() {
-    let holder_ty = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(HOLDER_CLASS))));
+    let holder_ty = HirType::HeapOwned(Box::new(HirType::User(HOLDER_CLASS)));
     let park = expr_stmt(expr(
         HirExprKind::Assign(HirAssignExpr {
             target: HirLValue::Field {
                 receiver: Box::new(expr(HirExprKind::Param(ParamId::new(0)), holder_ty.clone())),
                 index: 0,
-                origin: TypeId::new(HOLDER_CLASS),
+                origin: HOLDER_CLASS,
                 bytes: AccessBytes::default(),
             },
             value: Box::new(expr(HirExprKind::Param(ParamId::new(1)), object_ty())),
@@ -305,7 +305,7 @@ fn test_arena_value_parked_in_a_field_by_the_callee_disqualifies() {
 /// A callee nothing declares is answered "keeps it".
 #[test]
 fn test_arena_value_passed_to_an_unresolved_callee_disqualifies() {
-    let target = HirCallTarget::Function(FunctionId::new(UNDECLARED_FUNCTION));
+    let target = HirCallTarget::Function(UNDECLARED_FUNCTION);
     assert!(!loop_calling(vec![], target, HirType::Unit));
 }
 
@@ -314,7 +314,7 @@ fn test_arena_value_passed_to_an_unresolved_callee_disqualifies() {
 #[test]
 fn test_arena_value_passed_through_an_unknown_trait_slot_disqualifies() {
     let target = HirCallTarget::TraitMethod {
-        trait_id: TypeId::new(HOLDER_CLASS),
+        trait_id: HOLDER_CLASS,
         method_index: 0,
     };
     assert!(!loop_calling(vec![], target, HirType::Unit));

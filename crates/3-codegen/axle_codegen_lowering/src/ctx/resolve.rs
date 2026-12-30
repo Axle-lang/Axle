@@ -41,7 +41,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// borrow is never a copy of a stamped field.
     pub(crate) fn current_fn(&self) -> Option<&'hir axle_hir::program::HirFunction> {
         let fid = self.state.bindings.current_fn_id?;
-        self.hir.functions.get(fid.0 as usize)
+        self.hir.try_function(fid)
     }
 
     /// The FP precision contract of the function being emitted, the fast-math
@@ -58,7 +58,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &self,
         id: axle_hir_core::ids::TypeId,
     ) -> Option<&'hir axle_hir::program::HirTypeDef> {
-        self.hir.types.get(id.0 as usize).map(|(_, d)| d)
+        self.hir.try_type_def(id)
     }
 
     /// Borrow the aggregate definition for `id` when the type id refers
@@ -179,7 +179,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             }
         };
         let fn_id = methods
-            .get(method.0 as usize)
+            .get(method.index())
             .copied()
             .ok_or_else(|| internal_err(msg::method_out_of_range(method, class)))?;
         let fn_val = self.resolve_function(fn_id)?;
@@ -200,7 +200,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.state
             .bindings
             .locals
-            .get(&id.0)
+            .get(&id)
             .copied()
             .ok_or_else(|| internal_err(msg::local_not_bound(ctx, id)))
     }
@@ -215,7 +215,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.state
             .bindings
             .params
-            .get(&id.0)
+            .get(&id)
             .copied()
             .ok_or_else(|| internal_err(msg::param_not_bound(ctx, id)))
     }

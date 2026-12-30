@@ -185,7 +185,7 @@ pub(crate) fn struct_init(ctx: &mut LowerCtx, lit: StructLiteral<'_>) -> HirExpr
     // any omitted non-nullable pointer field stays null. A class is built with
     // `new Foo(...)` so its constructor runs and its tag is stamped.
     if matches!(
-        ctx.program.types.get(ty_id.0 as usize).map(|(_, d)| d),
+        ctx.program.try_type_def(ty_id),
         Some(HirTypeDef::Class { .. } | HirTypeDef::Exception { .. })
     ) {
         ctx.err(SemanticError::brace_init_on_class(name, span));

@@ -40,10 +40,7 @@ impl OwnershipFacts {
         let Some(HirType::User(id)) = elem else {
             return false;
         };
-        self.value_types
-            .get(id.0 as usize)
-            .copied()
-            .unwrap_or(false)
+        self.value_types.get(id.index()).copied().unwrap_or(false)
     }
 
     /// Whether `ty` is a value type that owns no resource, transitively
@@ -63,17 +60,17 @@ impl OwnershipFacts {
 }
 
 /// The captured half of [`Keep::of_stored_type`]: the type definitions, by
-/// `TypeId.0`. An id the table does not reach reads as a value type owning
+/// `TypeId`. An id the table does not reach reads as a value type owning
 /// something, landing on `Retained`, never `Sole`: a `Sole` invented for an unproven
 /// id would reject a valid program.
 impl StoredTypes for OwnershipFacts {
     fn names_value_type(&self, id: TypeId) -> bool {
-        self.value_types.get(id.0 as usize).copied().unwrap_or(true)
+        self.value_types.get(id.index()).copied().unwrap_or(true)
     }
 
     fn names_inert_value_type(&self, id: TypeId) -> bool {
         self.inert_value_types
-            .get(id.0 as usize)
+            .get(id.index())
             .copied()
             .unwrap_or(false)
     }

@@ -51,8 +51,8 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// Built once so each parent's transitive descendants come from one worklist
 /// reachability instead of re-walking every candidate's base chain per
 /// (candidate, parent) pair.
-fn inverse_base_edges(program: &HirProgram) -> HashMap<u32, Vec<u32>> {
-    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+fn inverse_base_edges(program: &HirProgram) -> HashMap<TypeId, Vec<TypeId>> {
+    let mut children: HashMap<TypeId, Vec<TypeId>> = HashMap::new();
     for (id, def) in program.types.iter() {
         let base = match def {
             HirTypeDef::Class { base, .. } | HirTypeDef::Exception { base, .. } => *base,
@@ -62,7 +62,7 @@ fn inverse_base_edges(program: &HirProgram) -> HashMap<u32, Vec<u32>> {
             | HirTypeDef::Alias { .. } => None,
         };
         if let Some(b) = base {
-            children.entry(b.0).or_default().push(id.0);
+            children.entry(b).or_default().push(*id);
         }
     }
     children
@@ -82,19 +82,18 @@ fn inverse_base_edges(program: &HirProgram) -> HashMap<u32, Vec<u32>> {
 /// every class in the program.
 fn descendants_within(
     parent: TypeId,
-    children: &HashMap<u32, Vec<u32>>,
-    circuit: &HashSet<u32>,
+    children: &HashMap<TypeId, Vec<TypeId>>,
+    circuit: &HashSet<TypeId>,
 ) -> Vec<TypeId> {
     // The kernel worklist rather than a `base`-chain walk: it enqueues each id
     // at most once, so a hierarchy that somehow closed into a cycle terminates
     // here instead of needing a depth bound to stop it.
-    let reachable = dataflow::propagate([parent.0], |n| {
+    let reachable = dataflow::propagate([parent], |n| {
         children.get(&n).into_iter().flatten().copied()
     });
     let mut out: Vec<TypeId> = reachable
         .into_iter()
-        .filter(|id| *id != parent.0 && circuit.contains(id))
-        .map(TypeId::new)
+        .filter(|id| *id != parent && circuit.contains(id))
         .collect();
     out.sort_unstable();
     out
@@ -103,19 +102,15 @@ fn descendants_within(
 /// The inclusive per-exception closure a `catch e : Expected` arm matches.
 fn catch_closures(
     program: &HirProgram,
-    children: &HashMap<u32, Vec<u32>>,
+    children: &HashMap<TypeId, Vec<TypeId>>,
 ) -> HashMap<TypeId, Vec<TypeId>> {
     let exceptions = ids_of(program, |def| matches!(def, HirTypeDef::Exception { .. }));
     exceptions
         .iter()
         .map(|parent| {
-            let mut ids = vec![TypeId::new(*parent)];
-            ids.extend(descendants_within(
-                TypeId::new(*parent),
-                children,
-                &exceptions,
-            ));
-            (TypeId::new(*parent), ids)
+            let mut ids = vec![*parent];
+            ids.extend(descendants_within(*parent, children, &exceptions));
+            (*parent, ids)
         })
         .collect()
 }
@@ -126,12 +121,12 @@ fn catch_closures(
 /// empty: the stamp is the whole answer, so leaving a leaf untouched would make
 /// "nothing derives from this" and "this pass has not reached it" the same
 /// state, which is the ambiguity the field exists to remove.
-fn stamp_class_descendants(program: &mut HirProgram, children: &HashMap<u32, Vec<u32>>) {
+fn stamp_class_descendants(program: &mut HirProgram, children: &HashMap<TypeId, Vec<TypeId>>) {
     let classes = ids_of(program, |def| matches!(def, HirTypeDef::Class { .. }));
     let closures: Vec<(TypeId, Vec<TypeId>)> = classes
         .iter()
         .map(|parent| {
-            let parent = TypeId::new(*parent);
+            let parent = *parent;
             (parent, descendants_within(parent, children, &classes))
         })
         .collect();
@@ -143,11 +138,11 @@ fn stamp_class_descendants(program: &mut HirProgram, children: &HashMap<u32, Vec
 }
 
 /// The ids of every type definition `keep` accepts.
-fn ids_of(program: &HirProgram, keep: impl Fn(&HirTypeDef) -> bool) -> HashSet<u32> {
+fn ids_of(program: &HirProgram, keep: impl Fn(&HirTypeDef) -> bool) -> HashSet<TypeId> {
     program
         .types
         .iter()
-        .filter_map(|(id, def)| keep(def).then_some(id.0))
+        .filter_map(|(id, def)| keep(def).then_some(*id))
         .collect()
 }
 

@@ -94,7 +94,7 @@ impl HirProgram {
 
     /// The class name [`TypeId`] declares, when it declares one.
     pub fn class_name(&self, id: TypeId) -> Option<String> {
-        if (id.0 as usize) >= self.types.len() {
+        if (id.index()) >= self.types.len() {
             return None;
         }
         match self.type_def(id) {

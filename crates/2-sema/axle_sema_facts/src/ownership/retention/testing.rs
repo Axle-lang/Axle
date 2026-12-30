@@ -5,6 +5,7 @@
 //! only for tests and the `testing` feature other crates' tests enable.
 
 use axle_common::OwnershipKind;
+use axle_hir_core::ids::FunctionId;
 use axle_hir_core::ty::HirType;
 
 use super::kept::ImplementerSet;
@@ -19,7 +20,7 @@ impl OwnershipFacts {
     /// "nothing escapes").
     pub fn from_tables(
         param_ownership: Vec<Vec<OwnershipKind>>,
-        method_fids: Vec<Vec<u32>>,
+        method_fids: Vec<Vec<FunctionId>>,
     ) -> Self {
         let typed = param_ownership
             .into_iter()
@@ -32,7 +33,7 @@ impl OwnershipFacts {
     /// same declared rung the whole-program build reads.
     pub fn from_typed_tables(
         params: Vec<Vec<(OwnershipKind, HirType)>>,
-        method_fids: Vec<Vec<u32>>,
+        method_fids: Vec<Vec<FunctionId>>,
     ) -> Self {
         let param_declared = params
             .iter()

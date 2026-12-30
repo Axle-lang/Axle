@@ -18,21 +18,19 @@ use super::table::{Arity, BuiltinEffect, CallerWrite, BUILTINS};
 ///
 /// Read straight off the [`BUILTINS`] table's `ret` field.
 pub fn return_type_for(id: BuiltinId) -> Option<HirType> {
-    BUILTINS
-        .get(id.0 as usize)
-        .and_then(|spec| spec.ret.clone())
+    BUILTINS.get(id.index()).and_then(|spec| spec.ret.clone())
 }
 
 /// The argument-count contract for a builtin, or `None` if the id is
 /// past the table.
 pub fn arity_for(id: BuiltinId) -> Option<Arity> {
-    BUILTINS.get(id.0 as usize).map(|spec| spec.arity)
+    BUILTINS.get(id.index()).map(|spec| spec.arity)
 }
 
 /// The declared [`BuiltinEffect`] of a builtin, or `None` if the id is past
 /// the table. The typed-effect accessor the two boolean queries share.
 pub fn effect_for(id: BuiltinId) -> Option<BuiltinEffect> {
-    BUILTINS.get(id.0 as usize).map(|spec| spec.effect)
+    BUILTINS.get(id.index()).map(|spec| spec.effect)
 }
 
 /// The four rendering builtins — `print` / `println` and their stderr twins.
@@ -91,7 +89,7 @@ pub fn builtin_retains_arg(id: BuiltinId) -> bool {
 
 /// The word intrinsic builtin `id` performs, or `None` when it is not one.
 pub fn word_intrinsic(id: BuiltinId) -> Option<&'static word_access::WordIntrinsic> {
-    word_access::by_builtin(BUILTINS.get(id.0 as usize)?.name)
+    word_access::by_builtin(BUILTINS.get(id.index())?.name)
 }
 
 /// The builtin performing `access`.
@@ -137,5 +135,5 @@ pub fn bare_prelude_id_for(name: &str) -> Option<BuiltinId> {
 
 /// The full (`__`-prefixed) name of builtin `id`, or `None` past the table.
 pub fn name_for(id: BuiltinId) -> Option<&'static str> {
-    BUILTINS.get(id.0 as usize).map(|spec| spec.name)
+    BUILTINS.get(id.index()).map(|spec| spec.name)
 }

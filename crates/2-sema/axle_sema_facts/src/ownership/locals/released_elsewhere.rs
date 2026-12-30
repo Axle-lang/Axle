@@ -47,7 +47,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{FunctionId, LocalId};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
@@ -72,7 +72,11 @@ impl ReleasedElsewhere {
     /// [`axle_hir_core::naming::HANDLE_RAW_INDEX_METHOD`]: the operation is named, not
     /// shaped, because it is defined by what it does to ownership and not by any
     /// signature.
-    pub fn of_body(body: &HirBlock, facts: &OwnershipFacts, raw_index_fns: &HashSet<u32>) -> Self {
+    pub fn of_body(
+        body: &HirBlock,
+        facts: &OwnershipFacts,
+        raw_index_fns: &HashSet<FunctionId>,
+    ) -> Self {
         let mut walk = BodyWalk {
             found: Self::default(),
             facts,
@@ -102,7 +106,7 @@ impl ReleasedElsewhere {
 struct BodyWalk<'a> {
     found: ReleasedElsewhere,
     facts: &'a OwnershipFacts,
-    raw_index_fns: &'a HashSet<u32>,
+    raw_index_fns: &'a HashSet<FunctionId>,
     /// How many `drop`s inside deferred bodies name each local.
     deferred_frees: HashMap<LocalId, usize>,
     /// The locals a `drop` written directly in a `defer` body names, declared

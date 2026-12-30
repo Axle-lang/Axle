@@ -70,11 +70,11 @@ impl DefScan {
     }
 
     /// The locals the fixpoint has to judge: defined, and excluded by no write.
-    pub(super) fn candidates(&self) -> Vec<u32> {
+    pub(super) fn candidates(&self) -> Vec<LocalId> {
         self.defs
             .keys()
             .filter(|local| !self.excluded.contains(local))
-            .map(|local| local.0)
+            .copied()
             .collect()
     }
 

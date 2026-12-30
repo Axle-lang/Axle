@@ -64,7 +64,7 @@ built.
 
 A throwable class keeps its `TypeId` in the trailing slot instead. The contract:
 
-- the tag is `TypeId.0` in the compilation that emits the class, which is also the
+- the tag is the number of the `TypeId` in the compilation that emits the class, which is also the
   id the runtime's exception-class registry binds to the class name;
 - `main`'s prologue registers the `(name, id)` rows in one
   `axle_register_exception_classes` call (`read::class::exception_registrations`);

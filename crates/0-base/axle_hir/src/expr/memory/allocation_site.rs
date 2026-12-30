@@ -353,7 +353,7 @@ mod tests {
     const ARG_VALUE: i128 = 7;
     /// Two arguments, so that replacing the list and extending it are told apart.
     const ARG_COUNT: usize = 2;
-    const CTOR: u32 = 5;
+    const CTOR: FunctionId = FunctionId::new(5);
 
     fn int_arg() -> HirExpr {
         HirExpr::new(
@@ -395,8 +395,8 @@ mod tests {
     fn test_allocation_ctor_fid_is_none_until_settled() {
         let mut alloc = dummy_alloc(HirExprKind::StackAlloc);
         assert_eq!(alloc.allocation_ctor_fid(), None);
-        alloc.settle_allocation_ctor(FunctionId::new(CTOR));
-        assert_eq!(alloc.allocation_ctor_fid(), Some(FunctionId::new(CTOR)));
+        alloc.settle_allocation_ctor(CTOR);
+        assert_eq!(alloc.allocation_ctor_fid(), Some(CTOR));
     }
 
     /// A site on any tier runs a constructor, so settling must reach every tier, the
@@ -404,8 +404,8 @@ mod tests {
     #[test]
     fn test_settle_allocation_ctor_stamps_every_allocation_tier() {
         for mut alloc in every_allocation_tier() {
-            alloc.settle_allocation_ctor(FunctionId::new(CTOR));
-            assert_eq!(alloc.allocation_ctor_fid(), Some(FunctionId::new(CTOR)));
+            alloc.settle_allocation_ctor(CTOR);
+            assert_eq!(alloc.allocation_ctor_fid(), Some(CTOR));
         }
     }
 
@@ -428,7 +428,7 @@ mod tests {
     #[test]
     fn test_settle_allocation_ctor_leaves_a_non_allocation_unchanged() {
         let mut expr = int_arg();
-        expr.settle_allocation_ctor(FunctionId::new(CTOR));
+        expr.settle_allocation_ctor(CTOR);
         assert!(matches!(expr.kind, HirExprKind::IntLiteral(ARG_VALUE)));
         assert_eq!(expr.allocation_ctor_fid(), None);
     }

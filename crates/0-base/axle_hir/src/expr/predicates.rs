@@ -426,7 +426,7 @@ mod tests {
 
     const LITERAL: i128 = 42;
     const FIRST_FIELD: u32 = 0;
-    const OWNER_TYPE: u32 = 1;
+    const OWNER_TYPE: TypeId = TypeId::new(1);
 
     fn local_read() -> HirExpr {
         HirExpr::new(
@@ -525,7 +525,7 @@ mod tests {
             HirType::I32,
             HirExprKind::CoroCreate(HirCoroCreate {
                 resume: FunctionId::new(0),
-                frame_type: TypeId::new(OWNER_TYPE),
+                frame_type: OWNER_TYPE,
                 args: Vec::new(),
                 lent_arguments: LentArguments::default(),
             }),
@@ -735,13 +735,13 @@ mod tests {
             HirExprKind::Field(HirFieldExpr::new(
                 Box::new(receiver),
                 FIRST_FIELD,
-                TypeId::new(OWNER_TYPE),
+                OWNER_TYPE,
             )),
         )
     }
 
     fn shared_handle() -> HirType {
-        HirType::HeapShared(Box::new(HirType::User(TypeId::new(OWNER_TYPE))))
+        HirType::HeapShared(Box::new(HirType::User(OWNER_TYPE)))
     }
 
     #[test]
@@ -753,8 +753,8 @@ mod tests {
     /// A weak handle, an owned pointer and a scalar are not strong handles.
     #[test]
     fn test_is_counted_projection_other_field_types_are_not_counted() {
-        let weak = HirType::HeapWeak(Box::new(HirType::User(TypeId::new(OWNER_TYPE))));
-        let owned = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(OWNER_TYPE))));
+        let weak = HirType::HeapWeak(Box::new(HirType::User(OWNER_TYPE)));
+        let owned = HirType::HeapOwned(Box::new(HirType::User(OWNER_TYPE)));
         for ty in [weak, owned, HirType::I32] {
             assert!(!field_of_type(ty, local_read()).is_counted_projection());
         }
@@ -789,7 +789,7 @@ mod tests {
             HirExprKind::Field(HirFieldExpr::new(
                 Box::new(local_read()),
                 FIRST_FIELD,
-                TypeId::new(OWNER_TYPE),
+                OWNER_TYPE,
             )),
         );
         assert!(field.is_read_only_expr());
@@ -1014,7 +1014,7 @@ mod tests {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
-            HirType::User(TypeId::new(OWNER_TYPE)),
+            HirType::User(OWNER_TYPE),
             HirExprKind::Param(param),
         )
     }

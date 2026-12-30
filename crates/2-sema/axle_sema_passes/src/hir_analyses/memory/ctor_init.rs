@@ -96,7 +96,7 @@ fn constructor_is_total(
     else {
         return false;
     };
-    let Some(shape) = shapes.get(class.0 as usize).and_then(Option::as_ref) else {
+    let Some(shape) = shapes.get(class.index()).and_then(Option::as_ref) else {
         return false;
     };
     // A zero-field class has nothing to initialise, and the answer is read

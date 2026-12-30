@@ -204,10 +204,9 @@ impl ReceiverSlot {
             return ReceiverSlot::Absent;
         };
         let on_a_class = match f.kind {
-            HirFunctionKind::Method { class, .. } => matches!(
-                program.types.get(class.0 as usize).map(|(_, def)| def),
-                Some(HirTypeDef::Class { .. })
-            ),
+            HirFunctionKind::Method { class, .. } => {
+                matches!(program.try_type_def(class), Some(HirTypeDef::Class { .. }))
+            }
             HirFunctionKind::Free
             | HirFunctionKind::StaticMethod { .. }
             | HirFunctionKind::Constructor { .. }

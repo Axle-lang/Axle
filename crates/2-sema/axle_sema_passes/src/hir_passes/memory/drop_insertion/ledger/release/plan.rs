@@ -128,7 +128,7 @@ impl ReleasePlan {
 mod tests {
     use super::*;
 
-    const CLASS: TypeId = TypeId(4);
+    const CLASS: TypeId = TypeId::new(4);
 
     #[test]
     fn test_plan_projection_answers_only_its_own_shape() {

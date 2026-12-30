@@ -32,7 +32,7 @@ use super::AnalysesRun;
 /// Top-level HIR container.
 ///
 /// **Write-once contract.** The id-addressed tables are append-only through the
-/// `push_*` / `set_*` / `intern_string` doors (`table[id.0].id == id`);
+/// `push_*` / `set_*` / `intern_string` doors (`table[id.index()].id == id`);
 /// `assert_well_formed` re-checks density in debug builds. A direct push shifts
 /// the id-to-slot mapping.
 ///
@@ -41,7 +41,7 @@ use super::AnalysesRun;
 /// stdlib metadata arrives with them empty and the owning pass refills them.
 #[derive(Debug, Clone, Default)]
 pub struct HirProgram {
-    /// Top-level user functions plus stdlib synthesis; `functions[fid.0].id == fid`,
+    /// Top-level user functions plus stdlib synthesis; `functions[fid.index()].id == fid`,
     /// which `ProgramCodegen` relies on. Appended through [`Self::push_function`].
     pub functions: Vec<HirFunction>,
     /// User-defined types (struct / class / trait / enum / alias); each `TypeId`
@@ -277,7 +277,7 @@ pub struct HirProgram {
     pub trait_call_dispatchers: HashMap<TraitCallSlot, FunctionId>,
     /// For each trait `TypeId`, every concrete type whose runtime `__type_id`
     /// declares it (class declarers plus `trait_box_synth` value boxes),
-    /// sorted by `TypeId.0`. Codegen's `x is Trait` test reads it instead of
+    /// sorted by `TypeId`. Codegen's `x is Trait` test reads it instead of
     /// re-deriving the set from `trait_dispatch_rows` (CONV-001) — the trait-side
     /// mirror of `subclass_closure`. Sole writer `hir_analyses::trait_impl_closure`,
     /// run after `trait_box_synth`.

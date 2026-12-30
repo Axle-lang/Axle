@@ -87,7 +87,7 @@ pub(crate) fn check_call_signature_subst(
     call_span: Span,
     subst: &[HirType],
 ) {
-    let Some(func) = ctx.program.functions.get(fid.0 as usize) else {
+    let Some(func) = ctx.program.try_function(fid) else {
         return;
     };
     let receiver = LeadingReceiver::of(func.receiver_param());

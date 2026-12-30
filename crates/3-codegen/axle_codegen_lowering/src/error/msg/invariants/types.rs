@@ -18,8 +18,8 @@ use std::fmt::Debug;
 /// wrong everywhere and reported nowhere.
 pub fn field_slots_not_a_permutation(id: axle_hir_core::ids::TypeId) -> String {
     format!(
-        "field_layout produced a non-permutation for TypeId({}): two fields share a slot",
-        id.0
+        "field_layout produced a non-permutation for {:?}: two fields share a slot",
+        id
     )
 }
 
@@ -31,8 +31,8 @@ pub fn field_slots_not_a_permutation(id: axle_hir_core::ids::TypeId) -> String {
 /// owner.
 pub fn inlined_field_write_is_not_fresh(id: axle_hir_core::ids::TypeId) -> String {
     format!(
-        "an inlined field of TypeId({}) was assigned a value that is not a fresh allocation",
-        id.0
+        "an inlined field of {:?} was assigned a value that is not a fresh allocation",
+        id
     )
 }
 
@@ -42,8 +42,8 @@ pub fn inlined_field_write_is_not_fresh(id: axle_hir_core::ids::TypeId) -> Strin
 /// interior pointer.
 pub fn release_of_inlined_field(id: axle_hir_core::ids::TypeId) -> String {
     format!(
-        "a release statement names an inlined field of class TypeId({}); field_inline deletes those",
-        id.0
+        "a release statement names an inlined field of class {:?}; field_inline deletes those",
+        id
     )
 }
 
@@ -52,14 +52,14 @@ pub fn release_of_inlined_field(id: axle_hir_core::ids::TypeId) -> String {
 /// count its caller still holds.
 pub fn refcount_dec_of_borrowed_parameter(id: axle_hir_core::ids::ParamId) -> String {
     format!(
-        "a refcount decrement names parameter ParamId({}) stamped Borrows; sema emits none",
-        id.0
+        "a refcount decrement names parameter {:?} stamped Borrows; sema emits none",
+        id
     )
 }
 
 /// Stdlib-handle-class lookup returned a non-class `HirTypeDef`.
 pub fn stdlib_handle_not_class(id: axle_hir_core::ids::TypeId) -> String {
-    format!("stdlib handle TypeId({}) is not a class", id.0)
+    format!("stdlib handle {:?} is not a class", id)
 }
 
 /// Stdlib handle class's method list is missing the synthetic
@@ -88,7 +88,7 @@ pub fn is_check_receiver_not_class(ty: impl Debug) -> String {
 /// reserved the slot and the definition behind it — and a stamp that guessed a
 /// value would put an object in a class no reader names.
 pub fn rtti_tag_type_has_no_name(ty: axle_hir_core::ids::TypeId) -> String {
-    format!("RTTI tag requested for type id {} which has no name", ty.0)
+    format!("RTTI tag requested for type id {ty} which has no name")
 }
 
 /// Two classes whose qualified names derive to one runtime tag. Refused rather

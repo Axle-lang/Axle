@@ -4,7 +4,7 @@
 //! `s` is a non-constant local. LLVM's LoopVectorize mis-judges the
 //! cost on x86-64, so this stamps the unroll directive accordingly.
 
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ops::ArithOp;
 
 use axle_hir::expr::{HirArithBinary, HirAssignExpr, HirExpr, HirExprKind, HirLValue, PlaceRef};
@@ -12,8 +12,8 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum IdxVar {
-    Local(u32),
-    Param(u32),
+    Local(LocalId),
+    Param(ParamId),
 }
 
 /// The statements of a strided scatter body: one indexed store and one index
@@ -88,8 +88,8 @@ fn classify_expr(e: &HirExpr) -> StmtClass {
         let receiver_is_simple =
             matches!(receiver.kind, HirExprKind::Local(_) | HirExprKind::Param(_));
         let idx_var = match &idx.kind {
-            HirExprKind::Local(LocalId(id)) => IdxVar::Local(*id),
-            HirExprKind::Param(p) => IdxVar::Param(p.0),
+            HirExprKind::Local(id) => IdxVar::Local(*id),
+            HirExprKind::Param(id) => IdxVar::Param(*id),
             _ => return StmtClass::Other,
         };
         if receiver_is_simple && value.is_plain_literal() {
@@ -98,8 +98,8 @@ fn classify_expr(e: &HirExpr) -> StmtClass {
         return StmtClass::Other;
     }
     let target_var = match target {
-        HirLValue::Local(LocalId(id)) => IdxVar::Local(*id),
-        HirLValue::Param(p) => IdxVar::Param(p.0),
+        HirLValue::Local(id) => IdxVar::Local(*id),
+        HirLValue::Param(id) => IdxVar::Param(*id),
         _ => return StmtClass::Other,
     };
     let HirExprKind::ArithBinary(HirArithBinary { op, lhs, rhs, .. }) = &value.kind else {
@@ -135,8 +135,8 @@ fn classify_expr(e: &HirExpr) -> StmtClass {
 
 fn leaf_var(place: PlaceRef) -> Option<IdxVar> {
     match place {
-        PlaceRef::Local(id) => Some(IdxVar::Local(id.0)),
-        PlaceRef::Param(p) => Some(IdxVar::Param(p.0)),
+        PlaceRef::Local(id) => Some(IdxVar::Local(*id)),
+        PlaceRef::Param(p) => Some(IdxVar::Param(*p)),
         _ => None,
     }
 }
@@ -156,7 +156,7 @@ mod tests {
     }
 
     fn local(id: u32) -> HirExpr {
-        expr(HirExprKind::Local(LocalId(id)))
+        expr(HirExprKind::Local(LocalId::new(id)))
     }
 
     fn int(n: i128) -> HirExpr {
@@ -191,7 +191,7 @@ mod tests {
             exactness: Default::default(),
         }));
         let assign = expr(HirExprKind::Assign(HirAssignExpr {
-            target: HirLValue::Local(LocalId(target)),
+            target: HirLValue::Local(LocalId::new(target)),
             value: Box::new(add),
         }));
         HirStmt::new(HirStmtKind::Expression(assign), Span::dummy())

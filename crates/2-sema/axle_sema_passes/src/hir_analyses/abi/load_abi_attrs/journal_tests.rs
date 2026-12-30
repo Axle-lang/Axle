@@ -16,11 +16,11 @@ use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
 
 use super::run;
 
-const ACCESS_NODE: u32 = 41;
-const CLASS: u32 = 7;
+const ACCESS_NODE: HirNodeId = HirNodeId::new(41);
+const CLASS: TypeId = TypeId::new(7);
 
 fn owned_class() -> HirType {
-    HirType::HeapOwned(Box::new(HirType::User(TypeId::new(CLASS))))
+    HirType::HeapOwned(Box::new(HirType::User(CLASS)))
 }
 
 fn field_load(ty: HirType) -> HirExpr {
@@ -31,7 +31,7 @@ fn field_load(ty: HirType) -> HirExpr {
         HirExprKind::IntLiteral(0),
     );
     HirExpr::new(
-        HirNodeId::new(ACCESS_NODE),
+        ACCESS_NODE,
         Span::dummy(),
         ty,
         HirExprKind::Field(HirFieldExpr {
@@ -95,7 +95,7 @@ fn test_journal_owned_class_load_is_nonnull_and_dereferenceable() {
         line.outcome,
         Outcome::Applied(Reason::OwnedPointerLoadIsNonNull)
     );
-    assert_eq!(line.node, Some(HirNodeId::new(ACCESS_NODE)));
+    assert_eq!(line.node, Some(ACCESS_NODE));
     assert!(
         line.detail.contains("`!dereferenceable`"),
         "{}",
@@ -105,7 +105,7 @@ fn test_journal_owned_class_load_is_nonnull_and_dereferenceable() {
 
 #[test]
 fn test_journal_weak_load_names_the_missing_dereferenceable() {
-    let ty = HirType::HeapWeak(Box::new(HirType::User(TypeId::new(CLASS))));
+    let ty = HirType::HeapWeak(Box::new(HirType::User(CLASS)));
     let line = only(field_log(ty));
     assert_eq!(
         line.outcome,
@@ -202,5 +202,5 @@ fn test_journal_stamps_are_unchanged_by_recording() {
     };
     assert_eq!(attrs(&silent), attrs(&recorded));
     assert!(attrs(&silent).nonnull);
-    assert_eq!(attrs(&silent).dereferenceable, Some(TypeId::new(CLASS)));
+    assert_eq!(attrs(&silent).dereferenceable, Some(CLASS));
 }

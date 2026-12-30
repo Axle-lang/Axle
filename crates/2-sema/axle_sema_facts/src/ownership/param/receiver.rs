@@ -97,7 +97,7 @@ impl CaptureWalk<FunctionId> for ReceiverWalk<'_> {
     /// A constructor with no receiver parameter has nothing the walk can follow,
     /// which is read as keeping it, never as containing it.
     fn capture(&self, ctor: &FunctionId, current: &RetentionTable<FunctionId>) -> Retention {
-        let Some(f) = self.program.functions.get(ctor.0 as usize) else {
+        let Some(f) = self.program.try_function(*ctor) else {
             return Retention::Unread;
         };
         let Some(receiver) = f.receiver_param() else {

@@ -488,7 +488,7 @@ fn test_post_call_unwind_out_of_a_handler_clears_exception_before_finally() {
     let mut hir = HirProgram::new();
     let thrower = hir.push_function(unit_fn("thrower"));
     hir.push_function(unit_fn("fin_marker"));
-    hir.functions[thrower.0 as usize].set_escapes(ErrorMask::unnamed());
+    hir.functions[thrower.index()].set_escapes(ErrorMask::unnamed());
     let handled = HirTryCatchStmt {
         try_block: block(vec![]),
         catches: vec![catch_clause(
@@ -599,7 +599,7 @@ fn test_post_call_unwind_into_same_frame_try_replays_stamped_releases() {
     let mut hir = HirProgram::new();
     let thrower = hir.push_function(unit_fn("thrower"));
     hir.push_function(unit_fn("cleanup_marker"));
-    hir.functions[thrower.0 as usize].set_escapes(ErrorMask::unnamed());
+    hir.functions[thrower.index()].set_escapes(ErrorMask::unnamed());
     let mut call = unit_call(0);
     if let HirExprKind::Call(c) = &mut call.kind {
         c.effect.site_mut().unwind_cleanups = axle_hir::expr::UnwindCleanups {
@@ -659,7 +659,7 @@ impl ExitReleaseScene {
         let thrower = hir.push_function(unit_fn("thrower"));
         hir.push_function(unit_fn("cleanup_marker"));
         hir.push_function(unit_fn("finally_marker"));
-        hir.functions[thrower.0 as usize].set_escapes(ErrorMask::unnamed());
+        hir.functions[thrower.index()].set_escapes(ErrorMask::unnamed());
         Self { hir }
     }
 
@@ -1004,7 +1004,7 @@ fn uncaught_throw_ir(class_is_stdlib: bool) -> String {
             value: HirExpr::new(
                 HirNodeId::new(0),
                 sp(),
-                owned_class_ty(class.0),
+                owned_class_ty(u32::from(class)),
                 HirExprKind::Local(LocalId::new(0)),
             ),
             thrown_class: Some(class),
@@ -1015,7 +1015,10 @@ fn uncaught_throw_ir(class_is_stdlib: bool) -> String {
     );
     let try_stmt = HirTryCatchStmt {
         try_block: block(vec![]),
-        catches: vec![catch_clause(owned_class_ty(class.0), block(vec![thrown]))],
+        catches: vec![catch_clause(
+            owned_class_ty(u32::from(class)),
+            block(vec![thrown]),
+        )],
         finally_block: None,
         // No rethrow tail: its propagation re-arms the runtime slot with the
         // by-id symbol, which would mask which route the throw itself took.
@@ -1241,7 +1244,7 @@ fn test_post_call_unwind_replays_spawn_stamped_releases() {
         HirNodeId::new(0),
         sp(),
         HirType::Unit,
-        HirExprKind::Spawn(HirSpawn::task(Box::new(unit_call(worker.0)))),
+        HirExprKind::Spawn(HirSpawn::task(Box::new(unit_call(u32::from(worker))))),
     );
     if let HirExprKind::Spawn(s) = &mut spawn.kind {
         s.unwind.set(

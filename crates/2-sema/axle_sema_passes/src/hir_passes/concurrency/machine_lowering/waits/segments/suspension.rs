@@ -214,7 +214,7 @@ mod tests {
             };
             match call.target {
                 HirCallTarget::Function(fid) => {
-                    self.program.functions[fid.0 as usize].name == DEADLINE_FN
+                    self.program.functions[fid.index()].name == DEADLINE_FN
                 }
                 _ => false,
             }

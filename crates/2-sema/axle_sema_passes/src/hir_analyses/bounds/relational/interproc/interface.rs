@@ -21,6 +21,8 @@
 //! in every function. A stored `Dbc` is therefore self-describing: given the
 //! callee's parameter count, any reader can say which relation an edge states.
 
+use axle_hir_core::ids::ParamId;
+
 use crate::hir_analyses::relational::domain::terms::{Place, Term};
 
 /// How many interface terms each parameter contributes: itself, its physical
@@ -67,7 +69,7 @@ fn interface_terms(param_count: usize) -> Vec<Term> {
     for f in 0..RECEIVER_FIELDS {
         ts.push(Term::FieldLen(f));
     }
-    for i in 0..param_count as u32 {
+    for i in (0..param_count as u32).map(ParamId::new) {
         ts.push(Term::Param(i));
         ts.push(Term::Len(Place::Param(i)));
         ts.push(Term::ContainerSize(Place::Param(i)));
@@ -86,9 +88,11 @@ pub(crate) fn canonical_key(term: Term) -> Option<u32> {
         Term::Zero => Some(0),
         Term::Field(f) if f < RECEIVER_FIELDS => Some(1 + f),
         Term::FieldLen(f) if f < RECEIVER_FIELDS => Some(1 + RECEIVER_FIELDS + f),
-        Term::Param(i) => Some(PARAM_BASE + TERMS_PER_PARAM * i),
-        Term::Len(Place::Param(i)) => Some(PARAM_BASE + 1 + TERMS_PER_PARAM * i),
-        Term::ContainerSize(Place::Param(i)) => Some(PARAM_BASE + 2 + TERMS_PER_PARAM * i),
+        Term::Param(i) => Some(PARAM_BASE + TERMS_PER_PARAM * u32::from(i)),
+        Term::Len(Place::Param(i)) => Some(PARAM_BASE + 1 + TERMS_PER_PARAM * u32::from(i)),
+        Term::ContainerSize(Place::Param(i)) => {
+            Some(PARAM_BASE + 2 + TERMS_PER_PARAM * u32::from(i))
+        }
         _ => None,
     }
 }
@@ -115,8 +119,8 @@ pub(crate) fn receiver_field_keys() -> Vec<u32> {
 /// length, its size. The unit a soundness gate forgets: when a body invalidates
 /// a parameter (reassigns it, takes its address), *nothing* stated about it
 /// survives, so the gate drops the whole group rather than one relation.
-pub(crate) fn param_keys(i: u32) -> [u32; TERMS_PER_PARAM as usize] {
-    let base = PARAM_BASE + TERMS_PER_PARAM * i;
+pub(crate) fn param_keys(i: ParamId) -> [u32; TERMS_PER_PARAM as usize] {
+    let base = PARAM_BASE + TERMS_PER_PARAM * u32::from(i);
     [base, base + 1, base + 2]
 }
 
@@ -135,7 +139,7 @@ pub(crate) fn canonical_term(key: u32) -> Term {
         return Term::FieldLen(key - 1 - RECEIVER_FIELDS);
     }
     let rel = key - PARAM_BASE;
-    let i = rel / TERMS_PER_PARAM;
+    let i = ParamId::new(rel / TERMS_PER_PARAM);
     match rel % TERMS_PER_PARAM {
         0 => Term::Param(i),
         1 => Term::Len(Place::Param(i)),
@@ -145,6 +149,8 @@ pub(crate) fn canonical_term(key: u32) -> Term {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::ids::LocalId;
+
     use super::*;
     use crate::hir_analyses::relational::interproc::size_effect::LengthTable;
     use crate::tests::analyze_code;
@@ -192,9 +198,9 @@ fn main() : i32 {
         let ts = interface_terms(2);
         assert!(ts.contains(&Term::Zero));
         for i in 0..2 {
-            assert!(ts.contains(&Term::Param(i)));
-            assert!(ts.contains(&Term::Len(Place::Param(i))));
-            assert!(ts.contains(&Term::ContainerSize(Place::Param(i))));
+            assert!(ts.contains(&Term::Param(ParamId::new(i))));
+            assert!(ts.contains(&Term::Len(Place::Param(ParamId::new(i)))));
+            assert!(ts.contains(&Term::ContainerSize(Place::Param(ParamId::new(i)))));
         }
     }
 
@@ -248,11 +254,11 @@ fn main() : i32 {
         // makes the projection sound. A *local*-rooted place is internal by
         // construction; a receiver field is named through the receiver it wrote.
         for internal in [
-            Term::Local(3),
-            Term::Len(Place::Local(2)),
-            Term::ContainerSize(Place::Local(2)),
-            Term::PlaceField(Place::Local(0), 1),
-            Term::PlaceFieldLen(Place::Local(0), 1),
+            Term::Local(LocalId::new(3)),
+            Term::Len(Place::Local(LocalId::new(2))),
+            Term::ContainerSize(Place::Local(LocalId::new(2))),
+            Term::PlaceField(Place::Local(LocalId::new(0)), 1),
+            Term::PlaceFieldLen(Place::Local(LocalId::new(0)), 1),
         ] {
             assert_eq!(canonical_key(internal), None, "{internal:?}");
         }
@@ -283,7 +289,9 @@ fn main() : i32 {
         assert!(!group.contains(&0), "κ0 is shared, never forgotten");
         for i in 0..4u32 {
             assert!(
-                param_keys(i).iter().all(|k| !group.contains(k)),
+                param_keys(ParamId::new(i))
+                    .iter()
+                    .all(|k| !group.contains(k)),
                 "the receiver group must not reach parameter {i}"
             );
         }
@@ -296,11 +304,11 @@ fn main() : i32 {
         // survives) and touch no other parameter's (so the gate does not drop
         // facts it has no reason to).
         for i in 0..3u32 {
-            let group = param_keys(i);
+            let group = param_keys(ParamId::new(i));
             for term in [
-                Term::Param(i),
-                Term::Len(Place::Param(i)),
-                Term::ContainerSize(Place::Param(i)),
+                Term::Param(ParamId::new(i)),
+                Term::Len(Place::Param(ParamId::new(i))),
+                Term::ContainerSize(Place::Param(ParamId::new(i))),
             ] {
                 assert!(
                     group.contains(&canonical_key(term).expect("param-rooted")),
@@ -314,7 +322,9 @@ fn main() : i32 {
             for j in 0..3u32 {
                 if i != j {
                     assert!(
-                        param_keys(j).iter().all(|k| !group.contains(k)),
+                        param_keys(ParamId::new(j))
+                            .iter()
+                            .all(|k| !group.contains(k)),
                         "param {i} and {j} groups overlap"
                     );
                 }

@@ -282,7 +282,7 @@ fn test_gather_prefetch_emits_distinct_node_ids() {
     struct Ids(Vec<u32>);
     impl HirVisit for Ids {
         fn visit_expr(&mut self, e: &HirExpr) {
-            self.0.push(e.id.0);
+            self.0.push(u32::from(e.id));
             visitor::walk_hir_expr(self, e);
         }
     }

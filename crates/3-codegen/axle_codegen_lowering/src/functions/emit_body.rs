@@ -73,7 +73,7 @@ fn seed_per_function_state(
 ) -> Result<(), CodegenError> {
     // `self` is read off the `HirFunctionKind` that records it rather than
     // assumed to be `params.first()`.
-    emit.state.bindings.current_self = read::function::kind(f).self_param().map(|p| p.0);
+    emit.state.bindings.current_self = read::function::kind(f).self_param();
     // Lets `cg.current_local(id)` resolve the `HirLocal` and read its stamps
     // without a per-function mirror map.
     emit.state.bindings.current_fn_id = Some(f.id);

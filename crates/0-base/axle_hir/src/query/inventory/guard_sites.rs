@@ -126,12 +126,12 @@ mod tests {
 
     const CHECKED_WORD: &str = "word_get_u16_le";
     const UNCHECKED_WORD: &str = "word_get_u16_le_unchecked";
-    const CALL_NODE: u32 = 7;
+    const CALL_NODE: HirNodeId = HirNodeId::new(7);
 
     fn word_call(builtin: &str) -> HirStmt {
         let id = id_for(builtin).expect("the word builtin is registered");
         let call = HirExpr::new(
-            HirNodeId::new(CALL_NODE),
+            CALL_NODE,
             Span::dummy(),
             HirType::I64,
             HirExprKind::Call(HirCallExpr {
@@ -151,7 +151,7 @@ mod tests {
             body: HirBlock::new(stmts, Span::dummy()),
             ..Default::default()
         });
-        program.guard_sites(|e| format!("n{}", e.id.0))
+        program.guard_sites(|e| format!("n{}", e.id))
     }
 
     #[test]

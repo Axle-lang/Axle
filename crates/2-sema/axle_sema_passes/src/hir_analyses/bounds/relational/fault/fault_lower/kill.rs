@@ -612,7 +612,7 @@ mod tests {
                 1,
                 "only the guard on the rewritten index dies"
             );
-            assert!(matches!(guards[0].idx, Binding::Local(l) if l.0 == 3));
+            assert!(matches!(guards[0].idx, Binding::Local(l) if l == LocalId::new(3)));
         });
     }
 

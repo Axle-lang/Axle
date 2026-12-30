@@ -176,7 +176,12 @@ impl NonnegPremise {
     /// The highest value the starts among `defs` — the definitions of `local`
     /// that do not read it — can give it, under the proven `set`. `None` when a
     /// start is unbounded above, or when every definition reads the local.
-    fn start_ceiling(self, defs: &[HirExpr], set: &HashSet<u32>, local: LocalId) -> Option<i128> {
+    fn start_ceiling(
+        self,
+        defs: &[HirExpr],
+        set: &HashSet<LocalId>,
+        local: LocalId,
+    ) -> Option<i128> {
         // A start does not read the local, so the hypothesis on it is never consulted.
         let unconstrained = Induction {
             local,
@@ -223,9 +228,7 @@ impl NonnegPremise {
         // non-negative under the set built so far plus itself. The predicate is monotone in
         // the set (a wider set only turns a `Local` arm from ⊤ into a floor), so the converged
         // set is well defined; the engine bounds termination by the candidate count.
-        grow_fixpoint(&defs.candidates(), |l, set| {
-            let local = LocalId::new(l);
-
+        grow_fixpoint(&defs.candidates(), |local, set| {
             // `false` is *not proven*, never *negative*: a `true` here elides a lower
             // bound and writes out of bounds, while a `false` only keeps an unneeded
             // check. A candidate has definitions, so `None` is spelled out, not defaulted.
@@ -241,9 +244,6 @@ impl NonnegPremise {
                 Some(_) | None => false,
             }
         })
-        .into_iter()
-        .map(LocalId::new)
-        .collect()
     }
 }
 
@@ -266,19 +266,19 @@ impl NonnegPremise {
     ///
     /// The verdict is the one reader's, over an interval the shared operator table
     /// computed — `false` is "not proven", never "negative".
-    fn is_nonneg(self, e: &HirExpr, set: &HashSet<u32>, slf: Induction) -> bool {
+    fn is_nonneg(self, e: &HirExpr, set: &HashSet<LocalId>, slf: Induction) -> bool {
         interval_proves_nonneg(self.interval_of(e, set, slf), SRC_RELATIONAL)
     }
 
     /// The interval of `e` under the proven set and the self-hypothesis. Every
     /// operator arm hands its operands to [`transfers`]; nothing
     /// here computes an endpoint.
-    fn interval_of(self, e: &HirExpr, set: &HashSet<u32>, slf: Induction) -> Interval {
+    fn interval_of(self, e: &HirExpr, set: &HashSet<LocalId>, slf: Induction) -> Interval {
         match &e.kind {
             HirExprKind::IntLiteral(k) => Interval::constant(*k),
             // A length is a count of elements.
             HirExprKind::ArrayLen(_) => nonneg_window(&e.ty),
-            HirExprKind::Local(id) => match *id == slf.local || set.contains(&id.0) {
+            HirExprKind::Local(id) => match *id == slf.local || set.contains(id) {
                 true => nonneg_window(&e.ty),
                 false => Interval::top(),
             },
@@ -424,7 +424,7 @@ mod tests {
         }))
     }
 
-    fn empty() -> HashSet<u32> {
+    fn empty() -> HashSet<LocalId> {
         HashSet::new()
     }
 
@@ -496,9 +496,9 @@ mod tests {
 
     #[test]
     fn test_is_nonneg_rejects_overflow_prone_add_mul_keeps_induction() {
-        let mut set: HashSet<u32> = HashSet::new();
-        set.insert(1); // local#1 assumed non-negative
-        set.insert(2);
+        let mut set: HashSet<LocalId> = HashSet::new();
+        set.insert(LocalId::new(1)); // local#1 assumed non-negative
+        set.insert(LocalId::new(2));
         let slf = from_zero(9);
         // `a * b` of two non-negatives: NOT proven ≥0 (i64 overflow wraps negative).
         assert!(!BOUNDED.is_nonneg(&arith(ArithOp::Mul, local(1), local(2)), &set, slf));
@@ -521,8 +521,8 @@ mod tests {
     /// answer rather than a rule spelled here.
     #[test]
     fn test_is_nonneg_bitand_keeps_the_either_operand_rule() {
-        let mut set: HashSet<u32> = HashSet::new();
-        set.insert(1);
+        let mut set: HashSet<LocalId> = HashSet::new();
+        set.insert(LocalId::new(1));
         let slf = from_zero(9);
         assert!(BOUNDED.is_nonneg(&bitop(BitOp::And, local(1), local(7)), &set, slf));
         assert!(BOUNDED.is_nonneg(&bitop(BitOp::And, local(7), local(1)), &set, slf));
@@ -540,9 +540,9 @@ mod tests {
     /// negative is still non-negative.
     #[test]
     fn test_is_nonneg_never_proves_a_wrapping_op_over_unbounded_nonnegs() {
-        let mut set: HashSet<u32> = HashSet::new();
-        set.insert(1);
-        set.insert(2);
+        let mut set: HashSet<LocalId> = HashSet::new();
+        set.insert(LocalId::new(1));
+        set.insert(LocalId::new(2));
         let slf = from_zero(9);
         for op in [ArithOp::Add, ArithOp::Sub, ArithOp::Mul] {
             assert!(
@@ -564,9 +564,9 @@ mod tests {
     /// shapes where answering wider is argued for.
     #[test]
     fn test_is_nonneg_is_never_more_permissive_than_the_strict_reference() {
-        let mut set: HashSet<u32> = HashSet::new();
-        set.insert(1);
-        set.insert(2);
+        let mut set: HashSet<LocalId> = HashSet::new();
+        set.insert(LocalId::new(1));
+        set.insert(LocalId::new(2));
         let slf = from_zero(9);
         let n1 = || local(1);
         let unknown = || local(7);
@@ -644,7 +644,7 @@ mod tests {
     ///
     /// Anything else proving where the reference refuses is a regression, not a
     /// gain, and the differential test above says so.
-    fn widening_is_licensed(e: &HirExpr, set: &HashSet<u32>, slf: Induction) -> bool {
+    fn widening_is_licensed(e: &HirExpr, set: &HashSet<LocalId>, slf: Induction) -> bool {
         let both_nonneg = |l: &HirExpr, r: &HirExpr| {
             reference_is_nonneg(l, set, slf) && reference_is_nonneg(r, set, slf)
         };
@@ -684,11 +684,11 @@ mod tests {
     /// else. It lives in the test module and must stay there: its value is that
     /// it is independent of [`interval_of`], so a defect they shared would still
     /// show up as a disagreement.
-    fn reference_is_nonneg(e: &HirExpr, set: &HashSet<u32>, slf: Induction) -> bool {
+    fn reference_is_nonneg(e: &HirExpr, set: &HashSet<LocalId>, slf: Induction) -> bool {
         match &e.kind {
             HirExprKind::IntLiteral(k) => *k >= 0,
             HirExprKind::ArrayLen(_) => true,
-            HirExprKind::Local(id) => *id == slf.local || set.contains(&id.0),
+            HirExprKind::Local(id) => *id == slf.local || set.contains(id),
             HirExprKind::ArithBinary(b) => match b.op {
                 ArithOp::Div | ArithOp::Mod => {
                     reference_is_nonneg(&b.lhs, set, slf) && reference_is_nonneg(&b.rhs, set, slf)
@@ -1008,8 +1008,8 @@ mod tests {
 
     #[test]
     fn test_is_nonneg_division_by_an_unknown_sign_divisor_is_not_proven() {
-        let mut set: HashSet<u32> = HashSet::new();
-        set.insert(1);
+        let mut set: HashSet<LocalId> = HashSet::new();
+        set.insert(LocalId::new(1));
         let slf = from_zero(9);
         assert!(
             !BOUNDED.is_nonneg(&arith(ArithOp::Div, local(1), local(7)), &set, slf),
@@ -1023,8 +1023,8 @@ mod tests {
 
     #[test]
     fn test_is_nonneg_or_with_an_unknown_operand_is_not_proven() {
-        let mut set: HashSet<u32> = HashSet::new();
-        set.insert(1);
+        let mut set: HashSet<LocalId> = HashSet::new();
+        set.insert(LocalId::new(1));
         assert!(
             !BOUNDED.is_nonneg(&bitop(BitOp::Or, local(1), local(7)), &set, from_zero(9)),
             "an unknown operand can set the sign bit through `|`"
@@ -1033,7 +1033,7 @@ mod tests {
 
     #[test]
     fn test_is_nonneg_shift_right_of_a_negative_value_is_not_proven() {
-        let set: HashSet<u32> = HashSet::new();
+        let set: HashSet<LocalId> = HashSet::new();
         assert!(
             !BOUNDED.is_nonneg(&bitop(BitOp::Shr, lit(-8), local(1)), &set, from_zero(9)),
             "an arithmetic shift keeps the sign of a negative operand"

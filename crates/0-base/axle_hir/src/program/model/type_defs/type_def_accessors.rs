@@ -241,7 +241,7 @@ impl HirTypeDef {
 mod tests {
     use super::*;
 
-    const TEMPLATE: TypeId = TypeId(4);
+    const TEMPLATE: TypeId = TypeId::new(4);
 
     fn struct_instance_of(template_id: Option<TypeId>) -> HirTypeDef {
         HirTypeDef::Struct {

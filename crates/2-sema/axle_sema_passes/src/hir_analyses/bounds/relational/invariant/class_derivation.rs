@@ -71,7 +71,7 @@ impl ClassDerivation<'_> {
     /// The edges published for the class: the stages of the module doc, run
     /// from `constructor`'s candidates.
     pub(super) fn verified_edges(&self, constructor: &HirFunction) -> Vec<InvEdge> {
-        let class = self.class.0;
+        let class = self.class;
         let mut constructors = ConstructorSolves::new(self.scope.tables);
         let candidates = constructors
             .of(constructor)
@@ -149,7 +149,7 @@ impl ClassDerivation<'_> {
         }
         let before = edges.len();
         edges.retain(|&edge| !edge_names_field(edge, fields));
-        trace::invariant_stage(self.class.0, stage, before, edges.len());
+        trace::invariant_stage(self.class, stage, before, edges.len());
     }
 
     fn class_scope(&self) -> ClassScope<'_> {

@@ -106,14 +106,14 @@ mod tests {
 
     use super::*;
 
-    const LOCAL: Binding = Binding::Local(LocalId(3));
-    const PARAM: Binding = Binding::Param(ParamId(3));
+    const LOCAL: Binding = Binding::Local(LocalId::new(3));
+    const PARAM: Binding = Binding::Param(ParamId::new(3));
     const LUMA: FieldSlot = FieldSlot {
-        origin: TypeId(1),
+        origin: TypeId::new(1),
         index: 7,
     };
     const SAMPLES: FieldSlot = FieldSlot {
-        origin: TypeId(2),
+        origin: TypeId::new(2),
         index: 0,
     };
 

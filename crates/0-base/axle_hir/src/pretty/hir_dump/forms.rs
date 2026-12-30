@@ -85,14 +85,13 @@ pub(super) fn write_call(out: &mut String, program: &HirProgram, c: &HirCallExpr
 fn call_target_str(program: &HirProgram, t: &HirCallTarget) -> String {
     match t {
         HirCallTarget::Function(fid) => program
-            .functions
-            .get(fid.0 as usize)
+            .try_function(*fid)
             .map(|f| f.name.clone())
-            .unwrap_or_else(|| format!("FunctionId({})", fid.0)),
+            .unwrap_or_else(|| format!("{:?}", fid)),
         HirCallTarget::Method { class, method } => format!(
             "{}::method#{}",
             pretty_type_id(&program.types, *class),
-            method.0
+            method
         ),
         HirCallTarget::TraitMethod {
             trait_id,
@@ -216,10 +215,10 @@ pub(super) fn write_incdec(out: &mut String, program: &HirProgram, d: &HirIncDec
 pub(super) fn write_lvalue(out: &mut String, program: &HirProgram, lv: &HirLValue) {
     match lv {
         HirLValue::Local(id) => {
-            let _ = write!(out, "local#{}", id.0);
+            let _ = write!(out, "local#{}", id);
         }
         HirLValue::Param(id) => {
-            let _ = write!(out, "param#{}", id.0);
+            let _ = write!(out, "param#{}", id);
         }
         HirLValue::Field {
             receiver, index, ..

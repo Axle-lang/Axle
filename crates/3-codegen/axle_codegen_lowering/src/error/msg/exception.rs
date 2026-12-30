@@ -42,45 +42,33 @@ pub fn safe_field_receiver_not_pointer(llvm_ty: impl Debug) -> String {
 /// enum variants lower as scoped paths.
 pub fn scoped_path_not_enum(id: TypeId) -> String {
     format!(
-        "ScopedPath namespace TypeId({}) is not an enum (only enum \
+        "ScopedPath namespace {:?} is not an enum (only enum \
          variants are supported as scoped paths)",
-        id.0
+        id
     )
 }
 
 /// A scoped path naming a variant the enum does not declare.
 pub fn scoped_path_unknown_variant(name: &str, id: TypeId) -> String {
-    format!(
-        "ScopedPath variant `{}` not found on enum TypeId({})",
-        name, id.0
-    )
+    format!("ScopedPath variant `{}` not found on enum {:?}", name, id)
 }
 
 /// An enum's stamped backing type mapped to a non-integer value type, though
 /// sema guarantees a signed integer backing.
 pub fn enum_backing_not_int(id: TypeId) -> String {
-    format!(
-        "enum TypeId({}) backing did not map to an integer type",
-        id.0
-    )
+    format!("enum {:?} backing did not map to an integer type", id)
 }
 
 /// A stamped `variant_index` outside the enum's variant list; unlike
 /// `scoped_path_not_enum`, the enum is an enum.
 pub fn enum_variant_index_oor(id: TypeId, idx: u32) -> String {
-    format!(
-        "variant index {} out of range for enum TypeId({})",
-        idx, id.0
-    )
+    format!("variant index {} out of range for enum {:?}", idx, id)
 }
 
 /// A payload field index outside the variant's declared fields, on the
 /// destructure side.
 pub fn enum_payload_field_index_oor(id: TypeId, idx: u32) -> String {
-    format!(
-        "payload field index {} out of range for enum TypeId({})",
-        idx, id.0
-    )
+    format!("payload field index {} out of range for enum {:?}", idx, id)
 }
 
 /// The two branches of a ternary or if-expression produced different value

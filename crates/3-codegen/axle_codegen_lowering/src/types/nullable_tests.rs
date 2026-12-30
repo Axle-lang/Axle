@@ -17,10 +17,10 @@ use crate::CodegenOptions;
 
 /// Id of the struct (a value type, so a `T | null` over it is tagged) in the
 /// fixture program.
-const STRUCT_ID: u32 = 0;
+const STRUCT_ID: TypeId = TypeId::new(0);
 /// Id of the class (a reference type, so a `T | null` over it is a pointer)
 /// in the fixture program.
-const CLASS_ID: u32 = 1;
+const CLASS_ID: TypeId = TypeId::new(1);
 
 fn nullable(inner: HirType) -> HirType {
     HirType::Nullable(Box::new(inner))
@@ -137,10 +137,7 @@ fn test_is_tagged_nullable_inner_value_shapes_are_tagged() {
 
     assert!(is_tagged_nullable_inner(&cg, &HirType::I32));
     assert!(is_tagged_nullable_inner(&cg, &HirType::Bool));
-    assert!(is_tagged_nullable_inner(
-        &cg,
-        &HirType::User(TypeId::new(STRUCT_ID))
-    ));
+    assert!(is_tagged_nullable_inner(&cg, &HirType::User(STRUCT_ID)));
     assert!(is_tagged_nullable_inner(&cg, &tuple));
 }
 
@@ -151,7 +148,7 @@ fn test_is_tagged_nullable_inner_pointer_shapes_are_not_tagged() {
     let context = Context::new();
     let hir = value_and_reference_hir();
     let cg = codegen(&context, &hir);
-    let class = HirType::User(TypeId::new(CLASS_ID));
+    let class = HirType::User(CLASS_ID);
     let owned = HirType::HeapOwned(Box::new(HirType::I32));
 
     assert!(!is_tagged_nullable_inner(&cg, &HirType::String));
@@ -168,8 +165,8 @@ fn test_is_tagged_nullable_inner_user_type_follows_its_definition() {
     let hir = value_and_reference_hir();
     let cg = codegen(&context, &hir);
 
-    let struct_ty = HirType::User(TypeId::new(STRUCT_ID));
-    let class_ty = HirType::User(TypeId::new(CLASS_ID));
+    let struct_ty = HirType::User(STRUCT_ID);
+    let class_ty = HirType::User(CLASS_ID);
 
     assert!(is_tagged_nullable_inner(&cg, &struct_ty));
     assert!(!is_tagged_nullable_inner(&cg, &class_ty));
@@ -181,7 +178,7 @@ fn test_is_tagged_nullable_requires_the_nullable_wrapper() {
     let context = Context::new();
     let hir = value_and_reference_hir();
     let cg = codegen(&context, &hir);
-    let struct_ty = HirType::User(TypeId::new(STRUCT_ID));
+    let struct_ty = HirType::User(STRUCT_ID);
 
     assert!(is_tagged_nullable(&cg, &nullable(HirType::I32)));
     assert!(is_tagged_nullable(&cg, &nullable(struct_ty.clone())));
@@ -196,10 +193,7 @@ fn test_is_tagged_nullable_pointer_inner_is_not_a_pair() {
     let cg = codegen(&context, &hir);
 
     assert!(!is_tagged_nullable(&cg, &nullable(HirType::String)));
-    assert!(!is_tagged_nullable(
-        &cg,
-        &nullable(HirType::User(TypeId::new(CLASS_ID)))
-    ));
+    assert!(!is_tagged_nullable(&cg, &nullable(HirType::User(CLASS_ID))));
 }
 
 /// The `null` literal's own type has a `Unit` payload, which is neither a
@@ -220,10 +214,10 @@ fn test_is_nullable_object_covers_classes_wrappers_and_trait_objects() {
     let context = Context::new();
     let hir = value_and_reference_hir();
     let cg = codegen(&context, &hir);
-    let class = HirType::User(TypeId::new(CLASS_ID));
+    let class = HirType::User(CLASS_ID);
     let owned_class = HirType::HeapOwned(Box::new(class.clone()));
     let trait_object = HirType::TraitObject {
-        trait_id: TypeId::new(CLASS_ID),
+        trait_id: CLASS_ID,
         args: vec![],
     };
 
@@ -239,7 +233,7 @@ fn test_is_nullable_object_refuses_tagged_pairs_and_non_objects() {
     let context = Context::new();
     let hir = value_and_reference_hir();
     let cg = codegen(&context, &hir);
-    let struct_ty = HirType::User(TypeId::new(STRUCT_ID));
+    let struct_ty = HirType::User(STRUCT_ID);
 
     assert!(!is_nullable_object(&cg, &nullable(struct_ty)));
     assert!(!is_nullable_object(&cg, &nullable(HirType::I32)));
@@ -254,10 +248,7 @@ fn test_is_nullable_object_requires_the_nullable_wrapper() {
     let hir = value_and_reference_hir();
     let cg = codegen(&context, &hir);
 
-    assert!(!is_nullable_object(
-        &cg,
-        &HirType::User(TypeId::new(CLASS_ID))
-    ));
+    assert!(!is_nullable_object(&cg, &HirType::User(CLASS_ID)));
 }
 
 /// A target that is not a tagged nullable takes the value as it is: no
@@ -561,7 +552,7 @@ fn test_test_and_value_pointer_present_compares_not_equal_to_null() {
 fn test_test_and_value_pointer_absent_compares_equal_to_null() {
     let context = Context::new();
     let hir = value_and_reference_hir();
-    let class_slot = nullable(HirType::User(TypeId::new(CLASS_ID)));
+    let class_slot = nullable(HirType::User(CLASS_ID));
     let (cg, pointer) = probe_with_param(&context, &hir, context.types().pointer());
 
     let (_flag, value) = test_and_value(&cg, &class_slot, pointer, NullTest::Absent)

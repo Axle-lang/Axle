@@ -178,12 +178,12 @@ impl Choices<'_> {
     }
 
     /// `let __n = value;`, answering the slot it declares.
-    fn name(&mut self, value: HirExpr, name_of: fn(u32) -> String, span: Span) -> Slot {
+    fn name(&mut self, value: HirExpr, name_of: fn(LocalId) -> String, span: Span) -> Slot {
         let ty = value.ty.clone();
-        let local = self.minter.fresh(|id| name_of(id.0), ty.clone(), span);
+        let local = self.minter.fresh(name_of, ty.clone(), span);
         let declared = HirVariableDecl {
             local,
-            name: name_of(local.0),
+            name: name_of(local),
             ty: ty.clone(),
             init: Some(value),
             mutability: Mutability::Mutable,

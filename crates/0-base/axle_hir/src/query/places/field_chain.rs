@@ -56,14 +56,14 @@ mod tests {
 
     use crate::expr::{HirExpr, HirExprKind, HirFieldExpr};
 
-    const ROOT: u32 = 3;
+    const ROOT: LocalId = LocalId::new(3);
 
     fn wrap(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::new(0, 1), HirType::I32, kind)
     }
 
     fn local() -> HirExpr {
-        wrap(HirExprKind::Local(LocalId::new(ROOT)))
+        wrap(HirExprKind::Local(ROOT))
     }
 
     fn field_of(receiver: HirExpr) -> HirExpr {
@@ -81,7 +81,7 @@ mod tests {
     fn test_field_chain_of_one_field_names_its_local() {
         let read = field_of(local());
         let chain = read.field_chain().expect("a field of a local is a chain");
-        assert!(matches!(chain.root.kind, HirExprKind::Local(id) if id.0 == ROOT));
+        assert!(matches!(chain.root.kind, HirExprKind::Local(id) if id == ROOT));
         assert_eq!(chain.holders.len(), 1);
     }
 

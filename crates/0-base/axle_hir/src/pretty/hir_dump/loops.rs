@@ -80,9 +80,9 @@ impl StatementWriter<'_> {
 
 fn for_pattern_to_str(p: &HirForPattern) -> String {
     match p {
-        HirForPattern::Identifier(id) => format!("local#{}", id.0),
+        HirForPattern::Identifier(id) => format!("local#{id}"),
         HirForPattern::Destructure(locals) => {
-            let parts: Vec<String> = locals.iter().map(|id| format!("local#{}", id.0)).collect();
+            let parts: Vec<String> = locals.iter().map(|id| format!("local#{id}")).collect();
             format!("[{}]", parts.join(", "))
         }
     }

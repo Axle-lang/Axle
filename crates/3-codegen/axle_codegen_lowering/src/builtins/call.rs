@@ -28,7 +28,7 @@ pub(crate) fn lower_builtin_call<'ctx, 'hir>(
     if let Some(word) = builtins::word_intrinsic(id) {
         let arity = builtins::arity_for(id)
             .map(ToKernelArity::to_kernel)
-            .ok_or_else(|| internal_err(msg::builtin_id_out_of_range(id.0)))?;
+            .ok_or_else(|| internal_err(msg::builtin_id_out_of_range(id)))?;
         check_arity(id, arity, args)?;
         return word::lower_word(cg, word.access, args);
     }
@@ -36,8 +36,8 @@ pub(crate) fn lower_builtin_call<'ctx, 'hir>(
     // `lower` re-borrows `cg`; the kernel's in-place `dispatch` would hold it.
     let (arity, lower) = cg
         .builtins
-        .lookup(id.0)
-        .ok_or_else(|| internal_err(msg::builtin_id_out_of_range(id.0)))?;
+        .lookup(u32::from(id))
+        .ok_or_else(|| internal_err(msg::builtin_id_out_of_range(id)))?;
     check_arity(id, arity, args)?;
     lower(cg, args)
 }
@@ -48,5 +48,5 @@ fn check_arity(id: BuiltinId, arity: Arity, args: &[HirExpr]) -> Result<(), Code
     if arity.accepts(args.len()) {
         return Ok(());
     }
-    Err(internal_err(msg::builtin_arity(id.0, arity, args.len())))
+    Err(internal_err(msg::builtin_arity(id, arity, args.len())))
 }

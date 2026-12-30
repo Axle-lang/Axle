@@ -408,7 +408,7 @@ mod tests {
     }
 
     /// Register an empty class `TypeId(idx)` so `build_ctor_ownership`'s
-    /// `TypeId.0`-indexed map has a slot for it.
+    /// `TypeId`-indexed map has a slot for it.
     fn push_empty_class(prog: &mut HirProgram, idx: u32, name: &str) {
         prog.types.push((
             TypeId::new(idx),

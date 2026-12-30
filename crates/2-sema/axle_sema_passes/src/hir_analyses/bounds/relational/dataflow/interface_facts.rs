@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use axle_common::limits;
-use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::ids::{HirNodeId, ParamId};
 
 use axle_sema_kernel::relational::{row_bound, tighten, Dbc, DiffKey, Graph, SENTINEL_KEY};
 
@@ -49,7 +49,7 @@ impl InterfaceTerm {
             caller_key: SENTINEL_KEY,
             callee_key: SENTINEL_KEY,
         }];
-        for (position, arg) in (0..).zip(&site.args) {
+        for (position, arg) in (0..).map(ParamId::new).zip(&site.args) {
             let value = terms::Term::Param(position);
             let size = terms::Term::ContainerSize(terms::Place::Param(position));
             terms.extend(Self::named(arg.own, value));

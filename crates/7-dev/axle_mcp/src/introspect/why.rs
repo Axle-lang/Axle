@@ -82,7 +82,7 @@ fn decision_json(unit: &Unit, d: &Decision) -> serde_json::Value {
         "pass": d.pass,
         "subject": d.subject.label(),
         "function": function_name(unit, d),
-        "node": d.node.map(|n| n.0),
+        "node": d.node.map(u32::from),
         "outcome": outcome,
         "why": why,
         "unblocked_by": unblock,
@@ -364,7 +364,7 @@ fn from_ir(unit: &Unit, log: &[Decision], value: &str) -> Envelope {
     let site = attribution.iter().find(|l| l.node == node);
     let decisions: Vec<_> = log
         .iter()
-        .filter(|d| d.node.map(|n| n.0) == Some(node))
+        .filter(|d| d.node.map(u32::from) == Some(node))
         .map(|d| decision_json(unit, d))
         .collect();
     Envelope::pass(format!("`%{wanted}` comes from HIR node {node}")).with_data(json!({

@@ -106,9 +106,9 @@ struct ArrayWalk {
 
 impl ArrayWalk {
     /// The buffer being filled.
-    const COPY: LocalId = LocalId(0);
+    const COPY: LocalId = LocalId::new(0);
     /// The position being copied.
-    const POSITION: LocalId = LocalId(1);
+    const POSITION: LocalId = LocalId::new(1);
 
     fn locals(&self) -> Vec<HirLocal> {
         let local = |id: LocalId, name: &str, ty: HirType| HirLocal {

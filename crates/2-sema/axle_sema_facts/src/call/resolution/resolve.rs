@@ -104,9 +104,8 @@ impl CtorIndex {
             .copied()
             .filter(|class| {
                 let nominated = program
-                    .types
-                    .get(class.0 as usize)
-                    .and_then(|(_, def)| def.class_facts())
+                    .try_type_def(*class)
+                    .and_then(|def| def.class_facts())
                     .and_then(|facts| facts.handle_ctor);
                 let Some(fid) = nominated else {
                     return true;

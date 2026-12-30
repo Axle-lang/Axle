@@ -47,7 +47,7 @@ fn names_the_struct_declared(ctx: &LowerCtx, found: &HirType, declared: &HirType
         return false;
     };
     let declared_is_a_struct = matches!(
-        ctx.program.types.get(id.0 as usize),
+        ctx.program.types.get(id.index()),
         Some((_, HirTypeDef::Struct { .. }))
     );
     declared_is_a_struct && matches!(found, HirType::HeapOwned(pointee) if **pointee == *declared)

@@ -298,13 +298,13 @@ impl Hoister<'_> {
         let span = expr.span;
         let local = self
             .minter
-            .fresh(|id| naming::string_temp_name(id.0), HirType::String, span);
+            .fresh(naming::string_temp_name, HirType::String, span);
         let placeholder = self.build_expr(span, HirType::String, HirExprKind::Local(local));
         let init = mem::replace(expr, placeholder);
         self.hoisted.push(HirStmt::new(
             HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local,
-                name: naming::string_temp_name(local.0),
+                name: naming::string_temp_name(local),
                 ty: HirType::String,
                 init: Some(init),
                 mutability: Mutability::Mutable,
@@ -400,7 +400,7 @@ mod tests {
             panic!("expected the hoisted temp decl first");
         };
         assert_eq!(vd.ty, HirType::String);
-        assert_eq!(vd.name, naming::string_temp_name(vd.local.0));
+        assert_eq!(vd.name, naming::string_temp_name(vd.local));
         assert!(
             matches!(
                 vd.init.as_ref().map(|e| &e.kind),
@@ -777,7 +777,7 @@ mod tests {
         fn temporaries(f: &HirFunction) -> Vec<bool> {
             f.locals
                 .iter()
-                .filter(|local| local.name == naming::string_temp_name(local.id.0))
+                .filter(|local| local.name == naming::string_temp_name(local.id))
                 .map(|local| local.owns_ffi_string)
                 .collect()
         }

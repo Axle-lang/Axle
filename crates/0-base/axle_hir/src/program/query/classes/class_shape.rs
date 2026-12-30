@@ -25,7 +25,7 @@ pub fn is_heap_class(
 ) -> bool {
     !handle_classes.contains(&id)
         && matches!(
-            types.get(id.0 as usize).map(|(_, def)| def),
+            types.get(id.index()).map(|(_, def)| def),
             Some(HirTypeDef::Class { .. })
         )
 }
@@ -34,7 +34,7 @@ pub fn is_heap_class(
 /// allocation of its own behind it.
 pub fn is_struct_value(types: &[(TypeId, HirTypeDef)], id: TypeId) -> bool {
     matches!(
-        types.get(id.0 as usize).map(|(_, def)| def),
+        types.get(id.index()).map(|(_, def)| def),
         Some(HirTypeDef::Struct { .. })
     )
 }
@@ -43,7 +43,7 @@ pub fn is_struct_value(types: &[(TypeId, HirTypeDef)], id: TypeId) -> bool {
 /// resource ([`axle_hir_core::ty::HirType::enum_payload_owns_resource`]) — the enums whose
 /// values need a tag-keyed release wherever they die.
 pub fn is_owning_enum(types: &[(TypeId, HirTypeDef)], id: TypeId) -> bool {
-    match types.get(id.0 as usize).map(|(_, def)| def) {
+    match types.get(id.index()).map(|(_, def)| def) {
         Some(HirTypeDef::Enum { variants, .. }) => variants
             .iter()
             .any(|v| v.fields.iter().any(|t| t.enum_payload_owns_resource())),

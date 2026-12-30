@@ -164,17 +164,17 @@ fn refresh_local_cache_after_store<'ctx, 'hir>(
         HirLValue::Local(id) => {
             // `is_array_element_target` is false for `Local`, so `new_value`
             // has the alloca's HIR-typed shape `load_local` expects.
-            cg.record_local_load(id.0, new_value);
-            cg.invalidate_heap_ptr(HeapPtrSlot::Local(id.0));
+            cg.record_local_load(*id, new_value);
+            cg.invalidate_heap_ptr(HeapPtrSlot::Local(*id));
         }
         HirLValue::Param(id) => {
             // `load_param` does not consult the load cache, but a reassigned
             // heap-pointer param still must drop its cached buffer pointer.
-            cg.invalidate_heap_ptr(HeapPtrSlot::Param(id.0));
+            cg.invalidate_heap_ptr(HeapPtrSlot::Param(*id));
         }
         HirLValue::Index { .. } => {
             if let Some(root) = target.inline_index_root() {
-                cg.invalidate_local_load(root.0);
+                cg.invalidate_local_load(root);
             }
         }
         HirLValue::Field { .. } | HirLValue::Deref(_) => cg.clear_local_load_cache(),
@@ -198,6 +198,6 @@ fn track_pending_store_for_dse<'ctx, 'hir>(
     store_inst: Instruction<'ctx>,
 ) {
     if let Some(id) = target.as_local() {
-        cg.record_pending_local_store(id.0, store_inst);
+        cg.record_pending_local_store(id, store_inst);
     }
 }

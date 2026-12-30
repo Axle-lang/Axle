@@ -258,11 +258,11 @@ mod tests {
 
     use super::*;
 
-    const CLASS_A: TypeId = TypeId(40);
-    const CLASS_B: TypeId = TypeId(41);
-    const SLOT: MethodId = MethodId(0);
-    const FN_A: FunctionId = FunctionId(7);
-    const FN_B: FunctionId = FunctionId(8);
+    const CLASS_A: TypeId = TypeId::new(40);
+    const CLASS_B: TypeId = TypeId::new(41);
+    const SLOT: MethodId = MethodId::new(0);
+    const FN_A: FunctionId = FunctionId::new(7);
+    const FN_B: FunctionId = FunctionId::new(8);
 
     fn method(class: TypeId) -> HirCallTarget {
         HirCallTarget::Method {
@@ -310,7 +310,7 @@ mod tests {
     fn test_return_range_slot_outside_the_table_is_top() {
         let callees = two_classes();
         assert_eq!(
-            callees.return_range(&method(TypeId(99)), &[Interval::constant(0)]),
+            callees.return_range(&method(TypeId::new(99)), &[Interval::constant(0)]),
             Interval::top()
         );
     }
@@ -397,7 +397,7 @@ mod tests {
         }
     }
 
-    const FIELD_CLASS: TypeId = TypeId(50);
+    const FIELD_CLASS: TypeId = TypeId::new(50);
 
     fn slot(index: u32) -> FieldSlot {
         FieldSlot {

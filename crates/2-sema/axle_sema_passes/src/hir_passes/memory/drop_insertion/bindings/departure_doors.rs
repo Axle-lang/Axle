@@ -361,7 +361,7 @@ mod tests {
     };
     use crate::tests;
 
-    const STORED: u32 = 3;
+    const STORED: LocalId = LocalId::new(3);
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -405,7 +405,7 @@ mod tests {
             doors,
             vec![Door {
                 slot: DoorSlot::StoredValue,
-                local: LocalId::new(STORED),
+                local: STORED,
             }]
         );
     }

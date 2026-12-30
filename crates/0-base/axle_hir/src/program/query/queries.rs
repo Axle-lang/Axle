@@ -19,16 +19,16 @@ impl HirProgram {
     /// ids are always minted from the program itself.
     pub fn function(&self, id: FunctionId) -> &HirFunction {
         self.functions
-            .get(id.0 as usize)
+            .get(id.index())
             .expect("FunctionId is always minted from this program's push_function")
     }
 
     /// Fallible function lookup — `None` for an out-of-range id.
-    /// Keeps the `FunctionId.0`-as-index unwrapping in one place so
+    /// Keeps the id-as-position reading in one place so
     /// consumers that read a stamped field off the callee (codegen's
-    /// intrinsic check) never spell the raw `id.0 as usize` at the site.
+    /// intrinsic check) never index the table at the site.
     pub fn try_function(&self, id: FunctionId) -> Option<&HirFunction> {
-        self.functions.get(id.0 as usize)
+        self.functions.get(id.index())
     }
 
     /// Whether a call to `id` can let an exception out to its caller — the
@@ -87,7 +87,7 @@ impl HirProgram {
     /// hold — for a walk over types that may not come from this program's own
     /// mint, where [`Self::type_def`]'s panic would be wrong.
     pub fn try_type_def(&self, id: TypeId) -> Option<&HirTypeDef> {
-        self.types.get(id.0 as usize).map(|(_, def)| def)
+        self.types.get(id.index()).map(|(_, def)| def)
     }
 
     /// Look up a type definition by id. Panics on out-of-range ids
@@ -103,7 +103,7 @@ impl HirProgram {
     pub fn type_def_mut(&mut self, id: TypeId) -> &mut HirTypeDef {
         &mut self
             .types
-            .get_mut(id.0 as usize)
+            .get_mut(id.index())
             .expect("TypeId is always minted from this program's push_type")
             .1
     }
@@ -112,7 +112,7 @@ impl HirProgram {
     /// because ids are always minted from the program itself.
     pub fn string(&self, id: StringId) -> &str {
         self.strings
-            .get(id.0 as usize)
+            .get(id.index())
             .expect("StringId is always minted from this program's intern_string")
     }
 
@@ -133,7 +133,7 @@ impl HirProgram {
     /// lands on the type's declaration line rather than its first
     /// child.
     pub fn type_def_span(&self, id: TypeId) -> Option<Span> {
-        let (_, def) = self.types.get(id.0 as usize)?;
+        let def = self.try_type_def(id)?;
         Some(match def {
             HirTypeDef::Struct { span, .. }
             | HirTypeDef::Class { span, .. }
@@ -145,14 +145,14 @@ impl HirProgram {
     }
 
     /// Resolve a `(class, method)` pair to its `HirFunction`,
-    /// encapsulating the "`MethodId.0` indexes
+    /// encapsulating the "`MethodId` indexes
     /// `HirTypeDef::Class.methods` directly" invariant. Returns
     /// `None` if `class` isn't a class type or `method` is out of
     /// range.
     pub fn resolve_method(&self, class: TypeId, method: MethodId) -> Option<&HirFunction> {
-        let (_, def) = self.types.get(class.0 as usize)?;
-        let fid = def.method_slots().get(method.0 as usize).copied()?;
-        self.functions.get(fid.0 as usize)
+        let def = self.try_type_def(class)?;
+        let fid = def.method_slots().get(method.index()).copied()?;
+        self.try_function(fid)
     }
 
     /// The types whose definition `keep` accepts.
@@ -210,10 +210,7 @@ impl HirProgram {
     /// walk or name-list lookup. A `class Foo {}` returns `false` even if
     /// its name shadows a stdlib exception.
     pub fn class_is_throwable(&self, id: TypeId) -> bool {
-        matches!(
-            self.types.get(id.0 as usize).map(|(_, d)| d),
-            Some(HirTypeDef::Exception { .. })
-        )
+        matches!(self.try_type_def(id), Some(HirTypeDef::Exception { .. }))
     }
 
     /// Every `exception` type the program declares, in id order — the
@@ -272,10 +269,7 @@ impl HirProgram {
     /// `true` when `id` names a `trait`. Bounds-safe: an out-of-range id
     /// degrades to `false`.
     pub fn is_trait(&self, id: TypeId) -> bool {
-        matches!(
-            self.types.get(id.0 as usize).map(|(_, def)| def),
-            Some(HirTypeDef::Trait { .. })
-        )
+        matches!(self.try_type_def(id), Some(HirTypeDef::Trait { .. }))
     }
 
     /// The `FunctionId` of the method named `method` reachable on `class_id`
@@ -536,10 +530,7 @@ mod tests {
             },
         );
         assert!(matches!(p.type_def(shape), HirTypeDef::Alias { .. }));
-        assert_eq!(
-            p.types[shape.0 as usize].0, shape,
-            "the slot id is preserved"
-        );
+        assert_eq!(p.types[shape.index()].0, shape, "the slot id is preserved");
     }
 
     #[test]

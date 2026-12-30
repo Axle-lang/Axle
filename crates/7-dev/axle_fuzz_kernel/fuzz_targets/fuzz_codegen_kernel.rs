@@ -97,7 +97,7 @@ fn magic_divide(n: i64, d: i64, magic: i64, shift: u32) -> i64 {
 /// the wrong pointer.
 fn dense_map_matches_btreemap(f: &mut Feed<'_>) {
 
-    let mut dense: DenseMap<u32> = DenseMap::default();
+    let mut dense: DenseMap<u32, u32> = DenseMap::default();
     let mut reference: BTreeMap<u32, u32> = BTreeMap::new();
 
     for _ in 0..f.remaining().min(64) {

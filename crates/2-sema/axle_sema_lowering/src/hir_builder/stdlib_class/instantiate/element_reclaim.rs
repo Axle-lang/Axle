@@ -428,7 +428,7 @@ impl ReclaimWalker<'_> {
             }
         }
         match store.acquire {
-            Acquire::Move => self.marks.push(store.source.0),
+            Acquire::Move => self.marks.push(u32::from(store.source)),
             Acquire::CoOwned => {}
         }
     }

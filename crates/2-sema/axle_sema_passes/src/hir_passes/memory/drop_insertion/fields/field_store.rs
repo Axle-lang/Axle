@@ -671,7 +671,7 @@ mod tests {
 
     /// The node of the store that follows a branch store, apart from every
     /// other fixture node.
-    const AFTER_BRANCH_STORE: u32 = 7;
+    const AFTER_BRANCH_STORE: HirNodeId = HirNodeId::new(7);
 
     /// The field rule of a constructor of `class`, before any store.
     fn constructor_of(class: TypeId) -> FieldStoreRule {
@@ -707,7 +707,7 @@ mod tests {
             let _ = w.exits.close().expect("the branch scope is open");
             // Its own node, so the verdict read is this store's, not the branch's.
             let mut after = store(self_recv(), other_value());
-            after.id = HirNodeId::new(AFTER_BRANCH_STORE);
+            after.id = AFTER_BRANCH_STORE;
             assert_eq!(released_after(w, &after), 0);
             assert_eq!(
                 verdict_of(w, &after),

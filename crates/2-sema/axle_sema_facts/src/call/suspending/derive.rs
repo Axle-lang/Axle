@@ -213,7 +213,7 @@ mod tests {
     fn suspending(program: &HirProgram, frames: &SuspendingFrames) -> Vec<u32> {
         let ids = program.functions.iter().map(|f| f.id);
         ids.filter(|&fid| frames.suspends(fid))
-            .map(|fid| fid.0)
+            .map(u32::from)
             .collect()
     }
 

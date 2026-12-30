@@ -55,8 +55,8 @@ mod tests {
 
     use super::*;
 
-    const RECEIVER: ParamId = ParamId(0);
-    const CAPACITY: ParamId = ParamId(1);
+    const RECEIVER: ParamId = ParamId::new(0);
+    const CAPACITY: ParamId = ParamId::new(1);
     const CAP_FIELD: u32 = 2;
 
     fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
@@ -97,7 +97,7 @@ mod tests {
     #[test]
     fn test_proven_by_reads_both_spellings_as_one_guard() {
         let guard = FieldGuard {
-            term: Term::Param(CAPACITY.0),
+            term: Term::Param(CAPACITY),
             field: CAP_FIELD,
         };
         let greater = compare(param(CAPACITY), CmpOp::Greater, cap_of(param(RECEIVER)));

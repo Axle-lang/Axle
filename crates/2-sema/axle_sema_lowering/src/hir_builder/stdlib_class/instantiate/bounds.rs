@@ -195,15 +195,13 @@ pub(crate) fn settle_awaited_elements(ctx: &mut LowerCtx) {
 /// stdlib collections (`ArrayList` / `HashMap` / `HashSet`), whose per-element
 /// cleanup is not reclassified per instantiation.
 fn template_is_carried_collection(ctx: &LowerCtx, template_id: TypeId) -> bool {
-    let Some((_, HirTypeDef::Class { methods, .. })) =
-        ctx.program.types.get(template_id.0 as usize)
+    let Some((_, HirTypeDef::Class { methods, .. })) = ctx.program.types.get(template_id.index())
     else {
         return false;
     };
     methods.iter().any(|fid| {
         ctx.program
-            .functions
-            .get(fid.0 as usize)
+            .try_function(*fid)
             .is_some_and(|f| f.carried_body)
     })
 }
@@ -262,7 +260,7 @@ fn class_declares_dtor(ctx: &LowerCtx, class_id: TypeId) -> bool {
 /// dynamic array, `Shared<T>`, single-object `HeapOwned<T>`, or `Weak<T>`) —
 /// the field shapes `synth_destructors` releases through a synthesised destructor.
 fn class_owns_heap_field(ctx: &LowerCtx, class_id: TypeId) -> bool {
-    let Some((_, HirTypeDef::Class { fields, .. })) = ctx.program.types.get(class_id.0 as usize)
+    let Some((_, HirTypeDef::Class { fields, .. })) = ctx.program.types.get(class_id.index())
     else {
         return false;
     };

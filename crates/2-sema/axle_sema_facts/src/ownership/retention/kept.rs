@@ -149,7 +149,7 @@ impl OwnershipFacts {
         let Some(fid) = self.resolve(target) else {
             return ArgumentHolders::CALLEE;
         };
-        let index = fid as usize;
+        let index = fid.index();
         ArgumentHolders {
             callee: self.parameter_outlives_call(index, i),
             coroutine_frame: self

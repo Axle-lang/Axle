@@ -34,7 +34,7 @@ pub(super) struct EnumVariantArm<'a, 'ctx> {
     /// Payload field index and the local each one binds.
     pub payload: &'a [(u32, LocalId)],
     /// The arm's binding records, drained when the arm exits.
-    pub bindings: &'a mut Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
+    pub bindings: &'a mut Vec<(LocalId, Option<slot::LocalSlot<'ctx>>)>,
 }
 
 /// Matches an enum-variant pattern: the scrutinee is normalised to its tag (a
@@ -110,7 +110,7 @@ fn bind_enum_payload<'ctx, 'hir>(
             labels::LL_ENUM_FIELD_GEP,
         )?;
         let val = cg.ir().load_at(f_ptr, labels::LL_ENUM_PAYLOAD_LOAD)?;
-        bind_binder_local(cg, local_id.0, val, bindings)?;
+        bind_binder_local(cg, *local_id, val, bindings)?;
     }
     Ok(())
 }

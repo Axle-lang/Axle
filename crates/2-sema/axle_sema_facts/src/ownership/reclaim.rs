@@ -989,14 +989,14 @@ mod tests {
 
     // -- The per-program table of clean move-in temps ------------------
 
-    const FRESH: LocalId = LocalId(0);
-    const ALIAS: LocalId = LocalId(1);
+    const FRESH: LocalId = LocalId::new(0);
+    const ALIAS: LocalId = LocalId::new(1);
 
     fn declare(local: LocalId, init: HirExpr) -> HirStmt {
         HirStmt::new(
             HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local,
-                name: format!("l{}", local.0),
+                name: format!("l{}", local),
                 ty: HirType::I8,
                 init: Some(init),
                 mutability: axle_common::Mutability::Immutable,
@@ -1046,7 +1046,7 @@ mod tests {
                 table.in_body(f),
                 &clean_move_in_locals(f, &ownership),
                 "function {}",
-                f.id.0
+                f.id
             );
         }
     }
@@ -1084,7 +1084,7 @@ mod tests {
 
     // -- A heap array literal takes its elements over ------------------
 
-    const SECOND_LITERAL: LocalId = LocalId(2);
+    const SECOND_LITERAL: LocalId = LocalId::new(2);
 
     fn heap_literal_over(element: LocalId) -> HirExpr {
         expr(HirExprKind::HeapArrayInit {
@@ -1116,7 +1116,7 @@ mod tests {
 
     // -- A move is counted per execution, not per mention --------------
 
-    const INNER: LocalId = LocalId(3);
+    const INNER: LocalId = LocalId::new(3);
 
     fn fresh_buffer() -> HirExpr {
         new_array(expr(HirExprKind::IntLiteral(4)))

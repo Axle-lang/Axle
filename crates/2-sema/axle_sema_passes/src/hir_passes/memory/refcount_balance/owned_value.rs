@@ -124,7 +124,7 @@ impl Walker<'_> {
         let (span, ty) = (value.span, value.ty.clone());
         let local = self
             .minter
-            .fresh(|id| naming::shared_read_temp_name(id.0), ty.clone(), span);
+            .fresh(naming::shared_read_temp_name, ty.clone(), span);
         self.read_once.insert(local);
         let read = self.build_expr(span, ty.clone(), HirExprKind::Local(local));
         let inc = self.mk_inc_stmt(&read, span);
@@ -132,7 +132,7 @@ impl Walker<'_> {
         let decl = HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local,
-                name: naming::shared_read_temp_name(local.0),
+                name: naming::shared_read_temp_name(local),
                 ty,
                 init: Some(source),
                 mutability: Mutability::Immutable,

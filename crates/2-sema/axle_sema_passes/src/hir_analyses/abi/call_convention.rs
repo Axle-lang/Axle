@@ -62,8 +62,8 @@ mod tests {
 
     use super::*;
 
-    const CLASS: u32 = 1;
-    const SELF_PARAM: u32 = 0;
+    const CLASS: TypeId = TypeId::new(1);
+    const SELF_PARAM: ParamId = ParamId::new(0);
 
     /// A free function only direct calls reach, the shape `fastcc` exists for.
     fn free() -> HirFunction {
@@ -81,7 +81,7 @@ mod tests {
             program.set_address_taken([id].into_iter().collect());
         }
         run(&mut program);
-        program.functions[id.0 as usize].call_convention
+        program.functions[id.index()].call_convention
     }
 
     #[test]
@@ -132,10 +132,11 @@ mod tests {
 
     #[test]
     fn test_call_convention_methods_and_constructors_keep_c() {
-        let class = TypeId::new(CLASS);
-        let self_param = ParamId::new(SELF_PARAM);
         let method = HirFunction {
-            kind: HirFunctionKind::Method { class, self_param },
+            kind: HirFunctionKind::Method {
+                class: CLASS,
+                self_param: SELF_PARAM,
+            },
             ..free()
         };
         assert_eq!(
@@ -143,7 +144,10 @@ mod tests {
             CallConvention::C
         );
         let ctor = HirFunction {
-            kind: HirFunctionKind::Constructor { class, self_param },
+            kind: HirFunctionKind::Constructor {
+                class: CLASS,
+                self_param: SELF_PARAM,
+            },
             ..free()
         };
         assert_eq!(

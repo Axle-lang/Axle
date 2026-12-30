@@ -64,7 +64,7 @@ impl ParamUses {
     pub(super) fn of(&self, function: FunctionId, param: ParamId) -> ParamUse {
         self.rows
             .get(&function)
-            .and_then(|row| row.get(param.0 as usize))
+            .and_then(|row| row.get(param.index()))
             .copied()
             .unwrap_or(ParamUse::Unknown)
     }

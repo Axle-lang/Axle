@@ -43,7 +43,7 @@ pub(crate) struct HirTypeMapper<'ctx> {
     /// `User` ids a `T | null` carries as the tagged `{ present, value }` pair.
     /// Raw `u32` because that is the set `HirProgram::tagged_nullable_user_ids`
     /// builds for `axle_hir_core::ty::nullable::is_tagged`.
-    tagged_nullable_user_ids: HashSet<u32>,
+    tagged_nullable_user_ids: HashSet<TypeId>,
     /// Ids whose `HirTypeDef` is a `Trait`: a reference type with no layout of
     /// its own, whose value is a plain pointer to the concrete object
     /// (RTTI-backed dispatch, no fat pointer). A bare `User(trait)` is therefore
@@ -104,7 +104,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
 
     /// Seeds the tagged-nullable answer set, beside the other id sets and before
     /// any type lowering.
-    pub(crate) fn set_tagged_nullable_user_ids(&mut self, ids: HashSet<u32>) {
+    pub(crate) fn set_tagged_nullable_user_ids(&mut self, ids: HashSet<TypeId>) {
         self.tagged_nullable_user_ids = ids;
     }
 

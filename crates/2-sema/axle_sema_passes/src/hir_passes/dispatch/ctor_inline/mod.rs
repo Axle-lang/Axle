@@ -138,7 +138,7 @@ fn compute_eligible(program: &HirProgram) -> HashMap<FunctionId, EligibleCtor> {
         if program.stdlib_handle_classes.contains(&class) {
             continue;
         }
-        let Some((_, def)) = program.types.get(class.0 as usize) else {
+        let Some(def) = program.try_type_def(class) else {
             continue;
         };
         let Some(fields) = base_less_class_fields(def) else {

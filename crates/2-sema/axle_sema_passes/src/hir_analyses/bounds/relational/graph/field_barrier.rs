@@ -16,7 +16,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::{FunctionId, ParamId};
+use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
 
 use axle_hir::expr::{Binding, HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::query::Probe;
@@ -138,7 +138,7 @@ impl<'a> WriteFacts<'a> {
 /// scans) the park question is not asked.
 pub(crate) fn contains_field_barrier<'a>(
     expr: &HirExpr,
-    self_aliases: &'a HashSet<u32>,
+    self_aliases: &'a HashSet<LocalId>,
     recv: Option<ParamId>,
     write_facts: Option<WriteFacts<'a>>,
 ) -> bool {
@@ -171,7 +171,7 @@ pub(crate) fn body_has_field_barrier(body: &HirBlock, recv: Option<ParamId>) -> 
 
 /// What decides whether one node is a field barrier.
 struct FieldBarriers<'a> {
-    self_aliases: &'a HashSet<u32>,
+    self_aliases: &'a HashSet<LocalId>,
     recv: Option<ParamId>,
     /// The stamped no-write proofs, when the caller has them. `None` keeps every
     /// call a barrier — the conservative direction, and what a build path with no
@@ -293,7 +293,7 @@ mod tests {
         let body = HirBlock::new(vec![decl], Span::dummy());
         let aliases = self_alias_locals(&body, Some(ParamId::new(0)));
         assert!(
-            aliases.contains(&7),
+            aliases.contains(&LocalId::new(7)),
             "`let r = self` must mark `r` a self alias"
         );
 
@@ -363,7 +363,7 @@ mod tests {
         );
         let aliases = self_alias_locals(&body, Some(ParamId::new(0)));
         assert!(
-            aliases.contains(&8),
+            aliases.contains(&LocalId::new(8)),
             "`var s = r` inherits `r`'s self-alias"
         );
         assert!(contains_field_barrier(
@@ -621,7 +621,7 @@ mod tests {
             method_index: 0,
         };
         assert!(facts.may_park(&call_of(trait_slot)));
-        assert!(facts.may_park(&call_of(HirCallTarget::Import(ImportId(0)))));
+        assert!(facts.may_park(&call_of(HirCallTarget::Import(ImportId::new(0)))));
     }
 
     /// `self` as an argument can rebind a field only when there is a receiver to

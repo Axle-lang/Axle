@@ -26,7 +26,7 @@ impl Actuals<'_> {
     fn actual_for(&self, kind: &HirExprKind) -> Option<&HirExpr> {
         match kind {
             HirExprKind::SelfExpr => Some(self.recv),
-            HirExprKind::Param(param) => self.args.get(param.0 as usize),
+            HirExprKind::Param(param) => self.args.get(param.index()),
             _ => None,
         }
     }

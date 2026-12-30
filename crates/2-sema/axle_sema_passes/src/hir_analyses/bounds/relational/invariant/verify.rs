@@ -175,7 +175,7 @@ impl Round<'_> {
                 ExitVerdict::NotCarried { proven } => Refusal::NotReProven { proven },
             };
             kept[candidate] = false;
-            trace::invariant_refusal(self.scope.class.0, &f.name, refusal, edge);
+            trace::invariant_refusal(self.scope.class, &f.name, refusal, edge);
         }
     }
 
@@ -192,7 +192,7 @@ impl Round<'_> {
                 continue;
             }
             kept[candidate] = false;
-            trace::invariant_refusal(self.scope.class.0, &f.name, Refusal::Unmodellable, edge);
+            trace::invariant_refusal(self.scope.class, &f.name, Refusal::Unmodellable, edge);
         }
     }
 }

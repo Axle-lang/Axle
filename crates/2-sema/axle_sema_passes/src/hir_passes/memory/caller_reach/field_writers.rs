@@ -190,7 +190,7 @@ impl FieldWriters {
                 return;
             }
         }
-        if let Some(callee) = facts.resolve(target).map(FunctionId::new) {
+        if let Some(callee) = facts.resolve(target) {
             let constructs = matches!(target, HirCallTarget::Constructor(_));
             match constructs {
                 true => self.add_construction(function, callee),

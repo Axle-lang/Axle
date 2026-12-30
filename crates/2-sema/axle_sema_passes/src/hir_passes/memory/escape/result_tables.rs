@@ -29,7 +29,7 @@ use crate::hir_passes::memory::drop_insertion::CallMoves;
 
 /// The per-callee result verdicts the escape row reads.
 pub(in crate::hir_passes::memory::escape) struct ResultTables {
-    /// What each function leaves its caller holding, by `FunctionId.0`.
+    /// What each function leaves its caller holding, by `FunctionId`.
     pub(in crate::hir_passes::memory::escape) returns_fresh: Vec<ReturnedStorage>,
     dispatch: TraitDispatch,
     results: ResultFacts,

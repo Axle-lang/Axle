@@ -120,7 +120,7 @@ pub(crate) fn note(expr: &HirExpr, before: Mark<'_>, after: Option<Block<'_>>) {
         return;
     }
     LOG.push(Lowering {
-        node: expr.id.0,
+        node: u32::from(expr.id),
         span_start: expr.span.start(),
         block: block.name(),
         values,

@@ -20,13 +20,13 @@ fn sp() -> Span {
     Span::dummy()
 }
 
-fn call_builtin(id: u32, args: Vec<HirExpr>, ret: HirType) -> HirExpr {
+fn call_builtin(id: BuiltinId, args: Vec<HirExpr>, ret: HirType) -> HirExpr {
     HirExpr::new(
         HirNodeId::new(0),
         sp(),
         ret,
         HirExprKind::Call(axle_hir::expr::HirCallExpr {
-            target: HirCallTarget::Builtin(BuiltinId::new(id)),
+            target: HirCallTarget::Builtin(id),
             args,
             callee_span: sp(),
             effect: Default::default(),
@@ -44,7 +44,7 @@ fn println_i32_emits_printf_and_newline() {
         HirExprKind::IntLiteral(42),
     );
     let stmts = vec![HirStmt::new(
-        HirStmtKind::Expression(call_builtin(1, vec![int42], HirType::Unit)),
+        HirStmtKind::Expression(call_builtin(BuiltinId::new(1), vec![int42], HirType::Unit)),
         sp(),
     )];
     let mut hir = HirProgram::new();
@@ -81,7 +81,11 @@ fn println_variadic_emits_one_printf_per_arg() {
         HirExprKind::FloatLiteral(3.5),
     );
     let stmts = vec![HirStmt::new(
-        HirStmtKind::Expression(call_builtin(1, vec![int1, s, f], HirType::Unit)),
+        HirStmtKind::Expression(call_builtin(
+            BuiltinId::new(1),
+            vec![int1, s, f],
+            HirType::Unit,
+        )),
         sp(),
     )];
     let mut hir = HirProgram::new();
@@ -113,7 +117,7 @@ fn println_variadic_emits_one_printf_per_arg() {
 #[test]
 fn println_no_args_only_newline() {
     let stmts = vec![HirStmt::new(
-        HirStmtKind::Expression(call_builtin(1, vec![], HirType::Unit)),
+        HirStmtKind::Expression(call_builtin(BuiltinId::new(1), vec![], HirType::Unit)),
         sp(),
     )];
     let mut hir = HirProgram::new();
@@ -259,10 +263,8 @@ fn eprint_char_keeps_the_char_directive() {
 /// Resolve a builtin's `BuiltinId` by name so the tests survive a
 /// reorder of the `BUILTINS` table (the numeric ids are append-only
 /// but not pinned here).
-fn builtin_id(name: &str) -> u32 {
-    builtins::id_for(name)
-        .expect("builtin name must resolve to an id")
-        .0
+fn builtin_id(name: &str) -> BuiltinId {
+    builtins::id_for(name).expect("builtin name must resolve to an id")
 }
 
 /// Wrap a single `print(arg)` call in `fn f() : void { … }` and
@@ -609,7 +611,7 @@ fn test_string_byte_at_wrong_arity_errors() {
 
 #[test]
 fn unknown_builtin_id_errors() {
-    let call = call_builtin(99, vec![], HirType::Unit);
+    let call = call_builtin(BuiltinId::new(99), vec![], HirType::Unit);
     let stmts = vec![HirStmt::new(HirStmtKind::Expression(call), sp())];
     let mut hir = HirProgram::new();
     hir.push_function(fn_from_stmts("f", HirType::Unit, stmts));

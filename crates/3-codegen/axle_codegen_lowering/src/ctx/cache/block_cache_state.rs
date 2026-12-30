@@ -18,7 +18,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir_core::ids::CleanupSetId;
+use axle_hir_core::ids::{CleanupSetId, LocalId};
 
 use axle_codegen_kernel::caches::{BlockScoped, FnScoped, ScopedCacheSet};
 
@@ -56,7 +56,7 @@ pub(crate) struct SharedArm<'ctx> {
 /// at -O2+. The per-block ones rotate when the builder moves to a fresh block.
 pub(crate) struct BlockCaches<'ctx> {
     /// Per-basic-block load cache for `Local` reads.
-    pub(crate) local_load_cache: BlockScoped<HashMap<u32, Value<'ctx>>>,
+    pub(crate) local_load_cache: BlockScoped<HashMap<LocalId, Value<'ctx>>>,
     /// Per-basic-block heap-pointer cache for indexed reads of
     /// `HeapOwned<T>` / `HeapShared<T>` / `Borrow<T>` / `ArenaRef<T>`. Never
     /// wider than a block: a slot re-bound on a loop path holds, in a later
@@ -86,10 +86,10 @@ pub(crate) struct BlockCaches<'ctx> {
     /// `trunc`); without it `arr[i] + brr[i]` widens `i` twice, the two GEPs
     /// lowering independently.
     pub(crate) cast_cache: BlockScoped<HashMap<CastCacheKey, Value<'ctx>>>,
-    /// `LocalId.0` → its most recent `store`. A new store to the slot erases it
+    /// `LocalId` → its most recent `store`. A new store to the slot erases it
     /// unless a real load, an alias-leaking call or a block change intervened:
     /// only the `local_load_cache` forward consumed it, not an LLVM load.
-    pub(crate) pending_local_stores: BlockScoped<HashMap<u32, Instruction<'ctx>>>,
+    pub(crate) pending_local_stores: BlockScoped<HashMap<LocalId, Instruction<'ctx>>>,
     /// Per-function memo of the unwind arm emitted for a [`CleanupSetId`].
     ///
     /// **Not a value cache, and not in [`Self::scoped`]**: no call can

@@ -106,13 +106,13 @@ pub fn is_subclass_of(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId) 
     // The receiver stays a plain object pointer: trait assignability is
     // RTTI-backed (see `HirCallTarget::TraitMethod`).
     if matches!(
-        types.get(sup.0 as usize).map(|(_, d)| d),
+        types.get(sup.index()).map(|(_, d)| d),
         Some(HirTypeDef::Trait { .. })
     ) {
         // Shares `trait_chain_reaches` with conformance and vtable-build so
         // the three never disagree about the `extends` graph.
         if matches!(
-            types.get(sub.0 as usize).map(|(_, d)| d),
+            types.get(sub.index()).map(|(_, d)| d),
             Some(HirTypeDef::Trait { .. })
         ) {
             return trait_chain_reaches(types, sub, sup);

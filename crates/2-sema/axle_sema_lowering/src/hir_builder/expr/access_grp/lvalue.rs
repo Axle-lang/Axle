@@ -301,7 +301,7 @@ mod tests {
         );
         let e = Expression::new(ExpressionKind::Identifier("x".into()), sp(), NodeId::new(0));
         let lv = convert(&mut ctx, &e);
-        assert!(matches!(lv, HirLValue::Local(id) if id.0 == 5));
+        assert!(matches!(lv, HirLValue::Local(id) if id == LocalId::new(5)));
     }
 
     #[test]
@@ -317,7 +317,7 @@ mod tests {
         );
         let e = Expression::new(ExpressionKind::Identifier("p".into()), sp(), NodeId::new(0));
         let lv = convert(&mut ctx, &e);
-        assert!(matches!(lv, HirLValue::Param(id) if id.0 == 2));
+        assert!(matches!(lv, HirLValue::Param(id) if id == ParamId::new(2)));
         assert!(
             ctx.errors.iter().any(|d| d.code == ErrorCode::E0004),
             "re-binding a parameter is refused, got {:?}",
@@ -338,7 +338,7 @@ mod tests {
         );
         let e = Expression::new(ExpressionKind::Identifier("p".into()), sp(), NodeId::new(0));
         let lv = convert(&mut ctx, &e);
-        assert!(matches!(lv, HirLValue::Param(id) if id.0 == 2));
+        assert!(matches!(lv, HirLValue::Param(id) if id == ParamId::new(2)));
         assert!(ctx.errors.is_empty(), "got {:?}", ctx.errors);
     }
 

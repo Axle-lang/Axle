@@ -168,12 +168,13 @@ pub(super) fn drop_cycles(chosen: &mut Vec<FieldSlot>, candidates: &HashMap<Fiel
     loop {
         // Keyed on the bare id the kernel's worklist speaks: it holds no type
         // table, so the caller owns the universe and hands it plain ids (R-09).
-        let edges: HashMap<u32, Vec<u32>> = chosen.iter().fold(HashMap::new(), |mut acc, f| {
-            if let Some(child) = candidates.get(f) {
-                acc.entry(f.origin.0).or_default().push(child.0);
-            }
-            acc
-        });
+        let edges: HashMap<TypeId, Vec<TypeId>> =
+            chosen.iter().fold(HashMap::new(), |mut acc, f| {
+                if let Some(child) = candidates.get(f) {
+                    acc.entry(f.origin).or_default().push(*child);
+                }
+                acc
+            });
         let Some(cyclic) = chosen.iter().copied().find(|f| {
             candidates
                 .get(f)
@@ -193,9 +194,8 @@ pub(super) fn drop_cycles(chosen: &mut Vec<FieldSlot>, candidates: &HashMap<Fiel
 /// each class exactly once, so the cyclic edge relation this is asked about
 /// drains rather than spins. The kernel owns termination; this module owns what
 /// a node and an edge mean.
-fn reaches(edges: &HashMap<u32, Vec<u32>>, from: TypeId, target: TypeId) -> bool {
-    dataflow::propagate([from.0], |n| edges.get(&n).cloned().unwrap_or_default())
-        .contains(&target.0)
+fn reaches(edges: &HashMap<TypeId, Vec<TypeId>>, from: TypeId, target: TypeId) -> bool {
+    dataflow::propagate([from], |n| edges.get(&n).cloned().unwrap_or_default()).contains(&target)
 }
 
 #[cfg(test)]

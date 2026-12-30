@@ -205,9 +205,9 @@ fn class_records(unit: &Unit) -> Vec<Value> {
                 .map(|w| {
                     json!({
                         "function": w.site.function
-                            .and_then(|f| hir.functions.get(f.index()))
+                            .and_then(|f| hir.try_function(f))
                             .map(|f| f.name.as_str()),
-                        "node": w.site.node.map(|n| n.0),
+                        "node": w.site.node.map(u32::from),
                         "kind": format!("{:?}", w.site.kind),
                         "stored": hir.type_def(w.site.stored).name(),
                     })

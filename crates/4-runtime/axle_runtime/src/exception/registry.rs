@@ -38,7 +38,7 @@ static EXCEPTION_REGISTRY: RwLock<ClassMap> =
     RwLock::new(HashMap::with_hasher(FxBuildHasher::new()));
 
 /// Bind `class_name` (a NUL-terminated `.rodata` string) to `class_id`
-/// (the compile-time `TypeId.0`). Not emitted by codegen, which registers
+/// (the number of its compile-time `TypeId`). Not emitted by codegen, which registers
 /// through [`axle_register_exception_classes`]; kept for Rust-side callers.
 ///
 /// # Safety
@@ -68,7 +68,7 @@ fn bind(registry: &mut ClassMap, name: &str, class_id: u32) {
 pub struct ExceptionClassEntry {
     /// NUL-terminated class name, in `.rodata`.
     pub name: *const c_char,
-    /// The compile-time `TypeId.0` the name maps to.
+    /// The number of the compile-time `TypeId` the name maps to.
     pub class_id: u32,
 }
 

@@ -179,7 +179,7 @@ impl FrameLayout {
 /// propagates the `None` as a typed internal diagnostic (E0001) instead
 /// of aborting, so a synthesis drift is a reported compiler bug.
 fn frame_fields_mut(program: &mut HirProgram, tid: TypeId) -> Option<&mut Vec<HirField>> {
-    let (_, def) = program.types.get_mut(tid.0 as usize)?;
+    let (_, def) = program.types.get_mut(tid.index())?;
     if let HirTypeDef::Struct { fields, .. } = def {
         Some(fields)
     } else {

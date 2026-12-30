@@ -84,12 +84,12 @@ impl ArenaOrigins {
         };
         walk_hir_block(&mut flows, body);
         let successors = &flows.successors;
-        let reached = propagate(flows.seeds.iter().map(|local| local.0), move |from| {
+        let reached = propagate(flows.seeds.iter().copied(), move |from| {
             successors.get(&from).into_iter().flatten().copied()
         });
         Self {
             storage,
-            locals: reached.into_iter().map(LocalId::new).collect(),
+            locals: reached,
         }
     }
 
@@ -127,7 +127,7 @@ impl ArenaOrigins {
 struct BindingFlows {
     storage: ArenaStorage,
     seeds: Vec<LocalId>,
-    successors: HashMap<u32, Vec<u32>>,
+    successors: HashMap<LocalId, Vec<LocalId>>,
 }
 
 impl BindingFlows {
@@ -136,7 +136,7 @@ impl BindingFlows {
         any_origin(value, self.storage, &mut |origin| {
             match origin {
                 Origin::Allocation => seeds.push(target),
-                Origin::Local(source) => successors.entry(source.0).or_default().push(target.0),
+                Origin::Local(source) => successors.entry(source).or_default().push(target),
             }
             false
         });

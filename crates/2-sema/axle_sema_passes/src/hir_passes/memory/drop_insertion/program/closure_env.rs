@@ -53,11 +53,11 @@ pub(in super::super) struct ClosureEnvDrop {
 #[derive(Clone, Copy)]
 pub(in super::super) struct ClosureReturns<'a> {
     pub(in super::super) facts: &'a OwnershipFacts,
-    /// By `FunctionId.0`.
+    /// By `FunctionId`.
     pub(in super::super) environments: &'a [Option<ClosureEnvDrop>],
 }
 
-/// Per-function `returns_owned_closure[fid.0]`: the teardown a caller owes for
+/// Per-function `returns_owned_closure[fid.index()]`: the teardown a caller owes for
 /// the environment of the function value it is handed, `None` when some return
 /// may hand back an environment another name releases, or when none has one.
 ///
@@ -89,7 +89,7 @@ pub(super) fn compute_returns_owned_closure(
     }
     for f in &program.functions {
         if matches!(f.return_type, HirType::Function(_)) {
-            let handed_over = environments[f.id.0 as usize].is_some();
+            let handed_over = environments[f.id.index()].is_some();
             note_environment_release(ReleaseSite::Function(f.id), handed_over);
         }
     }
@@ -122,7 +122,7 @@ impl ClosureReturns<'_> {
             HirExprKind::Call(call) => self
                 .facts
                 .resolve(&call.target)
-                .and_then(|fid| self.environments.get(fid as usize)?.clone())
+                .and_then(|fid| self.environments.get(fid.index())?.clone())
                 .map_or(ClosureSource::Foreign, ClosureSource::Owned),
             _ => ClosureSource::Foreign,
         }
@@ -339,7 +339,7 @@ mod tests {
             .find(|f| f.name == name)
             .expect("the fixture declares the function");
         with_program_tables(program, |tables| {
-            tables.returns_owned_closure[function.id.0 as usize].is_some()
+            tables.returns_owned_closure[function.id.index()].is_some()
         })
     }
 

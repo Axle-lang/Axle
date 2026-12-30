@@ -73,12 +73,10 @@ fn needs_zero_init(program: &HirProgram, indices: &TypeIndices<'_>, ty: TypeId) 
             Outcome::Declined(Blocker::ClassHasNoConstructor),
             format!("{named}: the class declares no constructor"),
         )
-    } else if ctors.iter().all(|fid| {
-        program
-            .functions
-            .get(fid.0 as usize)
-            .is_some_and(|c| c.ctor_inits_all)
-    }) {
+    } else if ctors
+        .iter()
+        .all(|fid| program.try_function(*fid).is_some_and(|c| c.ctor_inits_all))
+    {
         (
             false,
             Outcome::Applied(Reason::ProvenBoundIsInert),

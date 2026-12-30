@@ -87,7 +87,7 @@ fn adapter_for<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fid: FunctionId,
 ) -> Result<Function<'ctx>, CodegenError> {
-    let name = symbol::fnval_adapter_name(fid.0);
+    let name = symbol::fnval_adapter_name(u32::from(fid));
     if let Some(existing) = cg.mcg.module.function(&name) {
         return Ok(existing);
     }
@@ -113,7 +113,7 @@ fn adapter_for<'ctx, 'hir>(
     // Deliberately not `ModuleCg::declare_function`: the adapter is addressed
     // only by its `Function`, never a HIR `FunctionId`, so it must stay
     // out of the frozen `mcg.functions` index — a push there would shift every
-    // `FunctionId.0` pass 3 relies on.
+    // `FunctionId` pass 3 relies on.
     cg.emit_under_fresh_state(|cg| {
         let synth = SynthFn::open(
             &cg.ir(),

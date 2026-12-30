@@ -132,7 +132,7 @@ impl ExpressionShape {
                 Blocker::CalleeHasNoSummary,
                 format!(
                     "the call to fn#{} has no usable summary: the callee is not classified yet, writes memory or may free",
-                    callee.0
+                    callee
                 ),
             ),
             ExpressionShape::Call { callee: None } => (

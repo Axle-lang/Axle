@@ -8,6 +8,8 @@
 //! `wrong_argument_count` (E0006) lives in `error/msg/access.rs` next
 //! to the other call-site diagnostics.
 
+use axle_hir_core::ids::LocalId;
+
 use axle_diagnostics::Span;
 
 use axle_sema_ownership::decide::Refusal;
@@ -30,7 +32,7 @@ impl SemanticError {
     );
 
     def_error!(
-        cleanup_local_type_missing(local_id: u32) = E0001,
+        cleanup_local_type_missing(local_id: LocalId) = E0001,
         "internal: cleanup pass observed LocalId({local_id}) registered for \
          scope-exit cleanup but absent from the function's local type table; \
          the per-function local table fell out of sync with the scope tracker. \
@@ -53,7 +55,7 @@ impl SemanticError {
     );
 
     def_error!(
-        drop_flag_door_unreached(local_id: u32, planned: usize, reached: usize) = E0001,
+        drop_flag_door_unreached(local_id: LocalId, planned: usize, reached: usize) = E0001,
         "internal: drop_insertion planned {planned} departure(s) of LocalId({local_id}) \
          behind its drop flag and the walk reached {reached}; a departure the walk \
          does not mark would leave the flag clear while the value leaves, and the \

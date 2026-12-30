@@ -93,7 +93,7 @@ pub(crate) fn note_whole_read(ctx: &mut LowerCtx, value: &HirExpr) {
 /// site does write is the call's subject, not an argument: it is never asked
 /// for a marker.
 pub(crate) fn check_arguments(ctx: &mut LowerCtx, callee: FunctionId, args: &[HirExpr]) {
-    let Some(function) = ctx.program.functions.get(callee.0 as usize) else {
+    let Some(function) = ctx.program.try_function(callee) else {
         return;
     };
     let unwritten = function.params.len().saturating_sub(args.len());

@@ -46,9 +46,9 @@ LLVM resources mutated during emission, in `axle_codegen_lowering/src/ctx/module
 | `module` | the LLVM `Module<'ctx>` |
 | `builder` | the LLVM IR builder. Lowerers never drive it raw: block / branch / φ / slot plumbing goes through `cg.ir()`, a guarded `axle_codegen_llvm_kernel::ir::FnBuilder` over this builder (every instruction written at the end of a block is open-block-checked, the guard riding the three emission doors `emit` / `emit_named` / `emit_at` — the terminators and the `gep`s name themselves in the refusal, the rest answer for a family; `PhiSeal` type-state for φ incomings; `slot_in_entry` as the entry-block alloca door). An excursion elsewhere in the function (`slot_in_entry`, `with_position_before` / `with_position_after`) leaves this builder's insertion point untouched. Gated by `axle_internal_lint`'s `raw-builder-in-codegen`. |
 | `type_mapper: HirTypeMapper<'ctx>` | HirType → LLVM type cache |
-| `functions: Vec<Function<'ctx>>` (private) | LLVM user-function table indexed by `FunctionId.0`. Write-once by mechanism, not convention: the field is private to `module_cg`, `declare_function` is its only writer, `function(id)` its only reader, and `freeze()` locks it at the pass 2/3 boundary. Runtime externs and spawn thunks deliberately bypass this Vec — they're addressed by symbol name, not by `FunctionId`. |
+| `functions: Vec<Function<'ctx>>` (private) | LLVM user-function table indexed by `FunctionId`. Write-once by mechanism, not convention: the field is private to `module_cg`, `declare_function` is its only writer, `function(id)` its only reader, and `freeze()` locks it at the pass 2/3 boundary. Runtime externs and spawn thunks deliberately bypass this Vec — they're addressed by symbol name, not by `FunctionId`. |
 | `frozen: bool` (private) | mirrors `IdTable::frozen` on the sema side; flipped by `freeze()`, asserted by `declare_function` |
-| `string_globals: Vec<Option<Global<'ctx>>>` | lazily-allocated string-literal globals, indexed by `StringId.0` |
+| `string_globals: Vec<Option<Global<'ctx>>>` | lazily-allocated string-literal globals, indexed by `StringId` |
 | `arena_globals: Option<ArenaGlobals<'ctx>>` | lazily-allocated thread-local globals backing the inlined arena fast-path. Each of the five is an `Addr` — the address *and* the type it holds — so a read at the wrong width, which opaque pointers make silent, stops compiling instead |
 | `thunk_counter: u32` | monotonic counter for `__axle_spawn_thunk_<n>` |
 | `spawn_thunks: SharedFunctions<'ctx, ThunkKey<'ctx>>` | the spawn thunks built so far; two launches of one shape share one body. Asked, like the three tables below, through `ProgramCodegen::shared_function`: find, else emit under a fresh state and record |
@@ -60,7 +60,7 @@ LLVM resources mutated during emission, in `axle_codegen_lowering/src/ctx/module
 | `array_drops: SharedFunctions<'ctx, ArrayRelease>` | the functions releasing an owned `T[]` coroutine-frame slot, one per distinct release |
 
 The freeze invariant only protects the **index stability** of
-`FunctionId.0`, not the absence of module-level declarations during pass 3
+`FunctionId`, not the absence of module-level declarations during pass 3
 — runtime externs and spawn thunks are added on demand and don't
 shift any caller's `FunctionId`.
 
@@ -78,13 +78,13 @@ per-function fact (FP mode, arena flags, entry-point flag) is read off
 the `HirFunction` it names through `ProgramCodegen::current_fn()` /
 `current_fp_mode()`, never copied here (CONV-004).
 
-- `current_self: Option<u32>` — `ParamId.0` of the implicit `self`.
+- `current_self: Option<ParamId>` — the implicit `self`.
 - `current_fn_id: Option<FunctionId>` — set at `emit_body` entry so
   `current_local(id)` can resolve a `HirLocal` through `cg.hir.functions`
   without re-threading the id at every call site. Cleared on function
   exit by `reset_per_function_state`.
-- `locals: DenseMap<LocalSlot<'ctx>>` — `LocalId.0` → storage slot.
-  Vec-backed map (drop-in `HashMap<u32, _>` API surface) — sema mints
+- `locals: DenseMap<LocalId, LocalSlot<'ctx>>` — the storage slot of each local.
+  Vec-backed map (drop-in `HashMap` API surface) — sema mints
   monotone `LocalId`s, so direct indexing beats hashing. The id space has
   gaps: a `for-of` induction is bound to a phi, not a slot, so sema hands
   it a `LocalId` without pushing a `HirLocal` — `f.locals` (and this map)
@@ -93,9 +93,9 @@ the `HirFunction` it names through `ProgramCodegen::current_fn()` /
   `max(f.locals)+1`, which would land on an induction), so a pass minting
   a temporary never collides with a live induction. A Vec-backed map
   absorbs the gaps as unused slots.
-- `params: DenseMap<ParamSlot<'ctx>>` — `ParamId.0` → storage slot.
+- `params: DenseMap<ParamId, ParamSlot<'ctx>>` — the storage slot of each parameter.
   Same dense-monotone rationale as `locals`.
-- `local_index: Vec<u32>` — dense positional index `LocalId.0 →
+- `local_index: Vec<u32>` — dense positional index `LocalId →
   position in f.locals`, rebuilt at `emit_body` entry. Not a CONV-004
   fact mirror: it stores no stamped `HirLocal` field, only the offset
   into the HIR's own locals table, so `current_local(id)` is an O(1)
@@ -260,7 +260,7 @@ many entries are held, so a cache left out of it is still full after an
 invalidation and the test fails on a number. `ScopedCacheSet::registered` pins the other half — that
 the seeding in the tests fills exactly what the registration carries.
 
-- `local_load_cache: BlockScoped<HashMap<u32, Value<'ctx>>>` — `Local` reads.
+- `local_load_cache: BlockScoped<HashMap<LocalId, Value<'ctx>>>` — `Local` reads.
 - `heap_ptr_cache: BlockScoped<HashMap<HeapPtrSlot, Pointer<'ctx>>>` — the
   buffer pointer behind a slot, a declaration's included. Never function-wide:
   a pointer whose def dominates a later block is not that block's value of the
@@ -299,7 +299,7 @@ the seeding in the tests fills exactly what the registration carries.
   single-operand casts, keyed `{ op: CastOp, src: SsaId, dst_width }`.
   `CastOp` names the widening (`SignExtend` / `ZeroExtend`) rather than a tag
   a call site could spell two ways; truncations are not cached.
-- `pending_local_stores: BlockScoped<HashMap<u32, Instruction<'ctx>>>` —
+- `pending_local_stores: BlockScoped<HashMap<LocalId, Instruction<'ctx>>>` —
   recent store-to-local instruction, eraseable when no real load /
   alias-leaking call / block transition intervened.
 - `unwind_arms: HashMap<CleanupSetId, SharedArm<'ctx>>` — a per-function memo of

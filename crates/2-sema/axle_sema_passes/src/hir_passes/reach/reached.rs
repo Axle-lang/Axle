@@ -130,7 +130,7 @@ impl NodeSpace {
         let types = program
             .types
             .iter()
-            .map(|(id, _)| id.0 as usize + 1)
+            .map(|(id, _)| id.index() + 1)
             .max()
             .unwrap_or(0);
         NodeSpace {
@@ -148,11 +148,11 @@ impl NodeSpace {
     }
 
     fn function(self, id: FunctionId) -> u32 {
-        id.0
+        id.into()
     }
 
     fn type_node(self, id: TypeId) -> u32 {
-        self.function_at(self.functions.saturating_add(id.0 as usize))
+        self.function_at(self.functions.saturating_add(id.index()))
     }
 
     fn decode(self, node: u32) -> Node {

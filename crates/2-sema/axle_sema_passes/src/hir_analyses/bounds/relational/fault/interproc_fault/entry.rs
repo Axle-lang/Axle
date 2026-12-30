@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::FunctionId;
+use axle_hir_core::ids::{FunctionId, ParamId};
 
 use axle_hir::program::{HirFunction, HirProgram};
 
@@ -115,12 +115,14 @@ fn keys_the_body_invalidates(f: &HirFunction, effects: &SizeEffects) -> Vec<u32>
     // that can rebind it or take its address no longer holds the storage the
     // caller named — the gate drops the whole group, not one field. A *field*
     // write is not this case: `kill_keys` already retires it at the write.
-    if mutated.contains(&0) {
+    if mutated.contains(&ParamId::new(0)) {
         doomed.extend(interface::receiver_field_keys());
     }
     let shrinkable_sizes = (0..f.params.len())
         .filter(|&pos| !effects.effect(f.id, pos).is_non_shrinking())
-        .filter_map(|pos| interface::canonical_key(Term::ContainerSize(Place::Param(pos as u32))));
+        .filter_map(|pos| {
+            interface::canonical_key(Term::ContainerSize(Place::Param(ParamId::new(pos as u32))))
+        });
     doomed.extend(shrinkable_sizes);
     doomed
 }
@@ -129,11 +131,6 @@ fn keys_the_body_invalidates(f: &HirFunction, effects: &SizeEffects) -> Vec<u32>
 /// their value may differ from their entry value, so no entry fact about them
 /// may be consumed. The set is `axle_hir`'s binding-write answer, the one every
 /// "may this binding be treated as fixed" question reads.
-fn mutated_or_addressed_params(f: &HirFunction) -> HashSet<u32> {
-    f.body
-        .binding_writes()
-        .params
-        .into_iter()
-        .map(|param| param.0)
-        .collect()
+fn mutated_or_addressed_params(f: &HirFunction) -> HashSet<ParamId> {
+    f.body.binding_writes().params
 }

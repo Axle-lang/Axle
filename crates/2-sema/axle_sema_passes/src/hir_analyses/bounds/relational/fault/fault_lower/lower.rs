@@ -259,7 +259,7 @@ mod tests {
     use super::*;
     use crate::hir_analyses::relational::fault::fault_lower::recognise::BoundSpec;
 
-    const CALL_NODE: u32 = 77;
+    const CALL_NODE: HirNodeId = HirNodeId::new(77);
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
@@ -308,7 +308,7 @@ mod tests {
             lengths: HashMap::new(),
             table: MethodTable::default(),
             pure: HashSet::new(),
-            dataflow_discharged: HashSet::from([HirNodeId::new(CALL_NODE)]),
+            dataflow_discharged: HashSet::from([CALL_NODE]),
         }
     }
 
@@ -316,7 +316,7 @@ mod tests {
     /// `HirBlock::result` as sema leaves a sole statement.
     fn block_with_set_result() -> HirBlock {
         let call = HirExpr::new(
-            HirNodeId::new(CALL_NODE),
+            CALL_NODE,
             Span::dummy(),
             HirType::I64,
             HirExprKind::Call(HirCallExpr {

@@ -220,7 +220,7 @@ mod tests {
 
     /// `local.field`, a read out of a container: the container releases what it
     /// reads, so the read is not this body's to free.
-    fn field_read_of(local: u32) -> HirExpr {
+    fn field_read_of(local: LocalId) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             sp(),
@@ -259,9 +259,9 @@ mod tests {
     /// name is `depth`'s own: no two bindings of a function share one.
     fn block_binding(value: HirExpr, depth: u32) -> HirExpr {
         const FIRST_TEMP: u32 = 40;
-        let temp = FIRST_TEMP + depth;
+        let temp = LocalId::new(FIRST_TEMP + depth);
         let declared = HirVariableDecl {
-            local: LocalId::new(temp),
+            local: temp,
             name: "t".into(),
             ty: value.ty.clone(),
             init: Some(value),
@@ -296,13 +296,25 @@ mod tests {
         vec![
             ("an array made here", made(), Some(Origin::Acquired)),
             ("an enum value", enum_of(Vec::new()), Some(Origin::Acquired)),
-            ("a field", field_read_of(1), Some(Origin::Held)),
-            ("a name", local_operand(1), None),
+            (
+                "a field",
+                field_read_of(LocalId::new(1)),
+                Some(Origin::Held),
+            ),
+            ("a name", local_operand(LocalId::new(1)), None),
             ("an unproven call", unproven_call(), None),
             ("null", node(HirExprKind::NullLiteral), None),
             ("a scalar", node(HirExprKind::IntLiteral(1)), None),
-            ("fresh ?? borrowed", choice(made(), local_operand(1)), None),
-            ("fresh ?? held", choice(made(), field_read_of(1)), None),
+            (
+                "fresh ?? borrowed",
+                choice(made(), local_operand(LocalId::new(1))),
+                None,
+            ),
+            (
+                "fresh ?? held",
+                choice(made(), field_read_of(LocalId::new(1))),
+                None,
+            ),
         ]
     }
 
@@ -353,6 +365,6 @@ mod tests {
         let w = fx.walker();
         assert!(w.thrown_value_is_owned_here(&enum_of(Vec::new())));
         assert!(!w.thrown_value_is_owned_here(&unproven_call()));
-        assert!(!w.thrown_value_is_owned_here(&field_read_of(1)));
+        assert!(!w.thrown_value_is_owned_here(&field_read_of(LocalId::new(1))));
     }
 }

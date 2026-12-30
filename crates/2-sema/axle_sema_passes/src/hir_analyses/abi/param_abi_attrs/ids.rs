@@ -26,7 +26,7 @@ pub(crate) struct AbiTypeIds {
     pub(crate) handle: HashSet<TypeId>,
     /// `User` ids a `T | null` carries as `{ present, value }` — see
     /// [`axle_hir_core::ty::nullable::is_tagged`].
-    pub(crate) tagged_nullable: HashSet<u32>,
+    pub(crate) tagged_nullable: HashSet<TypeId>,
     /// `User` ids of value types (a struct, an enum, an alias) with a pointer
     /// inside, which a by-value parameter hands to the callee as a sibling of
     /// its other pointers. See [`param_carries_pointer`].

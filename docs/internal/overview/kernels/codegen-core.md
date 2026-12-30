@@ -44,8 +44,8 @@ and stay in the LLVM kernel, under `ir`.
 
 ## `dense_map` — `DenseMap`
 
-Monotone-`u32`-keyed id → slot store the back-end's per-function binding state
-rides instead of a `HashMap` (direct indexing for ids minted in order).
+Id → slot store, keyed by any id minted in order. The back-end's per-function binding
+state rides it instead of a `HashMap`, for the direct indexing.
 
 A key past `DENSE_KEY_CEILING` goes to a side `HashMap`, so a sparse id costs one
 entry instead of a vector grown to its value.

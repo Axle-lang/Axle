@@ -129,12 +129,12 @@ impl<'a> Tracker<'a> {
                 .local_names
                 .get(&id)
                 .cloned()
-                .unwrap_or_else(|| naming::fallback_local_label(id.0)),
+                .unwrap_or_else(|| naming::fallback_local_label(id)),
             BindingKey::Param(id) => self
                 .param_names
                 .get(&id)
                 .cloned()
-                .unwrap_or_else(|| naming::fallback_param_label(id.0)),
+                .unwrap_or_else(|| naming::fallback_param_label(id)),
             BindingKey::Element { root, index } => {
                 format!("{}[{index}]", self.name_of(BindingKey::of_root(root)))
             }

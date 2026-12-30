@@ -12,12 +12,20 @@
 //! dependency edges so a candidate is re-tested when something it rests on
 //! enters, instead of every candidate being re-tested every round.
 //!
-//! Language-agnostic (L0, R-09): ids are bare `u32`, the label is a caller
-//! generic, the relations are closures.
+//! Language-agnostic (L0, R-09): the id and the label are the caller's own types,
+//! the relations are closures. An engine that answers in a table indexed by the id
+//! asks for one that converts to its number.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::hash::Hash;
 
 use crate::error::{defaults, KernelError};
+
+/// Where `id` stands in a table with one entry per id.
+fn position(id: impl Into<u32>) -> usize {
+    let number: u32 = id.into();
+    number as usize
+}
 
 /// Reachability from `seeds` over a **bounded** universe: the ids are
 /// `0..universe`, and anything `successors` yields outside that range is
@@ -40,18 +48,19 @@ use crate::error::{defaults, KernelError};
 /// direction: it protects against a runaway propagation, not against a caller
 /// that mis-numbered its graph. Building the universe to cover every id the
 /// relation can name stays the caller's job.
-pub fn propagate_bounded<F, I>(
+pub fn propagate_bounded<N, F, I>(
     universe: usize,
-    seeds: impl IntoIterator<Item = u32>,
+    seeds: impl IntoIterator<Item = N>,
     mut successors: F,
 ) -> Vec<bool>
 where
-    F: FnMut(u32) -> I,
-    I: IntoIterator<Item = u32>,
+    N: Copy + Into<u32>,
+    F: FnMut(N) -> I,
+    I: IntoIterator<Item = N>,
 {
     /// Mark `id` and enqueue it, unless it is already marked or names nothing.
-    fn admit(id: u32, mask: &mut [bool], work: &mut VecDeque<u32>) {
-        match mask.get_mut(id as usize) {
+    fn admit<N: Copy + Into<u32>>(id: N, mask: &mut [bool], work: &mut VecDeque<N>) {
+        match mask.get_mut(position(id)) {
             Some(slot) if !*slot => {
                 *slot = true;
                 work.push_back(id);
@@ -61,7 +70,7 @@ where
     }
 
     let mut mask = vec![false; universe];
-    let mut work: VecDeque<u32> = VecDeque::new();
+    let mut work: VecDeque<N> = VecDeque::new();
     for s in seeds {
         admit(s, &mut mask, &mut work);
     }
@@ -114,21 +123,22 @@ where
 /// a join of unbounded height, or one that is not the least upper bound. It
 /// carries the refusal and the over-approximation a caller whose labels say
 /// what *may* happen can take instead.
-pub fn propagate_joined<L, F, I, J>(
+pub fn propagate_joined<N, L, F, I, J>(
     universe: usize,
     bottom: L,
-    seeds: impl IntoIterator<Item = (u32, L)>,
+    seeds: impl IntoIterator<Item = (N, L)>,
     mut successors: F,
     mut join: J,
     cap: ExpansionCap,
 ) -> Result<Vec<L>, Unsettled<L>>
 where
     L: Clone + PartialEq,
-    F: FnMut(u32) -> I,
-    I: IntoIterator<Item = u32>,
+    N: Copy + Into<u32>,
+    F: FnMut(N) -> I,
+    I: IntoIterator<Item = N>,
     J: FnMut(&L, &L) -> L,
 {
-    let seeds: Vec<(u32, L)> = seeds.into_iter().collect();
+    let seeds: Vec<(N, L)> = seeds.into_iter().collect();
     let run = run_joined(
         universe,
         bottom.clone(),
@@ -212,17 +222,18 @@ impl<L: Clone> JoinedRun<L> {
 /// Join `incoming` into `id`'s label and enqueue it when that moved the label.
 /// `bottom` is `join`'s identity, so a seed carrying `bottom` enqueues nothing —
 /// a label below every other one carries no claim to expand.
-fn admit_label<L, J>(
-    id: u32,
+fn admit_label<N, L, J>(
+    id: N,
     incoming: L,
     run: &mut JoinedRun<L>,
-    work: &mut VecDeque<u32>,
+    work: &mut VecDeque<N>,
     join: &mut J,
 ) where
     L: Clone + PartialEq,
+    N: Copy + Into<u32>,
     J: FnMut(&L, &L) -> L,
 {
-    let Some(slot) = run.labels.get_mut(id as usize) else {
+    let Some(slot) = run.labels.get_mut(position(id)) else {
         return;
     };
     let joined = join(slot, &incoming);
@@ -235,18 +246,19 @@ fn admit_label<L, J>(
 
 /// The labelled propagation itself, shared by the entry that answers coarsely
 /// and the one that refuses.
-fn run_joined<L, F, I, J>(
+fn run_joined<N, L, F, I, J>(
     universe: usize,
     bottom: L,
-    seeds: &[(u32, L)],
+    seeds: &[(N, L)],
     successors: &mut F,
     join: &mut J,
     cap: ExpansionCap,
 ) -> JoinedRun<L>
 where
     L: Clone + PartialEq,
-    F: FnMut(u32) -> I,
-    I: IntoIterator<Item = u32>,
+    N: Copy + Into<u32>,
+    F: FnMut(N) -> I,
+    I: IntoIterator<Item = N>,
     J: FnMut(&L, &L) -> L,
 {
     let mut run = JoinedRun {
@@ -255,15 +267,15 @@ where
         refusal: None,
     };
     let mut expansions = vec![0u32; universe];
-    let mut work: VecDeque<u32> = VecDeque::new();
+    let mut work: VecDeque<N> = VecDeque::new();
     for (id, label) in seeds {
         admit_label(*id, label.clone(), &mut run, &mut work, join);
     }
     while let Some(n) = work.pop_front() {
-        let Some(current) = run.labels.get(n as usize).cloned() else {
+        let Some(current) = run.labels.get(position(n)).cloned() else {
             continue;
         };
-        let Some(spent) = expansions.get_mut(n as usize) else {
+        let Some(spent) = expansions.get_mut(position(n)) else {
             continue;
         };
         if *spent >= cap.per_node {
@@ -300,24 +312,25 @@ where
 /// anti-conservative direction. `depends_on` must therefore over-declare:
 /// naming a candidate that is not really depended on costs one wasted re-test,
 /// naming one too few costs a fact.
-pub fn grow_worklist<D, A, I>(candidates: &[u32], depends_on: D, mut admits: A) -> HashSet<u32>
+pub fn grow_worklist<N, D, A, I>(candidates: &[N], depends_on: D, mut admits: A) -> HashSet<N>
 where
-    D: Fn(u32) -> I,
-    I: IntoIterator<Item = u32>,
-    A: FnMut(u32, &HashSet<u32>) -> bool,
+    N: Copy + Eq + Hash,
+    D: Fn(N) -> I,
+    I: IntoIterator<Item = N>,
+    A: FnMut(N, &HashSet<N>) -> bool,
 {
     // Reverse the declared dependencies once: "who must be re-tested when `d`
     // enters" is the direction the worklist reads, and deriving it per insertion
     // would restore the quadratic scan this exists to remove.
-    let mut dependents: HashMap<u32, Vec<u32>> = HashMap::new();
+    let mut dependents: HashMap<N, Vec<N>> = HashMap::new();
     for &c in candidates {
         for d in depends_on(c) {
             dependents.entry(d).or_default().push(c);
         }
     }
 
-    let mut set: HashSet<u32> = HashSet::new();
-    let mut work: VecDeque<u32> = candidates.iter().copied().collect();
+    let mut set: HashSet<N> = HashSet::new();
+    let mut work: VecDeque<N> = candidates.iter().copied().collect();
     while let Some(c) = work.pop_front() {
         if set.contains(&c) || !admits(c, &set) {
             continue;

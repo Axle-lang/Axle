@@ -344,7 +344,7 @@ mod tests {
             self.program
                 .lent_arguments(&call(target, arguments))
                 .into_iter()
-                .map(|argument| argument.id.0)
+                .map(|argument| u32::from(argument.id))
                 .collect()
         }
 
@@ -352,7 +352,7 @@ mod tests {
         fn bound(&self, target: HirCallTarget, arguments: u32) -> Vec<(String, u32)> {
             self.program
                 .bound_value_arguments(&call(target, arguments))
-                .map(|(param, argument)| (param.name.clone(), argument.id.0))
+                .map(|(param, argument)| (param.name.clone(), u32::from(argument.id)))
                 .collect()
         }
     }

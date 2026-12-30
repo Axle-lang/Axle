@@ -33,12 +33,12 @@ use crate::hir_builder::ctx::LowerCtx;
 
 /// The `(name, variants)` of the enum registered at `id`, or `None` when
 /// `id` is not an enum. Indexed lookup — `program.types` is ordered by
-/// `TypeId` (`push_type` mints ids in registration order), so slot `id.0`
+/// `TypeId` (`push_type` mints ids in registration order), so slot `id`
 /// is that type's definition. Shared by the variant-pattern lowerer and
 /// the exhaustiveness check so both resolve the enum the same way.
 pub(super) fn enum_def(ctx: &LowerCtx, id: TypeId) -> Option<(&str, &[HirEnumVariant])> {
-    match ctx.program.types.get(id.0 as usize) {
-        Some((_, HirTypeDef::Enum { name, variants, .. })) => Some((name, variants)),
+    match ctx.program.try_type_def(id) {
+        Some(HirTypeDef::Enum { name, variants, .. }) => Some((name, variants)),
         _ => None,
     }
 }

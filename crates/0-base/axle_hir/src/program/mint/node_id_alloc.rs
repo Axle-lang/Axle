@@ -44,7 +44,7 @@ pub(in crate::program) struct NodeIdWatermark {
 impl Default for NodeIdWatermark {
     fn default() -> Self {
         Self {
-            next: HirNodeId::FIRST.0,
+            next: u32::from(HirNodeId::FIRST),
         }
     }
 }
@@ -84,7 +84,7 @@ impl HirProgram {
     /// placeholder nodes that share the sentinel.
     pub fn set_node_id_watermark(&mut self, next: u32) {
         self.node_ids = NodeIdWatermark {
-            next: next.max(HirNodeId::FIRST.0),
+            next: next.max(u32::from(HirNodeId::FIRST)),
         };
     }
 
@@ -118,7 +118,7 @@ mod tests {
 
     #[test]
     fn test_node_id_allocator_fresh_advances_high_water() {
-        let mut a = NodeIdAllocator::new(HirNodeId::FIRST.0);
+        let mut a = NodeIdAllocator::new(u32::from(HirNodeId::FIRST));
         assert_eq!(a.high_water(), 1);
         let first = a.fresh();
         let second = a.fresh();
@@ -144,7 +144,7 @@ mod tests {
         let mut p = HirProgram::new();
         assert_eq!(
             p.node_id_watermark(),
-            HirNodeId::FIRST.0,
+            u32::from(HirNodeId::FIRST),
             "a fresh program starts above the reserved sentinel"
         );
         let minted: Vec<HirNodeId> = (0..8).map(|_| p.alloc_node_id()).collect();

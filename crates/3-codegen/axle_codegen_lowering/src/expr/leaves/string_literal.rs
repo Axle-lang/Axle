@@ -41,13 +41,12 @@ pub(crate) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     string: StringId,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let id = string.0;
-    let idx = id as usize;
+    let idx = string.index();
     if let Some(Some(g)) = cg.mcg.string_globals.get(idx) {
         return Ok(byte_ptr_of(cg, *g)?.into());
     }
     let text = read::program::interned_string(cg, string)
-        .ok_or_else(|| internal_err(msg::string_id_out_of_range(id)))?;
+        .ok_or_else(|| internal_err(msg::string_id_out_of_range(string)))?;
     // `CString::new` rejects an interior NUL, which would truncate the C view.
     let cstr =
         CString::new(text.as_bytes()).map_err(|e| internal_err(msg::interior_nul_in_string(e)))?;
@@ -75,7 +74,7 @@ pub(crate) fn lower<'ctx, 'hir>(
         ],
         Packing::Padded,
     );
-    let name = labels::ll_string_global(id);
+    let name = labels::ll_string_global(string);
     let global = module::define_content_addressed(&cg.mcg.module, &name, init.into());
     // The `i64` header needs an 8-byte boundary; the proof is minted here, where
     // the header's width is known.

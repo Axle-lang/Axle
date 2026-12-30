@@ -2,7 +2,7 @@
 //!
 //! `current_local` is on the per-expression hot path, so
 //! [`build_local_index`](ProgramCodegen::build_local_index) builds a dense
-//! `LocalId.0 → position in f.locals` index once per function. It stores
+//! `LocalId → position in f.locals` index once per function. It stores
 //! offsets into the HIR's own table, never a copy of a stamped field,
 //! and `current_local` borrows straight off `hir.functions[..].locals`.
 
@@ -22,7 +22,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         id: axle_hir_core::ids::LocalId,
     ) -> Option<&'hir axle_hir::program::HirLocal> {
         let f = self.current_fn()?;
-        let pos = *self.state.bindings.local_index.get(id.0 as usize)?;
+        let pos = *self.state.bindings.local_index.get(id.index())?;
         if pos == LOCAL_INDEX_NONE {
             return None;
         }
@@ -39,10 +39,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.current_fn()?.params.iter().find(|p| p.id == id)
     }
 
-    /// Rebuild the per-function `LocalId.0 → f.locals position` index
+    /// Rebuild the per-function `LocalId → f.locals position` index
     /// for the function `f` about to be emitted. Called once from
     /// `emit_body`, after `current_fn_id` is set. The index is sized to
-    /// the largest `LocalId.0 + 1` and pre-filled with
+    /// the largest `LocalId + 1` and pre-filled with
     /// [`LOCAL_INDEX_NONE`](super::emit_state::LOCAL_INDEX_NONE) so a
     /// gap in the id space resolves to `None` rather than aliasing a
     /// neighbouring local.
@@ -54,7 +54,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 }
 
-/// Fill `index` with `LocalId.0 → position in locals`, reusing its
+/// Fill `index` with `LocalId → position in locals`, reusing its
 /// allocation. Every id not in `locals` reads `LOCAL_INDEX_NONE`.
 ///
 /// Two `HirLocal`s carrying one `LocalId` are a sema-side write-once
@@ -70,19 +70,19 @@ fn fill_positions(
     locals: &[HirLocal],
 ) -> Result<(), CodegenError> {
     index.clear();
-    let Some(max_id) = locals.iter().map(|l| l.id.0).max() else {
+    let Some(max_id) = locals.iter().map(|l| l.id).max() else {
         return Ok(());
     };
     // `saturating_add(1)` mirrors `DenseMap::insert`'s guard: on a 32-bit host
     // `max_id == u32::MAX` (the `LOCAL_INDEX_NONE` sentinel) would overflow
     // `usize + 1`. `max_id` is bounded far below that in practice, so the guard
     // never triggers — it keeps the two vec-sizing sites consistent.
-    index.resize((max_id as usize).saturating_add(1), LOCAL_INDEX_NONE);
+    index.resize((max_id.index()).saturating_add(1), LOCAL_INDEX_NONE);
     for (pos, local) in locals.iter().enumerate() {
-        let slot = &mut index[local.id.0 as usize];
+        let slot = &mut index[local.id.index()];
         if *slot != LOCAL_INDEX_NONE {
             return Err(internal_err(msg::duplicate_local_id(
-                fn_name, local.id.0, *slot, pos as u32,
+                fn_name, local.id, *slot, pos as u32,
             )));
         }
         *slot = pos as u32;

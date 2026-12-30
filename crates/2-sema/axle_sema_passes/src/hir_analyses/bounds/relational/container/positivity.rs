@@ -73,7 +73,7 @@ pub(crate) fn positivity_invariants(scope: ClassScope<'_>, candidates: &[InvEdge
     fields.sort_unstable();
     fields.dedup();
     if fields.is_empty() {
-        trace::positivity_seeds(class.0, &[], &[]);
+        trace::positivity_seeds(class, &[], &[]);
         return Vec::new();
     }
 
@@ -96,7 +96,7 @@ pub(crate) fn positivity_invariants(scope: ClassScope<'_>, candidates: &[InvEdge
         .filter(|(_, &on)| on)
         .map(|(&f, _)| f)
         .collect();
-    trace::positivity_seeds(class.0, &fields, &kept);
+    trace::positivity_seeds(class, &fields, &kept);
     kept.into_iter()
         .map(|f| (Term::Zero, Term::Field(f), -1))
         .collect()
@@ -156,7 +156,7 @@ fn rebind_keeps_positive(
     }
     // `self` is a parameter and a call argument alike, so a parameter binds the
     // argument at its own position.
-    all_call_sites_discharge(method.id, pid.0 as usize, positive, scope)
+    all_call_sites_discharge(method.id, pid.index(), positive, scope)
 }
 
 /// The class under verification and everything a discharge needs to look outside
@@ -266,7 +266,7 @@ pub(crate) fn expr_ge_one(e: &HirExpr, ctx: PosCtx<'_>) -> bool {
             let (Some(body), Some(inner)) = (ctx.body, ctx.descend()) else {
                 return false;
             };
-            every_written_value(body, id.0, |v| expr_ge_one(v, inner))
+            every_written_value(body, *id, |v| expr_ge_one(v, inner))
         }
         _ => false,
     }

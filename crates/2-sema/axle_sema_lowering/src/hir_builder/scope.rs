@@ -57,21 +57,21 @@ pub(crate) struct ScopeEnv {
     /// pop, innermost-first lookup and the never-popped root frame are
     /// the kernel [`ScopeStack`]'s contract.
     names: ScopeStack<String, Symbol>,
-    /// `LocalId.0 → HirType` reverse index for O(1)
+    /// `LocalId → HirType` reverse index for O(1)
     /// [`type_of_local`](Self::type_of_local). Populated on
     /// [`declare`](Self::declare); never purged within a function — a fresh
     /// `ScopeEnv` is built per function body (the `FunctionCtx` is replaced en
     /// bloc by `begin_function`), so no in-place clear is needed. Local ids are
     /// minted from a monotonic per-function counter, so shadowing a binding
     /// doesn't collide here — a "new x" gets a fresh [`LocalId`].
-    local_types: HashMap<u32, HirType>,
-    /// `ParamId.0 → HirType` reverse index. Same design as
+    local_types: HashMap<LocalId, HirType>,
+    /// `ParamId → HirType` reverse index. Same design as
     /// `local_types`.
-    param_types: HashMap<u32, HirType>,
-    /// `LocalId.0 → what the write rules ask of the binding`, the third
+    param_types: HashMap<ParamId, HirType>,
+    /// `LocalId → what the write rules ask of the binding`, the third
     /// reverse index of the same design, read where a write reaches a local
     /// only by its id (`value_write`).
-    local_bindings: HashMap<u32, LocalBinding>,
+    local_bindings: HashMap<LocalId, LocalBinding>,
 }
 
 /// What a write into a value held by a local asks of that local.
@@ -120,9 +120,9 @@ impl ScopeEnv {
     pub(crate) fn declare(&mut self, name: String, sym: Symbol) {
         match &sym.kind {
             SymbolKind::Local(id) => {
-                self.local_types.insert(id.0, sym.ty.clone());
+                self.local_types.insert(*id, sym.ty.clone());
                 self.local_bindings.insert(
-                    id.0,
+                    *id,
                     LocalBinding {
                         name: name.clone(),
                         mutability: sym.mutability.clone(),
@@ -131,7 +131,7 @@ impl ScopeEnv {
                 );
             }
             SymbolKind::Param(id) => {
-                self.param_types.insert(id.0, sym.ty.clone());
+                self.param_types.insert(*id, sym.ty.clone());
             }
         }
         self.names.insert(name, sym);
@@ -157,13 +157,13 @@ impl ScopeEnv {
 
     /// The write rules' view of the local `id`.
     pub(crate) fn binding_of_local(&self, id: LocalId) -> Option<&LocalBinding> {
-        self.local_bindings.get(&id.0)
+        self.local_bindings.get(&id)
     }
 
     /// Record that the `var` `id` read its initial value out of the place
     /// at `from`, with no `copy` written.
     pub(crate) fn mark_copied_from_place(&mut self, id: LocalId, from: Span) {
-        if let Some(binding) = self.local_bindings.get_mut(&id.0) {
+        if let Some(binding) = self.local_bindings.get_mut(&id) {
             binding.copied_from_place = Some(from);
         }
     }
@@ -185,12 +185,12 @@ impl ScopeEnv {
     /// so `x++` / `x += v` / `x = v` can produce a result typed from
     /// the lvalue rather than a hardcoded `I32`.
     pub(crate) fn type_of_local(&self, id: LocalId) -> Option<HirType> {
-        self.local_types.get(&id.0).cloned()
+        self.local_types.get(&id).cloned()
     }
 
     /// Find the type of a parameter by its [`ParamId`] in O(1).
     pub(crate) fn type_of_param(&self, id: ParamId) -> Option<HirType> {
-        self.param_types.get(&id.0).cloned()
+        self.param_types.get(&id).cloned()
     }
 }
 
@@ -282,7 +282,7 @@ mod tests {
         let mut env = ScopeEnv::new();
         env.declare("x".into(), local(0, HirType::I32));
         let s = env.lookup("x").expect("x should resolve");
-        assert!(matches!(s.kind, SymbolKind::Local(id) if id.0 == 0));
+        assert!(matches!(s.kind, SymbolKind::Local(id) if id == LocalId::new(0)));
         assert_eq!(s.ty, HirType::I32);
     }
 

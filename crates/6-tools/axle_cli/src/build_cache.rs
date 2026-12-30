@@ -343,16 +343,16 @@ pub fn workspace_key(
     let mut hash = fold_toolchain(FNV_OFFSET_BASIS, opts);
     hash = field(hash, b"|workspace|");
     hash = field(hash, path.as_bytes());
-    hash = field(hash, &root.0.to_le_bytes());
+    hash = field(hash, &u32::from(root).to_le_bytes());
     hash = field(hash, &(crates.len() as u64).to_le_bytes());
     for (position, c) in crates.iter().enumerate() {
         hash = field(hash, &(position as u64).to_le_bytes());
-        hash = field(hash, &c.id.0.to_le_bytes());
+        hash = field(hash, &u32::from(c.id).to_le_bytes());
         hash = field(hash, c.name.as_bytes());
         hash = field(hash, crate_kind_tag(c.kind).as_bytes());
         for (alias, dep) in &c.deps {
             hash = field(hash, alias.as_bytes());
-            hash = field(hash, &dep.0.to_le_bytes());
+            hash = field(hash, &u32::from(*dep).to_le_bytes());
         }
         hash = field(hash, b"|src|");
         hash = fold_unit(hash, &c.files);
@@ -622,7 +622,7 @@ mod tests {
     /// One member crate, spelled from its parts so a test can move exactly one.
     fn crate_src(id: u32, name: &str, kind: CrateKind, source: &str) -> CrateUnit {
         CrateUnit {
-            id: CrateId(id),
+            id: CrateId::new(id),
             name: name.to_string(),
             kind,
             deps: Vec::new(),
@@ -637,7 +637,7 @@ mod tests {
     /// A `lib` a `bin` depends on — the smallest workspace that can be built.
     fn two_crates() -> Vec<CrateUnit> {
         let mut app = crate_src(1, "app", CrateKind::Bin, "fn main() : i32 { return 0; }");
-        app.deps = vec![("mathx".to_string(), CrateId(0))];
+        app.deps = vec![("mathx".to_string(), CrateId::new(0))];
         vec![
             crate_src(
                 0,
@@ -652,7 +652,7 @@ mod tests {
     fn ws_key(crates: &[CrateUnit]) -> String {
         workspace_key(
             crates,
-            CrateId(1),
+            CrateId::new(1),
             "proj",
             "out",
             EmitKind::Binary,
@@ -714,7 +714,7 @@ mod tests {
     fn test_workspace_key_changes_when_a_dependency_alias_changes() {
         let base = two_crates();
         let mut renamed = two_crates();
-        renamed[1].deps = vec![("m".to_string(), CrateId(0))];
+        renamed[1].deps = vec![("m".to_string(), CrateId::new(0))];
         assert_ne!(
             ws_key(&base),
             ws_key(&renamed),
@@ -739,7 +739,7 @@ mod tests {
         let crates = two_crates();
         let a = workspace_key(
             &crates,
-            CrateId(1),
+            CrateId::new(1),
             "proj",
             "out",
             EmitKind::Binary,
@@ -747,7 +747,7 @@ mod tests {
         );
         let b = workspace_key(
             &crates,
-            CrateId(0),
+            CrateId::new(0),
             "proj",
             "out",
             EmitKind::Binary,
@@ -767,8 +767,22 @@ mod tests {
         on_bin[1].libs = vec!["SDL2".to_string()];
         let mut opts = base_opts();
         opts.link_libs = vec!["SDL2".to_string()];
-        let a = workspace_key(&on_lib, CrateId(1), "proj", "out", EmitKind::Binary, &opts);
-        let b = workspace_key(&on_bin, CrateId(1), "proj", "out", EmitKind::Binary, &opts);
+        let a = workspace_key(
+            &on_lib,
+            CrateId::new(1),
+            "proj",
+            "out",
+            EmitKind::Binary,
+            &opts,
+        );
+        let b = workspace_key(
+            &on_bin,
+            CrateId::new(1),
+            "proj",
+            "out",
+            EmitKind::Binary,
+            &opts,
+        );
         assert_ne!(a, b, "the union hides which manifest declared the library");
     }
 
@@ -779,13 +793,20 @@ mod tests {
         hi.opt_level = OptLevel::O3;
         let a = workspace_key(
             &crates,
-            CrateId(1),
+            CrateId::new(1),
             "proj",
             "out",
             EmitKind::Binary,
             &base_opts(),
         );
-        let b = workspace_key(&crates, CrateId(1), "proj", "out", EmitKind::Binary, &hi);
+        let b = workspace_key(
+            &crates,
+            CrateId::new(1),
+            "proj",
+            "out",
+            EmitKind::Binary,
+            &hi,
+        );
         assert_ne!(a, b, "-O change must invalidate the workspace key");
     }
 
@@ -794,7 +815,7 @@ mod tests {
         let crates = two_crates();
         let a = workspace_key(
             &crates,
-            CrateId(1),
+            CrateId::new(1),
             "proj",
             "out",
             EmitKind::Binary,
@@ -802,7 +823,7 @@ mod tests {
         );
         let b = workspace_key(
             &crates,
-            CrateId(1),
+            CrateId::new(1),
             "proj",
             "other",
             EmitKind::Binary,
@@ -821,7 +842,7 @@ mod tests {
         let crates = vec![crate_src(0, "app", CrateKind::Bin, source)];
         let ws = workspace_key(
             &crates,
-            CrateId(0),
+            CrateId::new(0),
             "proj",
             "out",
             EmitKind::Binary,

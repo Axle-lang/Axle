@@ -57,7 +57,7 @@ pub enum DeclaredKind {
 ///
 /// Every nominal variant's `methods` holds the inherent method ids in
 /// declaration order: the bodies are top-level `HirFunction` entries after sema
-/// synthesis, one per declaration position, and `MethodId.0` indexes the vec.
+/// synthesis, one per declaration position, and `MethodId` indexes the vec.
 /// Dispatch is static, never through a vtable or an RTTI tag. Each variant's
 /// doc states only what its own receiver rule adds.
 #[derive(Debug, Clone)]

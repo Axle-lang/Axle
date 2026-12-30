@@ -39,7 +39,7 @@
 //! because a buffer's header length is written only by the allocation that
 //! produced it, which rebinds the place.
 
-use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::ops::{ArithOp, UnaryOp};
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::ScalarSignedness;
@@ -240,11 +240,11 @@ impl Sig {
 /// receiver need not resolve to the same pointer.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Base {
-    Local(u32),
-    Param(u32),
+    Local(LocalId),
+    Param(ParamId),
     SelfExpr,
     Field {
-        origin: u32,
+        origin: TypeId,
         index: u32,
         recv: Box<Base>,
     },
@@ -254,7 +254,7 @@ impl Base {
     /// `true` when the base place is rooted at `local`.
     fn reads_local(&self, local: LocalId) -> bool {
         match self {
-            Base::Local(id) => *id == local.0,
+            Base::Local(id) => *id == local,
             Base::Param(_) | Base::SelfExpr => false,
             Base::Field { recv, .. } => recv.reads_local(local),
         }
@@ -268,8 +268,8 @@ impl Base {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Idx {
     Lit(i128),
-    Local(u32),
-    Param(u32),
+    Local(LocalId),
+    Param(ParamId),
     Neg(Box<Idx>),
     Arith {
         op: ArithOp,
@@ -301,7 +301,7 @@ impl Idx {
     fn reads_local(&self, local: LocalId) -> bool {
         match self {
             Idx::Lit(_) | Idx::Param(_) => false,
-            Idx::Local(id) => *id == local.0,
+            Idx::Local(id) => *id == local,
             Idx::Neg(inner) | Idx::Cast { inner, .. } => inner.reads_local(local),
             Idx::Arith { lhs, rhs, .. } => lhs.reads_local(local) || rhs.reads_local(local),
         }
@@ -312,11 +312,11 @@ impl Idx {
 /// pure addressable projection.
 fn base_of(e: &HirExpr) -> Option<Base> {
     match &e.kind {
-        HirExprKind::Local(id) => Some(Base::Local(id.0)),
-        HirExprKind::Param(id) => Some(Base::Param(id.0)),
+        HirExprKind::Local(id) => Some(Base::Local(*id)),
+        HirExprKind::Param(id) => Some(Base::Param(*id)),
         HirExprKind::SelfExpr => Some(Base::SelfExpr),
         HirExprKind::Field(f) => base_of(&f.receiver).map(|recv| Base::Field {
-            origin: f.origin.0,
+            origin: f.origin,
             index: f.index,
             recv: Box::new(recv),
         }),
@@ -329,8 +329,8 @@ fn base_of(e: &HirExpr) -> Option<Base> {
 fn idx_of(e: &HirExpr) -> Option<Idx> {
     match &e.kind {
         HirExprKind::IntLiteral(n) => Some(Idx::Lit(*n)),
-        HirExprKind::Local(id) => Some(Idx::Local(id.0)),
-        HirExprKind::Param(id) => Some(Idx::Param(id.0)),
+        HirExprKind::Local(id) => Some(Idx::Local(*id)),
+        HirExprKind::Param(id) => Some(Idx::Param(*id)),
         HirExprKind::Unary(u) if matches!(u.op, UnaryOp::Neg) => {
             idx_of(&u.operand).map(|x| Idx::Neg(Box::new(x)))
         }
@@ -366,8 +366,8 @@ mod tests {
 
     fn sig(base: u32, index: u32) -> Sig {
         Sig::HeaderLen {
-            base: Base::Local(base),
-            index: Idx::Local(index),
+            base: Base::Local(LocalId::new(base)),
+            index: Idx::Local(LocalId::new(index)),
         }
     }
 
@@ -461,10 +461,10 @@ mod tests {
     #[test]
     fn test_drop_proofs_reading_searches_a_nested_index_tree() {
         let nested = Sig::HeaderLen {
-            base: Base::Local(0),
+            base: Base::Local(LocalId::new(0)),
             index: Idx::Neg(Box::new(Idx::Arith {
                 op: ArithOp::Add,
-                lhs: Box::new(Idx::Local(1)),
+                lhs: Box::new(Idx::Local(LocalId::new(1))),
                 rhs: Box::new(Idx::Lit(2)),
             })),
         };

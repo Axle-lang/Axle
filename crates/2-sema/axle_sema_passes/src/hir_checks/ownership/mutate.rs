@@ -187,7 +187,7 @@ impl MutationTracker<'_> {
             return Vec::new();
         };
 
-        let Some(ctor) = self.program.functions.get(base.0 as usize) else {
+        let Some(ctor) = self.program.functions.get(base.index()) else {
             return Vec::new();
         };
 

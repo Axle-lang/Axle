@@ -354,10 +354,17 @@ signatures.
 **Why**: prevents swapping a `TypeId` for a `LocalId` — a silent bug that
 corrupts a GEP / vtable.
 
-**✅**: `HirExprKind::Local(LocalId)`; `string_literal::lower(cg, id.0)` unwraps
-`.0` only at the last moment.
+An id of the HIR is declared by `id!` (`axle_hir_core/src/ids.rs`). A table is asked
+through the door that takes the id (`program.try_function(id)`), a table parallel to
+it at `id.index()`, a set or a map is keyed by the id itself, and a message prints
+`{id:?}`. The number inside is private: `u32::from(id)` is the one way out, for a
+constant of the emitted program, a hash, or a kernel that knows no HIR.
 
-**❌**: `fn resolve(id: u32)` instead of `fn resolve(id: TypeId)`.
+**✅**: `HirExprKind::Local(LocalId)`; `HashSet<FunctionId>`;
+`program.try_type_def(id)`.
+
+**❌**: `fn resolve(id: u32)` instead of `fn resolve(id: TypeId)`;
+`program.functions.get(u32::from(id) as usize)`; a `HashSet<u32>` of functions.
 
 **Enforcement**: `reviewer`.
 
@@ -422,13 +429,12 @@ neighbouring types.
 
 ### CONV-043 — A field has a name: no tuple struct read through `.0`
 
-**Rule**: any tuple struct that is not an id newtype names its field, and is read
-as `self.params`, not `self.0`.
+**Rule**: a wrapper names its field, an id included, and is read as `self.params`,
+not `self.0`.
 
 - `self.0.iter()`, `(self.0)(e)` and `struct Count(usize)` say nothing at the use
   site.
-- An id newtype (`TypeId(u32)`, `LocalId(u32)`) keeps a positional field: its one
-  field is the identity itself, unwrapped at the last moment (CONV-016).
+- An id is built by `TypeId::new(n)` and has no positional field either (CONV-016).
 
 **Why**: a wrapper whose content is read through `.0` forces the reader to open the
 definition to learn what it holds; the name costs nothing and is read at every use.
@@ -675,7 +681,7 @@ real fact is not.
 
 ### CONV-027 — Function / id table is "write-once", frozen between passes
 
-**Rule**: an index addressed by `FunctionId.0` / `TypeId.0` is written in one
+**Rule**: a table addressed by a `FunctionId` / a `TypeId` is written in one
 pass and frozen (`freeze`) before the reading pass. Two mechanisms hold the two
 halves: the **name → id maps** (`IdTable`, `ModuleCg`) refuse any post-freeze
 write with an `assert!` that fires in release too; the **id-indexed vectors**

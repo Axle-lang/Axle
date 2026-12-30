@@ -42,7 +42,7 @@ impl OwnershipFacts {
             | HirCallTarget::TraitMethod { .. } => {}
         }
         match self.resolve(target) {
-            Some(fid) => self.stamped_alias(FunctionId::new(fid)),
+            Some(fid) => self.stamped_alias(fid),
             None => ResultAlias::Unread,
         }
     }
@@ -143,7 +143,7 @@ impl OwnershipFacts {
 
     fn stamped_alias(&self, function: FunctionId) -> ResultAlias {
         self.results
-            .get(function.0 as usize)
+            .get(function.index())
             .copied()
             .unwrap_or(ResultAlias::Unread)
     }

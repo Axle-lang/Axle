@@ -34,7 +34,7 @@ mod tests {
 
     #[test]
     fn test_released_storage_names_a_local_only_when_it_is_one() {
-        const HELD: LocalId = LocalId(4);
+        const HELD: LocalId = LocalId::new(4);
         const FIELD: u32 = 4;
         assert_eq!(ReleasedStorage::Local(HELD).local(), Some(HELD));
         assert_eq!(ReleasedStorage::FrameField(FIELD).local(), None);

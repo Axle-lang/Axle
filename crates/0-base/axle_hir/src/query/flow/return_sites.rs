@@ -420,6 +420,6 @@ mod tests {
     }
 
     fn f_nodes(f: &HirFunction) -> Vec<u32> {
-        return_value_nodes(f).into_iter().map(|n| n.0).collect()
+        return_value_nodes(f).into_iter().map(u32::from).collect()
     }
 }

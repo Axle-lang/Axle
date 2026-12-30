@@ -176,8 +176,8 @@ mod tests {
     use crate::expr::HirCastExpr;
     use crate::program::HirParameter;
 
-    const READER: u32 = 7;
-    const OPAQUE: u32 = 9;
+    const READER: FunctionId = FunctionId::new(7);
+    const OPAQUE: FunctionId = FunctionId::new(9);
 
     fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
@@ -233,7 +233,7 @@ mod tests {
 
     fn word_reader(statements: Vec<HirStmt>, params: Vec<HirParameter>) -> HirFunction {
         HirFunction {
-            id: FunctionId::new(READER),
+            id: READER,
             name: "readWord".into(),
             params,
             return_type: HirType::U32,
@@ -306,11 +306,8 @@ mod tests {
         ));
         let readers = RawReaders::found_in(&program);
         assert!(!readers.is_empty());
-        assert_eq!(
-            readers.element_read_by(FunctionId::new(READER)),
-            Some(VectorElem::U32)
-        );
-        assert_eq!(readers.element_read_by(FunctionId::new(OPAQUE)), None);
+        assert_eq!(readers.element_read_by(READER), Some(VectorElem::U32));
+        assert_eq!(readers.element_read_by(OPAQUE), None);
         assert!(RawReaders::found_in(&HirProgram::new()).is_empty());
     }
 }

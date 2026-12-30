@@ -373,7 +373,7 @@ mod tests {
             aliases: AliasMap::build(&block),
             buf_counts: HashMap::new(),
             decls: Vec::new(),
-            ids: &mut NodeIdAllocator::new(HirNodeId::FIRST.0),
+            ids: &mut NodeIdAllocator::new(u32::from(HirNodeId::FIRST)),
         };
         p.rewrite_block(&mut block);
         assert_eq!(
@@ -401,7 +401,7 @@ mod tests {
             aliases: AliasMap::build(&block),
             buf_counts: HashMap::new(),
             decls: Vec::new(),
-            ids: &mut NodeIdAllocator::new(HirNodeId::FIRST.0),
+            ids: &mut NodeIdAllocator::new(u32::from(HirNodeId::FIRST)),
         };
         p.rewrite_block(&mut block);
         assert_eq!(
@@ -636,7 +636,7 @@ mod tests {
             aliases: AliasMap::build(&block),
             buf_counts: HashMap::new(),
             decls: Vec::new(),
-            ids: &mut NodeIdAllocator::new(HirNodeId::FIRST.0),
+            ids: &mut NodeIdAllocator::new(u32::from(HirNodeId::FIRST)),
         };
         p.rewrite_block(&mut block);
         assert_eq!(

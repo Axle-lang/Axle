@@ -189,11 +189,11 @@ pub(super) fn instantiate(
         let body = ctx
             .program
             .functions
-            .get_mut(fid.0 as usize)
+            .get_mut(fid.index())
             .map(|func| mem::take(&mut func.body));
         if let Some(mut body) = body {
             respecialise::run(ctx, &mut body, concrete);
-            if let Some(func) = ctx.program.functions.get_mut(fid.0 as usize) {
+            if let Some(func) = ctx.program.functions.get_mut(fid.index()) {
                 func.body = body;
             }
         }

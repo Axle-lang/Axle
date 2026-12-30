@@ -713,7 +713,7 @@ mod tests {
             sp(),
             HirType::I32,
             HirExprKind::Match(HirMatch {
-                scrutinee: Box::new(typed_local(scrutinee.0, HirType::User(enum_ty))),
+                scrutinee: Box::new(typed_local(u32::from(scrutinee), HirType::User(enum_ty))),
                 arms,
             }),
         )
@@ -727,7 +727,7 @@ mod tests {
     #[test]
     fn test_match_payload_binder_handed_to_own_is_e0502() {
         let (locals, scrutinee, binder) = match_scene_locals(HirType::String);
-        let arm_body = call_string_callee(typed_local(binder.0, HirType::String));
+        let arm_body = call_string_callee(typed_local(u32::from(binder), HirType::String));
         let stmts = vec![HirStmt::new(
             HirStmtKind::Expression(match_over_payload_binder(scrutinee, binder, arm_body)),
             sp(),
@@ -743,7 +743,7 @@ mod tests {
     #[test]
     fn test_match_payload_binder_read_by_a_borrowed_callee_is_clean() {
         let (locals, scrutinee, binder) = match_scene_locals(HirType::String);
-        let arm_body = call_string_callee(typed_local(binder.0, HirType::String));
+        let arm_body = call_string_callee(typed_local(u32::from(binder), HirType::String));
         let stmts = vec![HirStmt::new(
             HirStmtKind::Expression(match_over_payload_binder(scrutinee, binder, arm_body)),
             sp(),
@@ -775,12 +775,12 @@ mod tests {
         let first = match_over_payload_binder(
             scrutinee,
             binder,
-            call_string_callee(typed_local(binder.0, HirType::String)),
+            call_string_callee(typed_local(u32::from(binder), HirType::String)),
         );
         let second = match_over_payload_binder(
             scrutinee,
             second_binder,
-            call_string_callee(typed_local(second_binder.0, HirType::String)),
+            call_string_callee(typed_local(u32::from(second_binder), HirType::String)),
         );
         let stmts = vec![
             HirStmt::new(HirStmtKind::Expression(first), sp()),
@@ -797,7 +797,7 @@ mod tests {
     #[test]
     fn test_match_scalar_payload_binder_handed_to_own_is_clean() {
         let (locals, scrutinee, binder) = match_scene_locals(HirType::I32);
-        let arm_body = call_string_callee(typed_local(binder.0, HirType::I32));
+        let arm_body = call_string_callee(typed_local(u32::from(binder), HirType::I32));
         let stmts = vec![HirStmt::new(
             HirStmtKind::Expression(match_over_payload_binder(scrutinee, binder, arm_body)),
             sp(),

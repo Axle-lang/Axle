@@ -138,15 +138,15 @@ mod tests {
     use crate::expr::{HirAssignExpr, HirCallExpr, HirCallTarget};
     use crate::stmt::{HirStmt, HirStmtKind};
 
-    const OBJECT: u32 = 3;
-    const OWNER: u32 = 1;
+    const OBJECT: LocalId = LocalId::new(3);
+    const OWNER: TypeId = TypeId::new(1);
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I32, kind)
     }
 
     fn object() -> Box<HirExpr> {
-        Box::new(expr(HirExprKind::Local(LocalId::new(OBJECT))))
+        Box::new(expr(HirExprKind::Local(OBJECT)))
     }
 
     fn block_of(e: HirExpr) -> HirBlock {
@@ -169,7 +169,7 @@ mod tests {
         let target = HirLValue::Field {
             receiver: object(),
             index: 0,
-            origin: TypeId::new(OWNER),
+            origin: OWNER,
             bytes: Default::default(),
         };
         let effects = block_of(store_to(target)).memory_effects();
@@ -220,7 +220,7 @@ mod tests {
         let field = HirLValue::Field {
             receiver: object(),
             index: 0,
-            origin: TypeId::new(OWNER),
+            origin: OWNER,
             bytes: Default::default(),
         };
         assert!(!block_of(store_to(field))
@@ -269,7 +269,7 @@ mod tests {
     fn test_memory_effects_a_task_registration_is_opaque() {
         let registration = expr(HirExprKind::CoroCreate(crate::expr::HirCoroCreate {
             resume: FunctionId::new(0),
-            frame_type: TypeId::new(OWNER),
+            frame_type: OWNER,
             args: Vec::new(),
             lent_arguments: LentArguments::default(),
         }));
@@ -278,7 +278,7 @@ mod tests {
 
     #[test]
     fn test_memory_effects_a_local_store_and_a_read_change_no_memory() {
-        let to_local = store_to(HirLValue::Local(LocalId::new(OBJECT)));
+        let to_local = store_to(HirLValue::Local(OBJECT));
         assert_eq!(
             block_of(to_local).memory_effects(),
             MemoryEffects::default()

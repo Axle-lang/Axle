@@ -575,7 +575,7 @@ mod tests {
             sp(),
             HirType::I32,
             HirExprKind::Match(HirMatch {
-                scrutinee: Box::new(local(scrutinee.0, HirType::User(enum_ty))),
+                scrutinee: Box::new(local(u32::from(scrutinee), HirType::User(enum_ty))),
                 arms: vec![
                     HirMatchArm {
                         pattern: HirPattern::EnumVariant {

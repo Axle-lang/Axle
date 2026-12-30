@@ -342,7 +342,7 @@ mod tests {
         };
         // The hoisted function's body must carry a `result` expression
         // (invariant I11).
-        let f = &ctx.program.functions[fid.0 as usize];
+        let f = ctx.program.function(fid);
         assert!(f.body.result.is_some());
         assert_eq!(f.params.len(), 1);
     }
@@ -355,7 +355,7 @@ mod tests {
         let HirExprKind::FnValue(fid) = e.kind else {
             panic!("expected FnValue, got {:?}", e.kind);
         };
-        let f = &ctx.program.functions[fid.0 as usize];
+        let f = ctx.program.function(fid);
         assert!(f.body.result.is_none());
     }
 
@@ -441,7 +441,7 @@ mod tests {
         assert_eq!(c.captures[0].ty, HirType::I32);
         // The hoisted body's read is rewritten to an env load, and the
         // hoisted function carries the capture layout.
-        let f = &ctx.program.functions[c.fid.0 as usize];
+        let f = ctx.program.function(c.fid);
         assert_eq!(
             f.closure_env.as_ref().map(|l| l.field_tys.len()),
             Some(1),

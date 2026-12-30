@@ -203,17 +203,14 @@ fn owning_enum_value(ty: &HirType, program: &HirProgram) -> bool {
     };
     // `program.types` is ordered by `TypeId` (`push_type` mints ids in
     // registration order), the lookup `pattern_variant::enum_def` makes.
-    program
-        .types
-        .get(id.0 as usize)
-        .is_some_and(|(_, def)| match def {
-            HirTypeDef::Enum { variants, .. } => variants
-                .iter()
-                .any(|v| v.fields.iter().any(|t| t.enum_payload_owns_resource())),
-            HirTypeDef::Struct { .. }
-            | HirTypeDef::Class { .. }
-            | HirTypeDef::Exception { .. }
-            | HirTypeDef::Trait { .. }
-            | HirTypeDef::Alias { .. } => false,
-        })
+    program.try_type_def(*id).is_some_and(|def| match def {
+        HirTypeDef::Enum { variants, .. } => variants
+            .iter()
+            .any(|v| v.fields.iter().any(|t| t.enum_payload_owns_resource())),
+        HirTypeDef::Struct { .. }
+        | HirTypeDef::Class { .. }
+        | HirTypeDef::Exception { .. }
+        | HirTypeDef::Trait { .. }
+        | HirTypeDef::Alias { .. } => false,
+    })
 }

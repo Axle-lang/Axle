@@ -606,7 +606,7 @@ fn test_synth_destructors_stamp_separates_synthesised_from_user_written() {
             .expect("the class carries facts");
         let fid = facts.dtor.function().expect("the class has a destructor");
         assert!(
-            matches!(p.functions[fid.0 as usize].kind,
+            matches!(p.functions[fid.index()].kind,
                     HirFunctionKind::Destructor { class, .. } if class == id),
             "the stamped id must name this class's destructor"
         );

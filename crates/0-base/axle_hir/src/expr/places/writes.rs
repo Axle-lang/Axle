@@ -260,7 +260,7 @@ mod tests {
             value: Box::new(expr(HirExprKind::IntLiteral(1))),
         }));
         match e.kind.write() {
-            Some(ExprWrite::Place(HirLValue::Local(id))) => assert_eq!(id.0, 4),
+            Some(ExprWrite::Place(HirLValue::Local(id))) => assert_eq!(*id, LocalId::new(4)),
             other => panic!("expected the assign target, got {other:?}"),
         }
     }
@@ -272,7 +272,7 @@ mod tests {
         )))));
         match e.kind.write() {
             Some(ExprWrite::AddrOf(inner)) => {
-                assert!(matches!(inner.kind, HirExprKind::Local(id) if id.0 == 2))
+                assert!(matches!(inner.kind, HirExprKind::Local(id) if id == LocalId::new(2)))
             }
             other => panic!("expected the address operand, got {other:?}"),
         }

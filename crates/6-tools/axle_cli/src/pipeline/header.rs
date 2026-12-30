@@ -267,7 +267,7 @@ fn type_name(hir: &HirProgram, id: TypeId) -> String {
         Some(HirTypeDef::Struct { name, .. }) | Some(HirTypeDef::Class { name, .. }) => {
             name.clone()
         }
-        _ => format!("AxleType{}", id.0),
+        _ => format!("AxleType{id}"),
     }
 }
 

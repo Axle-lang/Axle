@@ -15,7 +15,7 @@ use super::write::bounded_writes;
 pub(crate) fn recognised_bounded_writes(program: &HirProgram) -> Vec<String> {
     let mut names: Vec<String> = bounded_writes(program)
         .keys()
-        .filter_map(|fid| program.functions.get(fid.0 as usize))
+        .filter_map(|fid| program.functions.get(fid.index()))
         .map(|f| f.name.clone())
         .collect();
     names.sort();

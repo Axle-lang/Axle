@@ -15,21 +15,21 @@ use axle_hir_core::ids::{FunctionId, LocalId, MethodId, ParamId, TypeId};
 ///
 /// Appears in allocation / mem / assignment / decl_types.
 pub fn struct_layout_missing(id: TypeId) -> String {
-    format!("struct layout for TypeId({}) missing", id.0)
+    format!("struct layout for {:?} missing", id)
 }
 
 /// `unresolved user type TypeId(N)` — similar to [`struct_layout_missing`]
 /// but with the "unresolved" wording the type mapper uses when it
 /// is asked to map a reference to an unknown user type.
 pub fn unresolved_user_type(id: TypeId) -> String {
-    format!("unresolved user type TypeId({})", id.0)
+    format!("unresolved user type {:?}", id)
 }
 
 /// `opaque struct for TypeId(N) not registered` — emitted by
 /// `decl_types` when the set-body pass can't find the
 /// pre-declared opaque struct for a class/struct.
 pub fn opaque_struct_missing(kind: &str, id: TypeId) -> String {
-    format!("opaque struct for {} TypeId({}) missing", kind, id.0)
+    format!("opaque struct for {} {:?} missing", kind, id)
 }
 
 /// `offsetof` reached codegen naming something that is not a user record.
@@ -45,8 +45,8 @@ pub fn layout_query_field_of_non_record() -> String {
 /// fields the record has.
 pub fn layout_query_slot_out_of_range(id: TypeId, slot: u32) -> String {
     format!(
-        "offsetof on TypeId({}) resolved to slot {slot}, which the emitted struct has no element for",
-        id.0
+        "offsetof on {:?} resolved to slot {slot}, which the emitted struct has no element for",
+        id
     )
 }
 
@@ -55,41 +55,38 @@ pub fn layout_query_slot_out_of_range(id: TypeId, slot: u32) -> String {
 /// the lookup (`"lvalue"`, `"addr_of"`, `"load"`) so diagnostics
 /// stay distinguishable in the IR dump.
 pub fn local_not_bound(ctx: &str, id: LocalId) -> String {
-    format!("{}: Local({}) not bound", ctx, id.0)
+    format!("{}: Local({}) not bound", ctx, id)
 }
 
 /// `{ctx}: Param(N) not bound` — same shape as
 /// [`local_not_bound`] but for `ProgramCodegen::params`.
 pub fn param_not_bound(ctx: &str, id: ParamId) -> String {
-    format!("{}: Param({}) not bound", ctx, id.0)
+    format!("{}: Param({}) not bound", ctx, id)
 }
 
 /// `FunctionId(N) not registered` — `ProgramCodegen::functions`
 /// lookup missed. Emitted by `resolve_function`.
 pub fn function_not_registered(id: FunctionId) -> String {
-    format!("FunctionId({}) not registered", id.0)
+    format!("{:?} not registered", id)
 }
 
 /// `class TypeId(N) not found` — the class referenced by a
 /// method dispatch isn't present in `HirProgram::types`.
 pub fn class_type_not_found(id: TypeId) -> String {
-    format!("class TypeId({}) not found", id.0)
+    format!("class {:?} not found", id)
 }
 
 /// `TypeId(N) is not a class` — the resolved user type entry
 /// isn't a `HirTypeDef::Class` even though a method call
 /// required one.
 pub fn type_id_not_class(id: TypeId) -> String {
-    format!("TypeId({}) is not a class", id.0)
+    format!("{:?} is not a class", id)
 }
 
 /// `MethodId(M) out of range on class TypeId(C)` — the method
 /// index the caller asked for is past the class's methods vec.
 pub fn method_out_of_range(method: MethodId, class: TypeId) -> String {
-    format!(
-        "MethodId({}) out of range on class TypeId({})",
-        method.0, class.0
-    )
+    format!("{:?} out of range on class {:?}", method, class)
 }
 
 /// A union's storage array would need more than a `u32` element count —
@@ -107,11 +104,11 @@ mod tests {
     #[test]
     fn test_local_and_param_not_bound_put_the_context_before_the_id() {
         assert_eq!(
-            local_not_bound("load", LocalId(4)),
+            local_not_bound("load", LocalId::new(4)),
             "load: Local(4) not bound"
         );
         assert_eq!(
-            param_not_bound("lvalue", ParamId(2)),
+            param_not_bound("lvalue", ParamId::new(2)),
             "lvalue: Param(2) not bound"
         );
     }
@@ -122,7 +119,7 @@ mod tests {
     #[test]
     fn test_opaque_struct_missing_names_the_kind_before_the_id() {
         assert_eq!(
-            opaque_struct_missing("class", TypeId(2)),
+            opaque_struct_missing("class", TypeId::new(2)),
             "opaque struct for class TypeId(2) missing"
         );
     }
@@ -131,7 +128,7 @@ mod tests {
     /// and the slot, since the two disagree and either one locates the drift.
     #[test]
     fn test_layout_query_slot_out_of_range_names_the_type_and_the_slot() {
-        let text = layout_query_slot_out_of_range(TypeId(3), 9);
+        let text = layout_query_slot_out_of_range(TypeId::new(3), 9);
         assert!(text.contains("TypeId(3)"), "got: {text}");
         assert!(text.contains("slot 9"), "got: {text}");
     }
@@ -141,11 +138,17 @@ mod tests {
     #[test]
     fn test_id_lookup_misses_render_their_id_in_the_documented_shape() {
         assert_eq!(
-            function_not_registered(FunctionId(6)),
+            function_not_registered(FunctionId::new(6)),
             "FunctionId(6) not registered"
         );
-        assert_eq!(class_type_not_found(TypeId(8)), "class TypeId(8) not found");
-        assert_eq!(type_id_not_class(TypeId(1)), "TypeId(1) is not a class");
+        assert_eq!(
+            class_type_not_found(TypeId::new(8)),
+            "class TypeId(8) not found"
+        );
+        assert_eq!(
+            type_id_not_class(TypeId::new(1)),
+            "TypeId(1) is not a class"
+        );
     }
 
     /// A missing struct layout renders the type id in the same `TypeId(N)` form
@@ -154,11 +157,11 @@ mod tests {
     #[test]
     fn test_struct_layout_and_unresolved_user_type_differ_only_in_wording() {
         assert_eq!(
-            struct_layout_missing(TypeId(12)),
+            struct_layout_missing(TypeId::new(12)),
             "struct layout for TypeId(12) missing"
         );
         assert_eq!(
-            unresolved_user_type(TypeId(12)),
+            unresolved_user_type(TypeId::new(12)),
             "unresolved user type TypeId(12)"
         );
     }

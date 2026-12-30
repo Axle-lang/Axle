@@ -134,7 +134,7 @@ fn method_match_score(
     _receiver_class: TypeId,
     user_args: &[HirExpr],
 ) -> Option<ArgMatch> {
-    let func = ctx.program.functions.get(fn_id.0 as usize)?;
+    let func = ctx.program.try_function(fn_id)?;
     let skip = if func.kind.is_static_method() { 0 } else { 1 };
     let user_params: Vec<&HirType> = func.params.iter().skip(skip).map(|p| &p.ty).collect();
     if user_params.len() != user_args.len() {

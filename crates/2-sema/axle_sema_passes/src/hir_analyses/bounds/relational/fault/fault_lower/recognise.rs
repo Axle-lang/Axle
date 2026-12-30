@@ -95,7 +95,7 @@ pub(crate) fn bounded_read_stamp(f: &HirFunction) -> Option<(BoundSpec, &HirExpr
     else {
         return None;
     };
-    let index_param = *index_param as usize;
+    let index_param = index_param.index();
     // A non-integer index parameter (no width) is never dischargeable — reject
     // rather than risk an unproven truncation.
     let index_bits = f
@@ -150,7 +150,7 @@ impl OobGuard {
     /// The index parameter's position in the argument list, the one place its
     /// identity is read as an index.
     pub(crate) fn index_position(self) -> usize {
-        self.index_param.0 as usize
+        self.index_param.index()
     }
 }
 

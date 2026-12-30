@@ -55,6 +55,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX;
+use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::FieldSlot;
 
@@ -72,11 +73,11 @@ enum Wrote {
     Owned,
     /// A read of one of this function's locals — followed to its initialiser
     /// once the walk knows how many readers that local has.
-    Local(u32),
+    Local(LocalId),
     /// A read of one of this function's `own` parameters — an owned producer by
     /// the caller's transfer, confirmed once the walk knows this store is its
     /// sole reader.
-    OwnedParam(u32),
+    OwnedParam(ParamId),
     /// Anything else: a literal, a borrowed parameter, a call nothing proves.
     Borrowed,
 }
@@ -102,7 +103,7 @@ pub(crate) fn owned_string_fields(
     for f in &program.functions {
         let mut scan = Scan {
             facts,
-            own_params: f.own_params().map(|p| p.id.0).collect(),
+            own_params: f.own_params().map(|p| p.id).collect(),
             stores: Vec::new(),
             fresh_locals: HashSet::new(),
             local_reads: HashMap::new(),
@@ -205,14 +206,14 @@ fn string_typed_fields(program: &HirProgram) -> HashSet<FieldSlot> {
 /// fields escape.
 struct Scan<'a> {
     facts: &'a OwnedStringFacts,
-    /// `ParamId.0` of every parameter this function declared `own`. Read off the
+    /// The parameters this function declared `own`. Read off the
     /// declaration, not the call sites: the caller's transfer is what the
     /// keyword records, and it holds however the caller spelled the argument.
-    own_params: HashSet<u32>,
+    own_params: HashSet<ParamId>,
     stores: Vec<(FieldSlot, Wrote)>,
-    fresh_locals: HashSet<u32>,
-    local_reads: HashMap<u32, usize>,
-    param_reads: HashMap<u32, usize>,
+    fresh_locals: HashSet<LocalId>,
+    local_reads: HashMap<LocalId, usize>,
+    param_reads: HashMap<ParamId, usize>,
     escaped: HashSet<FieldSlot>,
 }
 
@@ -223,8 +224,8 @@ impl Scan<'_> {
             return Wrote::Owned;
         }
         match &value.kind {
-            HirExprKind::Local(id) => Wrote::Local(id.0),
-            HirExprKind::Param(id) if self.own_params.contains(&id.0) => Wrote::OwnedParam(id.0),
+            HirExprKind::Local(id) => Wrote::Local(*id),
+            HirExprKind::Param(id) if self.own_params.contains(id) => Wrote::OwnedParam(*id),
             // Any other shape is refused ownership: the leak-safe direction
             // named in the module doc.
             _ => Wrote::Borrowed,
@@ -254,7 +255,7 @@ impl HirVisit for Scan<'_> {
                 if matches!(decl.ty, HirType::String) {
                     if let Some(init) = decl.init.as_ref() {
                         if produces_owned_string(init, self.facts) {
-                            self.fresh_locals.insert(decl.local.0);
+                            self.fresh_locals.insert(decl.local);
                         }
                     }
                 }
@@ -274,7 +275,7 @@ impl HirVisit for Scan<'_> {
         // return.
         if let HirExprKind::Local(id) = &expr.kind {
             if matches!(expr.ty, HirType::String) {
-                *self.local_reads.entry(id.0).or_insert(0) += 1;
+                *self.local_reads.entry(*id).or_insert(0) += 1;
             }
         }
 
@@ -282,7 +283,7 @@ impl HirVisit for Scan<'_> {
         // store is its sole reader.
         if let HirExprKind::Param(id) = &expr.kind {
             if matches!(expr.ty, HirType::String) {
-                *self.param_reads.entry(id.0).or_insert(0) += 1;
+                *self.param_reads.entry(*id).or_insert(0) += 1;
             }
         }
         match &expr.kind {

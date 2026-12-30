@@ -42,7 +42,7 @@ struct ActiveUnwind {
 /// so [`Walker::hoist_into_temp`] reconstructs it from the id alone instead
 /// of reading the just-minted local back out of the minter.
 fn ret_temp_name(id: LocalId) -> String {
-    naming::return_temp_name(id.0)
+    naming::return_temp_name(id)
 }
 
 impl Walker<'_> {
@@ -164,7 +164,7 @@ impl Walker<'_> {
     pub(super) fn raised_at(&self, target: Option<HirCallTarget>) -> Raised {
         target
             .and_then(|t| self.tables.exit_retention.facts.resolve(&t))
-            .and_then(|fid| self.tables.declared_throws.get(fid as usize))
+            .and_then(|fid| self.tables.declared_throws.get(fid.index()))
             .cloned()
             .unwrap_or(Raised::Unknown)
     }

@@ -25,7 +25,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::{ParamId, TypeId};
+use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 
 use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirProgram;
@@ -85,7 +85,7 @@ pub(crate) fn for_each_self_field_write(
 /// body, and so computes the method's self-alias set itself
 /// ([`self_alias_locals`]).
 pub(super) struct SelfFieldWrites<'a, F> {
-    aliases: &'a HashSet<u32>,
+    aliases: &'a HashSet<LocalId>,
     recv: Option<ParamId>,
     owner: FieldOwner<'a>,
     on_write: F,
@@ -96,7 +96,7 @@ impl<'a, F: FnMut(SelfFieldWrite<'_>)> SelfFieldWrites<'a, F> {
     /// set must come from the enclosing body ([`self_alias_locals`]) so a
     /// `let r = self` seen earlier in the method is honoured here.
     pub(super) fn new(
-        aliases: &'a HashSet<u32>,
+        aliases: &'a HashSet<LocalId>,
         recv: Option<ParamId>,
         owner: FieldOwner<'a>,
         on_write: F,

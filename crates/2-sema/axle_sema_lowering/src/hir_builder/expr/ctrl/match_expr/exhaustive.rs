@@ -242,7 +242,7 @@ fn collect_bool_literals(pat: &HirPattern, globals: &[HirGlobal], coverage: &mut
         HirPattern::BoolLiteral(b) => coverage.cover(*b),
         HirPattern::ConstEq { value, .. } => {
             if let HirExprKind::Global(gid) = &value.kind {
-                if let Some(HirConstValue::Bool(b)) = globals.get(gid.0 as usize).map(|g| &g.init) {
+                if let Some(HirConstValue::Bool(b)) = globals.get(gid.index()).map(|g| &g.init) {
                     coverage.cover(*b);
                 }
             }

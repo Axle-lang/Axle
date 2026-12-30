@@ -305,22 +305,22 @@ mod tests {
     };
     use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
-    /// The slot of the local a store writes in these fixtures.
-    const TARGET: u32 = 0;
-    /// The slot of the local a store reads in these fixtures.
-    const SOURCE: u32 = 2;
+    /// The local a store writes in these fixtures.
+    const TARGET: LocalId = LocalId::new(0);
+    /// The local a store reads in these fixtures.
+    const SOURCE: LocalId = LocalId::new(2);
     /// The id of the store expression the flow analysis would name.
-    const STORE: u32 = 200;
-    /// The slot of a second name on the target's first value (`let b = a`).
-    const ALIAS: u32 = 1;
+    const STORE: HirNodeId = HirNodeId::new(200);
+    /// A second name on the target's first value (`let b = a`).
+    const ALIAS: LocalId = LocalId::new(1);
 
     fn store_of(value: HirExpr) -> HirExpr {
         HirExpr::new(
-            HirNodeId::new(STORE),
+            STORE,
             Span::new(0, 1),
             axle_hir_core::ty::HirType::Unit,
             HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
-                target: HirLValue::Local(LocalId::new(TARGET)),
+                target: HirLValue::Local(TARGET),
                 value: Box::new(value),
             }),
         )
@@ -345,24 +345,21 @@ mod tests {
 
     /// Declare a binding the way the declaration path does: a granted claim, a
     /// scope entry in the innermost block, and the block recorded.
-    fn declare(w: &mut Walker<'_>, slot: u32, plan: ReleasePlan) {
-        let name = Backed::Local(LocalId::new(slot));
+    fn declare(w: &mut Walker<'_>, local: LocalId, plan: ReleasePlan) {
+        let name = Backed::Local(local);
         w.releases.originate(name, Origin::Acquired);
         assert!(w.releases.claim(name, plan).is_granted());
-        w.register_cleanup(LocalId::new(slot));
-        w.decl_scope.insert(LocalId::new(slot), w.current_scope());
-        w.local_tys.insert(LocalId::new(slot), owned_buffer());
+        w.register_cleanup(local);
+        w.decl_scope.insert(local, w.current_scope());
+        w.local_tys.insert(local, owned_buffer());
     }
 
     /// Seed `let b = a`: a second name on `of`'s storage, owing nothing.
-    fn declare_alias(w: &mut Walker<'_>, slot: u32, of: u32) {
-        let displaced = w.releases.alias(
-            Backed::Local(LocalId::new(slot)),
-            Backed::Local(LocalId::new(of)),
-        );
+    fn declare_alias(w: &mut Walker<'_>, local: LocalId, of: LocalId) {
+        let displaced = w.releases.alias(Backed::Local(local), Backed::Local(of));
         w.honour(displaced);
-        w.decl_scope.insert(LocalId::new(slot), w.current_scope());
-        w.local_tys.insert(LocalId::new(slot), owned_buffer());
+        w.decl_scope.insert(local, w.current_scope());
+        w.local_tys.insert(local, owned_buffer());
     }
 
     fn pending(w: &Walker<'_>) -> Vec<LocalId> {
@@ -391,7 +388,7 @@ mod tests {
             open_scope(w);
             declare(w, TARGET, buffer_plan());
             declare(w, SOURCE, ReleasePlan::ByType);
-            w.reclaim_flow_sites.insert(HirNodeId::new(STORE));
+            w.reclaim_flow_sites.insert(STORE);
             let out = run_store(w, local_operand(SOURCE));
             assert_eq!(out.len(), 1, "one release for the one displaced value");
             assert!(
@@ -411,8 +408,8 @@ mod tests {
             declare(w, TARGET, buffer_plan());
             declare(w, SOURCE, buffer_plan());
             let _ = run_store(w, local_operand(SOURCE));
-            assert_eq!(pending(w), vec![LocalId::new(TARGET)]);
-            let target = Backed::Local(LocalId::new(TARGET));
+            assert_eq!(pending(w), vec![TARGET]);
+            let target = Backed::Local(TARGET);
             assert_eq!(w.releases.holder(&target), Some(&target));
         });
     }
@@ -432,7 +429,7 @@ mod tests {
                 .innermost_entries()
                 .expect("the inner block is open");
             assert!(inner.is_empty(), "the inner block must not release it");
-            assert_eq!(pending(w), vec![LocalId::new(TARGET)]);
+            assert_eq!(pending(w), vec![TARGET]);
         });
     }
 
@@ -446,7 +443,7 @@ mod tests {
             open_scope(w);
             declare(w, TARGET, buffer_plan());
             let _ = run_store(w, local_operand(SOURCE));
-            assert_eq!(pending(w), vec![LocalId::new(SOURCE)]);
+            assert_eq!(pending(w), vec![SOURCE]);
         });
     }
 
@@ -461,7 +458,7 @@ mod tests {
             open_scope(w);
             declare(w, SOURCE, ReleasePlan::ByType);
             let _ = run_store(w, local_operand(SOURCE));
-            let source = Backed::Local(LocalId::new(SOURCE));
+            let source = Backed::Local(SOURCE);
             assert_eq!(w.releases.holder(&source), None);
             assert!(pending(w).is_empty());
         });
@@ -474,13 +471,12 @@ mod tests {
         with_walker(|w| {
             open_scope(w);
             declare(w, SOURCE, buffer_plan());
-            let displaced = w.releases.alias(
-                Backed::Local(LocalId::new(TARGET)),
-                Backed::Local(LocalId::new(SOURCE)),
-            );
+            let displaced = w
+                .releases
+                .alias(Backed::Local(TARGET), Backed::Local(SOURCE));
             w.honour(displaced);
-            w.local_tys.insert(LocalId::new(TARGET), owned_buffer());
-            w.reclaim_flow_sites.insert(HirNodeId::new(STORE));
+            w.local_tys.insert(TARGET, owned_buffer());
+            w.reclaim_flow_sites.insert(STORE);
             let out = run_store(w, null_value());
             assert!(out.is_empty(), "the holder releases it: {out:?}");
         });
@@ -492,7 +488,7 @@ mod tests {
         with_walker(|w| {
             open_scope(w);
             declare(w, TARGET, buffer_plan());
-            w.reclaim_flow_sites.insert(HirNodeId::new(STORE));
+            w.reclaim_flow_sites.insert(STORE);
             let _ = run_store(w, null_value());
             assert_eq!(w.store_epilogue.len(), 1);
         });
@@ -507,7 +503,7 @@ mod tests {
         with_walker(|w| {
             open_scope(w);
             declare(w, TARGET, buffer_plan());
-            w.reclaim_flow_sites.insert(HirNodeId::new(STORE));
+            w.reclaim_flow_sites.insert(STORE);
             // The bare function declares no local, so the minter would hand the
             // snapshot the slot of `TARGET` and the assertion below could not
             // tell the two apart.
@@ -520,7 +516,7 @@ mod tests {
             else {
                 panic!("only the snapshot precedes the store: {before:?}");
             };
-            assert_ne!(snapshot.local, LocalId::new(TARGET));
+            assert_ne!(snapshot.local, TARGET);
             let [release] = &w.store_epilogue[..] else {
                 panic!("one release follows the store: {:?}", w.store_epilogue);
             };
@@ -542,7 +538,7 @@ mod tests {
             open_scope(w);
             declare(w, TARGET, buffer_plan());
             declare(w, SOURCE, ReleasePlan::ByType);
-            w.reclaim_flow_sites.insert(HirNodeId::new(STORE));
+            w.reclaim_flow_sites.insert(STORE);
             let out = run_store(w, local_operand(SOURCE));
             assert!(matches!(
                 out[..],
@@ -562,7 +558,7 @@ mod tests {
         with_walker(|w| {
             open_scope(w);
             declare(w, TARGET, buffer_plan());
-            w.reclaim_flow_sites.insert(HirNodeId::new(STORE));
+            w.reclaim_flow_sites.insert(STORE);
             let out = run_store(w, local_operand(TARGET));
             assert!(out.is_empty());
         });
@@ -575,15 +571,15 @@ mod tests {
             open_scope(w);
             declare(w, TARGET, buffer_plan());
             let same = AssignedName {
-                at: HirNodeId::new(STORE),
-                target: LocalId::new(TARGET),
-                src: LocalId::new(TARGET),
+                at: STORE,
+                target: TARGET,
+                src: TARGET,
             };
             assert_eq!(
                 w.rebind_stored_name(same, StoreSite::Statement),
                 DisplacedBacking::Abandoned
             );
-            assert_eq!(pending(w), vec![LocalId::new(TARGET)]);
+            assert_eq!(pending(w), vec![TARGET]);
         });
     }
 
@@ -600,11 +596,11 @@ mod tests {
             declare_alias(w, ALIAS, TARGET);
             open_scope(w);
             declare(w, SOURCE, buffer_plan());
-            w.reclaim_flow_sites.insert(HirNodeId::new(STORE));
+            w.reclaim_flow_sites.insert(STORE);
             let out = run_store(w, local_operand(SOURCE));
             assert!(out.is_empty(), "the alias releases the displaced value");
-            assert_eq!(pending(w), vec![LocalId::new(ALIAS)]);
-            let source = Backed::Local(LocalId::new(SOURCE));
+            assert_eq!(pending(w), vec![ALIAS]);
+            let source = Backed::Local(SOURCE);
             assert_eq!(w.releases.holder(&source), None);
         });
     }
@@ -620,9 +616,9 @@ mod tests {
             declare(w, SOURCE, buffer_plan());
             open_scope(w);
             let _ = run_store(w, local_operand(SOURCE));
-            let source = Backed::Local(LocalId::new(SOURCE));
+            let source = Backed::Local(SOURCE);
             assert_eq!(w.releases.holder(&source), Some(&source));
-            assert!(!pending(w).contains(&LocalId::new(TARGET)));
+            assert!(!pending(w).contains(&TARGET));
         });
     }
 
@@ -636,7 +632,7 @@ mod tests {
             declare_alias(w, ALIAS, TARGET);
             declare(w, SOURCE, buffer_plan());
             let _ = run_store(w, local_operand(SOURCE));
-            assert_eq!(pending(w), vec![LocalId::new(TARGET), LocalId::new(ALIAS)]);
+            assert_eq!(pending(w), vec![TARGET, ALIAS]);
         });
     }
 
@@ -651,12 +647,12 @@ mod tests {
             declare(w, TARGET, buffer_plan());
             declare(w, SOURCE, buffer_plan());
             let pair = AssignedName {
-                at: HirNodeId::new(STORE),
-                target: LocalId::new(TARGET),
-                src: LocalId::new(SOURCE),
+                at: STORE,
+                target: TARGET,
+                src: SOURCE,
             };
             let _ = w.rebind_stored_name(pair, StoreSite::Nested);
-            assert_eq!(pending(w), vec![LocalId::new(TARGET)]);
+            assert_eq!(pending(w), vec![TARGET]);
         });
     }
 
@@ -671,14 +667,14 @@ mod tests {
             declare_alias(w, ALIAS, TARGET);
             declare(w, SOURCE, buffer_plan());
             let pair = AssignedName {
-                at: HirNodeId::new(STORE),
-                target: LocalId::new(TARGET),
-                src: LocalId::new(SOURCE),
+                at: STORE,
+                target: TARGET,
+                src: SOURCE,
             };
             let _ = w.rebind_stored_name(pair, StoreSite::Nested);
-            let source = Backed::Local(LocalId::new(SOURCE));
+            let source = Backed::Local(SOURCE);
             assert_eq!(w.releases.holder(&source), Some(&source));
-            assert!(!pending(w).contains(&LocalId::new(TARGET)));
+            assert!(!pending(w).contains(&TARGET));
         });
     }
 
@@ -690,9 +686,9 @@ mod tests {
     fn test_accumulator_store_releases_the_displaced_value_and_files_it_released() {
         with_walker(|w| {
             open_scope(w);
-            w.local_tys.insert(LocalId::new(TARGET), HirType::String);
-            w.register_cleanup(LocalId::new(TARGET));
-            w.string_accumulators = StringAccumulators::of_locals([LocalId::new(TARGET)]);
+            w.local_tys.insert(TARGET, HirType::String);
+            w.register_cleanup(TARGET);
+            w.string_accumulators = StringAccumulators::of_locals([TARGET]);
             let concat = HirExpr::new(
                 HirNodeId::new(300),
                 Span::new(0, 1),
@@ -721,10 +717,7 @@ mod tests {
                 "one string release follows the store: {:?}",
                 w.store_epilogue
             );
-            let filed = w
-                .decisions
-                .get(HirNodeId::new(STORE))
-                .map(|d| d.normal.clone());
+            let filed = w.decisions.get(STORE).map(|d| d.normal.clone());
             assert_eq!(filed, Some(ReleaseOwner::StoreReclaims));
         });
     }

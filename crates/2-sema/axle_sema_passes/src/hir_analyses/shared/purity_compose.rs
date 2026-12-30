@@ -44,7 +44,7 @@ pub(in crate::hir_analyses) struct Stripped {
 /// are minted densely from zero, so the top of the range is never a function's
 /// local, and the stripped copy is scratch the predicates classify by node kind
 /// and drop, never resolve.
-const PLACEHOLDER: LocalId = LocalId(u32::MAX);
+const PLACEHOLDER: LocalId = LocalId::new(u32::MAX);
 
 /// `expr` with every call to a callee `table` summarises as at most reading
 /// memory taken out, or `None` when it holds no such call.

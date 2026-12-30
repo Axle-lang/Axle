@@ -49,14 +49,14 @@ mod tests {
     use super::*;
     use crate::expr::{CallEffect, HirCallExpr, HirStructInit, HirTypeCheck};
 
-    const CLASS: u32 = 7;
+    const CLASS: TypeId = TypeId::new(7);
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(1), Span::new(0, 1), HirType::Unit, kind)
     }
 
     fn class() -> TypeId {
-        TypeId::new(CLASS)
+        CLASS
     }
 
     #[test]

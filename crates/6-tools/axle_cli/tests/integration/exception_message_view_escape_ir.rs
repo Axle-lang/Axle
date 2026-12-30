@@ -39,8 +39,7 @@ exception_message_view_return_is_released.axle";
 /// must not silently turn this guard into a search for the wrong call.
 fn clone_calls_in(hir: &str, function: &str) -> usize {
     let id = builtins::id_for(fn_name::STRING_CLONE)
-        .expect("the __string_clone builtin must resolve to an id")
-        .0;
+        .expect("the __string_clone builtin must resolve to an id");
     let needle = format!("@builtin#BuiltinId({id})(");
     let mut inside = false;
     let mut seen = false;

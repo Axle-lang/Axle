@@ -634,7 +634,7 @@ fn test_machine_lowering_nested_await_hoist_order() {
     for stmt in &p.functions[0].body.stmts {
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
             if d.name.starts_with("__aw") {
-                aw_ids.push(d.local.0);
+                aw_ids.push(u32::from(d.local));
             }
         }
     }

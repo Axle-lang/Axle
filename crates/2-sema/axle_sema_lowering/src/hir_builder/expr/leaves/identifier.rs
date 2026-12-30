@@ -170,7 +170,7 @@ fn narrowed_read_type(ctx: &LowerCtx, kind: &HirExprKind, declared: HirType) -> 
 /// diagnostic rather than minting an ill-typed value.
 fn try_resolve_as_fn_value(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<HirExpr> {
     let fid = ctx.naming.ids.lookup_function(name)?;
-    let func = ctx.program.functions.get(fid.0 as usize)?;
+    let func = ctx.program.try_function(fid)?;
     if !func.type_params.is_empty() {
         return None;
     }
@@ -221,7 +221,7 @@ mod tests {
         let HirExprKind::Local(id) = e.kind else {
             panic!("expected Local");
         };
-        assert_eq!(id.0, 3);
+        assert_eq!(u32::from(id), 3);
     }
 
     #[test]
@@ -240,7 +240,7 @@ mod tests {
         let HirExprKind::Param(id) = e.kind else {
             panic!("expected Param");
         };
-        assert_eq!(id.0, 7);
+        assert_eq!(u32::from(id), 7);
     }
 
     #[test]

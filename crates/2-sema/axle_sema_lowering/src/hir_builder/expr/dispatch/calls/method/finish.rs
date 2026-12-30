@@ -96,8 +96,7 @@ pub(in crate::hir_builder::expr::dispatch::calls) fn finish_method_call(
     check_method_visible(ctx, method_name, sight, method_span);
     let is_static = ctx
         .program
-        .functions
-        .get(fn_id.0 as usize)
+        .try_function(fn_id)
         .map(|f| f.kind.is_static_method())
         .unwrap_or(false);
     if !labels.is_empty() {
@@ -107,8 +106,7 @@ pub(in crate::hir_builder::expr::dispatch::calls) fn finish_method_call(
         let params = named_args::param_names_of(ctx, fn_id);
         let callee = ctx
             .program
-            .functions
-            .get(fn_id.0 as usize)
+            .try_function(fn_id)
             .map(|f| f.name.clone())
             .unwrap_or_default();
         named_args::check(ctx, &callee, &params, skip, labels);

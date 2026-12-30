@@ -39,7 +39,7 @@ pub(super) const EXPRESSION_SLOT_BASE: u32 = 7 << 29;
 /// narrowed by no guard.
 pub(crate) fn param_slot(id: ParamId) -> Option<LocalId> {
     PARAM_SLOT_BASE
-        .checked_add(id.0)
+        .checked_add(u32::from(id))
         .filter(|key| *key < RANGE_SLOT_BASE)
         .map(LocalId::new)
 }
@@ -195,11 +195,14 @@ mod tests {
     #[test]
     fn test_param_slot_id_without_room_has_no_key() {
         assert_eq!(
-            param_slot(ParamId(3)),
+            param_slot(ParamId::new(3)),
             Some(LocalId::new(PARAM_SLOT_BASE + 3))
         );
-        assert_eq!(param_slot(ParamId(u32::MAX)), None);
-        assert_eq!(param_slot(ParamId(RANGE_SLOT_BASE - PARAM_SLOT_BASE)), None);
+        assert_eq!(param_slot(ParamId::new(u32::MAX)), None);
+        assert_eq!(
+            param_slot(ParamId::new(RANGE_SLOT_BASE - PARAM_SLOT_BASE)),
+            None
+        );
     }
 
     #[test]

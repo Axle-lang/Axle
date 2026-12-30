@@ -129,7 +129,7 @@ mod tests {
             program.set_address_taken([id].into_iter().collect());
         }
         run(&mut program);
-        program.functions[id.0 as usize].clone()
+        program.functions[id.index()].clone()
     }
 
     fn direct(f: HirFunction) -> HirFunction {
@@ -249,13 +249,13 @@ mod tests {
         let id = program.push_function(function("pick", vec![bounded_param(0)], HirType::I32));
         run(&mut program);
         assert_eq!(
-            program.functions[id.0 as usize].params[0].abi_attrs.window,
+            program.functions[id.index()].params[0].abi_attrs.window,
             Some(promised())
         );
         program.set_address_taken([id].into_iter().collect());
         run(&mut program);
         assert_eq!(
-            program.functions[id.0 as usize].params[0].abi_attrs.window,
+            program.functions[id.index()].params[0].abi_attrs.window,
             None
         );
     }

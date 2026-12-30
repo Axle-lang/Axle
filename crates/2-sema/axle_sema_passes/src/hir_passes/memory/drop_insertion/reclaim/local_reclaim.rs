@@ -533,7 +533,7 @@ mod tests {
     fn store_inside_a_for_of_over(iterated: u32) -> HirFunction {
         let walk = HirStmt::new(
             HirStmtKind::ForOf(HirForOfStmt {
-                pattern: HirForPattern::Identifier(LocalId::new(ELEMENT)),
+                pattern: HirForPattern::Identifier(ELEMENT),
                 iterable: local(iterated),
                 body: HirBlock::new(vec![reassign(0, fresh())], sp()),
                 bounds_prechecks: Vec::new(),
@@ -549,7 +549,7 @@ mod tests {
     }
 
     /// The binding a `for-of` fixture iterates with.
-    const ELEMENT: u32 = 50;
+    const ELEMENT: LocalId = LocalId::new(50);
     /// A second buffer a fixture may iterate instead.
     const OTHER: u32 = 7;
 
@@ -1153,9 +1153,9 @@ fn resize(n : i64) : i64 {
     }
 
     /// The enum every enum fixture below stores through.
-    const SLOT_ENUM: TypeId = TypeId(9);
+    const SLOT_ENUM: TypeId = TypeId::new(9);
     /// The class a `Slot::Full` payload owns.
-    const NODE_CLASS: TypeId = TypeId(7);
+    const NODE_CLASS: TypeId = TypeId::new(7);
 
     fn slot_ty() -> HirType {
         HirType::User(SLOT_ENUM)

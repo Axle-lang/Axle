@@ -72,7 +72,7 @@ pub(super) fn bounded_writes(program: &HirProgram) -> HashMap<FunctionId, Bounde
         else {
             continue;
         };
-        let (index_param, value_param) = (*index_param as usize, *value_param as usize);
+        let (index_param, value_param) = (index_param.index(), value_param.index());
         let Some(index_bits) = f.params.get(index_param).and_then(|p| p.ty.int_bit_width()) else {
             continue;
         };
@@ -163,7 +163,7 @@ pub(crate) fn single_index_store(
     let HirExprKind::Param(vp) = &a.value.kind else {
         return None;
     };
-    Some((store.clone(), vp.0 as usize))
+    Some((store.clone(), vp.index()))
 }
 
 /// A straight-line accessor tail read left to right: the pure `let` bindings it
@@ -462,7 +462,7 @@ mod tests {
         let lets: HashMap<LocalId, HirExpr> = HashMap::new();
         let mut e = local(4);
         inline_locals(&mut e, &lets);
-        assert!(matches!(&e.kind, HirExprKind::Local(l) if l.0 == 4));
+        assert!(matches!(&e.kind, HirExprKind::Local(l) if *l == LocalId::new(4)));
     }
 
     fn param(id: u32) -> HirExpr {
@@ -518,12 +518,12 @@ mod tests {
         assert!(can_be_dropped(&index_read(BoundsCheckPolicy::Waived)));
     }
 
-    const RECEIVER_PARAM: u32 = 0;
+    const RECEIVER_PARAM: ParamId = ParamId::new(0);
     const INDEX_PARAM: u32 = 1;
     const VALUE_PARAM: u32 = 2;
     const SLOT: u32 = 5;
     const STORED_LITERAL: i128 = 7;
-    const BINDING_NODE: u32 = 42;
+    const BINDING_NODE: HirNodeId = HirNodeId::new(42);
 
     fn stmt(kind: HirStmtKind) -> HirStmt {
         HirStmt::new(kind, Span::dummy())
@@ -594,7 +594,7 @@ mod tests {
     }
 
     fn recognised(block: &HirBlock) -> Option<(HirExpr, usize)> {
-        single_index_store(block, Some(ParamId::new(RECEIVER_PARAM)))
+        single_index_store(block, Some(RECEIVER_PARAM))
     }
 
     #[test]
@@ -756,7 +756,7 @@ mod tests {
             HirExprKind::Assign(a) if matches!(
                 &a.target,
                 HirLValue::Index { idx, .. }
-                    if matches!(&idx.kind, HirExprKind::Param(p) if p.0 == INDEX_PARAM)
+                    if matches!(&idx.kind, HirExprKind::Param(p) if *p == ParamId::new(INDEX_PARAM))
             )
         );
         assert!(
@@ -977,7 +977,7 @@ mod tests {
             expr(HirExprKind::IntLiteral(STORED_LITERAL)),
         );
         let mut e = HirExpr::new(
-            HirNodeId::new(BINDING_NODE),
+            BINDING_NODE,
             Span::dummy(),
             HirType::I32,
             HirExprKind::Local(LocalId::new(SLOT)),
@@ -985,7 +985,7 @@ mod tests {
         inline_locals(&mut e, &lets);
         assert!(matches!(e.kind, HirExprKind::IntLiteral(STORED_LITERAL)));
         assert!(
-            e.id == HirNodeId::new(BINDING_NODE),
+            e.id == BINDING_NODE,
             "the spliced node keeps the id of the local it replaces"
         );
         assert!(

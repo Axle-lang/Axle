@@ -81,7 +81,7 @@ fn push_struct(program: &mut HirProgram, name: &str, fields: Vec<HirField>) -> T
 
 fn push_destructor(program: &mut HirProgram, of: TypeId) {
     program.push_function(HirFunction {
-        name: format!("teardown_{}", of.0),
+        name: format!("teardown_{of}"),
         kind: HirFunctionKind::Destructor {
             class: of,
             self_param: ParamId::new(0),
@@ -231,7 +231,7 @@ fn test_teardown_set_value_chain_is_followed_to_any_depth() {
     let outermost = push_class(&mut program, "D", None, vec![value_of(outer)]);
     let set = teardowns(&program);
     for tid in [innermost, middle, outer, outermost] {
-        assert!(set.all().contains(&tid), "type {}", tid.0);
+        assert!(set.all().contains(&tid), "type {}", tid);
     }
 }
 

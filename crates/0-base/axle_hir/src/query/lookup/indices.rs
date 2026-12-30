@@ -93,7 +93,7 @@ impl<'hir> TypeIndices<'hir> {
                     debug_assert!(
                         !indices.destructors.contains_key(&class),
                         "two Destructor functions for class TypeId({})",
-                        class.0,
+                        class,
                     );
                     indices.destructors.entry(class).or_insert(f.id);
                 }

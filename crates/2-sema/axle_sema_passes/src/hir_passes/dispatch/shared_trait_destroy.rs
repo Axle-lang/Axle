@@ -309,7 +309,7 @@ fn main() : i32 {
         );
         let published = program
             .functions
-            .get(destroy.0 as usize)
+            .get(destroy.index())
             .expect("the table names a function");
         assert_eq!(published.name, axle_hir_core::naming::trait_destroy("Cell"));
         assert_eq!(published.kind, HirFunctionKind::Free);

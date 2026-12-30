@@ -50,29 +50,29 @@ use kept::ImplementerSet;
 /// Per-callee argument-ownership facts, indexed by id so an inner loop answers in
 /// O(1) without re-borrowing the program.
 pub struct OwnershipFacts {
-    /// Parameter ownership by `FunctionId.0` → param index.
+    /// Parameter ownership by `FunctionId` → param index.
     param_ownership: Vec<Vec<OwnershipKind>>,
     /// The rung each parameter's declaration keeps its argument at, by
-    /// `FunctionId.0` → param index ([`Keep::declared`]).
+    /// `FunctionId` → param index ([`Keep::declared`]).
     param_declared: Vec<Vec<Keep>>,
-    /// Method dispatch: `TypeId.0` → `MethodId.0` → `FunctionId.0`, the slots
+    /// Method dispatch: class → method → function, the slots
     /// [`axle_hir::program::HirTypeDef::method_slots`] names, so a struct or enum method resolves
     /// here exactly as `HirProgram::resolve_call_fid` resolves it.
-    method_fids: Vec<Vec<u32>>,
-    /// `machine` by `FunctionId.0` — a machine callee heap-frames every
+    method_fids: Vec<Vec<FunctionId>>,
+    /// `machine` by `FunctionId` — a machine callee heap-frames every
     /// argument regardless of the declared convention.
     machine_forms: Vec<MachineForm>,
-    /// `container_move` disposition by `FunctionId.0` → param index. A `Consumes`
+    /// `container_move` disposition by `FunctionId` → param index. A `Consumes`
     /// param moves its argument into an owned container slot, so it outlives the
     /// call and a `HeapAlloc` passed there stays heap-resident. Stamped by the
     /// reclaim rewrite (`hir_builder::stdlib_class::instantiate::element_ownership`).
     container_move: Vec<Vec<ContainerMove>>,
-    /// `FunctionId.0` → param index → the rung the callee keeps the parameter at
+    /// `FunctionId` → param index → the rung the callee keeps the parameter at
     /// once it outlives the call (a field, element, slot behind a pointer). Derived
     /// from the body by [`super::param::store_away`], since a `borrowed` parameter
     /// stored into a field is retained while declaring it is not.
     store_away: Vec<Vec<Keep>>,
-    /// `TypeId.0` → the id names a value type (a struct or enum, copied into its
+    /// `TypeId` → the id names a value type (a struct or enum, copied into its
     /// slot). The definition half of [`Keep::of_stored_type`], captured at build
     /// time because a later pass asks about a *store site* with the program out of
     /// reach.
@@ -86,12 +86,12 @@ pub struct OwnershipFacts {
     /// Whether `trait_rows` is every declarer the value will ever meet
     /// ([`OwnershipFacts::lends_arg`]).
     declarers: ImplementerSet,
-    /// What each function does with its receiver, indexed by `FunctionId.0`:
+    /// What each function does with its receiver, indexed by `FunctionId`:
     /// the stamp `hir_passes::memory::retention` wrote
     /// ([`HirFunction::receiver_retention`]),
     /// read here rather than solved again.
     receivers: Vec<Retention>,
-    /// Which argument each function's result names, indexed by `FunctionId.0`:
+    /// Which argument each function's result names, indexed by `FunctionId`:
     /// the stamp `hir_passes::memory::result_alias` wrote
     /// ([`HirFunction::result_alias`]).
     results: Vec<ResultAlias>,
@@ -147,7 +147,7 @@ impl OwnershipFacts {
         let method_fids = program
             .types
             .iter()
-            .map(|(_, def)| def.method_slots().iter().map(|fid| fid.0).collect())
+            .map(|(_, def)| def.method_slots().to_vec())
             .collect();
         let trait_rows = TraitRows::of(program);
         let store_away = store_away::build(program, &trait_rows);
@@ -206,25 +206,23 @@ impl OwnershipFacts {
     pub fn allocation_may_park_receiver(&self, alloc: &HirExpr) -> bool {
         alloc.allocation_ctor_fid().is_some_and(|fid| {
             matches!(
-                self.receivers.get(fid.0 as usize),
+                self.receivers.get(fid.index()),
                 Some(Retention::Kept { .. })
             )
         })
     }
 
-    /// A call target's `FunctionId.0`, or `None` for a target with no static
+    /// The function a call target names, or `None` for a target with no static
     /// parameter list (constructor, builtin, trait method, vector builtin,
     /// lambda, import). A trait method is answered over its declarers
     /// (`Self::slot_bodies`); the rest get the conservative "retains" default.
-    pub fn resolve(&self, target: &HirCallTarget) -> Option<u32> {
-        target
-            .named_function(|class, method| {
-                self.method_fids
-                    .get(class.0 as usize)
-                    .and_then(|slots| slots.get(method.0 as usize))
-                    .map(|fid| FunctionId::new(*fid))
-            })
-            .map(|fid| fid.0)
+    pub fn resolve(&self, target: &HirCallTarget) -> Option<FunctionId> {
+        target.named_function(|class, method| {
+            self.method_fids
+                .get(class.index())
+                .and_then(|slots| slots.get(method.index()))
+                .copied()
+        })
     }
 
     /// The bodies a trait-method target can run, or `None` for any other target
@@ -270,13 +268,13 @@ impl OwnershipFacts {
         };
         let stored = self
             .store_away
-            .get(fid as usize)
+            .get(fid.index())
             .and_then(|p| p.get(i))
             .copied()
             .unwrap_or_default();
         let declared = self
             .param_declared
-            .get(fid as usize)
+            .get(fid.index())
             .and_then(|p| p.get(i))
             .copied()
             // Nothing is proven. `Retained`, not `Sole`: it keeps the value alive as
@@ -307,7 +305,7 @@ impl OwnershipFacts {
     /// must read the very rung that made them surrender it.
     pub fn body_keep_of_param(&self, function: FunctionId, index: usize) -> Keep {
         self.store_away
-            .get(function.0 as usize)
+            .get(function.index())
             .and_then(|params| params.get(index))
             .copied()
             .unwrap_or_default()
@@ -335,7 +333,7 @@ impl OwnershipFacts {
     pub fn declares_own(&self, target: &HirCallTarget, i: usize) -> bool {
         self.resolve(target).is_some_and(|fid| {
             self.param_declared
-                .get(fid as usize)
+                .get(fid.index())
                 .and_then(|p| p.get(i))
                 .is_some_and(|keep| *keep == Keep::Sole)
         })
@@ -348,17 +346,17 @@ impl OwnershipFacts {
     /// Read from the **resolved constructor**, never the class: a class-keyed answer
     /// is whichever overload was recorded last, and a site running a constructor
     /// that parks its argument would be told it is the caller's to free.
-    pub fn ctor_keep_of_fid(&self, fid: u32, i: usize) -> Keep {
+    pub fn ctor_keep_of_fid(&self, fid: FunctionId, i: usize) -> Keep {
         let param = i.saturating_add(ALLOC_SELF_OFFSET);
         let stored = self
             .store_away
-            .get(fid as usize)
+            .get(fid.index())
             .and_then(|p| p.get(param))
             .copied()
             .unwrap_or_default();
         let declared = self
             .param_declared
-            .get(fid as usize)
+            .get(fid.index())
             .and_then(|p| p.get(param))
             .copied()
             .unwrap_or(Keep::Nothing);
@@ -382,10 +380,10 @@ impl OwnershipFacts {
             .enumerate()
             .map(|(position, value)| ConstructorArgument {
                 value,
-                keep: fid.map_or(Keep::Retained, |fid| self.ctor_keep_of_fid(fid.0, position)),
+                keep: fid.map_or(Keep::Retained, |fid| self.ctor_keep_of_fid(fid, position)),
                 declared_own: fid.is_some_and(|fid| {
                     self.param_declared
-                        .get(fid.0 as usize)
+                        .get(fid.index())
                         .and_then(|p| p.get(position.saturating_add(ALLOC_SELF_OFFSET)))
                         .is_some_and(|keep| *keep == Keep::Sole)
                 }),
@@ -420,27 +418,27 @@ mod tests {
     }
 
     /// The class id of the class named `name`, which must exist.
-    fn class_of(program: &HirProgram, name: &str) -> u32 {
+    fn class_of(program: &HirProgram, name: &str) -> TypeId {
         program
             .types
             .iter()
             .find(|(_, def)| matches!(def, HirTypeDef::Class { name: n, .. } if n == name))
-            .map(|(id, _)| id.0)
+            .map(|(id, _)| *id)
             .unwrap_or_else(|| panic!("the guard program declares no `{name}`"))
     }
 
-    /// `FunctionId.0` of the constructor `class_name` declares — the ctor the
+    /// `FunctionId` of the constructor `class_name` declares — the ctor the
     /// facts are keyed by, which is the function's position in the table.
-    fn ctor_fid_of(program: &HirProgram, class_name: &str) -> u32 {
+    fn ctor_fid_of(program: &HirProgram, class_name: &str) -> FunctionId {
         let class = class_of(program, class_name);
         let at = program
             .functions
             .iter()
             .position(
-                |f| matches!(f.kind, HirFunctionKind::Constructor { class: c, .. } if c.0 == class),
+                |f| matches!(f.kind, HirFunctionKind::Constructor { class: c, .. } if c == class),
             )
             .unwrap_or_else(|| panic!("`{class_name}` declares no constructor"));
-        u32::try_from(at).expect("a function table smaller than u32::MAX")
+        FunctionId::new(u32::try_from(at).expect("a function table smaller than u32::MAX"))
     }
 
     /// The fixture `lends_arg` is asked of: a callee that only reads its
@@ -477,7 +475,7 @@ fn main() : i32 { return 0; }
         let slot = def
             .method_slots()
             .iter()
-            .position(|fid| program.functions[fid.0 as usize].name.ends_with(method))
+            .position(|fid| program.functions[fid.index()].name.ends_with(method))
             .unwrap_or_else(|| panic!("`{type_name}` declares no `{method}`"));
         HirCallTarget::Method {
             class: *class,
@@ -496,7 +494,7 @@ fn main() : i32 { return 0; }
             let target = method_target(&program, type_name, method);
             assert_eq!(
                 facts.resolve(&target),
-                program.resolve_call_fid(&target).map(|fid| fid.0),
+                program.resolve_call_fid(&target),
                 "`{type_name}.{method}`"
             );
             assert!(facts.resolve(&target).is_some(), "`{type_name}.{method}`");
@@ -534,9 +532,7 @@ fn main() : i32 { return 0; }
     fn test_lends_arg_a_value_holding_storage_is_not_proven_lent() {
         let program = analyze_code(LENDING).expect("the lending fixture compiles");
         let facts = OwnershipFacts::build(&program);
-        let object = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(class_of(
-            &program, "Box",
-        )))));
+        let object = HirType::HeapOwned(Box::new(HirType::User(class_of(&program, "Box"))));
         assert!(!facts.lends_arg(&target_of(&program, "same"), 0, &object));
     }
 
@@ -701,15 +697,18 @@ fn main() : void {
             .iter()
             .enumerate()
             .filter(|(_, f)| {
-                matches!(f.kind, HirFunctionKind::Constructor { class: c, .. } if c.0 == holder)
+                matches!(f.kind, HirFunctionKind::Constructor { class: c, .. } if c == holder)
             })
             .map(|(at, _)| u32::try_from(at).expect("a function table smaller than u32::MAX"))
             .collect();
         fids.sort_unstable();
         assert_eq!(fids.len(), 2, "the guard class declares two constructors");
         let (parks, fills) = (fids[0], fids[1]);
-        assert_eq!(facts.ctor_keep_of_fid(parks, 0), Keep::Sole);
-        assert!(!facts.ctor_keep_of_fid(fills, 0).retains());
+        assert_eq!(
+            facts.ctor_keep_of_fid(FunctionId::new(parks), 0),
+            Keep::Sole
+        );
+        assert!(!facts.ctor_keep_of_fid(FunctionId::new(fills), 0).retains());
     }
 
     /// The rung of a declared convention on a plain function, read off the

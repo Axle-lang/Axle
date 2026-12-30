@@ -321,7 +321,7 @@ impl Verdicts {
             .collect();
         match found.is_empty() {
             true => {
-                let [at, receiver, index] = access.nodes().map(|node| node.0);
+                let [at, receiver, index] = access.nodes().map(u32::from);
                 vec![format!(
                     "no verdict filed for nodes {at} (access), {receiver} (receiver), {index} (index)"
                 )]

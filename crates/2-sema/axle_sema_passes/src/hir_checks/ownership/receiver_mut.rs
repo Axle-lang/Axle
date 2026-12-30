@@ -209,7 +209,7 @@ impl ReadOnlyChecker<'_> {
     /// (`p.field = …`, `p.arr[i] = …`, and `self = …` for the receiver).
     fn writes_through_param(&self, lv: &HirLValue) -> bool {
         match lv {
-            HirLValue::Param(id) => self.role == ParamRole::Receiver && id.0 == self.param.id.0,
+            HirLValue::Param(id) => self.role == ParamRole::Receiver && *id == self.param.id,
             HirLValue::Field { receiver, .. } | HirLValue::Index { receiver, .. } => {
                 self.expr_roots_at_param(receiver)
             }
@@ -230,7 +230,7 @@ impl ReadOnlyChecker<'_> {
     /// Whether `root` is the binding this check guards.
     fn is_the_parameter(&self, root: StorageName) -> bool {
         match root {
-            StorageName::Param(id) => id.0 == self.param.id.0,
+            StorageName::Param(id) => id == self.param.id,
             StorageName::SelfValue => self.role == ParamRole::Receiver,
             StorageName::Local(_) => false,
         }

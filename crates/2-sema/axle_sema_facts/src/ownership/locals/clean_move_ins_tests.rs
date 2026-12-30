@@ -15,8 +15,8 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use super::clean_move_in_locals;
 use crate::ownership::retention::OwnershipFacts;
 
-const PAYLOAD: LocalId = LocalId(0);
-const HOLDER_TYPE: u32 = 1;
+const PAYLOAD: LocalId = LocalId::new(0);
+const HOLDER_TYPE: TypeId = TypeId::new(1);
 const FIELD_INDEX: u32 = 0;
 const BUFFER_LENGTH: i128 = 4;
 
@@ -53,7 +53,7 @@ fn fresh_payload() -> HirStmt {
 /// `self.f = Enum::V(l0);`
 fn store_into_the_field() -> HirExpr {
     let constructor = expr(HirExprKind::EnumCtor {
-        enum_ty: TypeId::new(HOLDER_TYPE),
+        enum_ty: HOLDER_TYPE,
         variant_index: 0,
         discriminant: 0,
         payload: vec![expr(HirExprKind::Local(PAYLOAD))],
@@ -63,7 +63,7 @@ fn store_into_the_field() -> HirExpr {
         target: HirLValue::Field {
             receiver: Box::new(receiver),
             index: FIELD_INDEX,
-            origin: TypeId::new(HOLDER_TYPE),
+            origin: HOLDER_TYPE,
             bytes: Default::default(),
         },
         value: Box::new(constructor),
@@ -114,7 +114,7 @@ fn test_clean_move_ins_refuses_a_temp_read_after_an_enum_took_it() {
 #[test]
 fn test_clean_move_ins_refuses_a_temp_an_enum_outside_a_slot_takes() {
     let constructor = expr(HirExprKind::EnumCtor {
-        enum_ty: TypeId::new(HOLDER_TYPE),
+        enum_ty: HOLDER_TYPE,
         variant_index: 0,
         discriminant: 0,
         payload: vec![expr(HirExprKind::Local(PAYLOAD))],

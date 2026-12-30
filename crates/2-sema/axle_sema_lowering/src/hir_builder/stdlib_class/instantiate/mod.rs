@@ -164,9 +164,8 @@ impl Resolved {
         let template = depth
             .ctx
             .program
-            .types
-            .get(template_id.0 as usize)
-            .map(|(_, def)| def.clone())
+            .try_type_def(template_id)
+            .cloned()
             .map(Template::classify);
         let Some(Candidate::Generic(template)) = template else {
             depth
@@ -263,11 +262,7 @@ fn try_instantiate_inner(
     // below. Bounds-checked: `naming.ids` may have a pre-pass entry
     // whose `program.types` slot isn't filled yet — bail rather
     // than panic.
-    let template_def = ctx
-        .program
-        .types
-        .get(template_id.0 as usize)
-        .map(|(_, def)| def.clone())?;
+    let template_def = ctx.program.try_type_def(template_id).cloned()?;
     let template = match Template::classify(template_def) {
         Candidate::Generic(template) => template,
         Candidate::NonGeneric => {

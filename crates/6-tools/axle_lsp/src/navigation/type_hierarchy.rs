@@ -125,7 +125,7 @@ impl UnitView<'_> {
             uri: location.uri,
             range: location.range,
             selection_range: location.range,
-            data: Some(serde_json::json!(tid.0)),
+            data: Some(serde_json::json!(tid)),
         })
     }
 }

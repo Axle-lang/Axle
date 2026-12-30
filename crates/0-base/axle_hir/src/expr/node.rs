@@ -117,7 +117,7 @@ mod tests {
         }
     }
 
-    const DETACHED_ID: u32 = 5;
+    const DETACHED_ID: HirNodeId = HirNodeId::new(5);
     const DETACHED_VALUE: i128 = 7;
 
     /// The rewrite that calls `detach` rebuilds the node around the content it
@@ -126,7 +126,7 @@ mod tests {
     #[test]
     fn test_detach_takes_the_content_and_leaves_an_error_under_the_same_id() {
         let mut expr = HirExpr::new(
-            HirNodeId::new(DETACHED_ID),
+            DETACHED_ID,
             Span::dummy(),
             HirType::I32,
             HirExprKind::IntLiteral(DETACHED_VALUE),
@@ -138,10 +138,10 @@ mod tests {
             HirExprKind::IntLiteral(DETACHED_VALUE)
         ));
         assert_eq!(taken.ty, HirType::I32);
-        assert_eq!(taken.id, HirNodeId::new(DETACHED_ID));
+        assert_eq!(taken.id, DETACHED_ID);
         assert_eq!(taken.span, original_span);
         assert!(matches!(expr.kind, HirExprKind::Error));
-        assert_eq!(expr.id, HirNodeId::new(DETACHED_ID));
+        assert_eq!(expr.id, DETACHED_ID);
         assert_eq!(expr.span, original_span);
         assert_eq!(expr.ty, HirType::Unit);
     }

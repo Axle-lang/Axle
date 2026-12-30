@@ -106,11 +106,7 @@ fn ops_of(
     let mut claimed: HashMap<UpsertRole, MethodId> = HashMap::new();
     let mut duplicated: Option<UpsertRole> = None;
     for (slot, fid) in methods.iter().enumerate() {
-        let Some(role) = program
-            .functions
-            .get(fid.0 as usize)
-            .and_then(|f| f.upsert_role)
-        else {
+        let Some(role) = program.try_function(*fid).and_then(|f| f.upsert_role) else {
             continue;
         };
         // A second claimant makes the role ambiguous, and picking either would
@@ -160,7 +156,7 @@ fn ops_of(
     // index live, and only they need the proof.
     let proven = |slot: MethodId| {
         methods
-            .get(slot.0 as usize)
+            .get(slot.index())
             .is_some_and(|fid| preserving.contains(fid))
     };
     if !proven(ops.value_at) || !proven(ops.set_value_at) {
@@ -521,7 +517,7 @@ mod tests {
         let mut bad: Vec<HirFunction> = five()
             .into_iter()
             .map(|mut f| {
-                f.id = FunctionId::new(f.id.0 + 10);
+                f.id = FunctionId::new(u32::from(f.id) + 10);
                 f
             })
             .collect();

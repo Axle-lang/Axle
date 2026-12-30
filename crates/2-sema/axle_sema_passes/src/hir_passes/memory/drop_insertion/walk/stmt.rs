@@ -46,7 +46,7 @@ impl Walker<'_> {
     pub(in super::super) fn register_binder_cleanup(&mut self, local: LocalId) {
         let Some(ty) = self.local_tys.get(&local).cloned() else {
             self.errors.push(SemanticError::cleanup_local_type_missing(
-                local.0,
+                local,
                 self.fn_span,
             ));
             return;
@@ -357,7 +357,7 @@ mod tests {
                 }),
             );
             let mut out = Vec::new();
-            w.free_stmt(local_operand(0), Span::new(0, 1), &mut out);
+            w.free_stmt(local_operand(LocalId::new(0)), Span::new(0, 1), &mut out);
             assert_eq!(out.len(), 1, "a local operand names no place to clear");
             match out.remove(0).kind {
                 HirStmtKind::DropArray {

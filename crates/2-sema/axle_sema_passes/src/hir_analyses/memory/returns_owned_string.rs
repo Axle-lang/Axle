@@ -38,7 +38,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, StorageOrigin};
@@ -64,11 +64,11 @@ pub(crate) fn compute(program: &mut HirProgram) {
     let native_string_fns = strings::native_string_fns(program);
 
     // Only user functions that return `String` can transfer ownership.
-    let candidates: Vec<u32> = program
+    let candidates: Vec<FunctionId> = program
         .functions
         .iter()
         .filter(|f| !f.is_native && matches!(f.return_type, HirType::String))
-        .map(|f| f.id.0)
+        .map(|f| f.id)
         .collect();
     if candidates.is_empty() {
         return;
@@ -79,11 +79,11 @@ pub(crate) fn compute(program: &mut HirProgram) {
     let facts = OwnershipFacts::build(program);
 
     // The bodiless callees an accumulator may be handed to and stay its own.
-    let native_fns: HashSet<u32> = program
+    let native_fns: HashSet<FunctionId> = program
         .functions
         .iter()
         .filter(|f| f.is_native)
-        .map(|f| f.id.0)
+        .map(|f| f.id)
         .collect();
 
     // A `string` is judged by the strings proven here, so no sole-owner verdict
@@ -95,15 +95,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
     // loop is the kernel's; the transfer ([`OwningValues`], monotone in
     // `owning`) is the policy.
     let owning = dataflow::grow_fixpoint(&candidates, |id, owning| {
-        let f = &program.functions[id as usize];
-        // The kernel hands back bare `u32` ids with no bounds context, so
-        // this indexing relies on `FunctionId.0 == functions vec index`.
-        // Fail loud in debug if that ever diverges rather than silently
-        // classifying the wrong function.
-        debug_assert_eq!(
-            f.id.0, id,
-            "returns_owned_string indexes functions by FunctionId.0; index/id diverged"
-        );
+        let f = program.function(id);
         let callees = Callees {
             strings: ProvenStrings {
                 native: &native_string_fns,
@@ -118,7 +110,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
     });
 
     for f in program.functions.iter_mut() {
-        f.set_returns_owned_string(owning.contains(&f.id.0));
+        f.set_returns_owned_string(owning.contains(&f.id));
     }
 }
 
@@ -132,7 +124,7 @@ struct Callees<'a> {
     /// Call resolution.
     facts: &'a OwnershipFacts,
     /// The functions with no body here.
-    native_fns: &'a HashSet<u32>,
+    native_fns: &'a HashSet<FunctionId>,
 }
 
 impl StringCallees for Callees<'_> {

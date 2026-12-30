@@ -28,9 +28,9 @@ pub(in crate::hir_passes::memory) struct CallerReach<'a> {
     /// one.
     doing_anything: Vec<bool>,
     /// The functions that may release an object, beside those.
-    releasing: HashSet<u32>,
+    releasing: HashSet<FunctionId>,
     /// The functions that may rebind each field asked about, beside those.
-    rebinding: HashMap<FieldSlot, HashSet<u32>>,
+    rebinding: HashMap<FieldSlot, HashSet<FunctionId>>,
 }
 
 impl<'a> CallerReach<'a> {
@@ -43,7 +43,7 @@ impl<'a> CallerReach<'a> {
             doing_anything: propagate_bounded(
                 program.functions.len(),
                 writers.doing_anything_themselves(program),
-                |function| writers.runners_of(function).collect::<Vec<u32>>(),
+                |function| writers.runners_of(function).collect::<Vec<FunctionId>>(),
             ),
             releasing: HashSet::new(),
             rebinding: HashMap::new(),
@@ -68,37 +68,37 @@ impl<'a> CallerReach<'a> {
             };
             self.rebinding.insert(key, rebinding);
         }
-        self.rebinding[&key].contains(&function.0)
+        self.rebinding[&key].contains(&function)
     }
 
     /// Whether running `function` may release an object it did not allocate.
     pub(in crate::hir_passes::memory) fn may_release_a_holder(&self, function: FunctionId) -> bool {
-        self.may_do_anything(function) || self.releasing.contains(&function.0)
+        self.may_do_anything(function) || self.releasing.contains(&function)
     }
 
     fn may_do_anything(&self, function: FunctionId) -> bool {
-        self.knows_anything_of(function.0).unwrap_or(true)
+        self.knows_anything_of(function).unwrap_or(true)
     }
 
     /// `None` for a function the program does not hold.
-    fn knows_anything_of(&self, function: u32) -> Option<bool> {
-        self.doing_anything.get(function as usize).copied()
+    fn knows_anything_of(&self, function: FunctionId) -> Option<bool> {
+        self.doing_anything.get(function.index()).copied()
     }
 
     /// `doers` and every function that runs one, short of the functions that may do
     /// anything: whoever runs one of those is already among them.
-    fn running(&self, doers: &Doers) -> HashSet<u32> {
-        let undecided = |function: &u32| self.knows_anything_of(*function) == Some(false);
-        let ids = |functions: &HashSet<FunctionId>| -> Vec<u32> {
-            functions.iter().map(|f| f.0).filter(undecided).collect()
+    fn running(&self, doers: &Doers) -> HashSet<FunctionId> {
+        let undecided = |function: &FunctionId| self.knows_anything_of(*function) == Some(false);
+        let ids = |functions: &HashSet<FunctionId>| -> Vec<FunctionId> {
+            functions.iter().copied().filter(undecided).collect()
         };
         let mut running = propagate(ids(&doers.anywhere), |function| {
             let runners = self.writers.runners_of(function);
-            runners.filter(undecided).collect::<Vec<u32>>()
+            runners.filter(undecided).collect::<Vec<FunctionId>>()
         });
         running.extend(propagate(ids(&doers.own_object), |function| {
             let callers = self.writers.callers_of(function);
-            callers.filter(undecided).collect::<Vec<u32>>()
+            callers.filter(undecided).collect::<Vec<FunctionId>>()
         }));
         running
     }
@@ -106,24 +106,24 @@ impl<'a> CallerReach<'a> {
 
 impl FieldWriters {
     /// The functions that call the body of `function` on an object of their own.
-    fn callers_of(&self, function: u32) -> impl Iterator<Item = u32> + '_ {
+    fn callers_of(&self, function: FunctionId) -> impl Iterator<Item = FunctionId> + '_ {
         self.callers_of
-            .get(&FunctionId::new(function))
+            .get(&function)
             .into_iter()
             .flatten()
-            .map(|caller| caller.0)
+            .copied()
     }
 
     /// The functions that run the body of `function`, on an object of theirs or on one
     /// they build.
-    fn runners_of(&self, function: u32) -> impl Iterator<Item = u32> + '_ {
-        let builders = self.constructed_by.get(&FunctionId::new(function));
+    fn runners_of(&self, function: FunctionId) -> impl Iterator<Item = FunctionId> + '_ {
+        let builders = self.constructed_by.get(&function);
         self.callers_of(function)
-            .chain(builders.into_iter().flatten().map(|builder| builder.0))
+            .chain(builders.into_iter().flatten().copied())
     }
 
     /// The functions that run code no body here shows.
-    fn doing_anything_themselves(&self, program: &HirProgram) -> Vec<u32> {
+    fn doing_anything_themselves(&self, program: &HirProgram) -> Vec<FunctionId> {
         let running_unseen_code = self
             .callers_of
             .iter()
@@ -133,7 +133,7 @@ impl FieldWriters {
         self.unbounded
             .iter()
             .chain(running_unseen_code)
-            .map(|function| function.0)
+            .copied()
             .collect()
     }
 }
@@ -143,14 +143,14 @@ impl FieldWriters {
 /// A native shim that returns cannot reach an Axle field. One that parks the task
 /// lets another task store into it meanwhile.
 fn runs_unseen_code(program: &HirProgram, callee: FunctionId) -> bool {
-    program.functions.get(callee.0 as usize).is_none_or(|f| {
-        match (f.holds_a_body(), f.is_native, f.wait) {
+    program
+        .try_function(callee)
+        .is_none_or(|f| match (f.holds_a_body(), f.is_native, f.wait) {
             (true, _, _) => false,
             (false, false, _) => true,
             (false, true, Wait::Parks) => true,
             (false, true, Wait::Returns) => false,
-        }
-    })
+        })
 }
 
 #[cfg(test)]

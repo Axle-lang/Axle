@@ -141,7 +141,7 @@ pub(super) fn internal_helper_fids(
         out: HashSet::new(),
     };
     for &fid in methods {
-        if let Some(f) = ctx.program.functions.get(fid.0 as usize) {
+        if let Some(f) = ctx.program.try_function(fid) {
             collector.visit_block(&f.body);
         }
     }

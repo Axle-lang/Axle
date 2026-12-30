@@ -287,7 +287,7 @@ mod tests {
     use crate::test_support::analyze_code;
 
     /// The buffer under test.
-    const BUFFER: LocalId = LocalId(0);
+    const BUFFER: LocalId = LocalId::new(0);
 
     fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

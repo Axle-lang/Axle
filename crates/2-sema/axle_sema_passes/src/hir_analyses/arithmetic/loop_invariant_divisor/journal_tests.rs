@@ -22,7 +22,7 @@ use super::run;
 const DIVISION_NODE: u32 = 10;
 
 /// The local a divisor reads in the fixtures that read one.
-const DIVISOR_LOCAL: u32 = 5;
+const DIVISOR_LOCAL: LocalId = LocalId::new(5);
 
 fn expr(id: u32, ty: HirType, kind: HirExprKind) -> HirExpr {
     HirExpr::new(HirNodeId::new(id), Span::dummy(), ty, kind)
@@ -33,11 +33,7 @@ fn parameter_divisor() -> HirExpr {
 }
 
 fn local_divisor() -> HirExpr {
-    expr(
-        2,
-        HirType::I64,
-        HirExprKind::Local(LocalId::new(DIVISOR_LOCAL)),
-    )
+    expr(2, HirType::I64, HirExprKind::Local(DIVISOR_LOCAL))
 }
 
 /// `100 / divisor` typed `ty`, the shape the gate weighs when `ty` is `i64`.
@@ -67,7 +63,7 @@ fn assign_divisor_local() -> HirStmt {
         3,
         HirType::Unit,
         HirExprKind::Assign(HirAssignExpr {
-            target: HirLValue::Local(LocalId::new(DIVISOR_LOCAL)),
+            target: HirLValue::Local(DIVISOR_LOCAL),
             value: Box::new(expr(4, HirType::I64, HirExprKind::IntLiteral(7))),
         }),
     ))

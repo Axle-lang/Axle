@@ -357,8 +357,8 @@ mod tests {
     /// reads leaves it on a slot the frame replaced.
     #[test]
     fn test_a_release_in_place_follows_its_local_onto_the_frame() {
-        const HELD: LocalId = LocalId(0);
-        const ENUM: TypeId = TypeId(1);
+        const HELD: LocalId = LocalId::new(0);
+        const ENUM: TypeId = TypeId::new(1);
         let (_p, layout) = machine_frame_with_one_local();
         let release = HirStmtKind::DropEnumPayload {
             storage: ReleasedStorage::Local(HELD),
@@ -381,7 +381,7 @@ mod tests {
 
     #[test]
     fn test_a_release_in_place_of_a_pattern_binder_keeps_its_slot() {
-        const BINDER: LocalId = LocalId(9);
+        const BINDER: LocalId = LocalId::new(9);
         let (_p, layout) = machine_frame_with_one_local();
         let slot = ReleasedStorage::Local(BINDER);
         assert_eq!(layout.storage_of(slot), slot);

@@ -424,7 +424,7 @@ mod tests {
     #[test]
     fn test_for_each_undecided_node_yields_nothing() {
         let e = HirExpr {
-            id: HirNodeId(1),
+            id: HirNodeId::new(1),
             kind: HirExprKind::IntLiteral(7),
             ty: HirType::I64,
             span: Span::dummy(),
@@ -440,7 +440,7 @@ mod tests {
     #[test]
     fn test_for_each_spawn_yields_its_runtime_result_and_unwind() {
         let call = HirExpr {
-            id: HirNodeId(1),
+            id: HirNodeId::new(1),
             kind: HirExprKind::IntLiteral(7),
             ty: HirType::I64,
             span: Span::dummy(),
@@ -450,7 +450,7 @@ mod tests {
             SlotDropKind::String,
         ))));
         let e = HirExpr {
-            id: HirNodeId(2),
+            id: HirNodeId::new(2),
             kind: HirExprKind::Spawn(spawn),
             ty: HirType::Unit,
             span: Span::dummy(),

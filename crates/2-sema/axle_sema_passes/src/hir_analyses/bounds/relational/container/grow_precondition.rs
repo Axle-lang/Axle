@@ -28,7 +28,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
+use axle_hir_core::ids::{FunctionId, LocalId, ParamId, TypeId};
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
@@ -93,7 +93,7 @@ fn discharges(helper_fid: FunctionId, x: u32, helper: &GrowHelper, scope: GrowSc
         helper_fid,
         x,
         field: helper.field,
-        param: helper.param as usize,
+        param: helper.param.index(),
         positivity_fields: scope.positivity_fields,
         class: scope.class,
         owner: FieldOwner {
@@ -144,7 +144,7 @@ struct Discharge<'a> {
     reassigned: HashSet<Term>,
     /// The self-alias locals of the method being walked — a field store through
     /// one rebinds `self`'s field just as `self.F` does, so it taints the path.
-    aliases: HashSet<u32>,
+    aliases: HashSet<LocalId>,
     seen: usize,
     ok: usize,
 }

@@ -51,11 +51,11 @@ impl FieldClasses {
         let params = function
             .params
             .iter()
-            .filter_map(|p| Some((Place::Param(p.id.0), p.ty.pointee_class_id()?)));
+            .filter_map(|p| Some((Place::Param(p.id), p.ty.pointee_class_id()?)));
         let locals = function
             .locals
             .iter()
-            .filter_map(|l| Some((Place::Local(l.id.0), l.ty.pointee_class_id()?)));
+            .filter_map(|l| Some((Place::Local(l.id), l.ty.pointee_class_id()?)));
         let places: HashMap<Place, TypeId> = params.chain(locals).collect();
         let receiver = function.kind.class();
         let held: HashSet<TypeId> = places.values().copied().chain(receiver).collect();
@@ -90,6 +90,8 @@ impl FieldClasses {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::ids::{LocalId, ParamId};
+
     use super::*;
 
     const MAP: TypeId = TypeId::new(1);
@@ -98,7 +100,10 @@ mod tests {
     fn table(unrelated: &[(TypeId, TypeId)]) -> FieldClasses {
         FieldClasses {
             receiver: Some(MAP),
-            places: HashMap::from([(Place::Local(3), MAP), (Place::Local(4), ENTRY)]),
+            places: HashMap::from([
+                (Place::Local(LocalId::new(3)), MAP),
+                (Place::Local(LocalId::new(4)), ENTRY),
+            ]),
             unrelated: unrelated.iter().copied().collect(),
         }
     }
@@ -109,8 +114,8 @@ mod tests {
     fn test_may_reach_an_unrelated_store_spares_the_other_class() {
         let t = table(&[(ENTRY, MAP)]);
         assert!(!t.may_reach(ENTRY, Rooting::SelfRooted));
-        assert!(!t.may_reach(ENTRY, Rooting::Place(Place::Local(3))));
-        assert!(t.may_reach(ENTRY, Rooting::Place(Place::Local(4))));
+        assert!(!t.may_reach(ENTRY, Rooting::Place(Place::Local(LocalId::new(3)))));
+        assert!(t.may_reach(ENTRY, Rooting::Place(Place::Local(LocalId::new(4)))));
     }
 
     /// A name of unknown class, and a pair never compared, read as reachable.
@@ -118,7 +123,7 @@ mod tests {
     fn test_may_reach_unknown_class_or_uncompared_pair_is_reachable() {
         let t = table(&[]);
         assert!(t.may_reach(ENTRY, Rooting::SelfRooted));
-        assert!(t.may_reach(ENTRY, Rooting::Place(Place::Param(9))));
+        assert!(t.may_reach(ENTRY, Rooting::Place(Place::Param(ParamId::new(9)))));
     }
 
     /// Given the classes, a store into another class's field at the same index
@@ -131,10 +136,10 @@ mod tests {
         let mut keys = KeyMap::new();
         let mine = [
             Term::Field(0),
-            Term::PlaceField(Place::Local(3), 0),
-            Term::ContainerSize(Place::Local(3)),
+            Term::PlaceField(Place::Local(LocalId::new(3)), 0),
+            Term::ContainerSize(Place::Local(LocalId::new(3))),
         ];
-        let theirs = Term::PlaceField(Place::Local(4), 0);
+        let theirs = Term::PlaceField(Place::Local(LocalId::new(4)), 0);
         for t in mine.iter().copied().chain([theirs]) {
             keys.intern(t).expect("four terms fit");
         }

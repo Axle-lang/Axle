@@ -224,9 +224,9 @@ pub fn expected_pointer_at(site: &'static str, ty: impl Display) -> String {
 /// the cleanup classifier.
 pub fn stack_dtor_no_destructor(class: axle_hir_core::ids::TypeId) -> String {
     format!(
-        "StackDtor reached codegen for class TypeId({}) but no destructor \
+        "StackDtor reached codegen for class {:?} but no destructor \
          is registered — sema cleanup classifier drifted",
-        class.0
+        class
     )
 }
 

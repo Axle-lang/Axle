@@ -60,9 +60,9 @@ pub(super) struct Fixture {
     trait_dispatch: TraitDispatch,
     returns_owned_closure: Vec<Option<ClosureEnvDrop>>,
     handle_teardowns: HashMap<TypeId, FunctionId>,
-    native_fns: HashSet<u32>,
-    unminted_returns: HashSet<u32>,
-    raw_index_fns: HashSet<u32>,
+    native_fns: HashSet<FunctionId>,
+    unminted_returns: HashSet<FunctionId>,
+    raw_index_fns: HashSet<FunctionId>,
     /// What each function declares it throws, indexed by function id.
     pub(super) declared_throws: Vec<Raised>,
     types: Vec<(TypeId, HirTypeDef)>,
@@ -207,11 +207,11 @@ pub(super) fn owned_buffer() -> HirType {
 }
 
 /// A `Local` operand, the shape a `drop a` carries.
-pub(super) fn local_operand(slot: u32) -> HirExpr {
+pub(super) fn local_operand(local: LocalId) -> HirExpr {
     HirExpr::new(
-        HirNodeId::new(slot),
+        HirNodeId::new(u32::from(local)),
         Span::new(0, 1),
         owned_buffer(),
-        HirExprKind::Local(LocalId::new(slot)),
+        HirExprKind::Local(local),
     )
 }

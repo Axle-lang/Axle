@@ -48,7 +48,7 @@ impl Copies {
 
     fn in_constructor(program: &HirProgram, exception: &str) -> usize {
         let ctor: FunctionId = ExceptionMessages::constructor_of(program, exception);
-        Self::in_function(&program.functions[ctor.0 as usize])
+        Self::in_function(program.function(ctor))
     }
 }
 

@@ -5,7 +5,7 @@
 //! elision did not happen.
 
 use axle_common::limits;
-use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::ids::{HirNodeId, ParamId};
 use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
@@ -53,8 +53,8 @@ pub(crate) fn entry_fact_proves_size_bound(
         return false;
     };
     let (Some(hi), Some(lo)) = (
-        interface::canonical_key(Term::Param(size_param)),
-        interface::canonical_key(Term::ContainerSize(Place::Param(recv_param))),
+        interface::canonical_key(Term::Param(ParamId::new(size_param))),
+        interface::canonical_key(Term::ContainerSize(Place::Param(ParamId::new(recv_param)))),
     ) else {
         return false;
     };
@@ -72,7 +72,9 @@ pub(crate) fn entry_fact_proves_size_bound(
 /// non-negative, which leaves a read of slot zero its null path.
 pub(crate) fn call_in_proves_receiver_non_empty(program: &mut HirProgram, fn_name: &str) -> bool {
     run(program);
-    let Some(size_key) = interface::canonical_key(Term::ContainerSize(Place::Param(0))) else {
+    let Some(size_key) =
+        interface::canonical_key(Term::ContainerSize(Place::Param(ParamId::new(0))))
+    else {
         return false;
     };
     let Some(f) = find_function(program, fn_name) else {
@@ -288,9 +290,9 @@ pub(crate) fn proves_size_strict_under_precondition(
         return false;
     }
     let (Some(size_key), Some(cs_key)) = (
-        scan.keys.intern(Term::Param(size_param)),
+        scan.keys.intern(Term::Param(ParamId::new(size_param))),
         scan.keys
-            .intern(Term::ContainerSize(Place::Param(recv_param))),
+            .intern(Term::ContainerSize(Place::Param(ParamId::new(recv_param)))),
     ) else {
         return false;
     };

@@ -194,7 +194,7 @@ fn class_methods(program: &HirProgram, class: TypeId) -> Vec<(&str, FunctionId)>
     methods
         .iter()
         .filter_map(|fid| {
-            let f = program.functions.get(fid.0 as usize)?;
+            let f = program.try_function(*fid)?;
             Some((method_name(f), f.id))
         })
         .collect()

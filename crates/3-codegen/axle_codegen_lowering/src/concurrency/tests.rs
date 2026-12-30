@@ -447,7 +447,7 @@ fn compile_spawned_constructor(stamp: SpawnedConstructor) -> String {
     });
     let release = stamp.edge_release();
     if stamp.raises() {
-        hir.functions[constructor.0 as usize].set_escapes(ErrorMask::unnamed());
+        hir.functions[constructor.index()].set_escapes(ErrorMask::unnamed());
     }
     let mut unwind = UnwindEdge::default();
     unwind.set_abandoned_block_release(release);

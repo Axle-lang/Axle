@@ -375,7 +375,7 @@ mod router {
         let e = route(HirExprKind::ArenaAlloc(HirArenaAllocation {
             ty: TypeId::new(1),
             args: vec![],
-            arena: ArenaId(0),
+            arena: ArenaId::new(0),
             strategy: HirAllocStrategy::default(),
             unwind: Default::default(),
             finalizer: None,

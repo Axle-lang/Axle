@@ -19,9 +19,8 @@ use crate::hir_builder::ctx::LowerCtx;
 /// the field offsets baked into the embedded stdlib bitcode.
 pub(super) fn template_origin(ctx: &LowerCtx, template: TypeId) -> ClassOrigin {
     ctx.program
-        .types
-        .get(template.0 as usize)
-        .and_then(|(_, def)| def.class_facts())
+        .try_type_def(template)
+        .and_then(|def| def.class_facts())
         .map(|f| f.origin.clone())
         .unwrap_or_default()
 }
@@ -44,11 +43,7 @@ pub(crate) fn method_substitution(ctx: &LowerCtx, receiver: TypeId) -> Option<Ve
     if ctx.program.class_is_abstract_instance(receiver) {
         return None;
     }
-    let def = ctx
-        .program
-        .types
-        .get(receiver.0 as usize)
-        .map(|(_, def)| def)?;
+    let def = ctx.program.try_type_def(receiver)?;
     match def {
         HirTypeDef::Class { type_args, .. } if !type_args.is_empty() => Some(type_args.clone()),
         _ => None,
@@ -77,7 +72,7 @@ pub(super) fn wrap_class_or_handle(ctx: &LowerCtx, id: TypeId) -> HirType {
 /// Both shapes answer, because a generic struct is instantiated through the same
 /// path as a generic class and its instance is looked up by the same name.
 pub(crate) fn type_name(ctx: &LowerCtx, id: TypeId) -> Option<String> {
-    match ctx.program.types.get(id.0 as usize).map(|(_, def)| def) {
+    match ctx.program.try_type_def(id) {
         Some(HirTypeDef::Class { name, .. }) | Some(HirTypeDef::Struct { name, .. }) => {
             Some(name.clone())
         }

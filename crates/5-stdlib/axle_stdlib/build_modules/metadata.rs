@@ -93,7 +93,7 @@ pub(crate) fn build_stdlib_metadata(
                 _ => None,
             })
             .flatten()
-            .filter_map(|&mid| hir.functions.get(mid.0 as usize))
+            .filter_map(|&mid| hir.functions.get(mid.index()))
             .map(|f| f.name.clone())
             .collect();
         let functions: Vec<HirFunctionExport> = hir
@@ -457,7 +457,7 @@ fn declares_destructor(
     type_params.is_empty()
         && methods
             .iter()
-            .filter_map(|&mid| hir.functions.get(mid.0 as usize))
+            .filter_map(|&mid| hir.functions.get(mid.index()))
             .any(|f| matches!(f.kind, HirFunctionKind::Destructor { .. }))
 }
 
@@ -472,7 +472,7 @@ fn class_method_names(
 ) -> Vec<String> {
     methods
         .iter()
-        .filter_map(|&mid| hir.functions.get(mid.0 as usize))
+        .filter_map(|&mid| hir.functions.get(mid.index()))
         .filter(|f| !f.name.ends_with(naming::CTOR_SUFFIX))
         .filter(|f| !f.name.ends_with(naming::DTOR_SUFFIX))
         .filter(|f| f.name != naming::CTOR_NAME)
@@ -523,7 +523,7 @@ fn class_ctor(
 ) -> CtorExport {
     let Some(ctor) = methods
         .iter()
-        .filter_map(|&mid| hir.functions.get(mid.0 as usize))
+        .filter_map(|&mid| hir.functions.get(mid.index()))
         .find(|f| matches!(f.kind, HirFunctionKind::Constructor { .. }))
     else {
         return CtorExport::default();
@@ -592,7 +592,7 @@ pub(crate) fn method_slot_names(
 ) -> Vec<String> {
     methods
         .iter()
-        .map(|&fid| match hir.functions.get(fid.0 as usize) {
+        .map(|&fid| match hir.functions.get(fid.index()) {
             Some(f) => naming::short_method_name(&f.name).to_string(),
             None => String::new(),
         })
@@ -655,7 +655,7 @@ fn trait_default_body_export(
     else {
         return (None, None);
     };
-    let Some(f) = hir.functions.get(graft.function.0 as usize) else {
+    let Some(f) = hir.functions.get(graft.function.index()) else {
         return (None, None);
     };
     let body = synthesize_generic_body_spans(f.clone());
@@ -786,7 +786,7 @@ pub(crate) fn type_name_of(
     hir: &axle_hir::program::HirProgram,
     id: axle_hir_core::ids::TypeId,
 ) -> Option<String> {
-    hir.types.get(id.0 as usize).map(|(_, def)| match def {
+    hir.types.get(id.index()).map(|(_, def)| match def {
         HirTypeDef::Class { name, .. }
         | HirTypeDef::Exception { name, .. }
         | HirTypeDef::Struct { name, .. }
@@ -814,7 +814,7 @@ fn transitive_extends(
         if out.len() >= MAX_DEPTH {
             break;
         }
-        match hir.types.get(id.0 as usize) {
+        match hir.types.get(id.index()) {
             Some((
                 _,
                 HirTypeDef::Class { name, base, .. } | HirTypeDef::Exception { name, base, .. },

@@ -31,7 +31,7 @@ use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedS
 pub(super) struct FateTables<'a> {
     /// Callee parameter conventions, and what a constructor keeps.
     pub(super) ownership: &'a OwnershipFacts,
-    /// What each function leaves its caller holding, by `FunctionId.0`.
+    /// What each function leaves its caller holding, by `FunctionId`.
     pub(super) returns_fresh: &'a [ReturnedStorage],
     /// The classes and structs with a registered destructor.
     pub(super) destructors: &'a HashSet<TypeId>,
@@ -125,7 +125,7 @@ impl FateTables<'_> {
             return None;
         };
         let fid = self.ownership.resolve(&call.target)?;
-        self.returns_fresh.get(fid as usize).copied()
+        self.returns_fresh.get(fid.index()).copied()
     }
 
     /// `true` when the launched target keeps argument `index` past its return:
@@ -137,7 +137,7 @@ impl FateTables<'_> {
             HirExprKind::Call(call) => self.ownership.retains_arg(&call.target, index),
             _ => launched
                 .allocation_ctor_fid()
-                .is_none_or(|fid| self.ownership.ctor_keep_of_fid(fid.0, index).retains()),
+                .is_none_or(|fid| self.ownership.ctor_keep_of_fid(fid, index).retains()),
         }
     }
 

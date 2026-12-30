@@ -286,7 +286,7 @@ mod tests {
         let mut first = FirstClosure::default();
         walk_hir_block(&mut first, &user_function(program, name).body);
         let fid = first.fid.expect("the function creates a closure");
-        let hoisted = &program.functions[fid.0 as usize];
+        let hoisted = program.function(fid);
         let mut count = Count {
             matching: is_env_capture,
             hits: 0,

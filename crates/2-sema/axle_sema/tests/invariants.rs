@@ -9,6 +9,7 @@
 use std::mem;
 
 use axle_common::abi::fn_name;
+use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::tables::builtins;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::Finalization;
@@ -910,13 +911,13 @@ fn stack_array_fill_nodes_have_unique_ids() {
     );
 
     struct UniqueIds {
-        seen: HashSet<u32>,
-        dup: Option<u32>,
+        seen: HashSet<HirNodeId>,
+        dup: Option<HirNodeId>,
     }
     impl HirVisit for UniqueIds {
         fn visit_expr(&mut self, expr: &HirExpr) {
-            if !self.seen.insert(expr.id.0) {
-                self.dup.get_or_insert(expr.id.0);
+            if !self.seen.insert(expr.id) {
+                self.dup.get_or_insert(expr.id);
             }
             walk_hir_expr(self, expr);
         }
@@ -969,13 +970,13 @@ fn loop_bounds_hoist_prechecks_have_unique_ids() {
     );
 
     struct UniqueIds {
-        seen: HashSet<u32>,
-        dup: Option<u32>,
+        seen: HashSet<HirNodeId>,
+        dup: Option<HirNodeId>,
     }
     impl HirVisit for UniqueIds {
         fn visit_expr(&mut self, expr: &HirExpr) {
-            if !self.seen.insert(expr.id.0) {
-                self.dup.get_or_insert(expr.id.0);
+            if !self.seen.insert(expr.id) {
+                self.dup.get_or_insert(expr.id);
             }
             walk_hir_expr(self, expr);
         }
@@ -1173,11 +1174,11 @@ fn every_class_agrees_on_whether_its_teardown_does_anything() {
         let does_work = facts.finalization != Finalization::Trivial;
         assert_eq!(
             has_dtor, does_work,
-            "TypeId({}): `dtor` says {has_dtor} and `finalization` says \
+            "{:?}: `dtor` says {has_dtor} and `finalization` says \
              {does_work}. A destructor with a `Trivial` verdict is the \
              dangerous half: the arena promotes the object with no finalizer \
              registered and its `drop()` never runs.",
-            id.0,
+            id,
         );
         if does_work {
             effecting += 1;

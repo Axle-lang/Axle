@@ -21,7 +21,7 @@ use crate::program::HirTypeDef;
 /// a walk that recognised only one of them would stop early on an exception
 /// hierarchy and report it as a root.
 pub fn class_base_of(types: &[(TypeId, HirTypeDef)], id: TypeId) -> Option<TypeId> {
-    match types.get(id.0 as usize)?.1 {
+    match types.get(id.index())?.1 {
         HirTypeDef::Class { base, .. } | HirTypeDef::Exception { base, .. } => base,
         HirTypeDef::Struct { .. }
         | HirTypeDef::Trait { .. }
@@ -132,7 +132,7 @@ impl HirProgram {
 
     /// How the instances of `id` are stored, for [`Self::may_be_one_object`].
     fn storage_of(&self, id: TypeId) -> TypeStorage {
-        let Some((_, def)) = self.types.get(id.0 as usize) else {
+        let Some(def) = self.try_type_def(id) else {
             return TypeStorage::Undecided;
         };
         match def {

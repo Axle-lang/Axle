@@ -56,7 +56,7 @@ impl RangeEnd {
     /// The environment key holding this end of the range local `range`, or `None`
     /// when the numbering has no room for it.
     fn slot(self, range: LocalId) -> Option<LocalId> {
-        let own = range.0.checked_mul(ENDS_PER_RANGE)?;
+        let own = u32::from(range).checked_mul(ENDS_PER_RANGE)?;
         let offset = match self {
             RangeEnd::Start => 0,
             RangeEnd::End => 1,
@@ -133,7 +133,7 @@ mod tests {
     use crate::tests::analyze_code_without_transforms;
     use crate::Transform;
 
-    const RANGE: LocalId = LocalId(3);
+    const RANGE: LocalId = LocalId::new(3);
 
     /// The bounds policy of every index of the one function `f`, in source order,
     /// with the pass that concluded it.
@@ -284,7 +284,7 @@ mod tests {
         let ctx = holding(RANGE);
         let mut env = Env::new();
         ctx.bind_held_range(&mut env, RANGE, &range_of(int(0), int(4)));
-        let other = LocalId::new(RANGE.0 + 1);
+        let other = LocalId::new(u32::from(RANGE) + 1);
         assert_eq!(
             ctx.held_range_end(&env, &reading_of(other), END_FIELD),
             None

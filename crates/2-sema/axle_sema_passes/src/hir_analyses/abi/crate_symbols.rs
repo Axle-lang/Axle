@@ -52,10 +52,10 @@ mod tests {
     use super::*;
 
     const ENTRY: CrateId = CrateId::ROOT;
-    const DEPENDENCY: CrateId = CrateId(1);
+    const DEPENDENCY: CrateId = CrateId::new(1);
     const PACKAGE: &str = "geometry";
     /// A crate the workspace table holds no package name for.
-    const UNNAMED: CrateId = CrateId(2);
+    const UNNAMED: CrateId = CrateId::new(2);
 
     fn workspace() -> CrateSymbols {
         CrateSymbols {

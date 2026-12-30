@@ -19,13 +19,13 @@ use constructor_retention::{
 };
 
 /// The class every constructor here builds.
-const CLASS: u32 = 1;
+const CLASS: TypeId = TypeId::new(1);
 
 fn constructor(name: &str, retention: Retention, is_native: bool) -> HirFunction {
     let mut f = HirFunction {
         name: name.to_string(),
         kind: HirFunctionKind::Constructor {
-            class: TypeId::new(CLASS),
+            class: CLASS,
             self_param: ParamId::new(0),
         },
         is_native,

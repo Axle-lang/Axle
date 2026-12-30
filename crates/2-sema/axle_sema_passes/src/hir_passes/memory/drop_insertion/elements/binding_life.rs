@@ -183,8 +183,8 @@ mod tests {
 
     use super::*;
 
-    const BINDING: LocalId = LocalId(7);
-    const SLOT: Place = Place::Local(LocalId(9));
+    const BINDING: LocalId = LocalId::new(7);
+    const SLOT: Place = Place::Local(LocalId::new(9));
 
     fn node(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(1), Span::dummy(), HirType::I64, kind)

@@ -9,7 +9,7 @@
 //! Every predicate is total and conservative: an expression this module cannot
 //! reduce to a place answers `None`, and the caller refuses the rewrite.
 
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ops::{ArithOp, CmpOp};
 use axle_hir_core::verdict::{BoundsCheckPolicy, BulkBounds, CopyBounds};
 
@@ -88,14 +88,14 @@ fn sets_to_zero(st: &HirStmt, counter: LocalId) -> bool {
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub(crate) enum PlaceKey {
     SelfField(u32),
-    Local(u32),
+    Local(LocalId),
 }
 
 impl PlaceKey {
     /// The place a local names, for a caller holding the id rather than the
     /// read expression.
     pub(crate) fn of_local(id: LocalId) -> Self {
-        PlaceKey::Local(id.0)
+        PlaceKey::Local(id)
     }
 }
 
@@ -106,7 +106,7 @@ impl PlaceKey {
 pub(crate) fn place_key(e: &HirExpr) -> Option<PlaceKey> {
     match &e.kind {
         HirExprKind::Field(f) if is_self(&f.receiver) => Some(PlaceKey::SelfField(f.index)),
-        HirExprKind::Local(id) => Some(PlaceKey::Local(id.0)),
+        HirExprKind::Local(id) => Some(PlaceKey::Local(*id)),
         _ => None,
     }
 }
@@ -117,7 +117,7 @@ pub(crate) fn lvalue_key(lv: &HirLValue) -> Option<PlaceKey> {
         HirLValue::Field {
             receiver, index, ..
         } if is_self(receiver) => Some(PlaceKey::SelfField(*index)),
-        HirLValue::Local(id) => Some(PlaceKey::Local(id.0)),
+        HirLValue::Local(id) => Some(PlaceKey::Local(*id)),
         HirLValue::Field { .. }
         | HirLValue::Param(_)
         | HirLValue::Index { .. }
@@ -128,7 +128,7 @@ pub(crate) fn lvalue_key(lv: &HirLValue) -> Option<PlaceKey> {
 
 fn is_self(e: &HirExpr) -> bool {
     matches!(&e.kind, HirExprKind::SelfExpr)
-        || matches!(&e.kind, HirExprKind::Param(id) if id.0 == 0)
+        || matches!(&e.kind, HirExprKind::Param(id) if *id == ParamId::new(0))
 }
 
 /// The prefix `dst[..n] = src[..n]` carried across, whichever way the front

@@ -190,7 +190,7 @@ mod tests {
 
         assert_eq!(before.len(), 5, "root, inner sum, and three leaves");
         assert!(
-            after.iter().all(|id| id.0 >= 100),
+            after.iter().all(|id| *id >= HirNodeId::new(100)),
             "every node was re-stamped from the allocator, not just the root"
         );
         assert_eq!(remap.len(), before.len(), "one entry per node");

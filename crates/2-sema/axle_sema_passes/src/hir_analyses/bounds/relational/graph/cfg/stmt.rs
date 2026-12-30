@@ -133,13 +133,13 @@ impl Cfg<'_> {
             // but the discipline is uniform).
             self.cur
                 .writes
-                .push(Overwrite::Binding(Term::Local(decl.local.0)));
+                .push(Overwrite::Binding(Term::Local(decl.local)));
         }
 
         if let Some(init) = decl.init.as_mut() {
             self.spine(init);
             self.note_writes(init);
-            self.seed(Term::Local(decl.local.0), init.ty.int_kind(), init);
+            self.seed(Term::Local(decl.local), init.ty.int_kind(), init);
         }
 
         let payload = self.take_payload();

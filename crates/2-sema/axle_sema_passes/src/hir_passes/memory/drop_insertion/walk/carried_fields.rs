@@ -211,7 +211,7 @@ impl Walker<'_> {
     /// array, or a nullable of one. Every release a destructor emits for such a
     /// field skips a null.
     fn emptiable_field_ty(&self, class: TypeId, index: u32) -> Option<HirType> {
-        let (_, def) = self.tables.types.get(class.0 as usize)?;
+        let (_, def) = self.tables.types.get(class.index())?;
         let ty = def.declared_fields().get(index as usize)?.ty.clone();
         let value = ty.peel_nullable();
         let holds_a_pointer = matches!(value, HirType::HeapOwned(_) | HirType::String)

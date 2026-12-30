@@ -148,7 +148,7 @@ panic. Design: [`pass-scheduler.md`](/docs/internal/overview/kernels/pass-schedu
 
 | Engine | Direction | Shape |
 |---|---|---|
-| `grow_fixpoint(candidates, admits)` | upward | least fixpoint of a whole-set membership predicate over `u32` ids |
+| `grow_fixpoint(candidates, admits)` | upward | least fixpoint of a whole-set membership predicate over the caller's ids |
 | `propagate(seeds, successors)` | upward | worklist reachability over a sparse edge relation; each node enqueued once |
 | `worklist::propagate_bounded` / `propagate_joined` / `grow_worklist` | upward | the same three set-growth shapes with the universe, a label lattice, or the dependency edges handed to the engine, so termination and cost do not rest on the caller's discipline |
 | `solve_forward` + `ForwardPlan` + `FixpointSpec` | upward | the general forward solve over a `BuiltCfg`: re-evaluates only what a change reached, under a **proved** budget |

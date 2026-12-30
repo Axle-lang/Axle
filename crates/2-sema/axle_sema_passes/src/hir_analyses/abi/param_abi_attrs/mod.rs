@@ -1095,11 +1095,11 @@ mod tests {
     /// `noalias` and files it rather than staying silent.
     #[test]
     fn test_stamp_read_only_address_scalar_struct_gets_noalias_and_files_the_copy_rule() {
-        const SCALAR_STRUCT: u32 = 5;
+        const SCALAR_STRUCT: TypeId = TypeId::new(5);
 
         let mut p = value_param(0);
         p.name = "s".into();
-        p.ty = HirType::User(TypeId::new(SCALAR_STRUCT));
+        p.ty = HirType::User(SCALAR_STRUCT);
         p.passing = ParamPassing::ByReadOnlyAddress;
 
         let log = journal(vec![p.clone()]);

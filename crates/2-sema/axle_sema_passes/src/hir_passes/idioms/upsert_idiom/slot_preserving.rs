@@ -51,14 +51,14 @@ use axle_sema_kernel::dataflow;
 /// Every function in `program` proven slot-preserving.
 pub(super) fn compute(program: &HirProgram) -> HashSet<FunctionId> {
     // Seeds (functions that disturb something themselves) and the inverse call
-    // edges the taint flows along, keyed by `FunctionId.0` for the kernel
+    // edges the taint flows along, keyed by `FunctionId` for the kernel
     // worklist.
-    let mut seeds: Vec<u32> = Vec::new();
-    let mut callers: HashMap<u32, Vec<u32>> = HashMap::new();
+    let mut seeds: Vec<FunctionId> = Vec::new();
+    let mut callers: HashMap<FunctionId, Vec<FunctionId>> = HashMap::new();
     for f in &program.functions {
         // A foreign body is not readable, so nothing about it is proven.
         if f.is_native {
-            seeds.push(f.id.0);
+            seeds.push(f.id);
             continue;
         }
         let mut scan = Scan {
@@ -68,10 +68,10 @@ pub(super) fn compute(program: &HirProgram) -> HashSet<FunctionId> {
         };
         walk_hir_block(&mut scan, &f.body);
         if scan.disturbs {
-            seeds.push(f.id.0);
+            seeds.push(f.id);
         }
         for callee in scan.callees {
-            callers.entry(callee.0).or_default().push(f.id.0);
+            callers.entry(callee).or_default().push(f.id);
         }
     }
 
@@ -81,7 +81,7 @@ pub(super) fn compute(program: &HirProgram) -> HashSet<FunctionId> {
         .functions
         .iter()
         .map(|f| f.id)
-        .filter(|id| !disturbs.contains(&id.0))
+        .filter(|id| !disturbs.contains(id))
         .collect()
 }
 
@@ -94,20 +94,16 @@ struct Scan<'a> {
 
 impl Scan<'_> {
     /// Route a call: a readable body is an edge, everything else is a seed.
+    ///
+    /// A resolved id is not yet a body: `resolve_call_fid` hands a `Function(id)` back
+    /// unchecked, and an edge to an id that names nothing would read as a clean callee.
     fn call(&mut self, target: &HirCallTarget) {
         match target {
             HirCallTarget::Function(_) | HirCallTarget::Method { .. } => {
-                // Resolved *and* present. `resolve_call_fid` hands back a
-                // `Function(id)` without checking the id names anything, so an
-                // edge to a dangling one would leave the taint with nowhere to
-                // start from and read as a clean callee.
-                match self
-                    .program
-                    .resolve_call_fid(target)
-                    .filter(|fid| (fid.0 as usize) < self.program.functions.len())
-                {
-                    Some(fid) => {
-                        self.callees.insert(fid);
+                let resolved = self.program.resolve_call_fid(target);
+                match resolved.filter(|id| self.program.try_function(*id).is_some()) {
+                    Some(callee) => {
+                        self.callees.insert(callee);
                     }
                     None => self.disturbs = true,
                 }

@@ -87,7 +87,7 @@ impl<'ctx, 'hir> Thrown<'ctx, 'hir> {
     /// The class id at the width [`EXCEPTION_CLASS_ID_KIND`] declares, matching
     /// the slot `try_layout` allocates; [`NO_CLASS_ID`] when sema resolved none.
     fn class_id_value(&self, cg: &ProgramCodegen<'ctx, '_>) -> Int<'ctx> {
-        let id = self.class_id.map_or(NO_CLASS_ID, |class| class.0);
+        let id = self.class_id.map_or(NO_CLASS_ID, u32::from);
         cg.ir()
             .const_of_kind(EXCEPTION_CLASS_ID_KIND, i128::from(id))
     }

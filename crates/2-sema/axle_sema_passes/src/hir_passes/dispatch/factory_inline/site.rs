@@ -158,10 +158,10 @@ impl Splicer<'_> {
     fn bind_argument(&mut self, arg: &HirExpr) -> (HirStmt, HirExpr) {
         let local = self
             .minter
-            .fresh(|id| format!("arg${}", id.0), arg.ty.clone(), arg.span);
+            .fresh(|id| format!("arg${id}"), arg.ty.clone(), arg.span);
         let binding = HirVariableDecl {
             local,
-            name: format!("arg${}", local.0),
+            name: format!("arg${local}"),
             ty: arg.ty.clone(),
             init: Some(arg.clone()),
             mutability: Mutability::Immutable,
@@ -187,11 +187,9 @@ impl Splicer<'_> {
             .filter_map(|stmt| Some((stmt.as_variable_decl()?, stmt.span)))
             .map(|(decl, span)| LocalRename {
                 from: decl.local,
-                to: self.minter.fresh(
-                    |id| format!("{}${}", decl.name, id.0),
-                    decl.ty.clone(),
-                    span,
-                ),
+                to: self
+                    .minter
+                    .fresh(|id| format!("{}${}", decl.name, id), decl.ty.clone(), span),
             })
             .collect();
         let mut positional = frame.positional().with_renamed_locals(&renamed);

@@ -505,9 +505,9 @@ mod tests {
     fn test_scoped_path_indexed_lookup_matches_scan_for_known_and_missing_variant() {
         let mut ctx = LowerCtx::new();
         let id = declare_color_enum(&mut ctx);
-        // Sanity: the table honours `id == index`, so `.get(id.0)`
+        // Sanity: the table honours `id == index`, so `.get(id.index())`
         // resolves the very entry a `.find(id == ns_id)` scan would.
-        assert_eq!(ctx.program.types[id.0 as usize].0, id);
+        assert_eq!(ctx.program.types[id.index()].0, id);
 
         let ns = || {
             Expression::new(
@@ -539,7 +539,7 @@ mod tests {
         // `types` is empty, so any positive id is out of range. The
         // naming table still resolves the namespace to that id.
         let dangling = TypeId::new(9);
-        assert!(ctx.program.types.get(dangling.0 as usize).is_none());
+        assert!(ctx.program.types.get(dangling.index()).is_none());
         ctx.naming.ids.insert_type("Color".into(), dangling);
 
         let ns = Expression::new(

@@ -121,8 +121,8 @@ fn flag_borrowed_caller_locals(ctx: &mut LowerCtx, arg: &HirExpr) {
                     .iter()
                     .find(|l| l.id == *id)
                     .map(|l| l.name.clone())
-                    .unwrap_or_else(|| naming::fallback_local_label(id.0)),
-                HirExprKind::Param(id) => naming::fallback_param_label(id.0),
+                    .unwrap_or_else(|| naming::fallback_local_label(*id)),
+                HirExprKind::Param(id) => naming::fallback_param_label(*id),
                 _ => naming::ADDRESS_EXPRESSION_LABEL.to_string(),
             };
             ctx.err(SemanticError::spawn_borrows_caller_local(&name, arg.span));

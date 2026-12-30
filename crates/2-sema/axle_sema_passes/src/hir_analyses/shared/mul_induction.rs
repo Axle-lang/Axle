@@ -272,7 +272,7 @@ mod tests {
     use super::*;
 
     /// The induction variable under test.
-    const VAR: LocalId = LocalId(0);
+    const VAR: LocalId = LocalId::new(0);
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
@@ -353,7 +353,7 @@ mod tests {
 
     fn while_loop(body: HirBlock) -> HirWhileStmt {
         HirWhileStmt {
-            condition: cmp(CmpOp::Less, local(VAR), local(LocalId(1))),
+            condition: cmp(CmpOp::Less, local(VAR), local(LocalId::new(1))),
             body,
             bounds_prechecks: Vec::new(),
             meta: Default::default(),
@@ -440,7 +440,7 @@ mod tests {
     fn test_mul_induction_body_with_a_second_statement_is_unknown() {
         let mut body = HirBlock::new(
             vec![HirStmt::new(
-                HirStmtKind::Expression(assign(LocalId(2), lit(7))),
+                HirStmtKind::Expression(assign(LocalId::new(2), lit(7))),
                 Span::dummy(),
             )],
             Span::dummy(),
@@ -455,7 +455,7 @@ mod tests {
     #[test]
     fn test_mul_induction_downward_test_is_unknown() {
         let mut w = while_loop(tail_block(assign(VAR, mul(local(VAR), lit(2)))));
-        w.condition = cmp(CmpOp::Greater, local(VAR), local(LocalId(1)));
+        w.condition = cmp(CmpOp::Greater, local(VAR), local(LocalId::new(1)));
         assert_eq!(bound(&w, Some(&floor_stmt(16))), HirTripCount::Unknown);
     }
 

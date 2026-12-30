@@ -50,7 +50,7 @@
 use axle_hir_core::ids::{LocalId, ParamId};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, PlaceRef};
-use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::HirVisit;
 
@@ -100,8 +100,8 @@ fn receiver_is_consumed_by_user_drop(
     param
         .ty
         .peel_class_id()
-        .and_then(|class| program.types.get(class.0 as usize))
-        .and_then(|(_, def)| def.class_facts())
+        .and_then(|class| program.try_type_def(class))
+        .and_then(HirTypeDef::class_facts)
         .is_some_and(|facts| facts.finalization.runs_user_code())
 }
 

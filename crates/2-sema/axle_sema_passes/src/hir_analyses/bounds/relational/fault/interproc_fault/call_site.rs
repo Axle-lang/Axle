@@ -14,7 +14,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::{FunctionId, HirNodeId};
+use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId};
 
 use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
@@ -51,7 +51,7 @@ pub(super) fn site_facts(
     for (pos, arg) in site.args.iter().enumerate() {
         let (Some(k), Some(param)) = (
             arg.as_int_literal(),
-            interface::canonical_key(Term::Param(pos as u32)),
+            interface::canonical_key(Term::Param(ParamId::new(pos as u32))),
         ) else {
             continue;
         };
@@ -65,8 +65,10 @@ pub(super) fn site_facts(
                 continue;
             }
             let (Some(hi), Some(lo)) = (
-                interface::canonical_key(Term::Param(size_pos as u32)),
-                interface::canonical_key(Term::ContainerSize(Place::Param(recv_pos as u32))),
+                interface::canonical_key(Term::Param(ParamId::new(size_pos as u32))),
+                interface::canonical_key(Term::ContainerSize(Place::Param(ParamId::new(
+                    recv_pos as u32,
+                )))),
             ) else {
                 continue;
             };

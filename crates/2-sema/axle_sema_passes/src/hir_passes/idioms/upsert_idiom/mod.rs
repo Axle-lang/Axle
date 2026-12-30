@@ -168,12 +168,10 @@ impl Fuser<'_> {
         let value_ty = up.value_ty.clone();
         let slot = self
             .minter
-            .fresh(|id| format!("__slot{}", id.0), HirType::I64, spans.lookup);
-        let updated = self.minter.fresh(
-            |id| format!("__upd{}", id.0),
-            value_ty.clone(),
-            spans.update,
-        );
+            .fresh(|id| format!("__slot{id}"), HirType::I64, spans.lookup);
+        let updated = self
+            .minter
+            .fresh(|id| format!("__upd{id}"), value_ty.clone(), spans.update);
 
         // The probe — the one this pair now spends, where it spent two.
         let locate = {

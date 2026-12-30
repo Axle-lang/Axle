@@ -19,13 +19,13 @@ use crate::CodegenOptions;
 /// Id of the polymorphic class, which carries the leading tag.
 const POLY: u32 = 0;
 /// Id of the class sema proved monomorphic, which carries no tag.
-const MONO: u32 = 1;
+const MONO: TypeId = TypeId::new(1);
 /// Id of the exception, whose tag trails its fields.
 const BOOM: u32 = 2;
 /// Id of the struct, which is never tagged.
-const RECORD: u32 = 3;
+const RECORD: TypeId = TypeId::new(3);
 /// An id no definition carries.
-const UNKNOWN: u32 = 99;
+const UNKNOWN: TypeId = TypeId::new(99);
 /// User fields of the polymorphic and the monomorphic class.
 const CLASS_FIELDS: u32 = 2;
 /// User fields of the exception: the trailing tag sits at this index.
@@ -162,10 +162,10 @@ fn test_class_has_rtti_header_only_for_a_tagged_normal_class() {
     let cg = codegen(&context, &hir);
 
     assert!(cg.class_has_rtti_header(TypeId::new(POLY)));
-    assert!(!cg.class_has_rtti_header(TypeId::new(MONO)));
+    assert!(!cg.class_has_rtti_header(MONO));
     assert!(!cg.class_has_rtti_header(TypeId::new(BOOM)));
-    assert!(!cg.class_has_rtti_header(TypeId::new(RECORD)));
-    assert!(!cg.class_has_rtti_header(TypeId::new(UNKNOWN)));
+    assert!(!cg.class_has_rtti_header(RECORD));
+    assert!(!cg.class_has_rtti_header(UNKNOWN));
 }
 
 /// The stamp gate: a slot exists for a header class and for a throwable,
@@ -178,9 +178,9 @@ fn test_class_carries_tag_covers_header_and_throwable_classes_only() {
 
     assert!(cg.class_carries_tag(TypeId::new(POLY)));
     assert!(cg.class_carries_tag(TypeId::new(BOOM)));
-    assert!(!cg.class_carries_tag(TypeId::new(MONO)));
-    assert!(!cg.class_carries_tag(TypeId::new(RECORD)));
-    assert!(!cg.class_carries_tag(TypeId::new(UNKNOWN)));
+    assert!(!cg.class_carries_tag(MONO));
+    assert!(!cg.class_carries_tag(RECORD));
+    assert!(!cg.class_carries_tag(UNKNOWN));
 }
 
 #[test]
@@ -190,9 +190,9 @@ fn test_class_header_slots_is_one_for_a_header_class_and_zero_elsewhere() {
     let cg = codegen(&context, &hir);
 
     assert_eq!(cg.class_header_slots(TypeId::new(POLY)), CLASS_HEADER_SLOTS);
-    assert_eq!(cg.class_header_slots(TypeId::new(MONO)), 0);
+    assert_eq!(cg.class_header_slots(MONO), 0);
     assert_eq!(cg.class_header_slots(TypeId::new(BOOM)), 0);
-    assert_eq!(cg.class_header_slots(TypeId::new(RECORD)), 0);
+    assert_eq!(cg.class_header_slots(RECORD), 0);
 }
 
 /// A header class's tag is slot 0; a throwable's is one past its last user
@@ -214,8 +214,8 @@ fn test_class_field_count_of_a_non_class_is_zero() {
     let hir = fixture();
     let cg = codegen(&context, &hir);
 
-    assert_eq!(cg.class_field_count(TypeId::new(RECORD)), 0);
-    assert_eq!(cg.class_field_count(TypeId::new(UNKNOWN)), 0);
+    assert_eq!(cg.class_field_count(RECORD), 0);
+    assert_eq!(cg.class_field_count(UNKNOWN), 0);
     assert_eq!(cg.class_field_count(TypeId::new(POLY)), CLASS_FIELDS);
 }
 
@@ -235,9 +235,9 @@ fn test_phys_field_index_shifts_only_past_a_leading_header() {
         cg.phys_field_index(TypeId::new(POLY), 1),
         1 + CLASS_HEADER_SLOTS
     );
-    assert_eq!(cg.phys_field_index(TypeId::new(MONO), 1), 1);
+    assert_eq!(cg.phys_field_index(MONO, 1), 1);
     assert_eq!(cg.phys_field_index(TypeId::new(BOOM), 2), 2);
-    assert_eq!(cg.phys_field_index(TypeId::new(RECORD), 1), 1);
+    assert_eq!(cg.phys_field_index(RECORD, 1), 1);
 }
 
 /// Sema's permutation reorders the user fields among themselves, and the
@@ -317,15 +317,14 @@ fn test_rtti_tag_value_of_an_unnamed_type_is_refused() {
     let context = Context::new();
     let hir = fixture();
     let cg = codegen(&context, &hir);
-    let missing = TypeId::new(UNKNOWN);
 
     let err = cg
-        .rtti_tag_value(missing)
+        .rtti_tag_value(UNKNOWN)
         .expect_err("an id with no definition has no name to hash");
 
     match err {
         CodegenError::Internal { message } => {
-            assert_eq!(message, msg::rtti_tag_type_has_no_name(missing));
+            assert_eq!(message, msg::rtti_tag_type_has_no_name(UNKNOWN));
         }
         other => panic!("expected an internal refusal, got {other:?}"),
     }
@@ -369,7 +368,7 @@ fn test_rtti_tag_const_propagates_the_unnamed_type_refusal() {
     let hir = fixture();
     let cg = codegen(&context, &hir);
 
-    assert!(cg.rtti_tag_const(TypeId::new(UNKNOWN)).is_err());
+    assert!(cg.rtti_tag_const(UNKNOWN).is_err());
 }
 
 /// A receiver of unknown class is read at its own address, as the tag word
@@ -481,7 +480,7 @@ fn test_stamp_tag_of_a_tagless_class_emits_nothing() {
     let tag = i32_repr(&context);
     let st = instance_struct(&context, "Mono", &[tag, tag]);
 
-    cg.stamp_tag(st, instance, TypeId::new(MONO))
+    cg.stamp_tag(st, instance, MONO)
         .expect("a tagless class is a no-op");
 
     let ir = finish_probe(&cg);
@@ -497,7 +496,7 @@ fn test_stamp_tag_of_a_struct_emits_nothing() {
     let tag = i32_repr(&context);
     let st = instance_struct(&context, "Record", &[tag, tag]);
 
-    cg.stamp_tag(st, instance, TypeId::new(RECORD))
+    cg.stamp_tag(st, instance, RECORD)
         .expect("a value type is a no-op");
 
     assert!(!finish_probe(&cg).contains("store"));

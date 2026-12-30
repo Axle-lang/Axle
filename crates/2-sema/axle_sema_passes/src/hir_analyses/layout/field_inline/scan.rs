@@ -128,7 +128,7 @@ impl UseScan<'_> {
         let Some(fid) = self.callee(target) else {
             return false;
         };
-        let Some(callee) = self.program.functions.get(fid.0 as usize) else {
+        let Some(callee) = self.program.try_function(fid) else {
             return false;
         };
         let frees = !self
@@ -150,9 +150,7 @@ impl UseScan<'_> {
         target.named_function(|class, method| {
             match self.program.types.iter().find(|(id, _)| *id == class)? {
                 (_, HirTypeDef::Class { methods, .. })
-                | (_, HirTypeDef::Struct { methods, .. }) => {
-                    methods.get(method.0 as usize).copied()
-                }
+                | (_, HirTypeDef::Struct { methods, .. }) => methods.get(method.index()).copied(),
                 (
                     _,
                     HirTypeDef::Enum { .. }

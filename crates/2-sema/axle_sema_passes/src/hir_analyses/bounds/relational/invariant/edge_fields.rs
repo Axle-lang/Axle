@@ -60,6 +60,8 @@ pub(super) fn positive_fields(edges: &[InvEdge]) -> HashSet<u32> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::ids::{LocalId, ParamId};
+
     use super::*;
 
     const CAP: u32 = 0;
@@ -86,7 +88,7 @@ mod tests {
 
     #[test]
     fn test_edge_names_field_of_an_edge_between_non_fields_is_false() {
-        let edge = (Term::Local(LEN), Term::Zero, 0);
+        let edge = (Term::Local(LocalId::new(LEN)), Term::Zero, 0);
         assert!(!edge_names_field(edge, &fields(&[CAP, LEN, DATA])));
     }
 
@@ -102,7 +104,11 @@ mod tests {
             (Term::Field(LEN), Term::Field(CAP), 0),
             (Term::FieldLen(DATA), Term::Field(CAP), 0),
             (Term::Zero, Term::Field(CAP), -1),
-            (Term::Param(7), Term::Local(3), 4),
+            (
+                Term::Param(ParamId::new(7)),
+                Term::Local(LocalId::new(3)),
+                4,
+            ),
         ];
         assert_eq!(invariant_fields(&edges), fields(&[CAP, LEN, DATA]));
     }

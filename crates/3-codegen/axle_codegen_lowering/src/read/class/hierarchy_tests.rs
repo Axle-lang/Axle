@@ -110,13 +110,13 @@ fn test_any_derives_from_counts_exception_bases() {
 }
 
 /// Id of the trait the dispatch fixture routes.
-const TRAIT: u32 = 0;
+const TRAIT: TypeId = TypeId::new(0);
 /// Ids of the three classes the dispatch fixture defines after the trait.
 const FIRST_CLASS: u32 = 1;
 const SECOND_CLASS: u32 = 2;
 const THIRD_CLASS: u32 = 3;
 /// A trait id whose rows must never leak into [`TRAIT`]'s.
-const OTHER_TRAIT: u32 = 9;
+const OTHER_TRAIT: TypeId = TypeId::new(9);
 /// First function id of each class's dispatch row; the row holds this id and
 /// the next.
 const FIRST_ROW: u32 = 10;
@@ -125,7 +125,7 @@ const THIRD_ROW: u32 = 30;
 /// How many classes the ordering test registers rows for.
 const SORTED_CLASSES: u32 = 8;
 /// A type id nothing defines.
-const UNKNOWN: u32 = 99;
+const UNKNOWN: TypeId = TypeId::new(99);
 
 /// A two-method dispatch row whose functions are `first` and `first + 1`.
 fn row(first: u32) -> Vec<FunctionId> {
@@ -144,7 +144,7 @@ fn dispatch_hir() -> HirProgram {
 }
 
 fn trait_receiver() -> HirType {
-    HirType::User(TypeId::new(TRAIT))
+    HirType::User(TRAIT)
 }
 
 #[test]
@@ -182,7 +182,7 @@ fn test_descendants_of_a_type_without_class_facts_is_empty() {
 
     assert!(super::descendants(&cg, thrown).is_empty());
     assert!(super::descendants(&cg, record).is_empty());
-    assert!(super::descendants(&cg, TypeId::new(UNKNOWN)).is_empty());
+    assert!(super::descendants(&cg, UNKNOWN).is_empty());
 }
 
 #[test]
@@ -232,11 +232,10 @@ fn test_base_chain_of_an_unknown_id_is_that_id_alone() {
     let hir = HirProgram::new();
     let context = Context::new();
     let cg = codegen(&context, &hir);
-    let stray = TypeId::new(UNKNOWN);
 
-    let chain: Vec<TypeId> = base_chain(&cg, stray).collect();
+    let chain: Vec<TypeId> = base_chain(&cg, UNKNOWN).collect();
 
-    assert_eq!(chain, [stray]);
+    assert_eq!(chain, [UNKNOWN]);
 }
 
 /// A cycle E0032 reported but did not sever still terminates, each class
@@ -260,12 +259,11 @@ fn test_base_chain_of_a_cycle_terminates_without_repeating() {
 fn test_trait_declarers_is_the_stamped_closure() {
     let declarers = vec![TypeId::new(FIRST_CLASS), TypeId::new(THIRD_CLASS)];
     let mut hir = dispatch_hir();
-    hir.trait_impl_closure
-        .insert(TypeId::new(TRAIT), declarers.clone());
+    hir.trait_impl_closure.insert(TRAIT, declarers.clone());
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    assert_eq!(trait_declarers(&cg, TypeId::new(TRAIT)), declarers);
+    assert_eq!(trait_declarers(&cg, TRAIT), declarers);
 }
 
 /// A trait nothing declares has an empty closure, which folds `is` to a
@@ -276,18 +274,18 @@ fn test_trait_declarers_of_an_unimplemented_trait_is_empty() {
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    assert!(trait_declarers(&cg, TypeId::new(TRAIT)).is_empty());
+    assert!(trait_declarers(&cg, TRAIT).is_empty());
 }
 
 #[test]
 fn test_trait_destroy_fn_is_the_synthesized_function_when_one_exists() {
     let destroy = FunctionId::new(FIRST_ROW);
     let mut hir = dispatch_hir();
-    hir.trait_destroy_fns.insert(TypeId::new(TRAIT), destroy);
+    hir.trait_destroy_fns.insert(TRAIT, destroy);
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    assert_eq!(trait_destroy_fn(&cg, TypeId::new(TRAIT)), Some(destroy));
+    assert_eq!(trait_destroy_fn(&cg, TRAIT), Some(destroy));
 }
 
 /// A compilation that skipped the transform keeps the inline switch.
@@ -297,7 +295,7 @@ fn test_trait_destroy_fn_without_the_transform_is_none() {
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    assert_eq!(trait_destroy_fn(&cg, TypeId::new(TRAIT)), None);
+    assert_eq!(trait_destroy_fn(&cg, TRAIT), None);
 }
 
 #[test]
@@ -344,10 +342,7 @@ fn test_exception_registrations_lists_exceptions_only() {
 
     assert_eq!(
         exception_registrations(&cg),
-        [
-            (first.0, "First".to_string()),
-            (second.0, "Second".to_string())
-        ]
+        [(first, "First".to_string()), (second, "Second".to_string())]
     );
 }
 
@@ -367,15 +362,15 @@ fn test_trait_dispatch_rows_are_sorted_by_class_id() {
     let mut hir = dispatch_hir();
     for class in (FIRST_CLASS..FIRST_CLASS + SORTED_CLASSES).rev() {
         hir.trait_dispatch_rows
-            .insert((TypeId::new(TRAIT), TypeId::new(class)), row(FIRST_ROW));
+            .insert((TRAIT, TypeId::new(class)), row(FIRST_ROW));
     }
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    let rows = trait_dispatch_rows(&cg, TypeId::new(TRAIT), 0, &trait_receiver())
-        .expect("complete rows are accepted");
+    let rows =
+        trait_dispatch_rows(&cg, TRAIT, 0, &trait_receiver()).expect("complete rows are accepted");
 
-    let classes: Vec<u32> = rows.iter().map(|(class, _)| class.0).collect();
+    let classes: Vec<u32> = rows.iter().map(|(class, _)| u32::from(*class)).collect();
     let expected: Vec<u32> = (FIRST_CLASS..FIRST_CLASS + SORTED_CLASSES).collect();
     assert_eq!(classes, expected);
 }
@@ -384,21 +379,17 @@ fn test_trait_dispatch_rows_are_sorted_by_class_id() {
 #[test]
 fn test_trait_dispatch_rows_pick_the_slot_of_the_method_index() {
     let mut hir = dispatch_hir();
-    hir.trait_dispatch_rows.insert(
-        (TypeId::new(TRAIT), TypeId::new(FIRST_CLASS)),
-        row(FIRST_ROW),
-    );
-    hir.trait_dispatch_rows.insert(
-        (TypeId::new(TRAIT), TypeId::new(THIRD_CLASS)),
-        row(THIRD_ROW),
-    );
+    hir.trait_dispatch_rows
+        .insert((TRAIT, TypeId::new(FIRST_CLASS)), row(FIRST_ROW));
+    hir.trait_dispatch_rows
+        .insert((TRAIT, TypeId::new(THIRD_CLASS)), row(THIRD_ROW));
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    let first_method = trait_dispatch_rows(&cg, TypeId::new(TRAIT), 0, &trait_receiver())
-        .expect("complete rows are accepted");
-    let second_method = trait_dispatch_rows(&cg, TypeId::new(TRAIT), 1, &trait_receiver())
-        .expect("complete rows are accepted");
+    let first_method =
+        trait_dispatch_rows(&cg, TRAIT, 0, &trait_receiver()).expect("complete rows are accepted");
+    let second_method =
+        trait_dispatch_rows(&cg, TRAIT, 1, &trait_receiver()).expect("complete rows are accepted");
 
     assert_eq!(
         first_method,
@@ -420,19 +411,15 @@ fn test_trait_dispatch_rows_pick_the_slot_of_the_method_index() {
 #[test]
 fn test_trait_dispatch_rows_exclude_other_traits() {
     let mut hir = dispatch_hir();
-    hir.trait_dispatch_rows.insert(
-        (TypeId::new(TRAIT), TypeId::new(FIRST_CLASS)),
-        row(FIRST_ROW),
-    );
-    hir.trait_dispatch_rows.insert(
-        (TypeId::new(OTHER_TRAIT), TypeId::new(SECOND_CLASS)),
-        row(SECOND_ROW),
-    );
+    hir.trait_dispatch_rows
+        .insert((TRAIT, TypeId::new(FIRST_CLASS)), row(FIRST_ROW));
+    hir.trait_dispatch_rows
+        .insert((OTHER_TRAIT, TypeId::new(SECOND_CLASS)), row(SECOND_ROW));
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    let rows = trait_dispatch_rows(&cg, TypeId::new(TRAIT), 0, &trait_receiver())
-        .expect("complete rows are accepted");
+    let rows =
+        trait_dispatch_rows(&cg, TRAIT, 0, &trait_receiver()).expect("complete rows are accepted");
 
     assert_eq!(
         rows,
@@ -448,8 +435,8 @@ fn test_trait_dispatch_rows_of_an_unimplemented_trait_is_empty() {
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    let rows = trait_dispatch_rows(&cg, TypeId::new(TRAIT), 0, &trait_receiver())
-        .expect("no rows is not an error");
+    let rows =
+        trait_dispatch_rows(&cg, TRAIT, 0, &trait_receiver()).expect("no rows is not an error");
 
     assert!(rows.is_empty());
 }
@@ -460,14 +447,14 @@ fn test_trait_dispatch_rows_of_an_unimplemented_trait_is_empty() {
 fn test_trait_dispatch_rows_refuses_a_row_shorter_than_the_method_index() {
     let mut hir = dispatch_hir();
     hir.trait_dispatch_rows.insert(
-        (TypeId::new(TRAIT), TypeId::new(FIRST_CLASS)),
+        (TRAIT, TypeId::new(FIRST_CLASS)),
         vec![FunctionId::new(FIRST_ROW)],
     );
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    let err = trait_dispatch_rows(&cg, TypeId::new(TRAIT), 1, &trait_receiver())
-        .expect_err("a short row is refused");
+    let err =
+        trait_dispatch_rows(&cg, TRAIT, 1, &trait_receiver()).expect_err("a short row is refused");
 
     match err {
         CodegenError::Internal { message } => {
@@ -483,15 +470,14 @@ fn test_trait_dispatch_rows_refuses_a_row_shorter_than_the_method_index() {
 #[test]
 fn test_trait_dispatch_rows_of_an_application_keep_only_matching_declarers() {
     let mut hir = dispatch_hir();
-    let trait_id = TypeId::new(TRAIT);
     hir.record_trait_edge_args(TraitEdgeArgs {
         class: TypeId::new(FIRST_CLASS),
-        trait_id,
+        trait_id: TRAIT,
         args: vec![HirType::I32],
     });
     hir.record_trait_edge_args(TraitEdgeArgs {
         class: TypeId::new(THIRD_CLASS),
-        trait_id,
+        trait_id: TRAIT,
         args: vec![HirType::I64],
     });
     for (class, first) in [
@@ -500,16 +486,16 @@ fn test_trait_dispatch_rows_of_an_application_keep_only_matching_declarers() {
         (THIRD_CLASS, THIRD_ROW),
     ] {
         hir.trait_dispatch_rows
-            .insert((trait_id, TypeId::new(class)), row(first));
+            .insert((TRAIT, TypeId::new(class)), row(first));
     }
     let context = Context::new();
     let cg = codegen(&context, &hir);
     let applied = HirType::TraitObject {
-        trait_id,
+        trait_id: TRAIT,
         args: vec![HirType::I32],
     };
 
-    let rows = trait_dispatch_rows(&cg, trait_id, 0, &applied).expect("complete rows are accepted");
+    let rows = trait_dispatch_rows(&cg, TRAIT, 0, &applied).expect("complete rows are accepted");
 
     assert_eq!(
         rows,
@@ -521,21 +507,20 @@ fn test_trait_dispatch_rows_of_an_application_keep_only_matching_declarers() {
 #[test]
 fn test_trait_dispatch_rows_of_an_unapplied_receiver_keep_every_declarer() {
     let mut hir = dispatch_hir();
-    let trait_id = TypeId::new(TRAIT);
     hir.record_trait_edge_args(TraitEdgeArgs {
         class: TypeId::new(THIRD_CLASS),
-        trait_id,
+        trait_id: TRAIT,
         args: vec![HirType::I64],
     });
     for (class, first) in [(FIRST_CLASS, FIRST_ROW), (THIRD_CLASS, THIRD_ROW)] {
         hir.trait_dispatch_rows
-            .insert((trait_id, TypeId::new(class)), row(first));
+            .insert((TRAIT, TypeId::new(class)), row(first));
     }
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    let rows = trait_dispatch_rows(&cg, trait_id, 0, &trait_receiver())
-        .expect("complete rows are accepted");
+    let rows =
+        trait_dispatch_rows(&cg, TRAIT, 0, &trait_receiver()).expect("complete rows are accepted");
 
     assert_eq!(rows.len(), 2);
 }
@@ -584,5 +569,5 @@ fn test_has_subclass_of_an_unknown_id_is_false() {
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    assert!(!has_subclass(&cg, TypeId::new(UNKNOWN)));
+    assert!(!has_subclass(&cg, UNKNOWN));
 }

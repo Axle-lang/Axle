@@ -900,8 +900,8 @@ mod tests {
     fn test_purity_run_composes_a_call_chain_to_its_fixpoint() {
         let mut program = HirProgram::new();
         let leaf = program.push_function(function_returning(i32_expr(HirExprKind::IntLiteral(1))));
-        let mid = program.push_function(function_returning(call_to(leaf.0, Vec::new())));
-        let top = program.push_function(function_returning(call_to(mid.0, Vec::new())));
+        let mid = program.push_function(function_returning(call_to(u32::from(leaf), Vec::new())));
+        let top = program.push_function(function_returning(call_to(u32::from(mid), Vec::new())));
         run(&mut program);
         for id in [leaf, mid, top] {
             let info = program

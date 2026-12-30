@@ -230,11 +230,10 @@ impl HirVisitMut for SlotReads<'_, '_> {
         let local = match self.temps.get(&field) {
             Some(hoisted) => hoisted.local,
             None => {
-                let local = self.hoist.minter.fresh(
-                    |id| machine_departure_temp_name(id.0),
-                    ty.clone(),
-                    span,
-                );
+                let local = self
+                    .hoist
+                    .minter
+                    .fresh(machine_departure_temp_name, ty.clone(), span);
                 self.temps.insert(
                     field,
                     Hoisted {

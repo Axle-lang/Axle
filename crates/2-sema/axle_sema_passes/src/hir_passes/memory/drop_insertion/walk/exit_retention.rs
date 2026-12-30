@@ -307,7 +307,7 @@ impl ExitEscapeCollector<'_> {
 mod tests {
     use axle_common::OwnershipKind::{Borrowed, Owned};
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
 
     use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
@@ -834,7 +834,7 @@ fn make() : Holder {
             HirNodeId::new(0),
             Span::new(0, 1),
             HirType::String,
-            HirExprKind::Local(LocalId::new(SECOND_SOURCE)),
+            HirExprKind::Local(SECOND_SOURCE),
         );
         let store = index_store(stored);
         assert!(scene.keeps(&store, SECOND_SOURCE));

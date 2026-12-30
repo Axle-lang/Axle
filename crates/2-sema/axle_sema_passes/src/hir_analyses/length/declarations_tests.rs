@@ -9,9 +9,9 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
 use super::declarations::for_each_declaration;
 
-const OUTER_FIRST: LocalId = LocalId(1);
-const NESTED: LocalId = LocalId(2);
-const OUTER_LAST: LocalId = LocalId(3);
+const OUTER_FIRST: LocalId = LocalId::new(1);
+const NESTED: LocalId = LocalId::new(2);
+const OUTER_LAST: LocalId = LocalId::new(3);
 
 fn block(stmts: Vec<HirStmt>) -> HirBlock {
     HirBlock::new(stmts, Span::dummy())

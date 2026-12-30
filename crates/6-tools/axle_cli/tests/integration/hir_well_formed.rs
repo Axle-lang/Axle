@@ -177,7 +177,7 @@ fn check_hir_well_formed(hir: &HirProgram) -> Result<(), String> {
 }
 
 struct WellFormed {
-    seen_ids: HashSet<u32>,
+    seen_ids: HashSet<HirNodeId>,
     violation: Option<String>,
     /// `false` while walking a body codegen never emits — see the I-SEMA-3
     /// scope in the module docs. Ids are checked either way.
@@ -200,7 +200,7 @@ impl WellFormed {
 impl HirVisit for WellFormed {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if self.violation.is_none() {
-            if !self.seen_ids.insert(expr.id.0) {
+            if !self.seen_ids.insert(expr.id) {
                 self.violation = Some(format!("I-SEMA-5: duplicate HirNodeId {:?}", expr.id));
             } else if self.check_error_types && contains_error_type(&expr.ty) {
                 self.violation = Some(format!(
@@ -277,16 +277,16 @@ fn fuzz_sema_regression_seeds_are_well_formed() {
 /// the first's `HirNodeId`, fabricating exactly the I-SEMA-5 violation the
 /// oracle exists to catch.
 struct ForceDuplicateId {
-    first: Option<u32>,
+    first: Option<HirNodeId>,
     applied: bool,
 }
 
 impl HirVisitMut for ForceDuplicateId {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         match self.first {
-            None => self.first = Some(expr.id.0),
+            None => self.first = Some(expr.id),
             Some(first) if !self.applied => {
-                expr.id = HirNodeId(first);
+                expr.id = first;
                 self.applied = true;
             }
             _ => {}

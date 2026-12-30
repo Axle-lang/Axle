@@ -79,17 +79,12 @@ mod tests {
     use super::*;
 
     /// The id the value under test carries before any wrap.
-    const OPERAND_ID: u32 = 7;
+    const OPERAND_ID: HirNodeId = HirNodeId::new(7);
     /// Where the allocator starts, clear of [`OPERAND_ID`].
     const FIRST_FRESH_ID: u32 = 100;
 
     fn value(ty: HirType) -> HirExpr {
-        HirExpr::new(
-            HirNodeId::new(OPERAND_ID),
-            Span::dummy(),
-            ty,
-            HirExprKind::IntLiteral(1),
-        )
+        HirExpr::new(OPERAND_ID, Span::dummy(), ty, HirExprKind::IntLiteral(1))
     }
 
     fn cast_of(expr: &HirExpr) -> &HirCastExpr {
@@ -106,11 +101,11 @@ mod tests {
         expr.widen_into(&mut ids, &HirType::I64);
 
         assert_eq!(expr.ty, HirType::I64);
-        assert_ne!(expr.id, HirNodeId::new(OPERAND_ID));
+        assert_ne!(expr.id, OPERAND_ID);
         let cast = cast_of(&expr);
         assert_eq!(cast.kind, CastKind::IntWidening);
         assert_eq!(cast.to, HirType::I64);
-        assert_eq!(cast.expr.id, HirNodeId::new(OPERAND_ID));
+        assert_eq!(cast.expr.id, OPERAND_ID);
         assert_eq!(cast.expr.ty, HirType::I32);
     }
 

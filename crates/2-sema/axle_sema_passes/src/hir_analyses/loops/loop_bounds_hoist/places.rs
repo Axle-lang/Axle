@@ -60,7 +60,7 @@ mod tests {
 
     use super::*;
 
-    const BASE: LocalId = LocalId(3);
+    const BASE: LocalId = LocalId::new(3);
 
     fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

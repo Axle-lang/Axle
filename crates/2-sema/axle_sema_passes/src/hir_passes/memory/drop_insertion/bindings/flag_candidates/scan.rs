@@ -218,7 +218,7 @@ impl Scan<'_> {
             .copied()
             .filter(|copy| self.copy_chain_ends_at(*copy) == Some(owner))
             .collect();
-        aliases.sort_by_key(|alias| alias.0);
+        aliases.sort();
         aliases
     }
 

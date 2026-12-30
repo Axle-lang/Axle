@@ -238,7 +238,7 @@ fn calls_an_eligible_function(
         let HirExprKind::Call(call) = &expr.kind else {
             return Probe::Descend;
         };
-        let callee = facts.resolve(&call.target).map(FunctionId);
+        let callee = facts.resolve(&call.target);
         let is_eligible = |f| slots.keys().any(|slot| slot.function == f);
         Probe::found_when(callee.is_some_and(is_eligible))
     })
@@ -291,7 +291,7 @@ impl Sites<'_, '_, '_, '_> {
     /// other spelling that reaches an eligible function refuses its slots.
     fn record_call(&mut self, target: &HirCallTarget, args: &[HirExpr]) {
         let direct = matches!(target, HirCallTarget::Function(_));
-        let Some(function) = self.facts.resolve(target).map(FunctionId) else {
+        let Some(function) = self.facts.resolve(target) else {
             return;
         };
         let reached: Vec<ArrayParamSlot> = self

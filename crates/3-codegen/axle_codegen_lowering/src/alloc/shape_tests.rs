@@ -191,8 +191,8 @@ fn test_alloc_site_new_carries_the_stamped_constructor_id() {
         Some(FunctionId::new(4)),
     );
     let site = AllocSite::new(&node);
-    assert_eq!(site.ctor_fid.map(|fid| fid.0), Some(4));
-    assert_eq!(site.ty.0, 1);
+    assert_eq!(site.ctor_fid.map(u32::from), Some(4));
+    assert_eq!(u32::from(site.ty), 1);
 }
 
 /// The disposition travels with the site: a spliced constructor must not be
@@ -220,7 +220,7 @@ fn test_alloc_site_arena_carries_the_disposition_and_the_finalizer() {
     };
     let site = AllocSite::arena(&node);
     assert_eq!(site.ctor, CtorDisposition::InlinedAtSite);
-    assert_eq!(site.finalizer.map(|fid| fid.0), Some(9));
+    assert_eq!(site.finalizer.map(u32::from), Some(9));
 }
 
 /// A bare call names its constructor call through `invoked` rather than

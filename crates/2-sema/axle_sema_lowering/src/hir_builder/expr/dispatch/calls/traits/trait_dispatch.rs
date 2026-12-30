@@ -229,7 +229,7 @@ mod tests {
             .unwrap_or_else(|| panic!("`{suffix}` reaches no shared dispatcher"));
         let body = &hir
             .functions
-            .get(dispatcher.0 as usize)
+            .get(dispatcher.index())
             .expect("the dispatcher table names a function")
             .body;
         let slots: Vec<(TypeId, u32)> = calls_in_body(body)

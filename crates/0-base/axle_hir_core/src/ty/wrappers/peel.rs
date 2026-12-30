@@ -395,7 +395,7 @@ mod tests {
     use crate::ty::ArraySize;
 
     /// The class the `Future` / `Range` peeling tests name.
-    const NAMED_CLASS: u32 = 3;
+    const NAMED_CLASS: TypeId = TypeId::new(3);
 
     fn cls() -> HirType {
         HirType::User(TypeId::new(7))
@@ -840,12 +840,11 @@ mod tests {
 
     #[test]
     fn test_peel_class_id_through_future_reads_into_future_and_range() {
-        let class = TypeId::new(NAMED_CLASS);
-        let future = HirType::Future(Box::new(HirType::User(class)));
-        let owned = HirType::HeapOwned(Box::new(HirType::User(class)));
+        let future = HirType::Future(Box::new(HirType::User(NAMED_CLASS)));
+        let owned = HirType::HeapOwned(Box::new(HirType::User(NAMED_CLASS)));
         let range = HirType::Range(Box::new(owned));
-        assert_eq!(future.peel_class_id_through_future(), Some(class));
-        assert_eq!(range.peel_class_id_through_future(), Some(class));
+        assert_eq!(future.peel_class_id_through_future(), Some(NAMED_CLASS));
+        assert_eq!(range.peel_class_id_through_future(), Some(NAMED_CLASS));
         assert_eq!(future.peel_class_id(), None);
     }
 

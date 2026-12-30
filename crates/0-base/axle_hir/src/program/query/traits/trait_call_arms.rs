@@ -92,7 +92,7 @@ impl HirProgram {
                 applied.is_none_or(|args| self.serves_trait_application(class, trait_id, args))
             })
             .collect();
-        classes.sort_by_key(|class| class.0);
+        classes.sort();
         classes
     }
 

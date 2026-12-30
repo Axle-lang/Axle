@@ -126,7 +126,7 @@ impl RefTarget {
             RefTarget::Function(fid) => {
                 let is_free = hir
                     .functions
-                    .get(fid.0 as usize)
+                    .get(fid.index())
                     .is_some_and(|f| matches!(f.kind, HirFunctionKind::Free));
                 is_free && shadows_program_name(hir, new_name, Some(fid))
             }
@@ -138,7 +138,7 @@ impl RefTarget {
                     .method_slots()
                     .iter()
                     .enumerate()
-                    .filter(|(slot, _)| *slot != method.0 as usize)
+                    .filter(|(slot, _)| *slot != method.index())
                     .filter_map(|(_, fid)| hir.try_function(*fid))
                     .any(|f| naming::short_method_name(&f.name) == new_name);
                 // A relative declaring the name would turn the renamed method

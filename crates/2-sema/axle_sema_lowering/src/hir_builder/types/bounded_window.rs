@@ -167,7 +167,7 @@ fn settled(ctx: &LowerCtx, bound: &TypeBound) -> TypeBound {
         .naming
         .ids
         .lookup_global(name)
-        .and_then(|(id, _)| ctx.program.globals.get(id.0 as usize))
+        .and_then(|(id, _)| ctx.program.globals.get(id.index()))
         .and_then(|global| match global.init {
             HirConstValue::Int(value) if global.ty.is_integer() => Some(value),
             HirConstValue::Int(_)

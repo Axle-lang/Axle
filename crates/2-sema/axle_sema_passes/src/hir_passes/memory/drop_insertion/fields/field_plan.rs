@@ -824,14 +824,14 @@ mod tests {
     }
 
     /// The function id `expose` receives: `grow` is pushed first.
-    const EXPOSE: u32 = 1;
+    const EXPOSE: FunctionId = FunctionId::new(1);
 
     /// A call to the accessor `expose`, typed as the field it returns.
     fn accessor_call() -> HirExpr {
         expr(
             dyn_array_ty(),
             HirExprKind::Call(HirCallExpr {
-                target: HirCallTarget::Function(FunctionId::new(EXPOSE)),
+                target: HirCallTarget::Function(EXPOSE),
                 args: Vec::new(),
                 callee_span: sp(),
                 effect: Default::default(),

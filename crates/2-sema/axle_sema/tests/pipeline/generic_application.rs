@@ -109,7 +109,7 @@ fn classes_without_layout_in_emitted_bodies(program: &HirProgram) -> Vec<String>
     impl Scan<'_> {
         fn is_layoutless(&self, class: TypeId) -> bool {
             let is_template = matches!(
-                self.program.types.get(class.0 as usize),
+                self.program.types.get(class.index()),
                 Some((_, HirTypeDef::Class { type_params, .. })) if !type_params.is_empty()
             );
             is_template || self.program.class_is_abstract_instance(class)

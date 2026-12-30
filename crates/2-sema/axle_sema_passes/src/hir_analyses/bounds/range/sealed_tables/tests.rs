@@ -73,7 +73,7 @@ fn expression(expr: HirExpr) -> HirStmt {
 fn declare(id: LocalId, ty: HirType, init: Option<HirExpr>) -> HirStmt {
     stmt(HirStmtKind::VariableDecl(HirVariableDecl {
         local: id,
-        name: format!("v{}", id.0),
+        name: format!("v{id}"),
         ty,
         init,
         mutability: Mutability::Mutable,
@@ -834,7 +834,7 @@ fn test_run_index_through_a_self_reading_modular_table_past_the_array_keeps_the_
     );
 }
 
-const COUNTER: u32 = 5;
+const COUNTER: LocalId = LocalId::new(5);
 const COUNTER_END: i128 = 5;
 
 /// `for counter of 0..COUNTER_END { body }`
@@ -844,7 +844,7 @@ fn counter_loop(body_stmts: Vec<HirStmt>) -> HirStmt {
     use axle_hir_core::verdict::RangeSignedness;
 
     stmt(HirStmtKind::ForOf(HirForOfStmt {
-        pattern: HirForPattern::Identifier(LocalId::new(COUNTER)),
+        pattern: HirForPattern::Identifier(COUNTER),
         iterable: node(
             HirType::I32,
             HirExprKind::RangeBinary(HirRangeBinary {
@@ -862,7 +862,7 @@ fn counter_loop(body_stmts: Vec<HirStmt>) -> HirStmt {
 }
 
 fn counter_read() -> HirExpr {
-    local(LocalId::new(COUNTER), HirType::I32)
+    local(COUNTER, HirType::I32)
 }
 
 #[test]
@@ -884,7 +884,7 @@ fn test_element_ranges_store_of_a_counter_the_body_writes_stays_unbounded() {
     let bump = expression(node(
         HirType::I32,
         HirExprKind::Assign(HirAssignExpr {
-            target: HirLValue::Local(LocalId::new(COUNTER)),
+            target: HirLValue::Local(COUNTER),
             value: Box::new(lit(HirType::I32, 100)),
         }),
     ));

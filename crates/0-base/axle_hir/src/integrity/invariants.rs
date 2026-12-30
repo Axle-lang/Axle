@@ -1,7 +1,7 @@
 //! Debug-only structural invariants on [`HirProgram`].
 //!
 //! `assert_well_formed` checks that every id vector is dense
-//! (`functions[i].id.0 == i`) and that no `HirType::Error` leaks past sema into
+//! (`functions[i].id.index() == i`) and that no `HirType::Error` leaks past sema into
 //! the signatures, locals and fields codegen consumes.
 //! `assert_bodies_hold_no_placeholder` checks that no error placeholder (an
 //! `Error` expression, an `Error` statement, or an expression typed `Error`)
@@ -18,7 +18,7 @@ use crate::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
 impl HirProgram {
     /// Verify structural invariants in debug builds.
     ///
-    /// Checks that all ID vectors are dense — i.e. `functions[i].id.0 == i`
+    /// Checks that all ID vectors are dense — i.e. `functions[i].id.index() == i`
     /// for every element. This catches off-by-one bugs in the HIR builder
     /// allocator early, before codegen emits wrong function references.
     ///
@@ -28,16 +28,20 @@ impl HirProgram {
     pub fn assert_well_formed(&self) {
         for (i, f) in self.functions.iter().enumerate() {
             assert_eq!(
-                f.id.0 as usize, i,
-                "FunctionId({}) at index {} — function IDs must be dense",
-                f.id.0, i
+                f.id.index(),
+                i,
+                "{:?} at index {} — function IDs must be dense",
+                f.id,
+                i
             );
         }
         for (i, (type_id, _)) in self.types.iter().enumerate() {
             assert_eq!(
-                type_id.0 as usize, i,
-                "TypeId({}) at index {} — type IDs must be dense",
-                type_id.0, i
+                type_id.index(),
+                i,
+                "{:?} at index {} — type IDs must be dense",
+                type_id,
+                i
             );
         }
         // Sema bails before reaching here on any diagnostic, so a clean
@@ -65,7 +69,7 @@ impl HirProgram {
                 | HirTypeDef::Exception { name, fields, .. } => {
                     for fld in fields {
                         assert_ty_no_error(&fld.ty, || {
-                            format!("type `{}` (TypeId({})) field `{}`", name, tid.0, fld.name)
+                            format!("type `{}` ({:?}) field `{}`", name, tid, fld.name)
                         });
                     }
                 }
@@ -114,11 +118,11 @@ impl HirProgram {
             if let HirTypeDef::Class { methods, .. } | HirTypeDef::Exception { methods, .. } = def {
                 for &mid in methods {
                     assert!(
-                        (mid.0 as usize) < self.functions.len(),
-                        "Class TypeId({}) references FunctionId({}) which is out of range \
+                        (mid.index()) < self.functions.len(),
+                        "Class {:?} references {:?} which is out of range \
                          (program has {} functions)",
-                        type_id.0,
-                        mid.0,
+                        type_id,
+                        mid,
                         self.functions.len()
                     );
                 }

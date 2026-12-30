@@ -13,7 +13,7 @@ use crate::caches::{BlockScoped, DenseMap, FnScoped, ScopedCacheSet};
 /// value the caller still depends on.
 #[test]
 fn test_dense_map_remove_of_a_hole_leaves_its_neighbours_readable() {
-    let mut map: DenseMap<u64> = DenseMap::default();
+    let mut map: DenseMap<u32, u64> = DenseMap::default();
     map.insert(1, 10);
     map.insert(3, 30);
 
@@ -28,7 +28,7 @@ fn test_dense_map_remove_of_a_hole_leaves_its_neighbours_readable() {
 /// misses a cache the other calls live.
 #[test]
 fn test_dense_map_removing_its_only_entry_reads_empty_by_len_and_by_is_empty() {
-    let mut map: DenseMap<u64> = DenseMap::default();
+    let mut map: DenseMap<u32, u64> = DenseMap::default();
     map.insert(4, 40);
 
     assert_eq!(map.remove(&4), Some(40));

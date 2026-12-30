@@ -129,7 +129,7 @@ pub(crate) fn compound<'ctx, 'hir>(
     // entry the compound store would erase the init store this read depends on.
     // `load_local` honours the same invariant; a raw `typed_load` does not.
     if let Some(id) = target.as_local() {
-        cg.drop_pending_local_store(id.0);
+        cg.drop_pending_local_store(id);
     }
 
     let rhs = cg.lower_expr(value)?;

@@ -488,7 +488,7 @@ mod tests {
             w.stamp_throwing_calls(&call(), sp());
         }
         let mut replayed = replayed_at_call(&fx);
-        replayed.sort_by_key(|local| local.0);
+        replayed.sort();
         assert_eq!(replayed, vec![OWNED, OTHER]);
     }
 }

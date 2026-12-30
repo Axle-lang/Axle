@@ -77,7 +77,7 @@ impl Walker<'_> {
     ) -> HirStmt {
         let Some(ty) = self.local_tys.get(&shaped_by).cloned() else {
             self.errors.push(SemanticError::cleanup_local_type_missing(
-                shaped_by.0,
+                shaped_by,
                 self.fn_span,
             ));
             return HirStmt::new(HirStmtKind::Error, span);

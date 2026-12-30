@@ -80,14 +80,14 @@ pub(super) fn clone_method_for_instance(
         abstract_args,
         ..
     } = *inst;
-    let template_fn = ctx.program.functions.get(template_fid.0 as usize)?.clone();
+    let template_fn = ctx.program.try_function(template_fid)?.clone();
 
     // Pick a per-instantiation symbol: a stdlib FFI symbol re-mangles through
     // `mangle_generic_method` so codegen lands on the right Rust shim, a
     // user-defined one substitutes the template class name with the instance's
     // pretty name so `TypeIndices::compute` finds the cloned ctor.
-    let instance_pretty_name = match ctx.program.types.get(instance_id.0 as usize) {
-        Some((_, HirTypeDef::Class { name, .. })) | Some((_, HirTypeDef::Struct { name, .. })) => {
+    let instance_pretty_name = match ctx.program.try_type_def(instance_id) {
+        Some(HirTypeDef::Class { name, .. }) | Some(HirTypeDef::Struct { name, .. }) => {
             name.clone()
         }
         _ => format!("{}<{}>", template_class_name, mono_dims.join(",")),

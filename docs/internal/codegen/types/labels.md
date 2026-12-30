@@ -147,7 +147,7 @@ the `HeapOwned<T>` payload load (`LL_HEAP_PTR_LOAD`) lives here too.
 
 ```rust
 pub fn ll_field_gep(i: u32) -> String;        // GEP field name
-pub fn ll_string_global(id: u32) -> String;    // string-literal global
+pub fn ll_string_global(id: StringId) -> String;  // string-literal global
 pub fn ll_const_array_global(id: u32) -> String;  // all-constant array-literal global
 pub fn ll_tuple_field(i: usize) -> String;     // tuple-field name
 pub fn ll_user_struct_name(name: &str) -> String;  // user struct (`T.MyClass`)
@@ -162,8 +162,8 @@ would name one class in one module and another in a different module.
 
 Other factories follow the same pattern (`ll_closure_env_gep`,
 `ll_try_dispatch_next`, `ll_match_guard`, `ll_load_local`, `ll_spawn_arg_ptr`,
-`ll_text_section`, …). The index type is not uniform: `ll_field_gep` and
-`ll_string_global` take a `u32`, `ll_match_arm` and `ll_try_handler` a `usize`.
+`ll_text_section`, …). The index type is not uniform: `ll_field_gep` takes
+a `u32`, `ll_match_arm` and `ll_try_handler` a `usize`.
 
 LLVM intrinsic *names* come in four forms, and none is assembled ad hoc at a
 lowering site:

@@ -163,7 +163,7 @@ impl ShorthandScan<'_> {
             .unit
             .hir
             .types
-            .get(ty.0 as usize)
+            .get(ty.index())
             .and_then(|(_, def)| def.declared_fields().get(field.index as usize))
             .map(|declared| declared.name.as_str());
         let tokens: Vec<_> = self

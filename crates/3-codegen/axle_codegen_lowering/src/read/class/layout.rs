@@ -98,7 +98,7 @@ pub(crate) fn field_type<'hir>(
 ///
 /// `declared_fields` already classifies the definition, so matching variants to
 /// reach `.len()` would re-spell it. The definition comes from
-/// [`ProgramCodegen::type_def`], a `get` by `TypeId.0`: a `find` would read "no
+/// [`ProgramCodegen::type_def`], a `get` by `TypeId`: a `find` would read "no
 /// such type" as "no fields".
 pub(crate) fn field_count(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> usize {
     cg.type_def(id).map_or(0, |def| def.declared_fields().len())

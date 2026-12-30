@@ -45,11 +45,11 @@ impl Scan<'_> {
                 .is_some_and(|ty| self.is_trivial_struct_value(ty)),
             HirExprKind::Param(id) => self
                 .param_tys
-                .get(id.0 as usize)
+                .get(id.index())
                 .is_some_and(|ty| self.is_trivial_struct_value(ty)),
             HirExprKind::SelfExpr => self
                 .self_param
-                .and_then(|p| self.param_tys.get(p.0 as usize))
+                .and_then(|p| self.param_tys.get(p.index()))
                 .is_some_and(|ty| self.is_trivial_struct_value(ty)),
             HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
                 self.receiver_is_a_frame_struct_value(&f.receiver)

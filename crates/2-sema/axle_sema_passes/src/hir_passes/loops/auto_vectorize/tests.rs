@@ -333,7 +333,7 @@ fn test_run_states_the_restated_guard_over_the_ranges_own_end() {
 }
 
 /// The parameter the guarded read of [`read_of_a_parameter`] goes through.
-const GRANTED_PARAMETER: u32 = 0;
+const GRANTED_PARAMETER: ParamId = ParamId::new(0);
 
 /// The elements a caller grants [`GRANTED_PARAMETER`] when it grants enough.
 const GRANTED_COUNT: u64 = 64;
@@ -345,7 +345,7 @@ fn read_of_a_parameter() -> Vec<HirStmt> {
         panic!("the fixture builds an index read");
     };
     index.len_source = HirLenSource::Header;
-    index.receiver.kind = HirExprKind::Param(ParamId::new(GRANTED_PARAMETER));
+    index.receiver.kind = HirExprKind::Param(GRANTED_PARAMETER);
     vec![counted(
         int(LONG_ENOUGH),
         vec![store(DESTINATION, HirType::I32, read)],
@@ -363,7 +363,7 @@ fn restated_guards(outcome: &Rewritten) -> usize {
 /// owes none; the same read with nothing granted still owes it.
 #[test]
 fn test_run_drops_the_guard_a_granted_parameter_count_covers() {
-    let grants = BTreeMap::from([(ParamId::new(GRANTED_PARAMETER), GRANTED_COUNT)]);
+    let grants = BTreeMap::from([(GRANTED_PARAMETER, GRANTED_COUNT)]);
     let granted = rewrite_granted(read_of_a_parameter(), FpMode::default(), grants);
     assert!(vectorised(&granted));
     assert_eq!(restated_guards(&granted), 0);
@@ -377,7 +377,7 @@ fn test_run_drops_the_guard_a_granted_parameter_count_covers() {
 /// the guard stays.
 #[test]
 fn test_run_keeps_the_guard_a_short_grant_does_not_cover() {
-    let grants = BTreeMap::from([(ParamId::new(GRANTED_PARAMETER), GRANTED_COUNT - 1)]);
+    let grants = BTreeMap::from([(GRANTED_PARAMETER, GRANTED_COUNT - 1)]);
     let short = rewrite_granted(read_of_a_parameter(), FpMode::default(), grants);
     assert!(vectorised(&short));
     assert_eq!(restated_guards(&short), 1);
@@ -1527,14 +1527,11 @@ fn test_run_leaves_the_index_additions_of_an_unguarded_read_wrapping() {
 
 // ── a `bool` read as a test ───────────────────────────────────────────────
 
-const FLAG_PARAMETER: u32 = 3;
+const FLAG_PARAMETER: ParamId = ParamId::new(3);
 const NAMED_FLAG: u32 = 31;
 
 fn flag_parameter() -> HirExpr {
-    node(
-        HirType::Bool,
-        HirExprKind::Param(ParamId::new(FLAG_PARAMETER)),
-    )
+    node(HirType::Bool, HirExprKind::Param(FLAG_PARAMETER))
 }
 
 fn not(operand: HirExpr) -> HirExpr {

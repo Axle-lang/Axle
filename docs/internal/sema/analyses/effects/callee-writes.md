@@ -34,7 +34,7 @@ Index: [`../effects.md`](../effects.md). Sibling pages: [purity](purity.md), [st
    | a call site the graph could not resolve | `Anything` |
    | otherwise | what its own body reaches (below) |
 
-3. The seeds flow from each callee to its callers along `axle_sema_facts::call::from_hir::build`'s graph (`EverySite`), joined at every node: `axle_sema_kernel::dataflow::propagate_joined`, the engine `may_throw` rides. Node positions throughout, never `FunctionId.0`.
+3. The seeds flow from each callee to its callers along `axle_sema_facts::call::from_hir::build`'s graph (`EverySite`), joined at every node: `axle_sema_kernel::dataflow::propagate_joined`, the engine `may_throw` rides. Node positions throughout, never `FunctionId`.
 
 What one body reaches by itself:
 

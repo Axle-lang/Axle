@@ -89,7 +89,7 @@ mod tests {
 
     const CLASS: TypeId = TypeId::new(2);
     const FIELD: u32 = 1;
-    const CONTAINER: LocalId = LocalId(4);
+    const CONTAINER: LocalId = LocalId::new(4);
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I32, kind)

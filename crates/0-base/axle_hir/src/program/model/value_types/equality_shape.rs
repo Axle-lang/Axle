@@ -76,7 +76,7 @@ impl HirProgram {
         let Some(id) = self.equality_owner(ty) else {
             return false;
         };
-        match self.types.get(id.0 as usize).map(|(_, def)| def) {
+        match self.try_type_def(id) {
             Some(HirTypeDef::Struct { .. })
             | Some(HirTypeDef::Class { .. })
             | Some(HirTypeDef::Exception { .. }) => true,

@@ -18,10 +18,10 @@ use axle_hir::stmt::{HirIfStmt, HirVariableDecl};
 use super::*;
 
 /// The counter under test.
-const COUNTER: LocalId = LocalId(0);
+const COUNTER: LocalId = LocalId::new(0);
 
 /// A local the loop reads and never steps.
-const OTHER: LocalId = LocalId(1);
+const OTHER: LocalId = LocalId::new(1);
 
 fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
     HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

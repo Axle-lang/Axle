@@ -88,7 +88,7 @@ fn super_arg_check(
     args: &mut [HirExpr],
     call_span: Span,
 ) {
-    let Some(func) = ctx.program.functions.get(base_ctor.0 as usize) else {
+    let Some(func) = ctx.program.try_function(base_ctor) else {
         return;
     };
     let param_types: Vec<HirType> = func.params.iter().skip(1).map(|p| p.ty.clone()).collect();
@@ -147,8 +147,8 @@ fn resolve_super_target(ctx: &LowerCtx, arg_types: &[HirType]) -> SuperTarget {
     let Some(current_class) = ctx.fn_ctx.current_class else {
         return SuperTarget::NotInAClass;
     };
-    let base = match ctx.program.types.get(current_class.0 as usize) {
-        Some((_, HirTypeDef::Class { base, .. } | HirTypeDef::Exception { base, .. })) => *base,
+    let base = match ctx.program.try_type_def(current_class) {
+        Some(HirTypeDef::Class { base, .. } | HirTypeDef::Exception { base, .. }) => *base,
         _ => None,
     };
     let Some(base) = base else {

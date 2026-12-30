@@ -35,7 +35,7 @@ impl HirProgram {
     /// object.
     pub fn is_value_type(&self, id: TypeId) -> bool {
         matches!(
-            self.types.get(id.0 as usize).map(|(_, def)| def),
+            self.try_type_def(id),
             Some(HirTypeDef::Struct { .. }) | Some(HirTypeDef::Enum { .. })
         )
     }
@@ -64,19 +64,13 @@ impl HirProgram {
     /// (`==`, a numeric coercion) has no shape for it and must refuse it
     /// rather than hand an aggregate to a scalar core.
     pub fn is_struct_type(&self, id: TypeId) -> bool {
-        matches!(
-            self.types.get(id.0 as usize).map(|(_, def)| def),
-            Some(HirTypeDef::Struct { .. })
-        )
+        matches!(self.try_type_def(id), Some(HirTypeDef::Struct { .. }))
     }
 
     /// `true` when `id` names an `enum`, whose value is its tag (and, for a
     /// payload variant, the fields beside it).
     pub fn is_enum_type(&self, id: TypeId) -> bool {
-        matches!(
-            self.types.get(id.0 as usize).map(|(_, def)| def),
-            Some(HirTypeDef::Enum { .. })
-        )
+        matches!(self.try_type_def(id), Some(HirTypeDef::Enum { .. }))
     }
 
     /// `true` when `ty` is an aggregate held by value — a struct, a tuple, a
@@ -195,11 +189,11 @@ impl HirProgram {
     /// consumer that cannot reach the program — codegen's type mapper
     /// answers this question on every `map`, long after the type table is
     /// out of reach. The set is the *answer*; the rule stays in one place.
-    pub fn tagged_nullable_user_ids(&self) -> HashSet<u32> {
+    pub fn tagged_nullable_user_ids(&self) -> HashSet<TypeId> {
         self.types
             .iter()
             .filter(|(id, _)| self.is_value_type(*id) && !self.stdlib_handle_classes.contains(id))
-            .map(|(id, _)| id.0)
+            .map(|(id, _)| *id)
             .collect()
     }
 
@@ -279,7 +273,7 @@ impl HirProgram {
         self.value_type_is_inert(id, &mut visiting)
     }
 
-    fn value_type_is_inert(&self, id: TypeId, visiting: &mut HashSet<u32>) -> bool {
+    fn value_type_is_inert(&self, id: TypeId, visiting: &mut HashSet<TypeId>) -> bool {
         if !self.is_value_type(id) {
             return false;
         }
@@ -288,7 +282,7 @@ impl HirProgram {
         // well-formed program (a struct cannot contain itself by value). Answering
         // "owns something" rather than recursing keeps a malformed one from hanging
         // the compiler.
-        if !visiting.insert(id.0) {
+        if !visiting.insert(id) {
             return false;
         }
 
@@ -297,7 +291,7 @@ impl HirProgram {
         // predicate's own doc calls a double free. Not resolved yet means not
         // known inert.
         let Some(def) = self.resolved_def(id) else {
-            visiting.remove(&id.0);
+            visiting.remove(&id);
             return false;
         };
         let inert = match def {
@@ -319,7 +313,7 @@ impl HirProgram {
             | HirTypeDef::Trait { .. }
             | HirTypeDef::Alias { .. } => false,
         };
-        visiting.remove(&id.0);
+        visiting.remove(&id);
         inert
     }
 
@@ -341,7 +335,7 @@ impl HirProgram {
     fn collect_structs_laid_out_in(
         &self,
         ty: &HirType,
-        visiting: &mut HashSet<u32>,
+        visiting: &mut HashSet<TypeId>,
         structs: &mut Vec<TypeId>,
     ) {
         let id = match ty {
@@ -392,7 +386,7 @@ impl HirProgram {
         };
         // A type reached twice on one path is a cycle a well-formed program
         // cannot spell; stopping keeps a malformed one from hanging the compiler.
-        if !visiting.insert(id.0) {
+        if !visiting.insert(*id) {
             return;
         }
         if let Some(HirTypeDef::Struct { fields, .. }) = self.resolved_def(*id) {
@@ -403,12 +397,12 @@ impl HirProgram {
                 self.collect_structs_laid_out_in(&field.ty, visiting, structs);
             }
         }
-        visiting.remove(&id.0);
+        visiting.remove(id);
     }
 
     /// One field's verdict: a nested value type recurses, anything that
     /// owns a resource fails, and everything else is a scalar.
-    fn field_type_is_inert(&self, ty: &HirType, visiting: &mut HashSet<u32>) -> bool {
+    fn field_type_is_inert(&self, ty: &HirType, visiting: &mut HashSet<TypeId>) -> bool {
         // Written as two guards rather than a `match` with a catch-all, so the
         // remaining question — does this field own a resource — is answered by
         // the one enumerated predicate for every other shape, not absorbed by a
@@ -439,8 +433,8 @@ mod tests {
         let mut p = HirProgram::new();
         let e = p.reserve_type(DeclaredKind::Enum, "Btn", Span::dummy());
         let c = p.reserve_type(DeclaredKind::Class, "Box", Span::dummy());
-        assert!(matches!(p.types[e.0 as usize].1, HirTypeDef::Enum { .. }));
-        assert!(matches!(p.types[c.0 as usize].1, HirTypeDef::Class { .. }));
+        assert!(matches!(p.types[e.index()].1, HirTypeDef::Enum { .. }));
+        assert!(matches!(p.types[c.index()].1, HirTypeDef::Class { .. }));
     }
 
     /// …and carries no **contents**, so nothing may read one. Every predicate
@@ -673,9 +667,9 @@ mod tests {
         let e = p.push_type(enum_def(Vec::new()));
         let c = p.reserve_type(DeclaredKind::Class, "C", Span::dummy());
         let tagged = p.tagged_nullable_user_ids();
-        assert!(tagged.contains(&s.0));
-        assert!(tagged.contains(&e.0));
-        assert!(!tagged.contains(&c.0));
+        assert!(tagged.contains(&s));
+        assert!(tagged.contains(&e));
+        assert!(!tagged.contains(&c));
         assert_eq!(tagged.len(), 2);
     }
 

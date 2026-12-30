@@ -16,7 +16,7 @@
 //! nobody thought of costs the fusion (one cache line and one allocation per
 //! map) rather than producing a body that reads the wrong bytes.
 
-use axle_hir_core::ids::FunctionId;
+use axle_hir_core::ids::{FunctionId, LocalId};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
@@ -34,7 +34,7 @@ pub(super) fn uses_are_rewritable(
     val_idx: u32,
 ) -> bool {
     for &fid in template_methods {
-        let Some(f) = ctx.program.functions.get(fid.0 as usize) else {
+        let Some(f) = ctx.program.try_function(fid) else {
             return false;
         };
         let mut check = UseCheck {
@@ -58,7 +58,7 @@ struct UseCheck {
     val_idx: u32,
     /// Locals bound to a whole fused array, so their scope-exit release is
     /// recognised rather than counted as an unhandled bare use.
-    aliases: Vec<u32>,
+    aliases: Vec<LocalId>,
     ok: bool,
 }
 
@@ -105,7 +105,7 @@ impl UseCheck {
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
             if let Some(init) = d.init.as_ref() {
                 if self.is_fused_self_field(init) {
-                    self.aliases.push(d.local.0);
+                    self.aliases.push(d.local);
                     return;
                 }
             }
@@ -115,7 +115,7 @@ impl UseCheck {
         // is a shape the rewrite must be able to find, not one to trip over.
         if let HirStmtKind::FreeArray { ptr, .. } = &stmt.kind {
             if let HirExprKind::Local(l) = &ptr.kind {
-                if self.aliases.contains(&l.0) {
+                if self.aliases.contains(l) {
                     return;
                 }
             }

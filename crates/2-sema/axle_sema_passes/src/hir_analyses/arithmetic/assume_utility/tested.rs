@@ -176,7 +176,7 @@ impl ForwardEdges<'_> {
             .and_then(|callee| self.functions.of(callee));
         for (position, arg) in call.args.iter().enumerate() {
             for param in self.aliases.params_of(arg) {
-                let Some(to) = self.index.of(self.caller, param.0 as usize) else {
+                let Some(to) = self.index.of(self.caller, param.index()) else {
                     continue;
                 };
                 // `None` is an unresolved callee or an argument past the callee's

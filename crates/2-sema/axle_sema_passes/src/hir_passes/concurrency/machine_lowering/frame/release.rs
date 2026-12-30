@@ -349,12 +349,12 @@ pub(super) struct Hoisted {
 
 impl Hoisted {
     /// `let <name(local)> = frame.field;`
-    pub(super) fn declaration(self, name: fn(u32) -> String) -> HirStmt {
+    pub(super) fn declaration(self, name: fn(LocalId) -> String) -> HirStmt {
         let span = self.read.span;
         HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local: self.local,
-                name: name(self.local.0),
+                name: name(self.local),
                 ty: self.read.ty.clone(),
                 init: Some(self.read),
                 mutability: Mutability::Mutable,

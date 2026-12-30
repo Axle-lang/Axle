@@ -32,8 +32,8 @@ pub(crate) fn render(log: &[Decision]) -> String {
     let _ = writeln!(out, "# decision journal — {} record(s)", log.len());
     for d in log {
         let site = match (d.node, d.function) {
-            (Some(node), _) => format!("node {}", node.0),
-            (None, Some(function)) => format!("function {}", function.0),
+            (Some(node), _) => format!("node {node}"),
+            (None, Some(function)) => format!("function {function}"),
             (None, None) => "-".to_string(),
         };
         match d.outcome {

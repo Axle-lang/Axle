@@ -88,18 +88,18 @@ impl Lower<'_> {
     /// parameter the store relates to; the first match wins, and any match is
     /// equally sound (each is a proven bound).
     fn entry_len_guard(&self, idx: Binding, size_param: ParamId) -> Option<LenGuard> {
-        let size_key = interface::canonical_key(Term::Param(size_param.0))?;
+        let size_key = interface::canonical_key(Term::Param(size_param))?;
         self.recv_meta
             .iter()
             .enumerate()
             .find_map(|(recv_pos, meta)| {
                 let meta = (*meta)?;
-                let cs_key =
-                    interface::canonical_key(Term::ContainerSize(Place::Param(recv_pos as u32)))?;
+                let recv = ParamId::new(recv_pos as u32);
+                let cs_key = interface::canonical_key(Term::ContainerSize(Place::Param(recv)))?;
                 let proven = query_diff(self.entry, size_key, cs_key, limits::REL_MAX_HOPS) <= 0;
                 proven.then_some(LenGuard {
                     idx,
-                    recv: Binding::Param(ParamId::new(recv_pos as u32)),
+                    recv: Binding::Param(recv),
                     class: meta.class,
                     field: meta.field,
                     len_bits: meta.len_bits,
@@ -166,7 +166,7 @@ mod tests {
     use super::*;
 
     /// The call node the discharge is asked about.
-    const CALL_NODE: u32 = 77;
+    const CALL_NODE: HirNodeId = HirNodeId::new(77);
     const CLASS: u32 = 1;
     const OTHER_CLASS: u32 = 2;
     const LENGTH_FIELD: u32 = 1;
@@ -253,13 +253,7 @@ mod tests {
             recv_meta: &[],
             ids: &mut ids,
         };
-        lower.discharged(
-            HirNodeId::new(CALL_NODE),
-            &local(RECEIVER),
-            idx,
-            bound,
-            guards,
-        )
+        lower.discharged(CALL_NODE, &local(RECEIVER), idx, bound, guards)
     }
 
     /// The index is as wide as the length, so the cast the retarget applies to it
@@ -418,7 +412,7 @@ mod tests {
             &local(INDEX),
             &[],
             &HashSet::new(),
-            HashSet::from([HirNodeId::new(CALL_NODE)]),
+            HashSet::from([CALL_NODE]),
         ));
     }
 
@@ -431,7 +425,7 @@ mod tests {
             &local(INDEX),
             &[],
             &HashSet::new(),
-            HashSet::from([HirNodeId::new(CALL_NODE)]),
+            HashSet::from([CALL_NODE]),
         ));
     }
 

@@ -71,15 +71,15 @@ pub(super) struct LocalTermination {
 
 impl LocalTermination {
     /// `true` when every call this body issues reaches a callee already
-    /// proven to return. `proven` is keyed by raw `FunctionId.0`, the same
+    /// proven to return. `proven` is keyed by `FunctionId`, the same
     /// space the fixpoint carries and `callees` is compared against.
-    fn callees_return(&self, proven: &HashSet<u32>) -> bool {
-        !self.has_opaque_call && self.callees.iter().all(|c| proven.contains(&c.0))
+    fn callees_return(&self, proven: &HashSet<FunctionId>) -> bool {
+        !self.has_opaque_call && self.callees.iter().all(|c| proven.contains(c))
     }
 
     /// Project the local facts onto the two attribute-bearing flags,
     /// against a settled `will_return` fixpoint.
-    fn info(&self, proven: &HashSet<u32>) -> TerminationInfo {
+    fn info(&self, proven: &HashSet<FunctionId>) -> TerminationInfo {
         let callees_return = self.callees_return(proven);
         TerminationInfo {
             will_return: !self.has_loop && callees_return,
@@ -102,20 +102,21 @@ impl LocalTermination {
 /// and the user functions, admitted once loop-free with every callee already
 /// proven. The admission predicate is monotone in the proven set, so the
 /// kernel's iterate-until-stable growth converges to a set independent of
-/// candidate order. Returned ids are raw `FunctionId.0`, the space `callees`
-/// and [`LocalTermination::info`] read against.
+/// candidate order. It is what
+/// [`LocalTermination::info`] reads.
 pub(super) fn will_return_fixpoint(
     locals: &[(FunctionId, LocalTermination)],
     natives: HashSet<FunctionId>,
-) -> HashSet<u32> {
-    // Recover a candidate's per-function facts from the bare id the kernel
+) -> HashSet<FunctionId> {
+    // Recover a candidate's per-function facts from the id the kernel
     // hands the predicate. Only user functions have a `LocalTermination`;
     // a native id resolves to `None` and is admitted on that absence.
-    let by_id: HashMap<u32, &LocalTermination> = locals.iter().map(|(id, l)| (id.0, l)).collect();
-    let candidates: Vec<u32> = natives
+    let by_id: HashMap<FunctionId, &LocalTermination> =
+        locals.iter().map(|(id, l)| (*id, l)).collect();
+    let candidates: Vec<FunctionId> = natives
         .iter()
-        .map(|id| id.0)
-        .chain(locals.iter().map(|(id, _)| id.0))
+        .copied()
+        .chain(locals.iter().map(|(id, _)| *id))
         .collect();
 
     dataflow::grow_fixpoint(&candidates, |id, proven| match by_id.get(&id) {

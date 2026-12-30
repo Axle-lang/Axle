@@ -26,6 +26,7 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::FunctionId;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::HirCallTarget;
@@ -41,9 +42,9 @@ use crate::ownership::retention::OwnershipFacts;
 /// re-opens the divergence this module exists to close (see the module doc).
 pub struct OwnedStringProducers {
     /// Native shims whose `String` return is a fresh malloc'd buffer.
-    native: HashSet<u32>,
+    native: HashSet<FunctionId>,
     /// Functions `returns_owned_string` proved transfer their result.
-    owned_returning: HashSet<u32>,
+    owned_returning: HashSet<FunctionId>,
 }
 
 impl OwnedStringProducers {
@@ -55,7 +56,7 @@ impl OwnedStringProducers {
                 .functions
                 .iter()
                 .filter(|f| f.returns_owned_string)
-                .map(|f| f.id.0)
+                .map(|f| f.id)
                 .collect(),
         }
     }
@@ -79,9 +80,9 @@ impl OwnedStringProducers {
 #[derive(Clone, Copy)]
 pub struct ProvenStrings<'a> {
     /// The native shims, from [`native_string_fns`].
-    pub native: &'a HashSet<u32>,
+    pub native: &'a HashSet<FunctionId>,
     /// The functions proven, so far, to transfer their result.
-    pub owned_returning: &'a HashSet<u32>,
+    pub owned_returning: &'a HashSet<FunctionId>,
 }
 
 impl ProvenStrings<'_> {
@@ -104,7 +105,7 @@ impl ProvenStrings<'_> {
     }
 }
 
-/// The `FunctionId.0`s of the native shims that hand back a malloc-backed
+/// The native shims that hand back a malloc-backed
 /// owned `AxleString` — `is_native` functions declared to return a `string`, or
 /// a `Future` of one, whose text the awaiter receives. Both `ffi_string_ownership` and `returns_owned_string`
 /// read this one build; a divergence (e.g. one gaining a `link_symbol`
@@ -119,7 +120,7 @@ impl ProvenStrings<'_> {
 /// handing one of its arguments back whole
 /// ([`HirProgram::stdlib_returned_arguments`]): its result is the caller's own
 /// buffer, which a fresh reading would free under it.
-pub fn native_string_fns(program: &HirProgram) -> HashSet<u32> {
+pub fn native_string_fns(program: &HirProgram) -> HashSet<FunctionId> {
     program
         .functions
         .iter()
@@ -128,7 +129,7 @@ pub fn native_string_fns(program: &HirProgram) -> HashSet<u32> {
                 && matches!(f.return_type.awaited_value(), HirType::String)
                 && program.declared_native_result(f.id) == DeclaredNativeResult::Minted
         })
-        .map(|f| f.id.0)
+        .map(|f| f.id)
         .collect()
 }
 

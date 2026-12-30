@@ -150,7 +150,7 @@ fn read_registered(
     span: Span,
 ) -> Option<FoldedConst> {
     let (id, _) = ctx.naming.ids.lookup_global(name)?;
-    let Some(global) = ctx.program.globals.get(id.0 as usize) else {
+    let Some(global) = ctx.program.globals.get(id.index()) else {
         return Some(not_a_constant(ctx, reader, name, span));
     };
     Some(FoldedConst {

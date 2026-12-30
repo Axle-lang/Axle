@@ -149,7 +149,7 @@ enum LaunchBacking {
 impl LaunchBacking {
     /// What `road` leads to: a wait inside a segment, the machine's own or a
     /// callee's, or none.
-    fn at_the_end_of(road: Option<Entry>) -> Self {
+    fn at_the_end_of(road: Option<Entry<u32>>) -> Self {
         match road {
             None => LaunchBacking::Carrier,
             Some(Entry::Seed) => LaunchBacking::WaitsInside,
@@ -254,7 +254,7 @@ mod tests {
             fn visit_expr(&mut self, expr: &HirExpr) {
                 if let HirExprKind::Spawn(spawn) = &expr.kind {
                     if let HirExprKind::CoroCreate(create) = &spawn.call.kind {
-                        let name = &self.program.functions[create.resume.0 as usize].name;
+                        let name = &self.program.function(create.resume).name;
                         self.found.insert(name.clone(), spawn.runtime);
                     }
                 }
