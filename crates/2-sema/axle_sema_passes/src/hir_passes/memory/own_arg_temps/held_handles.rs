@@ -41,7 +41,7 @@ impl Binder<'_> {
 
     /// Name the handle `lent` is read through, then lift what is left of it.
     pub(super) fn name_the_handle(&mut self, lent: &mut HirExpr) -> Vec<HirStmt> {
-        let mut decls = match lent.stored_handle_mut() {
+        let mut decls = match lent.handle_read_through_mut() {
             Some(handle) => self.name_owed(handle),
             None => Vec::new(),
         };
@@ -53,7 +53,7 @@ impl Binder<'_> {
     /// the statement, and takes the handle where the operand stands.
     pub(super) fn name_the_handle_behind_a_pin(&mut self, lent: &mut HirExpr) -> Option<HirStmt> {
         let name = lent
-            .stored_handle_mut()
+            .handle_read_through_mut()
             .map(|handle| self.fill_in_place(handle));
         self.name_inside(lent);
         name

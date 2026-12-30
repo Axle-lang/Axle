@@ -58,7 +58,8 @@ impl<'e> Operand<'e> {
     /// is copied before the operation, whatever it was read from.
     pub(super) fn is_lent_through_a_stored_handle(&self) -> bool {
         let is_lent = self.handed_to.is_some() && !self.expr.ty.is_primitive_or_void();
-        is_lent && self.expr.is_read_through_a_stored_handle()
+        let handle = self.expr.handle_read_through();
+        is_lent && handle.is_some_and(|handle| handle.place_step().is_some())
     }
 }
 

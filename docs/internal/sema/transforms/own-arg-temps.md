@@ -6,7 +6,7 @@
 | Operand | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/operand.rs`: how one is handed over and what it leaves behind |
 | Walk | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/operands.rs` (ahead of the statement) and `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/in_place.rs` (where the value stands) |
 | Name and value parted | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/filled_in_place.rs` (an owed argument behind a pin) |
-| Handles held | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/held_handles.rs`, which asks `crates/2-sema/axle_sema_passes/src/hir_passes/memory/caller_reach/` |
+| Handles held | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/held_handles.rs` for an operand, `held_views.rs` beside it for a name; both ask `crates/2-sema/axle_sema_passes/src/hir_passes/memory/caller_reach/` |
 | Row | a blocking-checks schedule row, after `ownership` and before `drop_insertion`, whose vocabulary it widens |
 
 ## Why it exists
@@ -258,6 +258,33 @@ method, an override, a function value, a native that parks the task) may release
 A **plain** object read from a field needs none of this: a field somebody reads while it
 can be replaced is refused its release at the store
 ([`drop-insertion/reclaim.md`](drop-insertion/reclaim.md)).
+
+### A name given to what a handle keeps alive
+
+A `let` has the same problem for longer: the name may be read until the scope ends.
+
+```text
+ let l = h.node.leaf;           h.node ──► Node 1 ──► Leaf      count 1
+ h.node = share new Node(2);    count 0: Node 1 is freed, and its Leaf with it
+ read(l.v)                      reads freed memory
+
+ let t = h.node;                h.node ──► Node 1 ──► Leaf      count 2
+ let l = t.leaf;
+ h.node = share new Node(2);    count 1
+ read(l.v)                      right; `t` gives the last count back at the scope exit
+```
+
+`Binder::hold_viewed` names the handle ahead of the `let` when all of these hold:
+
+| Question | Held when |
+|---|---|
+| May the function release an object some place holds (`CallerReach::may_release_a_holder`)? | yes |
+| Where is the handle? | in a field or an element, or in a name the function stores over |
+| What is the value? | an object, an array, a text: a number is copied, and a handle takes a count itself |
+| Does the function hand the name out? | no: the exit could not give the count back, since the caller goes on reading |
+
+A `for` over an array is covered by the same rule, being a loop over
+`let x = array[i]` by then, with the array itself bound to a name.
 
 ## What is not named
 

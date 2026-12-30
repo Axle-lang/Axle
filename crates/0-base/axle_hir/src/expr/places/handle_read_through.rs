@@ -1,10 +1,10 @@
-//! The counted handle a value is read through, when that handle stands in a place
-//! somebody else can write.
+//! The counted handle a value is read through: the one whose count keeps the value alive.
 //!
 //! ```text
 //!  h.node               read through  h.node
-//!  h.node.leaf.next     read through  h.node      storing into `h.node` frees all of it
-//!  n, n.leaf            none: the name `n` keeps the count it was given
+//!  h.node.leaf.next     read through  h.node      giving its count back frees all of it
+//!  n.leaf               read through  n
+//!  h.plain.leaf         none: no count on the way
 //! ```
 //!
 //! Entry invariant: the HIR is built. Exit invariant: none (pure classifier).
@@ -12,30 +12,23 @@
 use crate::expr::{HirExpr, HirExprKind};
 
 impl HirExpr {
-    /// The handle nearest to this value, through casts, for a pass that names it.
-    pub fn stored_handle_mut(&mut self) -> Option<&mut HirExpr> {
-        match self.is_a_stored_handle() {
-            true => Some(self),
-            false => self.read_from_mut()?.stored_handle_mut(),
-        }
-    }
-
-    /// Whether [`Self::stored_handle_mut`] answers with a handle.
-    pub fn is_read_through_a_stored_handle(&self) -> bool {
+    /// The handle nearest to this value, itself included, through casts.
+    pub fn handle_read_through(&self) -> Option<&HirExpr> {
         let mut at = self.peel_casts();
-        while let Some(step) = at.place_step() {
-            if at.is_a_stored_handle() {
-                return true;
-            }
-            at = step.inner().peel_casts();
+        while !at.ty.is_strong_refcounted() {
+            at = at.place_step()?.inner().peel_casts();
         }
-        false
+        Some(at)
     }
 
-    /// Whether this reads a counted handle out of a field, an element or a part of a
-    /// tuple.
-    fn is_a_stored_handle(&self) -> bool {
-        self.ty.is_strong_refcounted() && self.place_step().is_some()
+    /// Mutable counterpart of [`Self::handle_read_through`], for a pass that names the
+    /// handle.
+    pub fn handle_read_through_mut(&mut self) -> Option<&mut HirExpr> {
+        let is_cast = matches!(self.kind, HirExprKind::Cast(_));
+        match self.ty.is_strong_refcounted() && !is_cast {
+            true => Some(self),
+            false => self.read_from_mut()?.handle_read_through_mut(),
+        }
     }
 
     /// What this place is read out of, or what this cast sees under another type.
@@ -68,6 +61,9 @@ mod tests {
     /// A field of that field's object.
     const NEXT: FieldIndex = FieldIndex::new(3);
 
+    /// Stands for a handle that is no field.
+    const NAME: FieldIndex = FieldIndex::new(u32::MAX);
+
     fn object() -> HirType {
         HirType::heap_owned_class(TypeId::new(1))
     }
@@ -91,21 +87,24 @@ mod tests {
         )
     }
 
-    /// The field the named handle reads. Both doors must agree that there is one.
+    /// The field the handle is read from, `NAME` for a handle a name holds. Both doors
+    /// must find the same one.
     fn handle_behind(mut value: HirExpr) -> Option<FieldIndex> {
-        let promised = value.is_read_through_a_stored_handle();
-        let found = value.stored_handle_mut().map(|found| {
-            let HirExprKind::Field(read) = &found.kind else {
-                panic!("a field holds the handle");
-            };
-            read.index
-        });
-        assert_eq!(promised, found.is_some());
-        found
+        let place = |handle: &HirExpr| {
+            if let HirExprKind::Field(read) = &handle.kind {
+                read.index
+            } else {
+                NAME
+            }
+        };
+        let read = value.handle_read_through().map(place);
+        let named = value.handle_read_through_mut().map(|handle| place(handle));
+        assert_eq!(read, named);
+        named
     }
 
     #[test]
-    fn test_stored_handle_is_the_field_however_deep_the_value_lies() {
+    fn test_handle_read_through_is_the_field_however_deep_the_value_lies() {
         let node = || field(local(object()), NODE, handle());
         assert_eq!(handle_behind(node()), Some(NODE));
         let leaf = field(node(), LEAF, object());
@@ -115,22 +114,29 @@ mod tests {
     }
 
     #[test]
-    fn test_stored_handle_is_the_nearest_of_two() {
+    fn test_handle_read_through_is_the_nearest_of_two() {
         let outer = field(local(object()), NODE, handle());
         let inner = field(outer, NEXT, handle());
         assert_eq!(handle_behind(field(inner, LEAF, object())), Some(NEXT));
     }
 
     #[test]
-    fn test_stored_handle_may_be_null() {
+    fn test_handle_read_through_may_be_null() {
         let maybe = field(local(object()), NODE, handle().or_null());
         assert_eq!(handle_behind(maybe), Some(NODE));
     }
 
     #[test]
-    fn test_stored_handle_of_a_name_or_of_plain_objects_is_none() {
-        assert_eq!(handle_behind(local(handle())), None);
-        assert_eq!(handle_behind(field(local(handle()), LEAF, object())), None);
+    fn test_handle_read_through_may_be_a_name() {
+        assert_eq!(handle_behind(local(handle())), Some(NAME));
+        assert_eq!(
+            handle_behind(field(local(handle()), LEAF, object())),
+            Some(NAME)
+        );
+    }
+
+    #[test]
+    fn test_handle_read_through_plain_objects_is_none() {
         assert_eq!(handle_behind(field(local(object()), LEAF, object())), None);
     }
 }

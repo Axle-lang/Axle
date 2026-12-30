@@ -11,6 +11,7 @@
 
 mod filled_in_place;
 mod held_handles;
+mod held_views;
 mod in_place;
 mod operand;
 mod operands;
@@ -31,6 +32,7 @@ use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
+use self::held_views::ViewingBody;
 use super::arg_owner::{ArgsOwner, CtorArgument};
 use super::caller_reach::{CallerReach, FieldWriters};
 use crate::hir_passes::LocalMinter;
@@ -57,6 +59,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             continue;
         };
         let function = f.id;
+        let viewing = ViewingBody::of(f, reach.may_release_a_holder(function));
         let mut minter = LocalMinter::for_function(f);
         let mut body = mem::take(&mut f.body);
         let address_taken = addr_taken::collect(&body);
@@ -65,6 +68,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             ids: &mut ids,
             facts: &facts,
             reach: &reach,
+            viewing: &viewing,
             address_taken: &address_taken,
             program,
         };
@@ -84,6 +88,8 @@ struct Binder<'a> {
     facts: &'a OwnershipFacts,
     /// Which calls may release an object the caller only reads.
     reach: &'a CallerReach<'a>,
+    /// What the function does with the names it gives to views.
+    viewing: &'a ViewingBody,
     /// The bindings of the function whose value a call can change through a
     /// pointer: a lifted call may run before a read of one of them that the
     /// source evaluated first.
@@ -300,6 +306,7 @@ impl HirStmtRewrite for Binder<'_> {
             let decls = self.lift_operand(operand);
             out.extend(decls);
         }
+        out.extend(self.hold_viewed(&mut stmt));
         // A name declared ahead of the loop would be made once.
         if let Some(condition) = stmt.condition_of_each_turn_mut() {
             self.name_inside(condition);
@@ -549,11 +556,13 @@ mod tests {
         let facts = OwnershipFacts::build(&program);
         let writers = FieldWriters::of(&program, &facts);
         let reach = CallerReach::of(&writers, &program);
+        let viewing = ViewingBody::default();
         let mut binder = Binder {
             minter: &mut minter,
             ids: &mut ids,
             facts: &facts,
             reach: &reach,
+            viewing: &viewing,
             address_taken,
             program: &program,
         };
