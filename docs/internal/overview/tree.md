@@ -446,7 +446,7 @@ src/
       query.rs                               141
       table.rs                               387
       tests.rs                               189  [test]
-  ty/                                       4676  (36 files)
+  ty/                                       4732  (37 files)
     mod.rs                                   319
     render.rs                                 83
     tuple.rs                                 189
@@ -462,11 +462,12 @@ src/
       chain.rs                               146
       mod.rs                                  12
       ordered.rs                             160
-    memory/                                  556  (6 files)
+    memory/                                  612  (7 files)
       alias.rs                               199
       element_class.rs                        60
-      mod.rs                                   9
+      mod.rs                                  10
       ownership.rs                            96
+      parts.rs                                55
       reach.rs                                86
       tier.rs                                106
     numeric/                                 429  (6 files)
