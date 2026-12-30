@@ -56,12 +56,8 @@ fn test_a_task_composite_result_is_boxed_into_the_slot() {
     let ir = raw_ir(TASK_COMPOSITE);
     let thunk = spawn_thunk_body(&ir);
     assert!(
-        thunk.contains("thunk.composite.box"),
+        thunk.contains("spawn_ret_box_alloc"),
         "the result must be boxed for the slot:\n{thunk}"
-    );
-    assert!(
-        thunk.contains("thunk.composite.merge"),
-        "the boxed and raised paths must join into one return:\n{thunk}"
     );
     assert!(
         !thunk.contains("thunk.result.release"),

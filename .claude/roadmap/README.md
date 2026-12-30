@@ -371,7 +371,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§757` | The archives shipped without `std`: `no_std` on the stable toolchain, Windows parity | [`runtime-conversion.md`](runtime-conversion.md) |
 | `§611` | `copy` duplicates neither a function value, nor a `Weak<T>`, nor a nullable struct | [`features.md`](features.md) |
 | `§470` | A `get(i) ?? d` access on a collection keeps its bound since `size()` became `i64` | [`perf.md`](perf.md) |
-| `§392` | A spawn with a boxed result pays an exception poll even when the target is proven non-throwing (catalogue 3.5) | [`optimisations.md`](optimisations.md) |
 | `§393` | The catch chain builds an `icmp eq`/`or` cascade in O(subclasses) per clause (catalogue 3.6) | [`optimisations.md`](optimisations.md) |
 | `§394` | An array-value receiver spreads into an entry alloca per access site (catalogue 5.9) | [`optimisations.md`](optimisations.md) |
 | `§395` | `ArrayList.removeAt` reallocates the whole buffer on every removal | [`perf.md`](perf.md) |

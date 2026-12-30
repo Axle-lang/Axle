@@ -482,6 +482,9 @@ mod catch_exit_release_ir;
 #[path = "integration/struct_alloc_size_ir.rs"]
 mod struct_alloc_size_ir;
 
+#[path = "integration/spawn_boxed_result_poll_ir.rs"]
+mod spawn_boxed_result_poll_ir;
+
 #[path = "integration/trait_dispatch_poll_ir.rs"]
 mod trait_dispatch_poll_ir;
 

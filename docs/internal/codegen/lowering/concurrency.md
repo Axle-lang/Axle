@@ -235,7 +235,7 @@ consumes the task narrows it against the same `T` the coroutine widened.
 
 | `SpawnResult` | What the thunk does with the value |
 |---|---|
-| `Handed` (every `spawn`) | a native value goes through `widen_call_result`; a coroutine's `i64` is the slot as it is |
+| `Handed` (every `spawn`) | a native value goes through `widen_value_to_i64`; a coroutine's `i64` is the slot as it is |
 | `Discarded(release)` (a `Thread` entry — `join` yields nothing) | `discard::release_discarded` releases it on the worker and the slot answers `i64 0`; see below |
 
 The release is a `DiscardedRelease`: `Slot(kind)` for a runtime primitive, below,
@@ -250,9 +250,10 @@ destructor, a stdlib handle). A walk:
   `i64` index it is.
 - The thunk cache key carries the release and the type that sizes it.
 
-`widen_call_result` boxes a result whose `Abi64Encoding` projection says it
+`widen_value_to_i64` boxes a result whose `Abi64Encoding` projection says it
 needs a box — a `Tuple`, an `Array`, a non-handle `User` — through
-`axle_spawn_args_alloc`, guarded by an `axle_has_exception()` poll
+`axle_spawn_args_alloc`. A target sema stamped as able to raise is widened by
+`widen_behind_a_raise_check`, which guards the box by an `axle_has_exception()` poll
 (`exceptions::post_call_check::poll_raised`, the one emission of that poll the
 post-call check also rides): with a throw pending the runtime discards the
 return value, so boxing would orphan the allocation — that path returns `i64 0`

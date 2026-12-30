@@ -10,6 +10,7 @@
 //! The worker-side entry lives in [`super::thunk`]; [`resolve_target`] builds
 //! the [`SpawnKind`] and [`SpawnArgsPlan`] it consumes.
 
+use axle_hir_core::ids::FunctionId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::SpawnResult;
 
@@ -42,7 +43,7 @@ pub(super) enum SpawnKind<'ctx> {
     /// Direct call to a top-level user function or class method.
     /// Methods carry the receiver as `args[0]` so the thunk's
     /// pack/unpack walk handles them with no extra plumbing.
-    Function(Function<'ctx>),
+    Function(DirectLaunch<'ctx>),
     /// `spawn new Class(args)` — allocate the class struct inside the thunk,
     /// run the constructor, then widen `self` to `i64` for the handle.
     Constructor(ConstructorLaunch<'ctx>),
@@ -52,11 +53,18 @@ pub(super) enum SpawnKind<'ctx> {
     Machine(MachineSite),
 }
 
+/// The function or method a spawned call enters.
+pub(super) struct DirectLaunch<'ctx> {
+    pub(super) entry: Function<'ctx>,
+    /// Names the verdicts sema stamped on the callee.
+    pub(super) callee: FunctionId,
+}
+
 impl<'ctx> SpawnKind<'ctx> {
     /// The part of this target a thunk body is a function of.
     pub(super) fn thunk_target(&self) -> ThunkTarget<'ctx> {
         match self {
-            Self::Function(target) => ThunkTarget::Function(*target),
+            Self::Function(launch) => ThunkTarget::Function(launch.entry),
             Self::Constructor(launch) => ThunkTarget::Constructor(launch.ctor, launch.class_id),
             Self::Machine(site) => ThunkTarget::MachineOnAStack(*site),
         }
@@ -305,7 +313,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
 fn resolve_callee<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     call: &HirCallExpr,
-) -> Result<Function<'ctx>, CodegenError> {
+) -> Result<DirectLaunch<'ctx>, CodegenError> {
     match call.target {
         HirCallTarget::Function(fid) => {
             // E0710 refuses spawning an `extern "C" fn`.
@@ -315,7 +323,10 @@ fn resolve_callee<'ctx, 'hir>(
             if is_native {
                 return Err(internal_err(msg::SPAWN_NATIVE_FN_LEAKED_PAST_SEMA));
             }
-            cg.resolve_function(fid)
+            Ok(DirectLaunch {
+                entry: cg.resolve_function(fid)?,
+                callee: fid,
+            })
         }
 
         // E0711 refuses spawning a stdlib handle class's method.
@@ -325,7 +336,8 @@ fn resolve_callee<'ctx, 'hir>(
                     msg::SPAWN_HANDLE_CLASS_METHOD_LEAKED_PAST_SEMA,
                 ));
             }
-            cg.resolve_method(class, method)
+            let (entry, callee) = cg.resolve_method_with_id(class, method)?;
+            Ok(DirectLaunch { entry, callee })
         }
 
         // E0713 refuses every other call-target shape. Enumerated rather than

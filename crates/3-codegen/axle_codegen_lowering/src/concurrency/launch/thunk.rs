@@ -23,6 +23,7 @@
 
 use axle_common::abi::symbol;
 use axle_common::IntBits;
+use axle_hir_core::ids::FunctionId;
 use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};
@@ -46,12 +47,33 @@ use crate::ProgramCodegen;
 
 /// What the thunk's target produced, before its fate is applied.
 pub(super) enum ThunkValue<'ctx> {
-    /// A direct call's or a constructor's own value; `None` for a `void`
-    /// target.
-    Native(Option<Value<'ctx>>),
+    /// A direct call's or a constructor's own value.
+    Native {
+        /// `None` for a `void` target.
+        value: Option<Value<'ctx>>,
+        raise: TargetRaise,
+    },
     /// A driven coroutine's result, already widened into the slot's `i64` by
     /// `axle_coro_await` — the same widening a `Future<T>` result rides.
     Widened(Int<'ctx>),
+}
+
+/// Whether an exception may be pending behind the target's value, which is then
+/// undefined.
+#[derive(Clone, Copy)]
+pub(super) enum TargetRaise {
+    Possible,
+    RuledOut,
+}
+
+impl TargetRaise {
+    /// The verdict sema stamped on `callee`.
+    fn of(cg: &ProgramCodegen<'_, '_>, callee: FunctionId) -> Self {
+        match cg.callee_may_throw(callee) {
+            true => Self::Possible,
+            false => Self::RuledOut,
+        }
+    }
 }
 
 /// The inputs of one worker thunk: what it enters, what it does with the value,
@@ -146,23 +168,32 @@ fn emit_thunk<'ctx, 'hir>(
             )?;
             ThunkValue::Widened(returned::of_call(awaited, symbol::CORO_AWAIT)?)
         }
-        SpawnKind::Function(target) => {
+        SpawnKind::Function(launch) => {
             let mut call_args = CallArgs::with_capacity(unpacked.len());
             call_args.extend(target_abi_args(cg, args_plan, &unpacked)?);
             let site = cg
                 .ir()
-                .call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
-            ThunkValue::Native(downcast::call_site_basic(site))
+                .call(launch.entry, &call_args, labels::LL_SPAWN_BODY_CALL)?;
+            ThunkValue::Native {
+                value: downcast::call_site_basic(site),
+                raise: TargetRaise::of(cg, launch.callee),
+            }
         }
         SpawnKind::Constructor(launch) => {
             let abi_args = target_abi_args(cg, args_plan, &unpacked)?;
-            ThunkValue::Native(Some(launch.emit(cg, &abi_args)?.into()))
+            ThunkValue::Native {
+                value: Some(launch.emit(cg, &abi_args)?.into()),
+                raise: TargetRaise::of(cg, launch.ctor_fid),
+            }
         }
     };
 
     let slot = match result {
         ResultFate::Handed(result_ty) => match produced {
-            ThunkValue::Native(value) => widen_call_result(cg, value, &result_ty)?,
+            ThunkValue::Native { value, raise } => match raise {
+                TargetRaise::Possible => widen_behind_a_raise_check(cg, value, &result_ty)?,
+                TargetRaise::RuledOut => widen_value_to_i64(cg, value, &result_ty)?,
+            },
             ThunkValue::Widened(slot) => slot,
         },
 
@@ -184,7 +215,7 @@ fn emit_thunk<'ctx, 'hir>(
     Ok(synth.close(&cg.ir()))
 }
 
-/// Coerce a plain-call / ctor result into the `i64` handle value. A result
+/// [`widen_value_to_i64`] behind a target that may have raised. A result
 /// whose [`Abi64Encoding`](axle_codegen_llvm_kernel::widths::Abi64Encoding) is
 /// `Boxed` (a `Tuple`, an `Array`, a non-handle `User`) is boxed via
 /// `axle_spawn_args_alloc`, behind an exception poll: with a throw pending the
@@ -196,7 +227,7 @@ fn emit_thunk<'ctx, 'hir>(
 /// The projection decides, never the type's shape: a stdlib handle class is a
 /// `User` whose value already *is* the `i64` handle, and boxing it would put an
 /// address where the consumer reads the handle.
-fn widen_call_result<'ctx, 'hir>(
+fn widen_behind_a_raise_check<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     result: Option<Value<'ctx>>,
     result_ty: &HirType,

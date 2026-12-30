@@ -150,16 +150,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// The LLVM `Function` of `(class TypeId, MethodId)`, found through
     /// `TypeIndices.class_defs`.
-    pub(crate) fn resolve_method(
-        &self,
-        class: axle_hir_core::ids::TypeId,
-        method: axle_hir_core::ids::MethodId,
-    ) -> Result<Function<'ctx>, CodegenError> {
-        self.resolve_method_with_id(class, method).map(|(v, _)| v)
-    }
-
-    /// [`Self::resolve_method`] plus the underlying `FunctionId`, which
-    /// `lower_llvm_call` needs for the `may_throw` skip on method dispatch.
+    ///
+    /// The `FunctionId` comes with it: a call and a launch both read the
+    /// `may_throw` verdict stamped on it.
     pub(crate) fn resolve_method_with_id(
         &self,
         class: axle_hir_core::ids::TypeId,
