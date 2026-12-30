@@ -15,6 +15,9 @@ pub(in super::super) enum Decline {
     /// releases it. Nothing at the store says whether it still sits there, or a
     /// local goes on reading what does.
     Carried,
+    /// A local reads the old object, and a part of that object was given to an owner,
+    /// often to this very field: `self.head = first.next;`.
+    PartGivenAway,
     /// Re-reading the receiver is not free of effect, so the release cannot
     /// address the object the store does without evaluating it twice.
     ImpureReceiver,

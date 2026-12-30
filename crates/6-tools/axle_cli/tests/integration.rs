@@ -231,6 +231,9 @@ mod alloc_stats;
 #[path = "integration/alloc_stats_live.rs"]
 mod alloc_stats_live;
 
+#[path = "integration/list_pop.rs"]
+mod list_pop;
+
 #[path = "integration/realias_matrix.rs"]
 mod realias_matrix;
 

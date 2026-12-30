@@ -1,7 +1,7 @@
 //! Which stores replace a value somebody still reads the inside of, off real front-end
 //! output.
 
-use super::{stores_read_past, PartHolder};
+use super::{held_parts, PartHolder};
 use crate::hir_passes::memory::drop_insertion::test_support::with_program_tables;
 use crate::tests::{self, user_fn};
 
@@ -32,8 +32,8 @@ fn part_holders(body: &str) -> Vec<PartHolder> {
         "{HOLDER}fn job(c : bool) : i32 {{ {body} }}\nfn main() : i32 {{ return job(true); }}"
     ));
     with_program_tables(&program, |tables| {
-        let listed = stores_read_past(user_fn(&program, "job"), tables.callee_returns());
-        listed.into_values().collect()
+        let parts = held_parts(user_fn(&program, "job"), tables.callee_returns());
+        parts.read_past.into_values().collect()
     })
 }
 
@@ -127,5 +127,45 @@ fn test_stores_read_past_a_part_only_lent_has_no_owner() {
             !holders.contains(&PartHolder::AnOwner),
             "{body}: {holders:?}"
         );
+    }
+}
+
+/// Whether something read out of the name `h` was given to an owner.
+fn gives_a_part_of_h(body: &str) -> bool {
+    let program = tests::analyze_code_uninlined(&format!(
+        "{HOLDER}fn job(c : bool) : i32 {{ {body} }}\nfn main() : i32 {{ return job(true); }}"
+    ));
+    let job = user_fn(&program, "job");
+    let mut locals = job.locals.iter();
+    let h = locals.find(|local| local.name == "h");
+    let h = h.expect("the fixture declares `h`").id;
+    with_program_tables(&program, |tables| {
+        let parts = held_parts(job, tables.callee_returns());
+        parts.given_out_of.contains(&h)
+    })
+}
+
+#[test]
+fn test_held_parts_tell_the_names_a_part_of_which_was_given() {
+    // Given away and filled again on one path, `h` may part with its field.
+    let start =
+        "var h = new Holder(1); if (c) { eat(own h); h = new Holder(5); } let k = new Holder(7);";
+    let given = [
+        "k.part = h.part; h = new Holder(2); return 0;",
+        "let p = h.part; k.part = p; h = new Holder(2); return 0;",
+        "k.part = c ? h.part : new Part(3); return 0;",
+        "let p = h.part; h = new Holder(2); return keep(own p);",
+    ];
+    for body in given.map(|body| format!("{start} {body}")) {
+        assert!(gives_a_part_of_h(&body), "{body}");
+    }
+    let kept = [
+        "let h = new Holder(1); let p = h.part; return p.value;",
+        "let h = new Holder(1); let k = new Holder(2); k.part = build(h); return 0;",
+        "let h = new Holder(1); let k = new Holder(2); k.part = new Part(h.part.value); return 0;",
+        "let h = new Holder(1); return valueOf(h.part);",
+    ];
+    for body in kept {
+        assert!(!gives_a_part_of_h(body), "{body}");
     }
 }

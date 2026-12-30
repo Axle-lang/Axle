@@ -62,6 +62,7 @@ The decline reasons are `Decline` in `fields/decline.rs`, the constructor and sp
 |---|---|
 | `NotEligible` | whole-program eligibility refused the field: aliased out somewhere, a store that does not move a unique owner in, or a refcounted slot |
 | `Carried` | a struct literal carries another name's value in the field, and no flag says whether it still sits there, or a local still reads it |
+| `PartGivenAway` | a local reads the old object, and a part of it was given to an owner: `let first = self.head; self.head = first.next;`. Releasing `first` would free what the field now holds |
 | `ImpureReceiver` | re-reading the receiver is not free of effect, so the release cannot address the object without evaluating it twice. A receiver is pure when it is `self`, a parameter, a local, a field chain over one, or one of its slots at an index that is arithmetic over names (`xs[i].buf = …`) |
 | `BlockValue` | the store is the value of a block, so no statement can follow it to run the release |
 | `FirstStore` | nothing is displaced: the slot holds what `zero_init` left |

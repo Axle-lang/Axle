@@ -17,8 +17,17 @@
 //! A name given the whole value (`let b = a`) is not read out of it: the release ledger
 //! already follows such a pair.
 //!
+//! A store into a **field** asks a second question. A name that read the old object is
+//! offered its release, unless a part of that object was given to an owner:
+//!
+//! ```text
+//!  let first = self.head;
+//!  self.head = first.next;     releasing `first` would free what the field now holds
+//! ```
+//!
 //! Entry: one body, before the walk writes a release in it. Exit: the stores, by node, with
-//! who holds a part of the old value. Any doubt lists the store, which costs a leak.
+//! who holds a part of the old value, and the names that gave a part away. Any doubt lists
+//! the store or the name, which costs a leak.
 
 use std::collections::{HashMap, HashSet};
 
@@ -47,11 +56,19 @@ pub(in super::super) enum PartHolder {
     AnOwner,
 }
 
-/// The stores of `function` that displace a value somebody still holds a part of.
-pub(in super::super) fn stores_read_past(
+/// What a body does with the inside of the values its names hold.
+pub(in super::super) struct HeldParts {
+    /// The stores into a name that displace a value somebody still holds a part of.
+    pub(in super::super) read_past: HashMap<HirNodeId, PartHolder>,
+    /// The names something read out of which was given to an owner.
+    pub(in super::super) given_out_of: HashSet<LocalId>,
+}
+
+/// The parts `function` reads out of its values, and who holds them.
+pub(in super::super) fn held_parts(
     function: &HirFunction,
     callees: CalleeReturns<'_>,
-) -> HashMap<HirNodeId, PartHolder> {
+) -> HeldParts {
     let lives = NameLives::of(function);
     let given = lives.relays().iter().map(|relay| relay.value).collect();
     let mut body = StoresAndParts {
@@ -67,10 +84,14 @@ pub(in super::super) fn stores_read_past(
     walk_hir_function(&mut body, function);
 
     let readers = Readers::of(&lives, &body);
-    let listed = body.stores.iter();
-    listed
+    let stores = body.stores.iter();
+    let read_past = stores
         .filter_map(|store| Some((store.node, readers.holder_past(store)?)))
-        .collect()
+        .collect();
+    HeldParts {
+        read_past,
+        given_out_of: readers.owned_elsewhere,
+    }
 }
 
 /// Where a store stands, which says how far a reader must live to be caught by it.

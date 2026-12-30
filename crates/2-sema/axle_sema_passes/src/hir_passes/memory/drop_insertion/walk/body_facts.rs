@@ -45,9 +45,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::hand_release::DroppedLo
 use crate::hir_passes::memory::drop_insertion::bindings::moved_out::MovedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::net_zero_alias;
 use crate::hir_passes::memory::drop_insertion::bindings::null_start::NullStarts;
-use crate::hir_passes::memory::drop_insertion::bindings::read_past_store::{
-    stores_read_past, PartHolder,
-};
+use crate::hir_passes::memory::drop_insertion::bindings::read_past_store::{held_parts, HeldParts};
 use crate::hir_passes::memory::drop_insertion::bindings::result_names::withheld_through_results;
 use crate::hir_passes::memory::drop_insertion::elements::appearance_modes::OwnArgs;
 use crate::hir_passes::memory::drop_insertion::elements::array_aliases::ArrayAliases;
@@ -176,8 +174,8 @@ pub(super) struct StoreReleases {
     pub(super) lent_to_joined_tasks: HashSet<LocalId>,
     /// Those of them whose displaced value is released once the tasks are joined.
     pub(super) after_the_tasks: HashSet<LocalId>,
-    /// The stores that displace a value somebody holds a part of.
-    pub(super) under_a_reader: HashMap<HirNodeId, PartHolder>,
+    /// Who holds what was read out of the values the names hold.
+    pub(super) held_parts: HeldParts,
 }
 
 impl StoreReleases {
@@ -201,7 +199,7 @@ impl StoreReleases {
             at_every_store: reclaim.eligible_reassigned_locals(f),
             at_these_stores: reclaim.flow_extra_sites(f),
             after_the_tasks: reclaim.eligible_after_tasks(f, &lent_to_joined_tasks),
-            under_a_reader: stores_read_past(f, callees),
+            held_parts: held_parts(f, callees),
             null_starts,
             lent_to_joined_tasks,
         }
