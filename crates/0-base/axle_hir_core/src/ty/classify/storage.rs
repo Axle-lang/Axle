@@ -28,6 +28,22 @@ impl HirType {
         matches!(self, HirType::Future(_))
     }
 
+    /// `true` for a type a handle travels in as itself: a `Future<T>`, or an
+    /// array or a tuple holding one at any depth — the shapes a local of the
+    /// frame holds handles in and a consuming verb reads them out of.
+    ///
+    /// A class field is not looked through: what an object reaches is a question
+    /// about the program's type table, not about the type.
+    #[allow(clippy::wildcard_enum_match_arm)] // every other type holds its values behind a name of its own
+    pub fn carries_future_handle(&self) -> bool {
+        match self {
+            HirType::Future(_) => true,
+            HirType::Array { elem, size: _ } => elem.carries_future_handle(),
+            HirType::Tuple(parts) => parts.iter().any(HirType::carries_future_handle),
+            _ => false,
+        }
+    }
+
     /// `true` for a buffer whose elements are scalars — it carries no pointer to
     /// anything, so what it holds can name no other allocation.
     pub fn is_scalar_buffer(&self) -> bool {
@@ -284,6 +300,7 @@ impl HirType {
 mod tests {
     use super::*;
     use crate::ids::{ArenaId, TypeId};
+    use crate::ty::TupleShape;
 
     const CLASS: TypeId = TypeId::new(3);
     const STATIC_LEN: u64 = 4;
@@ -481,5 +498,22 @@ mod tests {
         let array = dynamic(HirType::I32);
         assert!(!array.fits_in_ssa_value());
         assert!(array.is_handle_portable());
+    }
+
+    #[test]
+    fn test_carries_future_handle_looks_through_arrays_and_tuples_only() {
+        let future = || HirType::Future(boxed(HirType::I32));
+        let nested = dynamic(HirType::Tuple(TupleShape::unlabelled(vec![
+            HirType::I32,
+            dynamic(future()),
+        ])));
+        for ty in [future(), dynamic(future()), nested] {
+            assert!(ty.carries_future_handle(), "{ty:?}");
+        }
+
+        let boxed_handle = HirType::Nullable(boxed(future()));
+        for ty in [HirType::User(CLASS), dynamic(HirType::I32), boxed_handle] {
+            assert!(!ty.carries_future_handle(), "{ty:?}");
+        }
     }
 }

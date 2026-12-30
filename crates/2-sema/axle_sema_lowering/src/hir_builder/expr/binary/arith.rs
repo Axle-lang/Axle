@@ -108,9 +108,8 @@ pub(crate) fn check_with(
         // are poison in LLVM `sdiv` / `srem`. `checked_div` / `checked_rem`
         // cover the i64 case; check the narrower promoted range too so
         // `i8 INT_MIN / -1` is caught.
-        let quotient_of_minimum_by_minus_one = matches!(op, ArithOp::Div | ArithOp::Mod)
-            && *r == -1
-            && ty.int_range().is_some_and(|(min, _)| *l == min);
+        let quotient_of_minimum_by_minus_one =
+            op.is_division() && *r == -1 && ty.int_range().is_some_and(|(min, _)| *l == min);
         if quotient_of_minimum_by_minus_one {
             ctx.err(SemanticError::division_overflow(span));
         }
@@ -234,19 +233,13 @@ pub(crate) fn reject_zero_divisor(
     rhs: &HirExpr,
     span: Span,
 ) {
-    let divides = matches!(op, ArithOp::Div | ArithOp::Mod);
+    let divides = op.is_division();
     if !divides || ty.is_float() {
         return;
     }
-    if is_int_literal_zero(rhs) {
+    if rhs.as_int_literal() == Some(0) {
         ctx.err(SemanticError::division_by_zero(span));
     }
-}
-
-/// `true` iff `e` is the integer literal `0`. Used by the div / mod check to
-/// flag obvious zero divisors.
-fn is_int_literal_zero(e: &HirExpr) -> bool {
-    e.as_int_literal() == Some(0)
 }
 
 #[cfg(test)]

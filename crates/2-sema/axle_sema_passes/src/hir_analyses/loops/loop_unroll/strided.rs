@@ -92,7 +92,7 @@ fn classify_expr(e: &HirExpr) -> StmtClass {
             HirExprKind::Param(p) => IdxVar::Param(p.0),
             _ => return StmtClass::Other,
         };
-        if receiver_is_simple && is_const_literal(value) {
+        if receiver_is_simple && value.is_plain_literal() {
             return StmtClass::IndexedStoreOfConst(idx_var);
         }
         return StmtClass::Other;
@@ -110,8 +110,8 @@ fn classify_expr(e: &HirExpr) -> StmtClass {
     }
     let lhs_var = lhs.as_place().and_then(leaf_var);
     let rhs_var = rhs.as_place().and_then(leaf_var);
-    let lhs_const = is_const_literal(lhs);
-    let rhs_const = is_const_literal(rhs);
+    let lhs_const = lhs.is_plain_literal();
+    let rhs_const = rhs.is_plain_literal();
     match (lhs_var, rhs_var, lhs_const, rhs_const) {
         (Some(a), _, _, true) if a == target_var => StmtClass::IndexBumpByLocal {
             target: target_var,
@@ -139,17 +139,6 @@ fn leaf_var(place: PlaceRef) -> Option<IdxVar> {
         PlaceRef::Param(p) => Some(IdxVar::Param(p.0)),
         _ => None,
     }
-}
-
-fn is_const_literal(e: &HirExpr) -> bool {
-    matches!(
-        e.kind,
-        HirExprKind::IntLiteral(_)
-            | HirExprKind::BoolLiteral(_)
-            | HirExprKind::FloatLiteral(_)
-            | HirExprKind::CharLiteral(_)
-            | HirExprKind::NullLiteral
-    )
 }
 
 #[cfg(test)]

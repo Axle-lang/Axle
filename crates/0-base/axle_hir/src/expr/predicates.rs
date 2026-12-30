@@ -14,28 +14,10 @@ use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::verdict::{ArithOverflow, PlainOverflow, ReadOnlyArgSource};
 
-use super::LiteralRef;
 use crate::expr::writes::ExprWrite;
-use crate::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use crate::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue, MutationRef};
 
 impl HirExpr {
-    /// The `i128` payload when `self` is an `IntLiteral`, else `None`.
-    /// Canonical accessor so passes that test or extract an integer
-    /// literal (const-fold, strength-reduce, alloc routing, …) don't
-    /// each re-match `HirExprKind::IntLiteral`.
-    ///
-    /// A shortcut for `self.as_literal().and_then(LiteralRef::as_int)`,
-    /// keeping the single `IntLiteral` match in `super::project`.
-    pub fn as_int_literal(&self) -> Option<i128> {
-        self.as_literal().and_then(LiteralRef::as_int)
-    }
-
-    /// `true` when `self` is a literal whose value is all zero bits
-    /// ([`LiteralRef::is_all_zero_bits`]).
-    pub fn is_all_zero_bits(&self) -> bool {
-        self.as_literal().is_some_and(LiteralRef::is_all_zero_bits)
-    }
-
     /// `true` for what mints a fresh task row nothing else names: a `spawn`, a
     /// direct call to a machine, or a `Future::all`, whose row owns its children.
     pub fn is_launch(&self) -> bool {
@@ -203,6 +185,15 @@ impl HirExpr {
             // what is written through it, which is a different question.
             Some(ExprWrite::AddrOf(_)) | None => None,
         }
+    }
+
+    /// The local a plain `=` stores into, and the value it stores. A compound
+    /// store reads the local first, so it is another question.
+    pub fn stored_into_local(&self) -> Option<(LocalId, &HirExpr)> {
+        let Some(MutationRef::Assign(assign)) = self.as_mutation() else {
+            return None;
+        };
+        Some((assign.target.as_local()?, assign.value.as_ref()))
     }
 
     /// The local this expression writes, when it writes a bare local.
@@ -524,11 +515,6 @@ mod tests {
         assert!(address_of(local_read()).is_address_of_local());
         assert!(!address_of(int_literal(LITERAL)).is_address_of_local());
         assert!(!local_read().is_address_of_local());
-    }
-
-    #[test]
-    fn test_as_int_literal_int_returns_its_value() {
-        assert_eq!(int_literal(LITERAL).as_int_literal(), Some(LITERAL));
     }
 
     #[test]
@@ -1068,5 +1054,24 @@ mod tests {
         let checked = param_read(NAMED_PARAM)
             .checked_read_only_source(ReadOnlyArgSource::FreshCopy, |_| true);
         assert_eq!(checked, ReadOnlyArgSource::FreshCopy);
+    }
+
+    #[test]
+    fn test_stored_into_local_answers_a_plain_store_of_a_local_only() {
+        let of = |kind| HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind);
+        let store = |target| {
+            of(HirExprKind::Assign(HirAssignExpr {
+                target,
+                value: Box::new(local_read()),
+            }))
+        };
+        let target = LocalId::new(3);
+
+        let stored = store(HirLValue::Local(target));
+        assert_eq!(stored.stored_into_local().map(|(id, _)| id), Some(target));
+        assert!(store(HirLValue::Param(ParamId::new(3)))
+            .stored_into_local()
+            .is_none());
+        assert!(local_read().stored_into_local().is_none());
     }
 }

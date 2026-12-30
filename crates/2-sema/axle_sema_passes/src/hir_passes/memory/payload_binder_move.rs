@@ -59,7 +59,6 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::param::keep::Keep;
-use axle_sema_facts::ownership::param::store_away::outlives_the_binding;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 /// Stamp every covered payload binder that leaves its arm.
@@ -357,7 +356,7 @@ impl HirVisit for LeavingLocals<'_> {
             HirExprKind::ShareOwned(inner) => self.note(inner),
             HirExprKind::TryUnwrapShared(unwrap) => self.note(&unwrap.inner),
             HirExprKind::Assign(assign)
-                if outlives_the_binding(&assign.target)
+                if assign.target.is_memory_place()
                     && self.facts.store_consumes(&assign.value.ty) =>
             {
                 self.note(&assign.value);

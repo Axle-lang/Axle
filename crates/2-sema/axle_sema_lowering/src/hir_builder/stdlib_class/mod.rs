@@ -47,7 +47,6 @@ pub(in crate::hir_builder) use free_function::bind_internal;
 pub(crate) use instantiate::settle_awaited_elements;
 pub use instantiate::TemplateKind;
 pub(in crate::hir_builder) use instantiate::{
-    contains_type_param,
     instantiated_type_id,
     map_user_ids,
     monomorphise_free_fn_call,

@@ -30,6 +30,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::tables::primitive_methods;
 use axle_hir_core::ty::HirType;
+use axle_hir_core::vector::VectorShape;
 
 use axle_ast::declaration::TRAIT_PATH_SEP;
 use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
@@ -151,7 +152,7 @@ pub(crate) fn method_call(
     // value (the static `f64x4.op(v, …)` form keys off a type *name*
     // upstream). Lane ops + every operation reachable on a value;
     // producers (splat/load/literal) are rejected inside.
-    if let Some(shape) = vector_builtins::vec_shape(&receiver.ty) {
+    if let Some(shape) = VectorShape::from_vec_type(&receiver.ty) {
         return vector_builtins::dispatch_vec_instance(ctx, receiver, shape, method, args, span);
     }
 

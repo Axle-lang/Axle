@@ -19,6 +19,15 @@ impl HirExpr {
         )
     }
 
+    /// `true` when `self` reads a whole local or parameter, through nothing but
+    /// casts: the value keeps a name after the read.
+    pub fn reads_whole_binding(&self) -> bool {
+        matches!(
+            self.peel_casts().kind,
+            HirExprKind::Local(_) | HirExprKind::Param(_)
+        )
+    }
+
     /// The local `self` reads, when it is nothing else — the expression twin of
     /// [`crate::expr::HirLValue::as_local`], named apart so a caller asking either one cannot
     /// be mistaken for the other.
@@ -27,6 +36,12 @@ impl HirExpr {
             return Some(*id);
         }
         None
+    }
+
+    /// The local `self` reads through nothing but casts: `b = a` and `b = a as T`
+    /// both take `a`.
+    pub fn reads_local_under_casts(&self) -> Option<LocalId> {
+        self.peel_casts().reads_local()
     }
 
     /// The parameter `self` reads, when it is nothing else.
@@ -114,12 +129,12 @@ impl HirExpr {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::HirNodeId;
-    use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::ops::{ArithOp, CastKind};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{ArithOverflow, OverflowSafety};
 
     use super::*;
-    use crate::expr::HirArithBinary;
+    use crate::expr::{HirArithBinary, HirCastExpr};
 
     fn node(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I32, kind)
@@ -179,5 +194,26 @@ mod tests {
         assert!(float(0.0).same_pure_value(&float(0.0)));
         assert!(!float(0.0).same_pure_value(&float(-0.0)));
         assert!(float(f64::NAN).same_pure_value(&float(f64::NAN)));
+    }
+
+    #[test]
+    fn test_reads_whole_binding_holds_of_a_local_and_not_of_a_computed_value() {
+        assert!(local(0).reads_whole_binding());
+        assert!(node(HirExprKind::Param(ParamId::new(0))).reads_whole_binding());
+        assert!(!node(HirExprKind::SelfExpr).reads_whole_binding());
+        assert!(!sum(local(0), local(1)).reads_whole_binding());
+    }
+
+    #[test]
+    fn test_reads_local_under_casts_answers_the_local_a_cast_converts() {
+        let cast = node(HirExprKind::Cast(HirCastExpr {
+            expr: Box::new(local(1)),
+            to: HirType::I64,
+            kind: CastKind::IntWidening,
+            signedness: Default::default(),
+            narrowing_fit: Default::default(),
+        }));
+        assert_eq!(cast.reads_local_under_casts(), Some(LocalId::new(1)));
+        assert_eq!(sum(local(0), local(1)).reads_local_under_casts(), None);
     }
 }

@@ -14,7 +14,7 @@ use axle_hir_core::verdict::{
 };
 
 use crate::expr::call_target::HirLValue;
-use crate::expr::HirExpr;
+use crate::expr::{HirExpr, HirExprKind};
 
 /// Eager arithmetic binary operator payload.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -57,6 +57,16 @@ impl HirArithBinary {
     /// an operation no pass stamped, which is every non-`Div`/`Mod` node.
     pub fn div_facts(&self) -> DivFacts {
         self.div.as_deref().copied().unwrap_or_default()
+    }
+
+    /// The division `expr` computes, when it is one: the node a [`DivGuard`] describes.
+    ///
+    /// [`DivGuard`]: axle_hir_core::verdict::DivGuard
+    pub fn division_in(expr: &mut HirExpr) -> Option<&mut Self> {
+        let HirExprKind::ArithBinary(operation) = &mut expr.kind else {
+            return None;
+        };
+        operation.op.is_division().then_some(operation)
     }
 
     /// The division plan, allocating the conservative default on first write.

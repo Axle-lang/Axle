@@ -46,6 +46,12 @@ impl OwnershipFacts {
             .unwrap_or(false)
     }
 
+    /// Whether `ty` is a value type that owns no resource, transitively
+    /// ([`axle_hir::program::HirProgram::is_inert_value_type`]).
+    pub fn is_inert_value(&self, ty: &HirType) -> bool {
+        matches!(ty, HirType::User(id) if self.names_inert_value_type(*id))
+    }
+
     /// Whether a copy of a value of type `ty` names no storage anyone releases:
     /// a number, an enum without a payload, a struct of plain data. The lowest
     /// rung of `Keep::of_stored_type`, asked for the reader that must tell

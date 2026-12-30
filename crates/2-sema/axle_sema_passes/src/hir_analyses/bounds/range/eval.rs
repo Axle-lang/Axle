@@ -105,7 +105,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
             // `carry::div_operands` states on the node, so the recording below
             // is free to be one-sided: the divisor's interval is what
             // `positive_range` reads to prove `>= 1`, whatever the dividend is.
-            if mode.stamps() && matches!(b.op, ArithOp::Div | ArithOp::Mod) {
+            if mode.stamps() && b.op.is_division() {
                 let dividend = interval_proves_nonneg(l, SRC_RANGE).then_some(l);
                 let divisor = interval_proves_nonneg(r, SRC_RANGE).then_some(r);
                 if let Some(divisor) = divisor {

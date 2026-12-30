@@ -22,9 +22,7 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_sema_kernel::dataflow::propagate;
 
 use crate::hir_analyses::bounds::affine::{affine_shape, index_ceiling, AffineShape};
-use crate::hir_analyses::relational::domain::decompose::{
-    int_lit, is_self, operand_term, term_binding,
-};
+use crate::hir_analyses::relational::domain::decompose::{is_self, operand_term, term_binding};
 use crate::hir_analyses::relational::domain::terms::{Overwrite, Place, Term};
 
 /// The `LocalId`s (as `u32`) that may alias `self` — a local bound
@@ -188,13 +186,14 @@ pub(crate) fn shifted_index(idx: &HirExpr, recv: Option<ParamId>) -> Option<(Ter
         return Some((base, shift, 0));
     }
     // `(x + y) + k` / `k + (x + y)` — the same shape carrying a constant too.
-    if let (Some((base, shift, off)), Some(k)) = (shifted_index(&b.lhs, recv), int_lit(&b.rhs)) {
-        return off.checked_add(k).map(|o| (base, shift, o));
-    }
-    if let (Some(k), Some((base, shift, off))) = (int_lit(&b.lhs), shifted_index(&b.rhs, recv)) {
-        return off.checked_add(k).map(|o| (base, shift, o));
-    }
-    None
+    let (sum, constant) = match (b.lhs.as_int_literal(), b.rhs.as_int_literal()) {
+        (_, Some(constant)) => (&b.lhs, constant),
+        (Some(constant), None) => (&b.rhs, constant),
+        (None, None) => return None,
+    };
+    let (base, shift, offset) = shifted_index(sum, recv)?;
+    let offset = offset.checked_add(constant)?;
+    Some((base, shift, offset))
 }
 
 /// The term an index expression names.

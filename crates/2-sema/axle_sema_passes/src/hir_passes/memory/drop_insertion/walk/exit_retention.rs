@@ -25,14 +25,12 @@ use axle_sema_facts::ownership::strings::OwnedStringProducers;
 use super::walker::Walker;
 use crate::hir_passes::memory::drop_insertion::elements::fresh_arrays::FreshArrayProducers;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
-use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
 
 /// What an exit retains: the locals that must outlive the scope-exit cleanup
 /// because the value being handed out may name storage they own, or because a
 /// callee kept one past its return.
 ///
-/// The difference from `program::collectors::collect_locals` is the pruning at
-/// a call.
+/// The difference from [`HirExpr::local_reads`] is the pruning at a call.
 ///
 /// Every operand is kept by default, and an operand is dropped only where the
 /// result cannot name what it owns — a scalar, a `string` of a proven producer,
@@ -106,7 +104,7 @@ impl Walker<'_> {
     /// The bindings an exit must not release while `value` is still to be
     /// evaluated: every one it reads.
     pub(in super::super) fn read_at_exit(&self, value: &HirExpr) -> HashSet<LocalId> {
-        self.held_with(collect_locals(value))
+        self.held_with(value.local_reads())
     }
 }
 

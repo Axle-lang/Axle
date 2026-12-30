@@ -28,7 +28,6 @@ use crate::hir_analyses::relational::domain::decompose::{
     is_self, operand_affine, operand_term, GuardOutcome,
 };
 use crate::hir_analyses::relational::domain::terms::{KeyMap, Place, Term};
-use crate::hir_analyses::relational::domain::ty_facts::{class_of, int_bits};
 use crate::hir_analyses::relational::graph::cfg_types::{ArgKeys, CsEffect, FieldKeys};
 use crate::hir_analyses::relational::methods::MethodTable;
 
@@ -102,7 +101,7 @@ impl<'a> SizeCtx<'a> {
     /// no-overflow side of the product transfer
     /// ([`crate::hir_analyses::relational::invariant::consume::close_products`]).
     pub(crate) fn size_ceiling(&self, e: &HirExpr) -> Option<i128> {
-        let class = class_of(&e.ty)?;
+        let class = e.ty.pointee_class_id()?;
         let bits = self.lengths.bits(class)?;
 
         // The accessor returns a *signed* `bits`-wide integer, so its greatest
@@ -320,7 +319,7 @@ impl<'a> SizeCtx<'a> {
             return None;
         };
 
-        let (Some(tp), Some(src)) = (int_bits(&arg.ty), int_bits(&cast.expr.ty)) else {
+        let (Some(tp), Some(src)) = (arg.ty.int_bit_width(), cast.expr.ty.int_bit_width()) else {
             return None;
         };
 

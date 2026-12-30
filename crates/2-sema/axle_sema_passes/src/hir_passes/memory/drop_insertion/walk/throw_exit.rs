@@ -19,7 +19,6 @@ use axle_hir::stmt::{HirStmt, HirStmtKind, HirThrowStmt};
 use super::exit_chain::ExitChain;
 use super::walker::Walker;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
-use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
 
 /// What one `throw` owes, split by who runs it.
@@ -45,7 +44,7 @@ impl Walker<'_> {
         // the chain is what hands the value on, and the question is who owned
         // it up to here. A temp the value is bound to below is no owner.
         throw.value_owned = self.thrown_value_is_owned_here(&throw.value);
-        let referenced = collect_locals(&throw.value);
+        let referenced = throw.value.local_reads();
         // The class this `throw` names decides which enclosing `try`
         // receives it, and therefore how far down the releases reach.
         let raised = Raised::from_thrown_class(throw.thrown_class);

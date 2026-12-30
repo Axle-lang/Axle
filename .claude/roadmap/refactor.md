@@ -2443,7 +2443,6 @@ although `x` is mandatory.
 | two "writes of each local" visitors of the same shape | `closure_capture.rs` and `handle_origins.rs` (`LocalWrites`) | a single one, which returns what both read |
 | `try_eval` and `eval_operand` repeat the same three arms | `int_eval.rs` | `eval_operand` calls `try_eval` then checks the width |
 | two purity tests of a place that do not traverse the same shapes | `assignment/compound.rs` (`expr_is_pure_chain`), `drop_insertion/fields/field_store.rs` (`is_pure_place`) | a door on `HirExpr` / `PlaceRef` |
-| `peel_local` redoes `peel_casts().reads_local()` | `idioms/array_idioms/alias.rs` | call it |
 | `resolve_class_method` / `resolve_type_method` are free functions on the program | `hir_checks/traits/trait_conformance.rs` | methods of `HirProgram` |
 | the test helpers `Count`, `user_function`, `count_in` copied | `lambda_capture.rs`, `compound.rs`, `rmw.rs` | `crate::tests` |
 

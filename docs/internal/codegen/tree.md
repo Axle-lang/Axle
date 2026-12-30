@@ -573,7 +573,7 @@ src/
     new_array/                               183  (2 files)
       arena.rs                                71
       grow.rs                                112
-  ops/                                      3490  (20 files)
+  ops/                                      3488  (20 files)
     arith.rs                                 394
     atomic.rs                                298
     bit.rs                                   173
@@ -582,10 +582,10 @@ src/
     cmp_tests.rs                              77
     const_div.rs                             304
     const_div_tests.rs                        97
-    div_guard.rs                             280
+    div_guard.rs                             279
     float_intrinsic.rs                        90
     guard_msg.rs                              51
-    magic_div.rs                             241
+    magic_div.rs                             240
     mod.rs                                    42
     overflow.rs                              353
     tests.rs                                3137  [test]
@@ -641,7 +641,7 @@ src/
         mod.rs                                39
         plan.rs                              124
         tree.rs                              389
-  read/                                     2472  (18 files)
+  read/                                     2465  (18 files)
     function.rs                              333
     layout.rs                                 43
     local.rs                                  43
@@ -652,10 +652,10 @@ src/
     program.rs                               100
     program_tests.rs                         220
     tests.rs                                 321  [test]
-    class/                                  1429  (8 files)
+    class/                                  1422  (8 files)
       hierarchy.rs                           131
       hierarchy_tests.rs                     588
-      layout.rs                              116
+      layout.rs                              109
       layout_tests.rs                        384
       mod.rs                                  28
       naming.rs                               89

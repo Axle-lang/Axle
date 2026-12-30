@@ -15,7 +15,7 @@
 //!
 //! Entry: any HIR. Exit: a verdict; the walk mutates nothing.
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::query::Probe;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
@@ -64,17 +64,6 @@ impl MemoryWrites<'_> {
     /// Whether `expr` or anything nested in it writes memory.
     pub(crate) fn in_expr(&self, expr: &HirExpr) -> bool {
         expr.any_node(|s| self.at_stmt(s), |e| self.at_expr(e))
-    }
-}
-
-/// Whether the store target is a place another expression can read back.
-/// A local or parameter binding is tracked by the binding-write analyses
-/// instead; an invalid target is refused as a write.
-fn is_place(target: &HirLValue) -> bool {
-    match target {
-        HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_) => true,
-        HirLValue::Error => true,
-        HirLValue::Local(_) | HirLValue::Param(_) => false,
     }
 }
 
@@ -143,9 +132,9 @@ pub(crate) fn expr_kind_writes_memory(
     address_of: AddressOf,
 ) -> bool {
     match &expr.kind {
-        HirExprKind::Assign(a) => is_place(&a.target),
-        HirExprKind::Compound(c) => is_place(&c.target),
-        HirExprKind::IncDec(d) => is_place(&d.target),
+        HirExprKind::Assign(a) => a.target.is_memory_place(),
+        HirExprKind::Compound(c) => c.target.is_memory_place(),
+        HirExprKind::IncDec(d) => d.target.is_memory_place(),
         HirExprKind::Call(_) => !call_is_quiet(expr),
         HirExprKind::AddrOf(_) => address_of == AddressOf::CountsAsWrite,
         HirExprKind::HeapAlloc(_)

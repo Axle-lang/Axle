@@ -22,7 +22,7 @@ every such store of an owning field read out of one.
 A return position that is itself control flow in value position
 (`return cond ? a : b`, a `match` / `if` / `??` whose branches are borrows, a
 value block) is destructured into its branches by
-`escape::for_each_value_out`: each branch is a return position, so a borrow
+`HirExpr::for_each_value_out`: each branch is a return position, so a borrow
 laundered through a conditional is caught, including a block-bodied `match` arm.
 
 A sibling rule covers the concurrency escape, **E0509**. `spawn(&local)` is
@@ -39,14 +39,15 @@ here.
 | Piece | Location |
 |---|---|
 | The check | `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/borrow_escape.rs` |
-| Store-target classifier, value-out walk | `crates/2-sema/axle_sema_facts/src/ownership/values/escape.rs` (`classify_escape`, `for_each_value_out`) |
+| Store-target classifier | `crates/2-sema/axle_sema_facts/src/ownership/values/escape.rs` (`EscapeKind::of_store`) |
+| Values a control-flow form yields | `crates/0-base/axle_hir/src/expr/project.rs` (`HirExpr::for_each_value_out`) |
 | Reference-type predicate | `HirType::is_escapable_ref` (`axle_hir_core/src/ty/classify/ownership.rs`) |
 | Inert-value-type predicate | `HirProgram::is_inert_value_ty` / `is_inert_value_type` (`axle_hir/src/program/model/value_types/value_type.rs`) |
 
 `ownership::check` runs it per user function, after `mutate` and `flow`, and
 skips a `carried_body` generic (checked at the stdlib build). It rides `HirVisit`
 (the light pattern, like `closeable_check`). The store-target half is decided by
-`classify_escape`, which the check reads rather than re-deriving; a `Local` /
+`EscapeKind::of_store`, which the check reads rather than re-deriving; a `Local` /
 `Param` target is an in-frame rebind and is safe.
 
 The alias tracking is `ownership/place_aliases.rs`, shared with E0765 and E0509

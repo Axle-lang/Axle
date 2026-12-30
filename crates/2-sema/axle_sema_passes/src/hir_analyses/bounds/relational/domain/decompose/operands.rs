@@ -29,17 +29,17 @@ pub(crate) fn operand_affine(e: &HirExpr, recv: Option<ParamId>) -> Option<(Term
         HirExprKind::IntLiteral(k) => Some((Term::Zero, *k)),
         HirExprKind::ArithBinary(b) => match b.op {
             ArithOp::Add => {
-                if let (Some(t), Some(k)) = (bare_term(&b.lhs, recv), int_lit(&b.rhs)) {
+                if let (Some(t), Some(k)) = (bare_term(&b.lhs, recv), b.rhs.as_int_literal()) {
                     return Some((t, k));
                 }
-                if let (Some(k), Some(t)) = (int_lit(&b.lhs), bare_term(&b.rhs, recv)) {
+                if let (Some(k), Some(t)) = (b.lhs.as_int_literal(), bare_term(&b.rhs, recv)) {
                     return Some((t, k));
                 }
                 None
             }
             // `term - k`; a `- i64::MIN` offset overflows on negation, dropped.
             ArithOp::Sub => {
-                let (Some(t), Some(k)) = (bare_term(&b.lhs, recv), int_lit(&b.rhs)) else {
+                let (Some(t), Some(k)) = (bare_term(&b.lhs, recv), b.rhs.as_int_literal()) else {
                     return None;
                 };
                 k.checked_neg().map(|neg| (t, neg))
@@ -78,7 +78,7 @@ pub(crate) fn quotient_operand(e: &HirExpr, recv: Option<ParamId>) -> Option<(Te
             // A positive divisor (`k >= 1`): `q / k` lies in `[0, q]` for
             // `q >= 0`. A divisor `<= 0` (or non-literal) flips or breaks the
             // bound — rejected.
-            if int_lit(&b.rhs)? < 1 {
+            if b.rhs.as_int_literal()? < 1 {
                 return None;
             }
             operand_affine(&b.lhs, recv)
@@ -92,7 +92,7 @@ pub(crate) fn quotient_operand(e: &HirExpr, recv: Option<ParamId>) -> Option<(Te
         // non-negative dividend, where `ashr` and `lshr` agree. A negative shift count
         // is UB in LLVM, so it is refused rather than reasoned about.
         HirExprKind::BitBinary(b) if matches!(b.op, BitOp::Shr | BitOp::Ushr) => {
-            if int_lit(&b.rhs)? < 0 {
+            if b.rhs.as_int_literal()? < 0 {
                 return None;
             }
             operand_affine(&b.lhs, recv)
@@ -173,10 +173,10 @@ pub(crate) fn product_operand(e: &HirExpr, recv: Option<ParamId>) -> Option<(Ter
     // `X + c` / `c + X`, where `X` is the scaled part. A bare scale is `c = 0`.
     if let HirExprKind::ArithBinary(b) = &e.peel_widening_int_casts().kind {
         if matches!(b.op, ArithOp::Add) {
-            if let (Some((t, k)), Some(c)) = (scaled_term(&b.lhs, recv), int_lit(&b.rhs)) {
+            if let (Some((t, k)), Some(c)) = (scaled_term(&b.lhs, recv), b.rhs.as_int_literal()) {
                 return (c >= 0).then_some((t, k, c));
             }
-            if let (Some(c), Some((t, k))) = (int_lit(&b.lhs), scaled_term(&b.rhs, recv)) {
+            if let (Some(c), Some((t, k))) = (b.lhs.as_int_literal(), scaled_term(&b.rhs, recv)) {
                 return (c >= 0).then_some((t, k, c));
             }
             return None;
@@ -189,10 +189,10 @@ pub(crate) fn product_operand(e: &HirExpr, recv: Option<ParamId>) -> Option<(Ter
 fn scaled_term(e: &HirExpr, recv: Option<ParamId>) -> Option<(Term, i128)> {
     match &e.peel_widening_int_casts().kind {
         HirExprKind::ArithBinary(b) if matches!(b.op, ArithOp::Mul) => {
-            if let (Some(t), Some(k)) = (bare_term(&b.lhs, recv), int_lit(&b.rhs)) {
+            if let (Some(t), Some(k)) = (bare_term(&b.lhs, recv), b.rhs.as_int_literal()) {
                 return (k >= 1).then_some((t, k));
             }
-            let (Some(k), Some(t)) = (int_lit(&b.lhs), bare_term(&b.rhs, recv)) else {
+            let (Some(k), Some(t)) = (b.lhs.as_int_literal(), bare_term(&b.rhs, recv)) else {
                 return None;
             };
             (k >= 1).then_some((t, k))
@@ -201,7 +201,7 @@ fn scaled_term(e: &HirExpr, recv: Option<ParamId>) -> Option<(Term, i128)> {
         // multiplier this domain can name (and is UB-adjacent), so it is refused
         // rather than saturated.
         HirExprKind::BitBinary(b) if matches!(b.op, BitOp::Shl) => {
-            let (t, s) = (bare_term(&b.lhs, recv)?, int_lit(&b.rhs)?);
+            let (t, s) = (bare_term(&b.lhs, recv)?, b.rhs.as_int_literal()?);
             (0..SHIFT_LIMIT).contains(&s).then(|| (t, 1i128 << s))
         }
         _ => None,
@@ -296,14 +296,6 @@ pub(crate) fn len_term_of(e: &HirExpr, recv: Option<ParamId>) -> Option<Term> {
 /// The first shift amount with no nameable multiplier: `1 << 63` is out of the
 /// `i64` range the domain reasons in.
 const SHIFT_LIMIT: i128 = 63;
-
-/// The integer literal value of `e`, if it is one.
-pub(crate) fn int_lit(e: &HirExpr) -> Option<i128> {
-    match &e.kind {
-        HirExprKind::IntLiteral(k) => Some(*k),
-        _ => None,
-    }
-}
 
 /// A comparison / equality operand that is a bare term with no offset (a plain
 /// binding or `.length`). Used where only the identity matters — the AddrOf

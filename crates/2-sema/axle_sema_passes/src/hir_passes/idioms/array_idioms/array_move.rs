@@ -12,7 +12,6 @@ use axle_hir_core::ops::ArithOp;
 use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary, PlaceRef};
 use axle_hir::stmt::{HirArrayMoveStmt, HirStmt, HirStmtKind};
 
-use super::alias::peel_local;
 use super::recognise::{
     clone_range, proven_buffer_count, same_element_type, IndexedStore, NormalisedLoop,
 };
@@ -56,8 +55,8 @@ pub(super) fn try_rewrite_array_move(
     // the SAME buffer; a shift between two different arrays has no
     // aliasing hazard in the first place and is left to the ordinary
     // element-wise loop (out of scope for this idiom).
-    let dst_root = peel_local(dst_receiver)?;
-    let src_root = peel_local(src_receiver)?;
+    let dst_root = dst_receiver.reads_local_under_casts()?;
+    let src_root = src_receiver.reads_local_under_casts()?;
     if dst_root != src_root {
         return None;
     }
@@ -166,19 +165,11 @@ fn affine_offset(expr: &HirExpr, induction: LocalId) -> Option<i128> {
         return None;
     };
     match b.op {
-        ArithOp::Add if b.lhs.is_local(induction) => const_int_leaf(&b.rhs),
-        ArithOp::Add if b.rhs.is_local(induction) => const_int_leaf(&b.lhs),
+        ArithOp::Add if b.lhs.is_local(induction) => b.rhs.as_int_literal(),
+        ArithOp::Add if b.rhs.is_local(induction) => b.lhs.as_int_literal(),
         ArithOp::Sub if b.lhs.is_local(induction) => {
-            const_int_leaf(&b.rhs).and_then(i128::checked_neg)
+            b.rhs.as_int_literal().and_then(i128::checked_neg)
         }
-        _ => None,
-    }
-}
-
-/// An `IntLiteral` leaf value, or `None` for any other expression shape.
-fn const_int_leaf(expr: &HirExpr) -> Option<i128> {
-    match &expr.kind {
-        HirExprKind::IntLiteral(n) => Some(*n),
         _ => None,
     }
 }

@@ -29,7 +29,9 @@ pub(crate) fn run(program: &mut HirProgram) {
         .filter(|(id, def)| {
             permutable(program, *id, def) && !frames.contains(id) && !inherited.contains(id)
         })
-        .filter_map(|(id, def)| slots_for(program, *id, fields_of(def)?).map(|slots| (*id, slots)))
+        .filter_map(|(id, def)| {
+            slots_for(program, *id, def.declared_fields()).map(|slots| (*id, slots))
+        })
         .collect();
     program.field_slots.extend(permuted);
 }
@@ -96,18 +98,6 @@ pub(super) fn permutable(program: &HirProgram, id: TypeId, def: &HirTypeDef) -> 
         return false;
     }
     matches!(def, HirTypeDef::Struct { .. } | HirTypeDef::Class { .. })
-}
-
-/// The stored fields of a type, or `None` for a definition that has none to
-/// lay out (an enum's payload union and a trait's absent body are laid out
-/// elsewhere, by rules this permutation would have nothing to say about).
-pub(super) fn fields_of(def: &HirTypeDef) -> Option<&[HirField]> {
-    match def {
-        HirTypeDef::Struct { fields, .. }
-        | HirTypeDef::Class { fields, .. }
-        | HirTypeDef::Exception { fields, .. } => Some(fields),
-        HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } | HirTypeDef::Trait { .. } => None,
-    }
 }
 
 /// A type with fewer fields has no order to improve.

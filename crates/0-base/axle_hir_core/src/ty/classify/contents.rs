@@ -95,3 +95,21 @@ impl HirType {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::TypeId;
+
+    #[test]
+    fn test_contains_type_param_finds_one_under_any_nesting() {
+        let nested =
+            |inner: HirType| HirType::Nullable(Box::new(HirType::HeapOwned(Box::new(inner))));
+        assert!(HirType::TypeParam(0).contains_type_param());
+        assert!(nested(HirType::TypeParam(1)).contains_type_param());
+        assert!(HirType::Ptr(Some(Box::new(HirType::TypeParam(2)))).contains_type_param());
+
+        assert!(!nested(HirType::String).contains_type_param());
+        assert!(!HirType::User(TypeId::new(1)).contains_type_param());
+    }
+}

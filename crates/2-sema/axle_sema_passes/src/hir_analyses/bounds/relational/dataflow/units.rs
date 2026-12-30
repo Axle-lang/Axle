@@ -20,7 +20,6 @@ use super::nonneg::{self, NonnegPremise};
 use crate::hir_analyses::relational::domain::decompose;
 use crate::hir_analyses::relational::domain::field_classes::FieldClasses;
 use crate::hir_analyses::relational::domain::terms::Place;
-use crate::hir_analyses::relational::domain::ty_facts;
 use crate::hir_analyses::relational::graph::cfg::Cfg;
 use crate::hir_analyses::relational::graph::field_barrier::WriteFacts;
 use crate::hir_analyses::relational::interproc::size_ctx::SizeCtx;
@@ -150,7 +149,7 @@ impl<'a> UnitSources<'a> {
             .iter()
             .filter(|p| receiver != Some(p.id))
             .filter_map(|p| {
-                let class = ty_facts::class_of(&p.ty)?;
+                let class = p.ty.pointee_class_id()?;
                 Some((Place::Param(p.id.0), self.invariants.get(&class)?))
             })
             .flat_map(|(place, edges)| {

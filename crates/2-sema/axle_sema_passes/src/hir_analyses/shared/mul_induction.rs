@@ -49,7 +49,7 @@ use axle_hir_core::ops::{ArithOp, BitOp, CmpOp};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirTripCount;
 
-use axle_hir::expr::{HirArithBinary, HirBitBinary, HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirArithBinary, HirBitBinary, HirExpr, HirExprKind};
 use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind, HirWhileStmt};
 
 /// The trip bound of `w`, given the statement immediately preceding it
@@ -108,7 +108,7 @@ fn upward_test_local(cond: &HirExpr) -> Option<LocalId> {
 /// could write through a captured reference — is left unclassified. That
 /// is the shape the growable buffers actually have.
 fn sole_multiplicative_update(body: &HirBlock, var: LocalId) -> Option<u32> {
-    let (target, value) = assigned_local(sole_expression(body)?)?;
+    let (target, value) = sole_expression(body)?.stored_into_local()?;
     if target != var {
         return None;
     }
@@ -135,17 +135,6 @@ fn sole_expression(block: &HirBlock) -> Option<&HirExpr> {
         }
         _ => None,
     }
-}
-
-/// `(target local, assigned value)` when `e` is `local = value`.
-fn assigned_local(e: &HirExpr) -> Option<(LocalId, &HirExpr)> {
-    let HirExprKind::Assign(a) = &e.kind else {
-        return None;
-    };
-    let HirLValue::Local(id) = a.target else {
-        return None;
-    };
-    Some((id, &a.value))
 }
 
 /// The smallest multiplier that moves the variable; a factor of one never does.
@@ -235,7 +224,7 @@ fn floor_value(i: &HirIfStmt, var: LocalId) -> Option<i128> {
         return None;
     }
     let floor = c.rhs.as_int_literal()?;
-    let (target, value) = assigned_local(sole_expression(&i.then_block)?)?;
+    let (target, value) = sole_expression(&i.then_block)?.stored_into_local()?;
     if target != var || value.as_int_literal()? != floor {
         return None;
     }
@@ -277,7 +266,7 @@ mod tests {
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ops::{ArithOp, BitOp};
 
-    use axle_hir::expr::{HirArithBinary, HirAssignExpr, HirBitBinary, HirCmpBinary};
+    use axle_hir::expr::{HirArithBinary, HirAssignExpr, HirBitBinary, HirCmpBinary, HirLValue};
     use axle_hir::stmt::{HirElse, HirVariableDecl};
 
     use super::*;

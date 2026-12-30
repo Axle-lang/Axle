@@ -16,7 +16,6 @@ use axle_hir_core::verdict::{
     ArrayCountCheck, CopyBounds, FillElision, FrameConfinement, HirAllocStrategy,
 };
 use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
-use axle_sema_facts::ownership::huge_tier;
 use axle_sema_facts::ownership::reclaim::is_huge_tier_alloc;
 
 use super::journal::{record_array_repeat, NewArrayAccount};
@@ -623,16 +622,13 @@ fn test_decide_array_repeat_dynamic_count_replicable_fill_is_libc_malloc() {
     assert_eq!(strategy, HirAllocStrategy::LibcUnzeroed);
 }
 
-/// `huge_tier::constant_count` narrows the literal with `n as u64`
+/// `HirExpr::constant_count` narrows the literal with `n as u64`
 /// after the sign filter, so `2^64 + 5` becomes the constant `5`. The count is
 /// not representable, so it must not become a constant at all.
-/// Root: `crates/2-sema/axle_sema_facts/src/ownership/huge_tier.rs` (`constant_count`).
+/// Root: `crates/0-base/axle_hir/src/expr/values/literal.rs` (`constant_count`).
 #[test]
 fn test_constant_count_above_u64_max_is_not_a_constant() {
-    assert_eq!(
-        huge_tier::constant_count(&int(ABOVE_U64, HirType::I64)),
-        None
-    );
+    assert_eq!(int(ABOVE_U64, HirType::I64).constant_count(), None);
 }
 
 /// follows from `constant_count`. A zero fill of `2^64 + 5`

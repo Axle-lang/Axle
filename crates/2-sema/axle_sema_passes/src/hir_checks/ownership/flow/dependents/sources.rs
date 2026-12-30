@@ -11,7 +11,6 @@ use axle_hir_core::ty::HirType;
 use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind, PlaceRef};
 use axle_hir::program::{HirFunction, HirProgram};
 
-use axle_sema_facts::ownership::escape::for_each_value_out;
 use axle_sema_facts::place::result_sources::Containment;
 use axle_sema_facts::place::storage_names::{may_name_storage, StorageName};
 
@@ -94,7 +93,7 @@ fn copied_fields(read_from: Vec<Source>, state: &State) -> Vec<Source> {
 /// for each value it can yield.
 fn sources_of(t: &Tracker<'_>, value: &HirExpr) -> Vec<Source> {
     let mut found = Vec::new();
-    if for_each_value_out(value, |branch| found.extend(sources_of(t, branch))) {
+    if value.for_each_value_out(|branch| found.extend(sources_of(t, branch))) {
         return found;
     }
     let leaf = value.peel_casts();

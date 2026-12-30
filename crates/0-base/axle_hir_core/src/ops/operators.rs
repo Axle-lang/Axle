@@ -23,6 +23,17 @@ pub enum ArithOp {
     Mod,
 }
 
+impl ArithOp {
+    /// `true` for `/` and `%`: the operators a zero divisor traps, and whose
+    /// quotient of the smallest integer by `-1` does not exist.
+    pub fn is_division(self) -> bool {
+        match self {
+            ArithOp::Div | ArithOp::Mod => true,
+            ArithOp::Add | ArithOp::Sub | ArithOp::Mul => false,
+        }
+    }
+}
+
 /// Comparison operators: `== != < <= > >=`. Always produce a bool.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
@@ -440,5 +451,14 @@ mod tests {
     fn cast_kinds_distinct() {
         assert_ne!(CastKind::IntWidening, CastKind::IntTruncation);
         assert_ne!(CastKind::Upcast, CastKind::Downcast);
+    }
+
+    #[test]
+    fn test_is_division_holds_of_the_two_operators_a_zero_divisor_traps() {
+        assert!(ArithOp::Div.is_division());
+        assert!(ArithOp::Mod.is_division());
+        for op in [ArithOp::Add, ArithOp::Sub, ArithOp::Mul] {
+            assert!(!op.is_division(), "{op:?}");
+        }
     }
 }

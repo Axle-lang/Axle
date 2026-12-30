@@ -25,7 +25,6 @@ use axle_hir::stmt::{
     FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirBlock, HirStmt, HirStmtKind,
 };
 
-use super::alias::peel_local;
 use super::{array_move, BodyFacts};
 
 /// A loop normalised to the `(induction, range)` couple every matcher reads,
@@ -271,10 +270,13 @@ fn runtime_fill_admissible(value: &HirExpr, elem_ty: &HirType, induction: LocalI
 ///   The declaration being a sibling is what makes "before" mean every
 ///   execution: a loop around both re-declares the buffer each time round.
 fn receivers_provably_distinct(dst: &HirExpr, src: &HirExpr, facts: &BodyFacts<'_>) -> bool {
-    let Some(d) = peel_local(dst) else {
+    let Some(d) = dst.reads_local_under_casts() else {
         return false;
     };
-    if peel_local(src).is_some_and(|s| facts.aliases.provably_distinct(d, s)) {
+    if src
+        .reads_local_under_casts()
+        .is_some_and(|s| facts.aliases.provably_distinct(d, s))
+    {
         return true;
     }
     facts.earlier_decls.contains(&d)
@@ -289,13 +291,15 @@ fn receivers_provably_distinct(dst: &HirExpr, src: &HirExpr, facts: &BodyFacts<'
 /// count is `HirLocal::static_buf_count` — stamped at HIR-build time for a
 /// `T[N]` / `new T[N]` binding with a constant `N` — projected over the
 /// bindings the body never re-binds, collected into `buf_counts` and keyed
-/// here by the buffer's root local ([`super::alias::peel_local`] peels a
+/// here by the buffer's root local ([`HirExpr::peel_casts`] peels a
 /// `Cast` / rebind).
 pub(super) fn proven_buffer_count(
     receiver: &HirExpr,
     buf_counts: &HashMap<LocalId, u64>,
 ) -> Option<u64> {
-    buf_counts.get(&peel_local(receiver)?).copied()
+    buf_counts
+        .get(&receiver.reads_local_under_casts()?)
+        .copied()
 }
 
 /// `true` when every element index a fill/copy over `range` touches is a

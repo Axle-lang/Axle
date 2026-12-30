@@ -24,8 +24,6 @@ use axle_hir::expr::{
 };
 use axle_hir::pattern::HirPattern;
 
-use axle_sema_facts::ownership::param::store_away::outlives_the_binding;
-
 use super::diagnostics::{field_path_of, key_of, FieldPath};
 use super::state::{BindingKey, BindingState, State};
 use super::tracker::Tracker;
@@ -122,7 +120,7 @@ pub(super) fn apply_store_consume(
     span: Span,
     state: &mut State,
 ) {
-    if !outlives_the_binding(target) {
+    if !target.is_memory_place() {
         return;
     }
     if !t.facts.store_consumes(&value.ty) {

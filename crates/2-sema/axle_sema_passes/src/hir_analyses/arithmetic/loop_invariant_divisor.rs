@@ -37,7 +37,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
-use axle_hir_core::ops::{ArithOp, CastKind};
+use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirArithBinary, HirExpr, HirExprKind};
@@ -263,7 +263,7 @@ impl Ctx<'_> {
         let HirExprKind::ArithBinary(inner) = &cast.expr.kind else {
             return;
         };
-        if matches!(inner.op, ArithOp::Div | ArithOp::Mod) {
+        if inner.op.is_division() {
             self.suppressed.insert(cast.expr.id);
         }
     }
@@ -286,9 +286,7 @@ impl Ctx<'_> {
     /// A signed `i64` division or remainder inside a loop: the only shape the
     /// magic multiplier is ever weighed for.
     fn weighs_the_magic_multiply(&self, expr: &HirExpr, arith: &HirArithBinary) -> bool {
-        matches!(arith.op, ArithOp::Div | ArithOp::Mod)
-            && matches!(expr.ty, HirType::I64)
-            && !self.loop_modified.is_empty()
+        arith.op.is_division() && matches!(expr.ty, HirType::I64) && !self.loop_modified.is_empty()
     }
 
     /// Reach the verdict for the division at `node`, stamp it when it is
@@ -349,6 +347,7 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ops::ArithOp;
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::ScalarSignedness;
     use axle_hir_core::verdict::DivGuard;

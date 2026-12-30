@@ -229,10 +229,7 @@ fn direct_frees(body: &HirStmt) -> Vec<LocalId> {
 
 /// The local `stmt` drops, when it is a `drop local`.
 fn freed_by(stmt: &HirStmt) -> Option<LocalId> {
-    match &stmt.kind {
-        HirStmtKind::Free(operand) => operand.peel_to_local(),
-        _ => None,
-    }
+    stmt.kind.dropped_by_hand()?.peel_to_local()
 }
 
 /// Every local a `drop` names, anywhere under the node it is pointed at, once

@@ -142,13 +142,13 @@ impl Disqualifier<'_> {
                     }
                 }
             }
-            HirExprKind::Assign(a) if a.target.outlives_scope() => {
+            HirExprKind::Assign(a) if a.target.is_memory_place() => {
                 self.leaving.extend(a.value.local_reads());
             }
             // The local written to may be declared outside the loop that frees
             // the one read.
             HirExprKind::Assign(a) => self.withdraw_value(&a.value),
-            HirExprKind::Compound(c) if c.target.outlives_scope() => {
+            HirExprKind::Compound(c) if c.target.is_memory_place() => {
                 self.leaving.extend(c.value.local_reads());
             }
             // A task may read a launch argument after this frame's exit.

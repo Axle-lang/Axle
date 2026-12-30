@@ -180,7 +180,7 @@ impl Keep {
     /// Neither takes the value; `Sole` is what a class lands on, whose slot takes
     /// the pointer.
     pub(crate) fn of_stored_type(ty: &HirType, types: &impl StoredTypes) -> Keep {
-        if ty.is_strong_refcounted() || is_string(ty) {
+        if ty.is_strong_refcounted() || ty.carries_string() {
             return Keep::Retained;
         }
         if ty.names_heap_storage() {
@@ -196,16 +196,6 @@ impl Keep {
             Some(_) => Keep::Retained,
             None => Keep::Nothing,
         }
-    }
-}
-
-/// Whether `ty` is a `string`, read through the nullability that wraps one
-/// without changing what the store does to it.
-fn is_string(ty: &HirType) -> bool {
-    match ty {
-        HirType::String => true,
-        HirType::Nullable(inner) => is_string(inner),
-        _ => false,
     }
 }
 

@@ -17,7 +17,7 @@ use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
 use axle_hir_core::ty::{ArraySize, HirType};
 
 use axle_ast::declaration::OwnershipKind;
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, PlaceRef};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::pretty;
 use axle_hir::program::{HirProgram, HirTypeDef};
 
@@ -79,14 +79,6 @@ pub(crate) fn note_whole_read(ctx: &mut LowerCtx, value: &HirExpr) {
         struct_id: *struct_id,
         at: value.span,
     });
-}
-
-/// `true` when `value` reads a whole binding: a local or a parameter.
-pub(crate) fn names_a_binding(value: &HirExpr) -> bool {
-    matches!(
-        value.peel_casts().as_place(),
-        Some(PlaceRef::Local(_) | PlaceRef::Param(_))
-    )
 }
 
 /// Hold the arguments of a call to `callee` to what each parameter declares.

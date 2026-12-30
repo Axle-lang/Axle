@@ -37,9 +37,7 @@ use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr, HirLValue, StorageOrigin};
 use axle_hir::stmt::HirStmt;
 
-use axle_sema_facts::ownership::rc::{
-    branch_owns_its_count, classify_init, is_inc_balanced_shared, RcInitSource,
-};
+use axle_sema_facts::ownership::rc::{branch_owns_its_count, classify_init, RcInitSource};
 
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
@@ -110,12 +108,12 @@ impl Walker<'_> {
         };
         // A `null` store carries the literal's type; the store's own type is the
         // field's.
-        let field_ty = if is_inc_balanced_shared(&assign.value.ty) {
+        let field_ty = if assign.value.ty.is_strong_refcounted() {
             &assign.value.ty
         } else {
             &expr.ty
         };
-        let holds_a_count = is_inc_balanced_shared(field_ty);
+        let holds_a_count = field_ty.is_strong_refcounted();
         let readable_again = peel_payload_view(receiver).is_binding_place();
         // The one door that knows whether the slot holds a value yet: a
         // constructor's own fields, and those of a container `ctor_inline`

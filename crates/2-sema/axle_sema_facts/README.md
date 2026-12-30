@@ -226,9 +226,9 @@ Every module is re-exported by `ownership`, so a path reads `ownership::rc`.
   denies. `CapturePolicy` names the three positions a consumer may relax (a call
   argument, a re-bind, a `super(…)` receiver), each a proof obligation on the
   consumer that takes it.
-- `escape::classify_escape` says which store targets place a value where it can
-  outlive the frame, and `for_each_value_out` says which sub-expressions a
-  control-flow form yields as its value.
+- `escape::EscapeKind::of_store` says which store targets place a value where it can
+  outlive the frame. Which sub-expressions a control-flow form yields as its value
+  is `HirExpr::for_each_value_out`, in `axle_hir`.
 - `index_only::IndexOnlyLocals` answers, per local of one body, whether it is
   never re-bound and only ever indexed or measured. The escape stamp that puts a
   frame-confined `new T[k]` buffer in its frame and the release plan that

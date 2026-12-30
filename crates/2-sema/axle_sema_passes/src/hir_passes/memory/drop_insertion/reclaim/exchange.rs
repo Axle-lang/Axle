@@ -42,7 +42,7 @@ impl<'e> RunStore<'e> {
         Some(Self {
             store: expr,
             target: assign.target.as_local()?,
-            src: assign.value.peel_casts().reads_local()?,
+            src: assign.value.reads_local_under_casts()?,
         })
     }
 

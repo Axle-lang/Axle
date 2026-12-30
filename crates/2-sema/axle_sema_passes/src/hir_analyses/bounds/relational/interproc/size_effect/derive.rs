@@ -18,7 +18,6 @@ use axle_sema_facts::call::writes;
 
 use super::tracked::TrackedBinding;
 use super::SizeEffect;
-use crate::hir_analyses::relational::domain::ty_facts::class_of;
 use crate::hir_analyses::relational::methods::MethodTable;
 
 pub(super) struct Ctx<'a> {
@@ -73,7 +72,7 @@ impl<'a> Ctx<'a> {
         let Some(p) = f.params.get(param) else {
             return SizeEffect::Unknown;
         };
-        let Some(class) = class_of(&p.ty) else {
+        let Some(class) = p.ty.pointee_class_id() else {
             return SizeEffect::Unknown;
         };
         let Some(&field) = self.size_fields.get(&class) else {

@@ -63,14 +63,7 @@ pub(crate) struct IndexAccessFacts {
 /// no length to read for. A new `HirType` must be classified here.
 pub(crate) fn len_source_of(ty: &HirType) -> HirLenSource {
     match ty {
-        HirType::Array {
-            size: ArraySize::Static(n),
-            elem: _,
-        } => HirLenSource::Const(*n),
-        HirType::Array {
-            size: ArraySize::Dynamic,
-            elem: _,
-        } => HirLenSource::Header,
+        HirType::Array { size, elem: _ } => HirLenSource::of_array(size),
         // No length of its own. A pointer wrapper is deliberately not peeled:
         // `HeapOwned(elem)` is a pointer to one `elem` — the headerless
         // `T[N](v)` buffer, a single `new T()`, an `&x` — so answering `Header`

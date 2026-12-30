@@ -14,7 +14,6 @@ use axle_ast::expression::Expression as AstExpression;
 use axle_hir::expr::{HirCallTarget, HirExpr};
 use axle_hir::pretty;
 
-use super::contract;
 use super::functions;
 use super::grants::ArgumentGrant;
 use crate::error::SemanticError;
@@ -79,7 +78,7 @@ pub(crate) fn lower(
             // A transfer leaves its source dead, and only a binding can be dead:
             // a field or an element handed on would stay inside a value that
             // still releases it.
-            if !contract::names_a_binding(&value) {
+            if !value.reads_whole_binding() {
                 ctx.err(SemanticError::own_of_a_projection(span));
 
                 // Not the operand: read out of its place it would be asked

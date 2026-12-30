@@ -14,6 +14,8 @@
 //! releases, or of the one a program writes by hand, `None` for every other
 //! kind.
 
+use axle_hir_core::verdict::ArrayElementCleanup;
+
 use crate::expr::HirExpr;
 use crate::stmt::HirStmtKind;
 
@@ -61,6 +63,22 @@ impl HirStmtKind {
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::Error => None,
         }
+    }
+
+    /// The buffer a block-only `free_array` releases.
+    ///
+    /// A free carrying a per-element cleanup is refused, so that no caller
+    /// forgets it: whoever reuses the block (`realloc`) moves its elements
+    /// instead of destroying them.
+    pub fn freed_array_block(&self) -> Option<&HirExpr> {
+        if let HirStmtKind::FreeArray {
+            ptr,
+            element_cleanup: ArrayElementCleanup::None,
+        } = self
+        {
+            return Some(ptr);
+        }
+        None
     }
 
     /// The operand of a `drop` the program writes: a `Free`, and never a

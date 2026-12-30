@@ -27,7 +27,7 @@ use axle_hir::program::HirFunction;
 
 use super::body_subst::BodySubstituter;
 use super::rebinding::Rebinding;
-use super::subst::{contains_type_param, substitute};
+use super::subst::substitute;
 use super::{match_type_fold, respecialise};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{InstantiationKey, LowerCtx};
@@ -127,7 +127,7 @@ pub(super) fn instantiate(
     if let Some(fid) = ctx.generics.cached_free_fn(&key) {
         return fid;
     }
-    let abstract_args = concrete.iter().any(contains_type_param);
+    let abstract_args = concrete.iter().any(HirType::contains_type_param);
     let mut f = ctx.program.function(template_fid).clone();
     for p in &mut f.params {
         p.ty = substitute(&p.ty, concrete);
@@ -168,9 +168,9 @@ pub(super) fn instantiate(
     // the signature: a still-abstract local is the hole a deferred `match type`
     // is reached through, and emitting it hands codegen a `MatchType`.
     let still_abstract = abstract_args
-        || f.params.iter().any(|p| contains_type_param(&p.ty))
-        || contains_type_param(&f.return_type)
-        || f.locals.iter().any(|l| contains_type_param(&l.ty));
+        || f.params.iter().any(|p| p.ty.contains_type_param())
+        || f.return_type.contains_type_param()
+        || f.locals.iter().any(|l| l.ty.contains_type_param());
     if !still_abstract {
         f.type_params = Vec::new();
     }

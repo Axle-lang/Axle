@@ -48,7 +48,7 @@ use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor;
 use axle_hir::visitor::HirVisit;
 
-use axle_sema_facts::ownership::escape;
+use axle_sema_facts::ownership::escape::EscapeKind;
 
 use super::place_aliases::{each_candidate, AliasWalk, PlaceAliases};
 use super::projection::field_path;
@@ -247,14 +247,14 @@ impl BorrowEscapeVisitor<'_> {
     }
 
     /// The return entry. A value-position conditional or block makes each
-    /// value-out sub-expression a return position ([`escape::for_each_value_out`]
+    /// value-out sub-expression a return position ([`HirExpr::for_each_value_out`]
     /// recurses, the value-`Block` tail that `ControlFlowRef::for_each_branch`
     /// omits included), and each leaf is judged on its own: a `Shared<T>`
     /// parameter or local handed back whole is co-owned, because
     /// `refcount_balance` raises a count for every arm of a branching strong
     /// reference a `return` owns, so only a leaf that is a bare borrow is refused.
     fn flag_returned_value(&mut self, expr: &HirExpr) {
-        if escape::for_each_value_out(expr, |leaf| self.flag_returned_value(leaf)) {
+        if expr.for_each_value_out(|leaf| self.flag_returned_value(leaf)) {
             return;
         }
         let co_owned = expr.ty.is_strong_refcounted()
@@ -303,7 +303,7 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
         // A store into a location outliving the call persists the borrow. `spawn`
         // is the sibling escape (E0509, upstream).
         if let HirExprKind::Assign(a) = &expr.kind {
-            if let Some(via) = escape::classify_escape(&a.target).diagnostic_via() {
+            if let Some(via) = EscapeKind::of_store(&a.target).diagnostic_via() {
                 // A `Shared<T>` stored into a field or element is co-owned
                 // (`refcount_balance` increments it); a `Deref` store carries no
                 // increment, so it stays flagged.
@@ -323,7 +323,7 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
 
         // A compound store escapes like a plain one; into a bare local it stays in-frame.
         if let HirExprKind::Compound(c) = &expr.kind {
-            if let Some(via) = escape::classify_escape(&c.target).diagnostic_via() {
+            if let Some(via) = EscapeKind::of_store(&c.target).diagnostic_via() {
                 self.flag_if_borrow(&c.value, via, Position::Store);
             }
         }

@@ -200,7 +200,7 @@ fn match_abs_if(stmt: &HirStmt, target: LocalId) -> bool {
 fn is_local_lt_zero(op: OperatorRef, target: LocalId) -> bool {
     match op {
         OperatorRef::Cmp(cb) => {
-            cb.op == CmpOp::Less && cb.lhs.is_local(target) && is_int_literal_zero(&cb.rhs)
+            cb.op == CmpOp::Less && cb.lhs.is_local(target) && cb.rhs.as_int_literal() == Some(0)
         }
         OperatorRef::Arith(_)
         | OperatorRef::Logic(_)
@@ -237,15 +237,11 @@ fn is_solo_negation_assign(block: &HirBlock, target: LocalId) -> bool {
 fn is_negation_of(op: OperatorRef, target: LocalId) -> bool {
     match op {
         OperatorRef::Arith(ab) if ab.op == ArithOp::Sub => {
-            is_int_literal_zero(&ab.lhs) && ab.rhs.is_local(target)
+            ab.lhs.as_int_literal() == Some(0) && ab.rhs.is_local(target)
         }
         OperatorRef::Unary(u) if u.op == UnaryOp::Neg => u.operand.is_local(target),
         _ => false,
     }
-}
-
-fn is_int_literal_zero(expr: &HirExpr) -> bool {
-    expr.as_int_literal() == Some(0)
 }
 
 fn is_positive_int_literal(expr: &HirExpr) -> bool {

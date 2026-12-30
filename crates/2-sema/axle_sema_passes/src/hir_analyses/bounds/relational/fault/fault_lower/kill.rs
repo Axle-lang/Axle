@@ -56,7 +56,8 @@ pub(super) fn invalidates_all_guards(
 ) -> bool {
     let kills = GuardKills { pure, table };
     s.any_node(
-        |stmt| Probe::found_when(runs_a_base_constructor(stmt)),
+        // A `super(…)` call runs a base-class body of unknown effect.
+        |stmt| Probe::found_when(matches!(stmt.kind, HirStmtKind::SuperCall(_))),
         |expr| Probe::found_when(kills.at(&expr.kind)),
     )
 }
@@ -76,14 +77,10 @@ pub(super) fn expression_invalidates_all_guards(
 ) -> bool {
     let kills = GuardKills { pure, table };
     e.any_node(
-        |stmt| Probe::found_when(runs_a_base_constructor(stmt)),
+        // A `super(…)` call runs a base-class body of unknown effect.
+        |stmt| Probe::found_when(matches!(stmt.kind, HirStmtKind::SuperCall(_))),
         |expr| Probe::found_when(kills.at(&expr.kind)),
     )
-}
-
-/// A `super(…)` call runs a base-class body of unknown effect.
-fn runs_a_base_constructor(stmt: &HirStmt) -> bool {
-    matches!(stmt.kind, HirStmtKind::SuperCall(_))
 }
 
 /// What decides whether one expression kills every guard.

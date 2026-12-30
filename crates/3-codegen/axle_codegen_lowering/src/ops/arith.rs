@@ -315,7 +315,7 @@ fn arith_int_lanes<'ctx, 'hir>(
     lanes: ArithOperands<Vector<'ctx>>,
     plan: DivPlan,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let divides = matches!(lanes.op, ArithOp::Div | ArithOp::Mod);
+    let divides = lanes.op.is_division();
 
     if divides && plan.clauses.is_emitted() {
         emit_vector_div_guard(cg, lanes, plan.signedness)?;
@@ -366,7 +366,7 @@ pub(crate) fn arith_int<'ctx, 'hir>(
     operands: ArithOperands<Int<'ctx>>,
     plan: DivPlan,
 ) -> Result<Int<'ctx>, CodegenError> {
-    if !matches!(operands.op, ArithOp::Div | ArithOp::Mod) {
+    if !operands.op.is_division() {
         return build_int_op(cg.ir(), operands, plan.signedness);
     }
 

@@ -28,7 +28,6 @@ use axle_hir_core::ids::{FunctionId, TypeId};
 
 use axle_hir::program::HirProgram;
 
-use crate::hir_analyses::relational::domain::ty_facts::{class_of, int_bits};
 use crate::hir_analyses::relational::fault::fault_lower::length_return;
 use crate::hir_analyses::relational::methods::MethodTable;
 
@@ -123,7 +122,10 @@ pub(crate) fn size_effects_with(program: &HirProgram, lengths: &LengthTable) -> 
     let mut map = HashMap::new();
     for f in program.iter_user_functions() {
         for (idx, p) in f.params.iter().enumerate() {
-            if class_of(&p.ty).is_some_and(|c| size_fields.contains_key(&c)) {
+            if p.ty
+                .pointee_class_id()
+                .is_some_and(|c| size_fields.contains_key(&c))
+            {
                 let e = ctx.effect_of(f.id, idx);
                 map.insert((f.id, idx), e);
             }
@@ -281,7 +283,7 @@ fn recognise_length_accessors(program: &HirProgram) -> HashMap<FunctionId, Lengt
         let Some(field) = length_return(&f.body, Some(recv)) else {
             continue;
         };
-        let Some(len_bits) = int_bits(&f.return_type) else {
+        let Some(len_bits) = f.return_type.int_bit_width() else {
             continue;
         };
         out.insert(

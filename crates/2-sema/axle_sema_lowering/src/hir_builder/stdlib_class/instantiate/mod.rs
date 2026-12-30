@@ -40,8 +40,7 @@
 //! * [`args`]         — resolving and validating the arguments.
 //! * [`build`]        — minting one instance from a template.
 //! * [`rebinding`]    — abstract instance → concrete instance.
-//! * [`subst`]        — `substitute`, `remap_user_id`,
-//!                      `contains_type_param`.
+//! * [`subst`]        — `substitute`, `remap_user_id`.
 //! * [`method_clone`] — `clone_method_for_instance` +
 //!                      `parse_stdlib_method_symbol`.
 
@@ -70,9 +69,7 @@ pub use mint::TemplateKind;
 pub(crate) use queries::method_substitution;
 pub(crate) use queries::type_name;
 use queries::wrap_class_or_handle;
-pub(crate) use subst::{
-    contains_type_param, map_user_ids, rebind_kind_class, remap_signature_ids, substitute,
-};
+pub(crate) use subst::{map_user_ids, rebind_kind_class, remap_signature_ids, substitute};
 
 use axle_common::limits::MAX_INSTANTIATE_DEPTH;
 use axle_diagnostics::Span;

@@ -1,5 +1,7 @@
 //! Where an indexed receiver's element count comes from.
 
+use crate::ty::ArraySize;
+
 /// Where an indexed receiver's element count comes from.
 ///
 /// Stamped by `bounds::check_index_access` at lowering — the last point the
@@ -49,6 +51,14 @@ pub enum HirLenSource {
 }
 
 impl HirLenSource {
+    /// Where an array of this size keeps its element count.
+    pub fn of_array(size: &ArraySize) -> Self {
+        match size {
+            ArraySize::Static(count) => HirLenSource::Const(*count),
+            ArraySize::Dynamic => HirLenSource::Header,
+        }
+    }
+
     /// The source once a whole-program element count is learned for the field
     /// the receiver reads: a header read becomes that constant, and every other
     /// source is kept.
@@ -98,5 +108,18 @@ mod tests {
         assert_ne!(HirLenSource::Unknown, HirLenSource::Header);
         assert_ne!(HirLenSource::Const(0), HirLenSource::Unknown);
         assert_ne!(HirLenSource::Const(4), HirLenSource::Const(8));
+    }
+
+    #[test]
+    fn test_of_array_reads_a_constant_or_the_header() {
+        const COUNT: u64 = 4;
+        assert_eq!(
+            HirLenSource::of_array(&ArraySize::Static(COUNT)),
+            HirLenSource::Const(COUNT)
+        );
+        assert_eq!(
+            HirLenSource::of_array(&ArraySize::Dynamic),
+            HirLenSource::Header
+        );
     }
 }

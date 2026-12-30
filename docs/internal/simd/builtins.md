@@ -72,7 +72,7 @@ Detection at the call site:
 | Source | Sema entry |
 |---|---|
 | `Tx<L>::method(args)` (producers + `select` + literal) | `vector_builtins::try_vector_method` (off `dispatch::calls::method_call`) |
-| `v.method(args)` (value receiver) | `vector_builtins::dispatch_vec_instance` (off `method_call`'s `Vec` branch, via `vec_shape`) |
+| `v.method(args)` (value receiver) | `vector_builtins::dispatch_vec_instance` (off `method_call`'s `Vec` branch, via `VectorShape::from_vec_type`) |
 | `v[k]` (lane index sugar) | `vector_builtins::build_lane_extract` (off `mem::collections::index_access`) |
 | `Tx<L>(args…)` (literal-list) | `vector_builtins::try_vector_construct` (off `dispatch::calls::function_call`) |
 | `vec ⊕ vec` (arith) | `expr::binary::arith::check` — see [`vector-arith.md`](vector-arith.md) |

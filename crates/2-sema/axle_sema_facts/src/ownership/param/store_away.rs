@@ -350,19 +350,6 @@ impl HirVisit for Scan<'_> {
     }
 }
 
-/// Does a write to this place survive the binding it took the value from?
-///
-/// A write to the callee's own `Local` or `Param` slot dies with the frame.
-/// **Everything else is assumed to survive** (a field, an element, a global, a
-/// deref, any lvalue added later): an unrecognised shape must read as "escapes",
-/// since guessing the other way is a double free. The ownership checks and
-/// `payload_binder_move` read it to call a store a move, so they cannot disagree
-/// about which stores outlive a frame. The scan above asks the finer
-/// `Scan::target_outlives`, which also knows the struct values of the frame.
-pub fn outlives_the_binding(target: &HirLValue) -> bool {
-    !matches!(target, HirLValue::Local(_) | HirLValue::Param(_))
-}
-
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
@@ -404,21 +391,6 @@ mod tests {
             origin: TypeId::new(1),
             bytes: AccessBytes::default(),
         }
-    }
-
-    #[test]
-    fn test_outlives_the_binding_rejects_a_callee_local() {
-        assert!(!outlives_the_binding(&HirLValue::Local(LocalId::new(0))));
-    }
-
-    #[test]
-    fn test_outlives_the_binding_rejects_a_parameter_slot() {
-        assert!(!outlives_the_binding(&HirLValue::Param(ParamId::new(0))));
-    }
-
-    #[test]
-    fn test_outlives_the_binding_accepts_a_field_store() {
-        assert!(outlives_the_binding(&field_target()));
     }
 
     /// A declaration with no body starts from what its own build derived: the

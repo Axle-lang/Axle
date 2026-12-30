@@ -11,7 +11,7 @@
 
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::{ArithOp, CmpOp};
-use axle_hir_core::verdict::{ArrayElementCleanup, BoundsCheckPolicy, BulkBounds, CopyBounds};
+use axle_hir_core::verdict::{BoundsCheckPolicy, BulkBounds, CopyBounds};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, HirRangeBinary};
 use axle_hir::stmt::{HirForOfStmt, HirForPattern, HirStmt, HirStmtKind};
@@ -326,36 +326,6 @@ fn guards(policy: BoundsCheckPolicy) -> bool {
         BoundsCheckPolicy::Checked => true,
         BoundsCheckPolicy::Elided | BoundsCheckPolicy::Waived => false,
     }
-}
-
-/// The freed pointer expression of a block-only `free_array`.
-///
-/// A free carrying a per-element cleanup is refused here rather than at the
-/// call site, so no caller can forget: `realloc` moves those elements into the
-/// new block instead of destroying them.
-pub(crate) fn freed_ptr(st: &HirStmt) -> Option<&HirExpr> {
-    match &st.kind {
-        HirStmtKind::FreeArray {
-            ptr,
-            element_cleanup: ArrayElementCleanup::None,
-        } => Some(ptr),
-        _ => None,
-    }
-}
-
-/// `free_array(local)` releasing the block and nothing inside it.
-pub(crate) fn freed_local(st: &HirStmt) -> Option<LocalId> {
-    match &freed_ptr(st)?.kind {
-        HirExprKind::Local(id) => Some(*id),
-        _ => None,
-    }
-}
-
-/// The place a block-only `free_array` releases — the buffer-holder form of
-/// [`freed_local`], which a compiler-spliced reclaim addresses at the field
-/// itself rather than through a binding.
-pub(crate) fn freed_place(st: &HirStmt) -> Option<PlaceKey> {
-    place_key(freed_ptr(st)?)
 }
 
 /// A subtree walk that stops at the first mention of one place — a read or a

@@ -430,7 +430,7 @@ mod tests {
         impl HirVisit for DivGuardCollector {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if let HirExprKind::ArithBinary(a) = &e.kind {
-                    if matches!(a.op, ArithOp::Div | ArithOp::Mod) {
+                    if a.op.is_division() {
                         self.guards.push((e.id, *a.div_facts().guard));
                     }
                 }
@@ -1176,7 +1176,7 @@ mod tests {
         impl HirVisit for Collector {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if let HirExprKind::ArithBinary(a) = &e.kind {
-                    let divides = matches!(a.op, ArithOp::Div | ArithOp::Mod);
+                    let divides = a.op.is_division();
                     if divides && VectorShape::from_vec_type(&e.ty).is_some() {
                         self.plans.push(*a.div_facts().guard);
                     }

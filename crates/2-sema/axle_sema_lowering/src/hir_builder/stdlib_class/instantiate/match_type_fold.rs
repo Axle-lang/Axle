@@ -22,7 +22,6 @@ use axle_hir_core::ty::HirType;
 use axle_hir::expr::{HirExpr, HirExprKind, HirMatchTypePattern};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
-use super::contains_type_param;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 
@@ -118,7 +117,7 @@ fn fold(
                     Some(msg) => Pick::Unsupported(msg.clone(), expr.span),
                     None => Pick::Body(a.body.clone()),
                 },
-                None if contains_type_param(&scrut) => break,
+                None if scrut.contains_type_param() => break,
                 None => Pick::NoMatch(scrut, expr.span),
             }
         };

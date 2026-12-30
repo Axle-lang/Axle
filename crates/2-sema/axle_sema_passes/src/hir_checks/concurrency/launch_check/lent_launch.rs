@@ -47,9 +47,7 @@ use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::{ResultFacts, ResultProofs};
-use crate::hir_checks::concurrency::handle_origins::{
-    carries_handle, HandleOrigins, LaunchOrigins,
-};
+use crate::hir_checks::concurrency::handle_origins::{HandleOrigins, LaunchOrigins};
 
 /// What a launch is read under, derived once for the whole program.
 pub(super) struct LaunchFacts<'a> {
@@ -105,7 +103,7 @@ pub(super) fn run(facts: &LaunchFacts<'_>, errors: &mut Vec<SemanticError>, f: &
     };
     leaving.visit_block(&f.body);
     // The tail is the function's value, so it leaves like a `return`.
-    if carries_handle(&f.return_type) {
+    if f.return_type.carries_future_handle() {
         if let Some(tail) = &f.body.result {
             leaving.refuse_if_leaves(tail);
         }
@@ -174,7 +172,7 @@ struct LeavingHandles<'a> {
 impl LeavingHandles<'_> {
     /// `value` leaves the frame: refuse every borrowed local its handles reach.
     fn refuse_if_leaves(&mut self, value: &HirExpr) {
-        if !carries_handle(&value.ty) {
+        if !value.ty.carries_future_handle() {
             return;
         }
         let mut borrowed: Vec<LocalId> = self

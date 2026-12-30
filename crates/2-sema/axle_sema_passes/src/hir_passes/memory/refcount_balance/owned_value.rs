@@ -30,7 +30,7 @@ use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
-use axle_sema_facts::ownership::rc::{classify_init, is_inc_balanced_shared, RcInitSource};
+use axle_sema_facts::ownership::rc::{classify_init, RcInitSource};
 
 use super::Walker;
 
@@ -71,7 +71,7 @@ impl Walker<'_> {
     /// Give `value` a count of its own, when it is a strong reference no
     /// statement ahead of it can raise.
     pub(super) fn own_value(&mut self, value: &mut HirExpr) {
-        if !is_inc_balanced_shared(&value.ty) {
+        if !value.ty.is_strong_refcounted() {
             return;
         }
         match value.is_branching_value() {

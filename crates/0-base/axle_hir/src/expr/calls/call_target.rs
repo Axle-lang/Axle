@@ -289,15 +289,23 @@ impl HirLValue {
         }
     }
 
-    /// Whether a value stored here may outlive the scope that stores it: a
-    /// field, an element, a dereference, or a parameter the caller lent.
-    pub fn outlives_scope(&self) -> bool {
+    /// Whether a store here lands in memory reached *through* a binding (a
+    /// field, an element, a pointee) rather than in the binding itself.
+    ///
+    /// A local or parameter slot dies with the frame. Memory may be read back
+    /// through another name and may outlive the frame, so this one answer settles
+    /// that the store is a memory write, that it makes a move of the value it
+    /// takes, and that a heap value stored here escapes.
+    ///
+    /// An invalid target counts as memory: taking an escape for a frame-scoped
+    /// store would hand out a dangling pointer or free an object twice.
+    pub fn is_memory_place(&self) -> bool {
         match self {
-            HirLValue::Param(_)
-            | HirLValue::Field { .. }
+            HirLValue::Field { .. }
             | HirLValue::Index { .. }
-            | HirLValue::Deref(_) => true,
-            HirLValue::Local(_) | HirLValue::Error => false,
+            | HirLValue::Deref(_)
+            | HirLValue::Error => true,
+            HirLValue::Local(_) | HirLValue::Param(_) => false,
         }
     }
 
@@ -378,6 +386,33 @@ mod tests {
 
     use super::*;
     use crate::expr::{HirFieldExpr, HirIndexExpr};
+
+    #[test]
+    fn test_is_memory_place_separates_a_binding_from_what_it_reaches() {
+        let binding = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        let field = HirLValue::Field {
+            receiver: Box::new(binding.clone()),
+            index: 0,
+            origin: TypeId::new(1),
+            bytes: AccessBytes::default(),
+        };
+        for place in [field, HirLValue::Deref(Box::new(binding)), HirLValue::Error] {
+            assert!(place.is_memory_place(), "{place:?}");
+        }
+
+        let slots = [
+            HirLValue::Local(LocalId::new(0)),
+            HirLValue::Param(ParamId::new(0)),
+        ];
+        for slot in slots {
+            assert!(!slot.is_memory_place(), "{slot:?}");
+        }
+    }
 
     #[test]
     fn referenceable_function_id_only_for_function_target() {

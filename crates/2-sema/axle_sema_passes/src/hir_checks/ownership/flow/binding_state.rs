@@ -9,7 +9,7 @@
 use axle_diagnostics::{SourceId, Span, SyntheticReason};
 use axle_hir_core::ids::{LocalId, ParamId};
 
-use axle_hir::expr::RootBinding;
+use axle_hir::expr::{HirExpr, RootBinding};
 
 use super::field_chain::FieldChain;
 
@@ -54,6 +54,11 @@ impl BindingKey {
             RootBinding::Local(id) => BindingKey::Local(id),
             RootBinding::Param(id) => BindingKey::Param(id),
         }
+    }
+
+    /// The whole local or parameter `expr` names, with no projection.
+    pub(super) fn named_by(expr: &HirExpr) -> Option<BindingKey> {
+        RootBinding::named_by(expr.peel_transparent()).map(BindingKey::of_root)
     }
 
     /// Whether this key addresses a field place.

@@ -7,7 +7,7 @@
 
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirArraySegment, HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirArraySegment, HirExpr, HirExprKind};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
@@ -186,10 +186,10 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             // outlive the frame: the heap value attaches to a structure / array
             // / pointer the caller may keep. Only direct writes to `Local` /
             // `Param` slots stay scoped, tracked via `local_origins`.
-            HirExprKind::Assign(a) if !store_lands_in_frame(&a.target) => {
+            HirExprKind::Assign(a) if a.target.is_memory_place() => {
                 self.mark_if_heap(&a.value);
             }
-            HirExprKind::Compound(c) if !store_lands_in_frame(&c.target) => {
+            HirExprKind::Compound(c) if c.target.is_memory_place() => {
                 self.mark_if_heap(&c.value);
             }
             // `local_origins` records a binding's heap origin at its
@@ -269,20 +269,5 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             | HirExprKind::Error => {}
         }
         walk_hir_expr(self, expr);
-    }
-}
-
-/// Where a store lands. A frame-scoped slot — a `Local`, a `Param`, or the
-/// `Error` placeholder a rejected program carries — is tracked through
-/// `local_origins` and the reassignment ledger; storage the caller may keep
-/// (a field, an element, the pointee of a raw pointer) can outlive the frame,
-/// so a heap value stored there escapes. Exhaustive (CONV-028): a new lvalue
-/// must be classified here rather than defaulted into either branch — reading
-/// it as escaping costs a tier, reading it as frame-scoped hands out a
-/// dangling pointer.
-fn store_lands_in_frame(target: &HirLValue) -> bool {
-    match target {
-        HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => true,
-        HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_) => false,
     }
 }

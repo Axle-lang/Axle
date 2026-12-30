@@ -47,7 +47,6 @@ use crate::hir_analyses::memory::string_accumulator::{
     accumulator_locals, call_only_reads, StringCallees,
 };
 use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
-use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 /// What the scan asks of a callee: how a call resolves, which callees hand
@@ -168,7 +167,8 @@ impl Walker<'_> {
         if value.ty.is_value_primitive() || matches!(value.kind, HirExprKind::Local(_)) {
             return;
         }
-        let reads_accumulator = collect_locals(value)
+        let reads_accumulator = value
+            .local_reads()
             .into_iter()
             .any(|local| self.string_accumulators.contains(local));
         if !reads_accumulator {

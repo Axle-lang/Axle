@@ -93,7 +93,7 @@ threshold, and only the *tier* stage decides where the storage lives:
    a value-typed `HirType::Array{elem,size}`) vs. a byte-replicable fill
    collapsed to a repeat (`ArrayRepeat`, a pointer-typed `HeapOwned<elem>`).
    Its gate is `STACK_ARRAY_BYTES_THRESHOLD` (512 B) / `STACK_ARRAY_MAX_COUNT`
-   (64 elements), and the fill value must be side-effect free (`is_side_effect_free`),
+   (64 elements), and the fill value must be side-effect free (`HirExpr::is_plain_literal`),
    because it is evaluated once per element. This is a *materialisation* choice, **not** a tier choice.
 2. **Tier** — `hir_analyses::alloc_routing` stamps the allocator: an
    `ArrayRepeat`/buffer at or below `STACK_ALLOC_BYTES_MAX` (32 KiB) is

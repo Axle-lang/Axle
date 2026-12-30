@@ -37,7 +37,6 @@ use axle_sema_facts::place::result_sources::ResultSources;
 use axle_sema_kernel::dataflow::loop_jumps::{Jump, LoopJumps, Recorded};
 
 use super::binders::ScrutineeOwnedBinders;
-use super::element_views::plain_binding;
 use super::element_views::ElementViews;
 use super::explicit_drops::ExplicitDrops;
 use super::state::{BindingKey, BindingState, State};
@@ -238,7 +237,7 @@ impl<'a> Tracker<'a> {
     /// variables view: from here on each such variable is dead, as one handed
     /// to an `own` parameter is.
     pub(super) fn release_element_views(&self, call: &HirCallExpr, at: Span, state: &mut State) {
-        let Some(container) = call.args.first().and_then(plain_binding) else {
+        let Some(container) = call.args.first().and_then(BindingKey::named_by) else {
             return;
         };
         let callee = self.program.callee_receiver(&call.target);

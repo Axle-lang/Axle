@@ -112,8 +112,7 @@ impl IntArithNode<'_, '_> {
 
     /// A `/` or `%` yielding `i64`: the only width the helper's table covers.
     fn is_i64_division(&self) -> bool {
-        matches!(self.node.op, ArithOp::Div | ArithOp::Mod)
-            && matches!(self.result_ty, HirType::I64)
+        self.node.op.is_division() && matches!(self.result_ty, HirType::I64)
     }
 
     /// Whether the guard plan keeps the division signed: operands both proven

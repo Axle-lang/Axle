@@ -135,7 +135,7 @@ impl DoorSlot {
 /// release withheld body-wide: a leak on the paths that skip it, never a
 /// second release.
 fn named_at_the_door(operand: &HirExpr) -> Option<LocalId> {
-    operand.peel_casts().reads_local()
+    operand.reads_local_under_casts()
 }
 
 /// The one table of doors; see the module doc.

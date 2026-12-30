@@ -285,6 +285,25 @@ impl ControlFlowRef<'_> {
 }
 
 impl HirExpr {
+    /// Invoke `f` on every sub-expression `self` yields as its value, one level
+    /// down: the branches of [`ControlFlowRef::for_each_branch`], and the tail of a
+    /// value block. `false` when `self` is an ordinary value, which the caller then
+    /// judges as a leaf.
+    ///
+    /// The tail is what separates this from `for_each_branch`: `match k { _ => { b } }`
+    /// yields `b`, so a walk over returned values must descend the block, while an
+    /// escape walk meets the tail at the block itself.
+    pub fn for_each_value_out(&self, mut f: impl FnMut(&HirExpr)) -> bool {
+        let Some(control_flow) = self.as_control_flow() else {
+            return false;
+        };
+        control_flow.for_each_branch(&mut f);
+        if let ControlFlowRef::Block(block) = control_flow {
+            block.result.iter().for_each(|tail| f(tail));
+        }
+        true
+    }
+
     /// The [`OperatorRef`] view when `self` is an operator expression;
     /// `None` otherwise.
     #[allow(clippy::wildcard_enum_match_arm)]
@@ -478,6 +497,42 @@ mod tests {
             count_branches(&wrap(HirExprKind::Block(Box::new(block)))),
             0
         );
+    }
+
+    /// The integers `e` yields one level down, or `None` when it is a leaf.
+    fn values_out(e: &HirExpr) -> Option<Vec<i128>> {
+        let mut found = Vec::new();
+        let descended = e.for_each_value_out(|value| found.extend(value.as_int_literal()));
+        descended.then_some(found)
+    }
+
+    #[test]
+    fn test_for_each_value_out_leaf_is_left_to_the_caller() {
+        assert_eq!(values_out(&lit(1)), None);
+    }
+
+    #[test]
+    fn test_for_each_value_out_choice_yields_its_branches_and_not_its_condition() {
+        let choice = wrap(HirExprKind::Ternary(HirConditional {
+            cond: Box::new(lit(1)),
+            then_expr: Box::new(lit(2)),
+            else_expr: Box::new(lit(3)),
+        }));
+        assert_eq!(values_out(&choice), Some(vec![2, 3]));
+    }
+
+    #[test]
+    fn test_for_each_value_out_block_yields_its_tail() {
+        let block = HirBlock::with_result(vec![], lit(7), Span::dummy());
+        let block = wrap(HirExprKind::Block(Box::new(block)));
+        assert_eq!(values_out(&block), Some(vec![7]));
+    }
+
+    #[test]
+    fn test_for_each_value_out_block_without_a_tail_yields_nothing() {
+        let block = HirBlock::new(vec![], Span::dummy());
+        let block = wrap(HirExprKind::Block(Box::new(block)));
+        assert_eq!(values_out(&block), Some(vec![]));
     }
 
     #[test]

@@ -97,7 +97,7 @@ pub(crate) fn lower_into_return_slot(
     declared_ty: Option<&HirType>,
 ) -> HirExpr {
     let lowered = lower_in_slot_shape(ctx, e, declared_ty, SlotKind::Place);
-    if !value_gestures::names_a_binding(&lowered) {
+    if !lowered.reads_whole_binding() {
         value_gestures::note_whole_read(ctx, &lowered);
     }
     lowered

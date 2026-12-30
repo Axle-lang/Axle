@@ -9,25 +9,11 @@
 //!   instantiation to retarget `self`-typed params (and any other
 //!   reference to the template id) so the cloned method's signature
 //!   matches the *instantiation*, not the template.
-//! - [`contains_type_param`] : predicate used by `try_instantiate`
-//!   to detect intra-template generic forwarding (`class
-//!   ArrayList<T> implements List<T>`).
 
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::program::HirFunction;
-
-/// `true` if `ty` contains any `TypeParam` anywhere in its tree.
-///
-/// `true` when a type parameter appears anywhere in `ty`.
-///
-/// Kept as a free function because it is imported by name across the
-/// instantiation modules; the walk itself is
-/// [`HirType::contains_type_param`], so there is one answer.
-pub(crate) fn contains_type_param(ty: &HirType) -> bool {
-    ty.contains_type_param()
-}
 
 /// Rewrite every `TypeId` a function carries outside its body tree (the
 /// parameters, return type, `throws` list and locals) through `map`. The HIR
@@ -355,17 +341,6 @@ mod tests {
             remap_user_id(&HirType::Ptr(None), tid(1), tid(9)),
             HirType::Ptr(None)
         );
-    }
-
-    #[test]
-    fn test_contains_type_param_detects_nested() {
-        assert!(contains_type_param(&HirType::HeapOwned(Box::new(
-            HirType::TypeParam(0)
-        ))));
-        assert!(!contains_type_param(&HirType::User(tid(1))));
-        assert!(contains_type_param(&HirType::Ptr(Some(Box::new(
-            HirType::TypeParam(2)
-        )))));
     }
 
     /// `Map<K, List<V>>`-shaped nesting: `substitute` must reach a

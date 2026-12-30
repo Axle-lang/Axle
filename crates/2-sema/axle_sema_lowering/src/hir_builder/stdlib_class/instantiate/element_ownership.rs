@@ -293,7 +293,7 @@ impl IncWalker<'_> {
 ///
 /// A carried body was concluded by the stdlib build, where the element was
 /// `TypeParam`, so `refcount_balance::return_co_own_inc`'s gate
-/// (`is_inc_balanced_shared`) answered false and no inc was ever written; and
+/// (`HirType::is_strong_refcounted`) answered false and no inc was ever written; and
 /// `refcount_balance` skips a carried body, so the decision is never retaken.
 /// The clone is where the element is concrete, so it is the clone that gets
 /// the inc — the same reason the two element passes beside it run at all.
@@ -320,7 +320,7 @@ struct ReturnIncWalker<'a> {
 impl ReturnIncWalker<'_> {
     /// The inc a `return value` owes, or `None` when it owes none.
     fn return_inc(&mut self, value: &HirExpr, span: Span) -> Option<HirStmt> {
-        if !rc::is_inc_balanced_shared(&value.ty) {
+        if !value.ty.is_strong_refcounted() {
             return None;
         }
         let rc::RcInitSource::AliasIncDue(src) = rc::classify_init(value, &self.local_tys) else {

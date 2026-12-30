@@ -25,18 +25,6 @@ use crate::hir_builder::ctx::generics::AwaitedElement;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::mem::value_gestures;
 
-/// Underlying class [`TypeId`] of a concrete type argument, unwrapping every
-/// memory-tier wrapper through the canonical [`HirType::peel_class_id`]
-/// reducer — the same one `mono_dimension_in` uses, so a nested wrapper
-/// (`Shared<Point>` = `HeapShared<HeapOwned<User>>`) resolves identically
-/// on both paths.
-///
-/// `None` for a primitive / composite — which satisfies a bound only through
-/// the trait's impl blocks, checked separately.
-fn arg_class_id(ty: &HirType) -> Option<TypeId> {
-    ty.peel_class_id()
-}
-
 /// Verify each concrete argument satisfies its parameter's bounds. Pushes
 /// E0601 and returns `false` on the first violation; `true` when every
 /// bound holds (or the template declares none).
@@ -306,7 +294,7 @@ fn class_owns_heap_field(ctx: &LowerCtx, class_id: TypeId) -> bool {
 /// `when T is Bound` materialisation gate so both decide bound satisfaction
 /// identically.
 pub(super) fn satisfies(ctx: &LowerCtx, arg: &HirType, bound: TypeId) -> bool {
-    let arg_class = arg_class_id(arg);
+    let arg_class = arg.peel_class_id();
     let by_impl = arg_class
         .map(|c| program::class_declares_trait(&ctx.program.types, c, bound))
         .unwrap_or(false);

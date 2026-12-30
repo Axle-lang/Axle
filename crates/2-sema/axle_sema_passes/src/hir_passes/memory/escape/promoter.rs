@@ -55,8 +55,8 @@ fn note(node: HirNodeId, subject: Subject, outcome: Outcome, detail: &'static st
 /// change to either invalidates this downgrade:
 ///
 /// * **stored past the frame.** A `Closure` node reaching a field, an element
-///   or a `Deref` target is escaped by the collector — `store_lands_in_frame`
-///   answers `false` for those three lvalues and `mark_if_heap` carries an
+///   or a `Deref` target is escaped by the collector — `HirLValue::is_memory_place`
+///   answers `true` for those three lvalues and `mark_if_heap` carries an
 ///   explicit `Closure` arm — so `escape` reads as escaping and the downgrade
 ///   is not taken.
 /// * **captured by an outer closure.** A closure capturing a closure is

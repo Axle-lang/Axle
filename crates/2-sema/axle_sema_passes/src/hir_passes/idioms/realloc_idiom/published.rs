@@ -15,8 +15,7 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 use crate::hir_passes::idioms::realloc_idiom::miss::Miss;
 use crate::hir_passes::idioms::realloc_idiom::places::{
-    copy_between, expr_mentions_place, freed_local, freed_place, freed_ptr, lvalue_key,
-    mentions_place, place_key, PlaceKey,
+    copy_between, expr_mentions_place, lvalue_key, mentions_place, place_key, PlaceKey,
 };
 use crate::hir_passes::idioms::realloc_idiom::recognise::{
     allocation_binding, guard_can_move, reallocatable, Plan,
@@ -91,14 +90,14 @@ struct Release {
 /// addressed at the place.
 fn released_before(stmts: &[HirStmt], store: usize, old: PlaceKey) -> Option<Release> {
     let free = store.checked_sub(1)?;
-    if freed_place(&stmts[free])? != old {
+    if place_key(stmts[free].kind.freed_array_block()?)? != old {
         return None;
     }
     Some(Release {
         copy: free.checked_sub(1)?,
         free,
         snapshot: None,
-        old_expr: freed_ptr(&stmts[free])?.clone(),
+        old_expr: stmts[free].kind.freed_array_block()?.clone(),
     })
 }
 
@@ -114,7 +113,11 @@ fn released_after(block: &HirBlock, store: usize, old: PlaceKey) -> Result<Relea
     let free = store + 1;
     let snapshot = store.checked_sub(1).ok_or(Miss::NoRecognisedGrowShape)?;
     let released = stmts.get(free).ok_or(Miss::NoRecognisedGrowShape)?;
-    let snap = freed_local(released).ok_or(Miss::NoRecognisedGrowShape)?;
+    let snap = released
+        .kind
+        .freed_array_block()
+        .and_then(HirExpr::reads_local)
+        .ok_or(Miss::NoRecognisedGrowShape)?;
     let HirStmtKind::VariableDecl(decl) = &stmts[snapshot].kind else {
         return Err(Miss::NoRecognisedGrowShape);
     };

@@ -26,7 +26,7 @@ use axle_common::word_access;
 use axle_common::word_access::{WordGuard, WordOp};
 use axle_diagnostics::Span;
 use axle_hir_core::tables::builtins;
-use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirLenSource;
 
 use axle_ast::expression::Expression as AstExpression;
@@ -122,13 +122,8 @@ fn byte_array_len_source(ty: &HirType) -> Option<HirLenSource> {
     let HirType::Array { elem, size } = ty else {
         return None;
     };
-    if !matches!(**elem, HirType::U8 | HirType::I8) {
-        return None;
-    }
-    Some(match size {
-        ArraySize::Static(n) => HirLenSource::Const(*n),
-        ArraySize::Dynamic => HirLenSource::Header,
-    })
+    let holds_bytes = matches!(**elem, HirType::U8 | HirType::I8);
+    holds_bytes.then(|| HirLenSource::of_array(size))
 }
 
 /// A read of a buffer that names it without computing it. An index or a

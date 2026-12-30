@@ -41,9 +41,7 @@ use axle_hir::visitor::walk_hir_function;
 
 use axle_sema_facts::ownership::reclaim::CleanMoveIns;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-use axle_sema_facts::place::escape::{
-    inert_value_types, trivial_struct_types, FrameEscapes, FrameFacts,
-};
+use axle_sema_facts::place::escape::{trivial_struct_types, FrameEscapes, FrameFacts};
 
 use crate::hir_passes::memory::drop_insertion::elements::binding_life::BindingLife;
 use crate::hir_passes::memory::drop_insertion::elements::reclaim_proof::{
@@ -118,7 +116,6 @@ impl FieldElementOwners {
             dispatch,
         };
         let trivial = trivial_struct_types(program);
-        let inert = inert_value_types(program);
         let candidates: HashSet<Place> = fields
             .iter()
             .map(|slot| Place::Field {
@@ -142,9 +139,7 @@ impl FieldElementOwners {
                         is_trivial_struct: &|ty| {
                             matches!(ty, HirType::User(id) if trivial.contains(id))
                         },
-                        owns_nothing: &|ty| {
-                            matches!(ty, HirType::User(id) if inert.contains(id))
-                        },
+                        owns_nothing: &|ty| ownership.is_inert_value(ty),
                         retains_arg: &|target, index| {
                             ownership.retains_arg_or_frames_it(target, index)
                         },

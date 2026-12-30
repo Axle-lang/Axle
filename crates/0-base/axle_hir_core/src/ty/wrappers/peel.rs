@@ -48,6 +48,25 @@ impl HirType {
         }
     }
 
+    /// [`Self::peel_class_id`], looking through `ptr<T>` as well, wherever the
+    /// pointer sits among the wrappers.
+    ///
+    /// For a question about the object reached: a raw pointer to a container is
+    /// still a container there, however the callee spells its parameter.
+    #[allow(clippy::wildcard_enum_match_arm)] // every non-wrapper shape is `peel_class_id`'s to answer
+    pub fn pointee_class_id(&self) -> Option<TypeId> {
+        match self {
+            HirType::Ptr(Some(inner))
+            | HirType::HeapOwned(inner)
+            | HirType::HeapShared(inner)
+            | HirType::HeapWeak(inner)
+            | HirType::Borrow(inner)
+            | HirType::Nullable(inner)
+            | HirType::ArenaRef(inner, _) => inner.pointee_class_id(),
+            _ => self.peel_class_id(),
+        }
+    }
+
     /// The class id under pointer, nullable and arena wrappers, looking through
     /// a `Future` or `Range` as well: `Future<Node>` and `Range<Node>` name
     /// `Node`. [`Self::peel_class_id`] stops at both, because neither is itself
@@ -833,5 +852,36 @@ mod tests {
     #[test]
     fn test_peel_class_id_through_future_declines_a_primitive() {
         assert_eq!(HirType::I32.peel_class_id_through_future(), None);
+    }
+
+    #[test]
+    fn test_pointee_class_id_reaches_the_class_through_every_wrapper() {
+        let class = TypeId::new(4);
+        let user = || Box::new(HirType::User(class));
+        let types = [
+            HirType::User(class),
+            HirType::HeapOwned(user()),
+            HirType::HeapShared(user()),
+            HirType::HeapWeak(user()),
+            HirType::Borrow(user()),
+            HirType::Nullable(user()),
+            HirType::ArenaRef(user(), crate::ids::ArenaId::new(0)),
+            HirType::Ptr(Some(user())),
+            HirType::Nullable(Box::new(HirType::Ptr(Some(user())))),
+        ];
+        for ty in types {
+            assert_eq!(ty.pointee_class_id(), Some(class), "{ty:?}");
+        }
+    }
+
+    #[test]
+    fn test_pointee_class_id_stops_at_what_is_not_a_class() {
+        let array_of_class = HirType::Array {
+            elem: Box::new(HirType::User(TypeId::new(4))),
+            size: crate::ty::ArraySize::Dynamic,
+        };
+        for ty in [HirType::I64, HirType::Ptr(None), array_of_class] {
+            assert_eq!(ty.pointee_class_id(), None, "{ty:?}");
+        }
     }
 }

@@ -22,7 +22,6 @@ use axle_hir_core::ids::TypeId;
 use axle_hir::program::{HirFunction, HirProgram};
 
 use super::terms::Place;
-use super::ty_facts::class_of;
 
 /// The object a term is rooted at, as a store's reach is asked of it.
 #[derive(Clone, Copy, Debug)]
@@ -52,11 +51,11 @@ impl FieldClasses {
         let params = function
             .params
             .iter()
-            .filter_map(|p| Some((Place::Param(p.id.0), class_of(&p.ty)?)));
+            .filter_map(|p| Some((Place::Param(p.id.0), p.ty.pointee_class_id()?)));
         let locals = function
             .locals
             .iter()
-            .filter_map(|l| Some((Place::Local(l.id.0), class_of(&l.ty)?)));
+            .filter_map(|l| Some((Place::Local(l.id.0), l.ty.pointee_class_id()?)));
         let places: HashMap<Place, TypeId> = params.chain(locals).collect();
         let receiver = function.kind.class();
         let held: HashSet<TypeId> = places.values().copied().chain(receiver).collect();

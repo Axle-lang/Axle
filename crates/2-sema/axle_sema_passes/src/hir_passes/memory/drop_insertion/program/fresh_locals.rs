@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::LocalId;
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, MutationRef};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::query::record_binding_write;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -126,21 +126,6 @@ fn moves_itself_into_a_new_object(allocation: &HirExpr, local: LocalId, ctx: &Pa
     takes_it
 }
 
-/// The local and value of a plain `local = value;`, when `expr` is one.
-fn plain_store_to_local(expr: &HirExpr) -> Option<(LocalId, &HirExpr)> {
-    let Some(MutationRef::Assign(assign)) = expr.as_mutation() else {
-        return None;
-    };
-    match &assign.target {
-        HirLValue::Local(local) => Some((*local, assign.value.as_ref())),
-        HirLValue::Param(_)
-        | HirLValue::Field { .. }
-        | HirLValue::Index { .. }
-        | HirLValue::Deref(_)
-        | HirLValue::Error => None,
-    }
-}
-
 impl HirVisit for FreshLocals<'_, '_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
@@ -161,7 +146,7 @@ impl HirVisit for FreshLocals<'_, '_> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        match plain_store_to_local(expr) {
+        match expr.stored_into_local() {
             Some((local, value)) => self.note_store(local, value),
             None => {
                 // Params are not tracked here; the scratch set only absorbs them.

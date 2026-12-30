@@ -160,7 +160,7 @@ impl FateTables<'_> {
             // A name is always raised: its binding keeps its own dec, so a
             // reading that took it for a fresh count would drop it twice.
             let count = match classify_init(arg, local_tys) {
-                RcInitSource::SoleOwner if !names_a_binding(arg) => CountSource::Handed,
+                RcInitSource::SoleOwner if !arg.peel_casts().is_pure_leaf() => CountSource::Handed,
                 RcInitSource::SoleOwner
                 | RcInitSource::AliasIncDue(_)
                 | RcInitSource::AliasIncImpossible => CountSource::Raised,
@@ -215,13 +215,4 @@ impl FateTables<'_> {
         ty.sole_owned_class_id()
             .is_some_and(|id| self.handles.contains(&id))
     }
-}
-
-/// `true` when `arg` reads a binding — a local, a parameter or the receiver —
-/// through nothing but casts.
-fn names_a_binding(arg: &HirExpr) -> bool {
-    matches!(
-        arg.peel_casts().kind,
-        HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::SelfExpr
-    )
 }

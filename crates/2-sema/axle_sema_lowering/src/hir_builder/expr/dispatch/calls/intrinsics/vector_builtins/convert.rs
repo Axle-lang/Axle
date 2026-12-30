@@ -22,7 +22,7 @@ use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
 use axle_ast::expression::Expression as AstExpression;
 use axle_hir::expr::HirExpr;
 
-use super::{make_vec_call, vec_shape, LowerCtx, SemanticError};
+use super::{make_vec_call, LowerCtx, SemanticError};
 use crate::hir_builder::expr;
 
 /// The three conversions, keyed by their method name.
@@ -90,7 +90,7 @@ pub(super) fn build_conversion(
     };
 
     let arg = expr::convert_expression(ctx, arg);
-    let Some(from) = vec_shape(&arg.ty) else {
+    let Some(from) = VectorShape::from_vec_type(&arg.ty) else {
         ctx.err(SemanticError::vector_method_arg_type(
             &to.name(),
             method,

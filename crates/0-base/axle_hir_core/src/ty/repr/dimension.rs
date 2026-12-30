@@ -254,6 +254,9 @@ impl HirType {
     /// (shift-count range, widening direction) use this. One line over
     /// [`int_kind`](Self::int_kind), so the width and the signedness are read
     /// off the same answer and cannot drift apart.
+    ///
+    /// **A width says nothing about which values fit**: `u64` and `i64` both answer
+    /// 64. Whether a cast keeps the value is [`axle_common::IntKind::fits_in`]'s.
     pub fn int_bit_width(&self) -> Option<u32> {
         self.int_kind().map(|k| k.bits())
     }

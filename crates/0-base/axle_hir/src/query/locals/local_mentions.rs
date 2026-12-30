@@ -67,12 +67,17 @@ impl HirExpr {
         found
     }
 
+    /// `true` when this expression reads a local somewhere inside it.
+    pub fn reads_a_local(&self) -> bool {
+        self.any_expr(|expr| Probe::found_when(matches!(expr.kind, HirExprKind::Local(_))))
+    }
+
     /// `true` when some local read inside this expression names storage, so the
     /// value may be, or hold, what a local of the frame already reaches.
     pub fn reads_a_local_naming_storage(&self) -> bool {
         self.any_expr(|expr| {
-            let reads_a_local = matches!(expr.kind, HirExprKind::Local(_));
-            Probe::found_when(reads_a_local && !expr.ty.is_primitive_or_void())
+            let reads_one = matches!(expr.kind, HirExprKind::Local(_));
+            Probe::found_when(reads_one && !expr.ty.is_primitive_or_void())
         })
     }
 }

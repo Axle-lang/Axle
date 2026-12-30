@@ -108,20 +108,6 @@ pub fn trivial_struct_types(program: &HirProgram) -> HashSet<TypeId> {
         .collect()
 }
 
-/// The value types of `program` that own no resource, transitively
-/// ([`axle_hir::program::HirProgram::is_inert_value_type`]).
-///
-/// Collected once because the recursion behind that query is per type, and the
-/// scan asks the question of every expression it meets.
-pub fn inert_value_types(program: &HirProgram) -> HashSet<TypeId> {
-    program
-        .types
-        .iter()
-        .map(|(id, _)| *id)
-        .filter(|id| program.is_inert_value_type(*id))
-        .collect()
-}
-
 struct Scan<'a, 'b> {
     local_tys: HashMap<LocalId, HirType>,
     facts: &'a FrameFacts<'b>,

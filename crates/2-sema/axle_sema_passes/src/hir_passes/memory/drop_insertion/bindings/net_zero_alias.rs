@@ -28,7 +28,6 @@ use axle_hir::visitor::HirVisit;
 
 use axle_sema_ownership::reach::Reach;
 
-use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 /// `alias → the locals its initialiser read`, for the bindings `net_zero`
@@ -67,7 +66,7 @@ impl Walker<'_> {
     /// For the exits: a binding whose release is due at this exit but which the
     /// expression names only through an alias is still read by it.
     pub(in super::super) fn reads_through(&self, expr: &HirExpr) -> HashSet<LocalId> {
-        let mut reads = collect_locals(expr);
+        let mut reads = expr.local_reads();
         self.net_zero_sources.close(&mut reads);
         reads
     }

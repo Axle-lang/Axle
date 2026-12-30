@@ -19,7 +19,7 @@ use std::mem;
 
 use axle_common::Mutability;
 use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
-use axle_hir_core::ops::{ArithOp, UnaryOp};
+use axle_hir_core::ops::UnaryOp;
 use axle_hir_core::verdict::{ArithOverflow, MemoryEffect, PlainOverflow, PurityInfo};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
@@ -165,7 +165,7 @@ pub(super) fn contains_refused_trap(
 ) -> bool {
     match &e.kind {
         HirExprKind::ArithBinary(ab) => {
-            let divides = matches!(ab.op, ArithOp::Div | ArithOp::Mod);
+            let divides = ab.op.is_division();
             if divides && !ab.division_cannot_trap() {
                 return true;
             }
@@ -434,6 +434,7 @@ impl SubexprExtractor<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, TypeId};
+    use axle_hir_core::ops::ArithOp;
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::{

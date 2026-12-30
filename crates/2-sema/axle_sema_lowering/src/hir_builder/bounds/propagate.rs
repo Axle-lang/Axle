@@ -75,16 +75,8 @@ fn apply_len_bound(lhs: &HirExpr, rhs: &HirExpr, op: CmpOp, scope: &mut BoundsSc
 /// `None` for anything else.
 fn place_literal_pair(lhs: &HirExpr, rhs: &HirExpr, op: CmpOp) -> Option<(PlaceKey, CmpOp, i128)> {
     match (place_key_of(lhs), place_key_of(rhs)) {
-        (Some(key), None) => int_literal(rhs).map(|n| (key, op, n)),
-        (None, Some(key)) => int_literal(lhs).map(|n| (key, op.mirrored(), n)),
-        _ => None,
-    }
-}
-
-/// The value of an integer literal, or `None` for anything else.
-fn int_literal(expr: &HirExpr) -> Option<i128> {
-    match &expr.kind {
-        HirExprKind::IntLiteral(n) => Some(*n),
+        (Some(key), None) => rhs.as_int_literal().map(|n| (key, op, n)),
+        (None, Some(key)) => lhs.as_int_literal().map(|n| (key, op.mirrored(), n)),
         _ => None,
     }
 }

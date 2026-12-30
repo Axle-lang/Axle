@@ -166,20 +166,12 @@ fn silent_copy_source(
 /// Decided here, at the binding, so it is stamped once; the proofs read it
 /// through `axle_sema_facts::place::counts::BufferCounts`, and codegen does not
 /// read the field.
-fn static_array_count(init: &axle_hir::expr::HirExpr) -> Option<u64> {
-    use axle_hir::expr::HirExprKind;
-
-    let count_expr = match &init.kind {
-        HirExprKind::ArrayRepeat { count, .. } => count,
-        HirExprKind::NewArray(m) => &m.count,
-        _ => return None,
-    };
-    if let HirExprKind::IntLiteral(n) = count_expr.kind {
-        if n >= 0 {
-            return Some(n as u64);
-        }
+fn static_array_count(init: &HirExpr) -> Option<u64> {
+    match &init.kind {
+        HirExprKind::ArrayRepeat { count, .. } => count.constant_count(),
+        HirExprKind::NewArray(m) => m.count.constant_count(),
+        _ => None,
     }
-    None
 }
 
 /// E0001 if `init.ty` is not assignable to the declared `slot_ty`.

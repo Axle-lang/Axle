@@ -150,7 +150,7 @@ fn array_repeat_impl(
                 let total = elem_bytes.saturating_mul(c);
                 if c <= STACK_ARRAY_MAX_COUNT
                     && total <= STACK_ARRAY_BYTES_THRESHOLD
-                    && is_side_effect_free(&hir_value)
+                    && hir_value.is_plain_literal()
                 {
                     // Each element is a clone re-stamped by `refresh_subtree_ids`:
                     // a bare clone repeated `c` times would alias one `HirNodeId`,
@@ -229,7 +229,7 @@ fn fill_inline_place(
     count: u64,
     span: Span,
 ) -> HirExpr {
-    if !is_side_effect_free(value) {
+    if !value.is_plain_literal() {
         let pretty = ctx.pretty_type(&elem_ty);
         ctx.err(SemanticError::inline_array_place_needs_constant_fill(
             count, &pretty, span,
@@ -256,21 +256,5 @@ fn fill_inline_place(
             size: ArraySize::Static(count),
         },
         HirExprKind::ArrayInit(elements),
-    )
-}
-
-/// Conservative purity check for the fill value. We only clone an
-/// expression at sema time when re-evaluating it `N` times would
-/// observe the same side effects (= none). Anything that calls a
-/// function or reads a mutable binding falls through to the heap
-/// path so semantics stay byte-for-byte equivalent.
-fn is_side_effect_free(expr: &HirExpr) -> bool {
-    matches!(
-        expr.kind,
-        HirExprKind::IntLiteral(_)
-            | HirExprKind::FloatLiteral(_)
-            | HirExprKind::BoolLiteral(_)
-            | HirExprKind::CharLiteral(_)
-            | HirExprKind::NullLiteral
     )
 }

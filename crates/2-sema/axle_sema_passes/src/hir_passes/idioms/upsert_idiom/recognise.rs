@@ -10,6 +10,7 @@ use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::MapUpsertOps;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::query::Probe;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 
 use super::inert;
@@ -80,7 +81,7 @@ pub(super) fn at<'a>(ops: &UpsertOps, stmts: &'a [HirStmt], i: usize) -> Option<
 
     // The default becomes an argument evaluated after the probe rather than
     // before it. Only a value that cannot notice the move may move.
-    if !is_pure(default) {
+    if !moves_past_a_probe(default) {
         return None;
     }
 
@@ -147,7 +148,7 @@ fn update_of<'a>(
     let [recv, key_arg, updated] = &update.args[..] else {
         return None;
     };
-    if !names_local(recv, map) || !names_local(key_arg, key) {
+    if !recv.is_local(map) || !key_arg.is_local(key) {
         return None;
     }
     Some(updated)
@@ -161,11 +162,6 @@ fn as_call(expr: &HirExpr) -> Option<&axle_hir::expr::HirCallExpr> {
     }
 }
 
-/// Whether `expr` is exactly a read of `local`.
-fn names_local(expr: &HirExpr, local: LocalId) -> bool {
-    matches!(expr.kind, HirExprKind::Local(id) if id == local)
-}
-
 /// Whether re-ordering `expr` past a probe can be noticed: a literal or a bare
 /// binding cannot, anything else is assumed to.
 ///
@@ -173,47 +169,13 @@ fn names_local(expr: &HirExpr, local: LocalId) -> bool {
 /// else — and it is not a corner case: a `0` written where a `V` is expected
 /// reaches this pass as `0 as i64`, so a rule that stopped at the literal would
 /// refuse the very shape the idiom is written in.
-fn is_pure(expr: &HirExpr) -> bool {
-    match &expr.kind {
-        HirExprKind::IntLiteral(_)
-        | HirExprKind::FloatLiteral(_)
-        | HirExprKind::BoolLiteral(_)
-        | HirExprKind::CharLiteral(_)
-        | HirExprKind::NullLiteral
-        | HirExprKind::Local(_)
-        | HirExprKind::Param(_) => true,
-        HirExprKind::Cast(c) => is_pure(&c.expr),
-        _ => false,
-    }
+fn moves_past_a_probe(expr: &HirExpr) -> bool {
+    expr.reads_whole_binding() || expr.peel_casts().is_plain_literal()
 }
 
-/// Whether `expr` **writes** `local` — the half a read walk cannot see.
-///
-/// An `Assign` / `Compound` / `IncDec` holds its destination in an
-/// [`HirLValue`](axle_hir::expr::HirLValue), not a child expression, and the fused
-/// form re-reads the key for the miss arm.
+/// Whether `expr` **writes** `local` — the half a read walk cannot see: the
+/// destination is a place, not a child expression, and the fused form re-reads
+/// the key for the miss arm.
 fn assigns_local(expr: &HirExpr, local: LocalId) -> bool {
-    use axle_hir::expr::HirLValue;
-    use axle_hir::visitor::{walk_hir_lvalue, HirVisit};
-
-    struct Scan {
-        want: LocalId,
-        found: bool,
-    }
-    impl HirVisit for Scan {
-        fn visit_lvalue(&mut self, lvalue: &HirLValue) {
-            if matches!(lvalue, HirLValue::Local(id) if *id == self.want) {
-                self.found = true;
-            }
-            if !self.found {
-                walk_hir_lvalue(self, lvalue);
-            }
-        }
-    }
-    let mut scan = Scan {
-        want: local,
-        found: false,
-    };
-    scan.visit_expr(expr);
-    scan.found
+    expr.any_expr(|e| Probe::found_when(e.written_local() == Some(local)))
 }

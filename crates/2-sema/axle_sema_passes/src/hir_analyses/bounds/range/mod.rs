@@ -462,7 +462,7 @@ mod tests {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if self.first.is_none() {
                     if let HirExprKind::ArithBinary(a) = &e.kind {
-                        if matches!(a.op, ArithOp::Div | ArithOp::Mod) {
+                        if a.op.is_division() {
                             self.first = Some((a.div_facts(), a.lhs.id, a.rhs.id));
                         }
                     }

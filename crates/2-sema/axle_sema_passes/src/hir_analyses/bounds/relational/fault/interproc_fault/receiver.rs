@@ -11,7 +11,6 @@ use axle_hir_core::ids::FunctionId;
 
 use axle_hir::program::HirProgram;
 
-use crate::hir_analyses::relational::domain::ty_facts::class_of;
 use crate::hir_analyses::relational::interproc::size_effect::{LengthAccessor, LengthTable};
 
 /// Per function, per parameter position, the [`LengthAccessor`] of a
@@ -40,7 +39,7 @@ pub(crate) fn receiver_meta(
                 .params
                 .iter()
                 .map(|p| {
-                    let class = class_of(&p.ty)?;
+                    let class = p.ty.pointee_class_id()?;
                     Some(LengthAccessor {
                         class,
                         field: lengths.size_field(class)?,

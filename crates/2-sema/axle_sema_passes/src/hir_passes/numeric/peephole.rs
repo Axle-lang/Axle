@@ -383,8 +383,7 @@ fn is_droppable_arith_under(expr: &HirExpr, policy: PlainOverflow) -> bool {
         // A `Div` / `Mod` can trap; refuse it regardless of operands. So can an
         // exact `+` / `-` / `*` that no pass proved to stay in its window.
         HirExprKind::ArithBinary(ab)
-            if matches!(ab.op, ArithOp::Div | ArithOp::Mod)
-                || ab.can_trap_on_overflow_under(policy) =>
+            if ab.op.is_division() || ab.can_trap_on_overflow_under(policy) =>
         {
             false
         }

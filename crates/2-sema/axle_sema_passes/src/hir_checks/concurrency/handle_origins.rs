@@ -35,7 +35,6 @@ use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
-use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
 use axle_hir::program::{HirFunction, HirProgram};
@@ -80,21 +79,6 @@ impl LaunchOrigins for CalleeResolver<'_, '_> {
     fn of_future_call(&self, _expr: &HirExpr, call: &HirCallExpr, out: &mut HashSet<FunctionId>) {
         out.extend(self.call_fid(&call.target));
     }
-}
-
-/// `true` for a type a handle travels in as itself: a `Future<T>`, or an
-/// array or a tuple holding one at any depth — the shapes a local of the
-/// frame holds handles in and a consuming verb reads them out of. A class field
-/// is not looked through, unlike `TypeReach::holds_future_handle`, which asks
-/// what a launch operand carries anywhere inside.
-pub(in crate::hir_checks) fn carries_handle(ty: &HirType) -> bool {
-    if ty.is_future_handle() {
-        return true;
-    }
-    if !matches!(ty, HirType::Array { .. } | HirType::Tuple(_)) {
-        return false;
-    }
-    ty.contained_types().into_iter().any(carries_handle)
 }
 
 impl CalleeResolver<'_, '_> {
@@ -196,7 +180,7 @@ impl<O: Copy + Eq + Hash> HandleOrigins<O> {
         L: LaunchOrigins<Origin = O>,
     {
         let mints = |value: &HirExpr| {
-            carries_handle(&value.ty) && !self.reached(launches, value).is_empty()
+            value.ty.carries_future_handle() && !self.reached(launches, value).is_empty()
         };
         let mut handles: Vec<LocalId> =
             handle_flow::handles_unread_at_exit(f, &mints, Unread::SomePath)
@@ -369,7 +353,7 @@ struct LocalWrites<'a, L: LaunchOrigins> {
 
 impl<L: LaunchOrigins> LocalWrites<'_, L> {
     fn record(&mut self, local: LocalId, value: &HirExpr) {
-        if !carries_handle(&value.ty) {
+        if !value.ty.carries_future_handle() {
             return;
         }
         let mut sources = Sources::default();
