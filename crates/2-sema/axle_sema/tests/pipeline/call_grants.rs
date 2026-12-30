@@ -343,3 +343,39 @@ fn test_mut_outside_a_call_is_refused() {
     let source = main_of(CELL, "var c = new Cell(1); let d = mut c; return 0;");
     assert_eq!(codes_of(&source), vec![ErrorCode::E0795]);
 }
+
+/// The test against `null` narrows the parameter, and the store still goes through it.
+#[test]
+fn test_mut_nullable_parameter_written_once_tested_is_accepted() {
+    let bodies = [
+        "if (c != null) { c.v = 1; }",
+        "if (c == null) { return; } c.v = 1;",
+        "if (c != null) { c.bump(); }",
+        "if (c != null) { bump(mut c); }",
+        "while (c != null && c.v < 9) { c.v = c.v + 1; }",
+        "if (c == null || c.v > 9) { return; } c.v = 1;",
+        "let k = c != null; if (k && c != null) { c.v += 1; }",
+    ];
+    for body in bodies {
+        let source = format!(
+            "{CELL}fn put(mut c : Cell | null) : void {{ {body} }}
+fn main() : i32 {{ var c : Cell | null = new Cell(2); put(mut c); return 0; }}"
+        );
+        assert_eq!(codes_of(&source), Vec::new(), "{body}");
+    }
+}
+
+/// The same parameter is held to its contract both ways.
+#[test]
+fn test_nullable_parameter_is_held_to_its_mut() {
+    let written_without_mut = format!(
+        "{CELL}fn put(c : Cell | null) : void {{ if (c != null) {{ c.v = 1; }} }}
+fn main() : i32 {{ return 0; }}"
+    );
+    assert_eq!(codes_of(&written_without_mut), vec![ErrorCode::E0283]);
+    let only_read = format!(
+        "{CELL}fn look(mut c : Cell | null) : i32 {{ if (c != null) {{ return c.v; }} return 0; }}
+fn main() : i32 {{ return 0; }}"
+    );
+    assert_eq!(codes_of(&only_read), vec![ErrorCode::E0281]);
+}

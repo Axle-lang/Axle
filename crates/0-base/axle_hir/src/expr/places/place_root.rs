@@ -182,9 +182,18 @@ impl HirExpr {
     /// bottoms out on `self`, a global or a value.
     ///
     /// A tuple element is followed to its tuple, so a write through a
-    /// pointer-like element (`t.0.x = v`) is charged to `t`.
+    /// pointer-like element (`t.0.x = v`) is charged to `t`. A cast that keeps the
+    /// object is followed too: once `o` is tested against `null`, `o.x = v` writes
+    /// through a narrowed `o`.
     pub fn root_binding(&self) -> Option<Binding> {
-        Binding::named_by(self.place_steps().into_root())
+        let mut root = self.place_steps().into_root();
+        while let HirExprKind::Cast(cast) = &root.kind {
+            if !cast.kind.keeps_the_object() {
+                return None;
+            }
+            root = cast.expr.place_steps().into_root();
+        }
+        Binding::named_by(root)
     }
 
     /// The place a coerced receiver or argument writes: `self` without the one
@@ -219,11 +228,12 @@ impl HirLValue {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::ops::CastKind;
     use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{AccessBytes, HirLenSource, IndexSignedness, LoadAbiAttrs};
 
-    use crate::expr::{HirFieldExpr, HirIndexExpr};
+    use crate::expr::{HirCastExpr, HirFieldExpr, HirIndexExpr};
 
     use super::*;
 
@@ -275,6 +285,44 @@ mod tests {
             },
             HirType::I32,
         )
+    }
+
+    fn cast_of(kind: CastKind, operand: HirExpr) -> HirExpr {
+        node(
+            HirExprKind::Cast(HirCastExpr {
+                expr: Box::new(operand),
+                to: HirType::I32,
+                kind,
+                narrowing_fit: Default::default(),
+                signedness: Default::default(),
+            }),
+            HirType::I32,
+        )
+    }
+
+    /// `if (o != null) { o.part.v = 1; }` writes through `o`, narrowed by the test.
+    #[test]
+    fn test_root_binding_follows_the_casts_that_keep_the_object() {
+        let narrowed = || cast_of(CastKind::NullableUnwrap, param(3));
+        assert_eq!(field_of(narrowed()).root_binding(), param_root(3));
+        assert_eq!(field_of(field_of(narrowed())).root_binding(), param_root(3));
+        assert_eq!(index_of(field_of(narrowed())).root_binding(), param_root(3));
+        let of_a_part = cast_of(CastKind::NullableUnwrap, field_of(local(2)));
+        assert_eq!(field_of(of_a_part).root_binding(), local_root(2));
+        let twice = cast_of(
+            CastKind::Upcast,
+            cast_of(CastKind::NullableUnwrap, local(2)),
+        );
+        assert_eq!(field_of(twice).root_binding(), local_root(2));
+    }
+
+    /// A shared payload is another object than the handle that names it.
+    #[test]
+    fn test_root_binding_stops_at_a_cast_that_changes_the_object() {
+        let payload = cast_of(CastKind::SharedPayload, local(2));
+        assert_eq!(field_of(payload).root_binding(), None);
+        let number = cast_of(CastKind::IntWidening, local(2));
+        assert_eq!(field_of(number).root_binding(), None);
     }
 
     fn local_root(id: u32) -> Option<Binding> {

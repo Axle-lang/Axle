@@ -23,7 +23,7 @@ The codes group by the mistake a user makes:
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0281 | A `mut` parameter is never mutated | `` `{name}` is declared `mut` but is never changed `` | `hir_checks/ownership/mutate.rs`, `error/msg/ownership.rs` (`mut_param_never_mutated`) | `compile_fail/ownership/mut_param_never_mutated.axle` |
+| E0281 | A `mut` parameter is never mutated; a write through a nullable parameter once it is tested counts | `` `{name}` is declared `mut` but is never changed `` | `hir_checks/ownership/mutate.rs`, `error/msg/ownership.rs` (`mut_param_never_mutated`) | `compile_fail/ownership/mut_param_never_mutated.axle` |
 | E0283 | A read-only `self` receiver or struct parameter is written through, or a `mut self` / `own self` method is called on it | `` `{in_method}` changes the object, but takes a read-only `self` `` and `` Cannot write through the read-only parameter `{name}` in `{in_function}` `` (write), with call-form factories (`receiver_readonly_call`, `param_readonly_call`) | `hir_checks/ownership/receiver_mut.rs`, `error/msg/ownership.rs` | `compile_fail/oop/self_readonly_write.axle`, `compile_fail/functions/param_readonly_struct_field_write.axle` |
 
 **E0283 holds for every parameter type.** `fn reset(c : Counter) { c.n = 0; }`
