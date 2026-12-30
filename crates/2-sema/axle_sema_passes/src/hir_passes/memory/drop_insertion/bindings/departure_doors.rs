@@ -30,7 +30,7 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind, HirSpawn};
 
 use super::call_moves::{self, CallMoves};
 
@@ -226,13 +226,7 @@ impl DepartureDoors<'_> {
     /// co-owned, not moved: the slot raises a count and the name keeps its own.
     pub(in super::super) fn at(&self, node: &HirExpr) -> Vec<Door> {
         match &node.kind {
-            HirExprKind::Call(call) => call
-                .args
-                .iter()
-                .enumerate()
-                .filter(|(index, _)| self.calls.keeps_argument(node, *index))
-                .flat_map(|(index, arg)| DoorSlot::CallArg(index).doors_in(arg))
-                .collect(),
+            HirExprKind::Call(call) => self.kept_argument_doors(node, &call.args),
             HirExprKind::HeapAlloc(_)
             | HirExprKind::StackAlloc(_)
             | HirExprKind::SharedAlloc(_)
@@ -241,40 +235,10 @@ impl DepartureDoors<'_> {
                 true => DoorSlot::StoredValue.doors_in(&assign.value),
                 false => Vec::new(),
             },
-            // Read as `ReleasedElsewhere::consumed_by_transition` reads it, through
-            // every wrapper: the withholding a flag lifts and the door that sets
-            // the flag must name the same local.
-            HirExprKind::ShareOwned(inner) => inner
-                .peel_to_local()
-                .map(|local| DoorSlot::SharedOperand.door_of(local))
-                .into_iter()
-                .collect(),
-            HirExprKind::EnumCtor { payload, .. } => payload
-                .iter()
-                .enumerate()
-                .filter(|(_, value)| !value.ty.is_strong_refcounted())
-                .flat_map(|(index, value)| DoorSlot::EnumPayload(index).doors_in(value))
-                .collect(),
-            HirExprKind::ArrayInit(values) => values
-                .iter()
-                .enumerate()
-                .flat_map(|(index, value)| DoorSlot::ArraySlot(index).doors_in(value))
-                .filter(|door| self.array_takes(door.local))
-                .collect(),
-            HirExprKind::Spawn(spawn) => {
-                let callee = spawn.call.reads_local();
-                let callee = callee.map(|local| DoorSlot::LaunchedCallee.door_of(local));
-                let given_up = spawn
-                    .launch_args()
-                    .iter()
-                    .enumerate()
-                    .filter(|(index, _)| spawn.arg_handover(*index).frame_gives_up())
-                    .filter_map(|(index, arg)| {
-                        arg.reads_local()
-                            .map(|local| DoorSlot::LaunchArg(index).door_of(local))
-                    });
-                callee.into_iter().chain(given_up).collect()
-            }
+            HirExprKind::ShareOwned(inner) => Self::shared_operand_door(inner),
+            HirExprKind::EnumCtor { payload, .. } => Self::payload_doors(payload),
+            HirExprKind::ArrayInit(values) => self.slot_doors(values),
+            HirExprKind::Spawn(spawn) => Self::launch_doors(spawn),
             // No operand of these leaves the frame through the node itself.
             // Enumerated, so a new kind that moves a value must name its door.
             HirExprKind::IntLiteral(_)
@@ -336,6 +300,64 @@ impl DepartureDoors<'_> {
             | HirExprKind::Prefetch(_)
             | HirExprKind::Error => Vec::new(),
         }
+    }
+
+    /// The arguments `call` keeps past its return.
+    fn kept_argument_doors(&self, call: &HirExpr, args: &[HirExpr]) -> Vec<Door> {
+        args.iter()
+            .enumerate()
+            .filter(|(index, _)| self.calls.keeps_argument(call, *index))
+            .flat_map(|(index, arg)| DoorSlot::CallArg(index).doors_in(arg))
+            .collect()
+    }
+
+    /// The operand a `share` takes over.
+    ///
+    /// Read as `ReleasedElsewhere::consumed_by_transition` reads it, through every wrapper:
+    /// the withholding a flag lifts and the door that sets the flag must name the same
+    /// local.
+    fn shared_operand_door(operand: &HirExpr) -> Vec<Door> {
+        let taken = operand.peel_to_local();
+        taken
+            .map(|local| DoorSlot::SharedOperand.door_of(local))
+            .into_iter()
+            .collect()
+    }
+
+    /// The payload values an enum takes over. A counted one is co-owned.
+    fn payload_doors(payload: &[HirExpr]) -> Vec<Door> {
+        payload
+            .iter()
+            .enumerate()
+            .filter(|(_, value)| !value.ty.is_strong_refcounted())
+            .flat_map(|(index, value)| DoorSlot::EnumPayload(index).doors_in(value))
+            .collect()
+    }
+
+    /// The values of an array literal whose slots release them.
+    fn slot_doors(&self, values: &[HirExpr]) -> Vec<Door> {
+        values
+            .iter()
+            .enumerate()
+            .flat_map(|(index, value)| DoorSlot::ArraySlot(index).doors_in(value))
+            .filter(|door| self.array_takes(door.local))
+            .collect()
+    }
+
+    /// The closure a launch runs, and the arguments the launching frame gives up.
+    fn launch_doors(spawn: &HirSpawn) -> Vec<Door> {
+        let callee = spawn.call.reads_local();
+        let callee = callee.map(|local| DoorSlot::LaunchedCallee.door_of(local));
+        let given_up = spawn
+            .launch_args()
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| spawn.arg_handover(*index).frame_gives_up())
+            .filter_map(|(index, arg)| {
+                let local = arg.reads_local()?;
+                Some(DoorSlot::LaunchArg(index).door_of(local))
+            });
+        callee.into_iter().chain(given_up).collect()
     }
 
     /// The arguments an allocation's constructor parks in an object whose
