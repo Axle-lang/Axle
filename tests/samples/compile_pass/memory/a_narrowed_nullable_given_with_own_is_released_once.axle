@@ -1,0 +1,94 @@
+//! An object read through a null check and handed over with `own` belongs to
+//! its taker alone, whatever type its first name was declared with.
+//!
+//! The variable that held it is `Table | null`; after the check it reads as a
+//! `Table`, and `own` moves the object out. Releasing it again when the
+//! function ends would free the rows twice.
+// ALLOC_BALANCED
+// EXPECTED_STDOUT: held 4 | eaten 4 | skipped 4 | late 4 | plain 4
+// EXPECTED_EXIT: 0
+
+class Table {
+    pub rows : i32[];
+
+    Table() {
+        self.rows = new i32[4 as i64];
+    }
+
+    pub static fn make() : Table | null {
+        return new Table();
+    }
+
+    pub static fn sure() : Table {
+        return new Table();
+    }
+}
+
+class Holder {
+    pub table : Table;
+
+    Holder(own table : Table) {
+        self.table = table;
+    }
+}
+
+fn eat(own table : Table) : i64 {
+    return table.rows.length;
+}
+
+/// Given to a constructor that keeps it.
+fn held() : void {
+    let made : Table | null = Table::make();
+    if (made == null) {
+        return;
+    }
+    let holder : Holder = new Holder(own made);
+    Console::print("held ${holder.table.rows.length}");
+}
+
+/// Given to a function, inside the branch that proves it is there.
+fn eaten() : void {
+    let made : Table | null = Table::make();
+    if (made != null) {
+        Console::print(" | eaten ${eat(own made)}");
+    }
+}
+
+/// Given on one path only: the other one still owes its release.
+fn given_when(taken : bool) : i64 {
+    let made : Table | null = Table::make();
+    if (made == null) {
+        return 0;
+    }
+    if (taken) {
+        return eat(own made);
+    }
+    return 0;
+}
+
+/// Filled after its declaration, then given.
+fn late() : void {
+    var made : Table | null = null;
+    made = Table::make();
+    if (made == null) {
+        return;
+    }
+    let holder : Holder = new Holder(own made);
+    Console::print(" | late ${holder.table.rows.length}");
+}
+
+/// The twin that was never nullable.
+fn plain() : void {
+    let made : Table = Table::sure();
+    let holder : Holder = new Holder(own made);
+    Console::print(" | plain ${holder.table.rows.length}");
+}
+
+fn main() : i32 {
+    held();
+    eaten();
+    Console::print(" | skipped ${given_when(false) + given_when(true)}");
+    late();
+    plain();
+    return 0;
+}
