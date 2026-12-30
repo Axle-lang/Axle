@@ -211,10 +211,24 @@ prints it
 
 ## How a declaration picks its release
 
-`Walker::handle_variable_decl` (`walk/decl.rs`) tries one shape per binding, in the
-order below. The first that matches files its release and ends the walk of that `let`.
+`Walker::handle_variable_decl` (`walk/decl.rs`) is four steps, the same for every `let`:
 
-Two things happen to every `let` before any shape is asked:
+```text
+ let x = init;
+   │
+   ├─ note_declaration              what every let records, owning or not
+   ├─ make_ready_for_later_stores   a null to start at, a handle made mutable
+   ├─ file_release_of_declaration
+   │     ├─ storage_bound_by        what x holds: one BoundStorage
+   │     └─ one arm per kind        the release that kind owes
+   └─ the declaration, then the flags its release reads
+```
+
+`storage_bound_by` (`walk/bound_storage.rs`) asks in the order of the table below, and
+the first kind that matches is the answer. It promises nothing: the ledger may still
+refuse the release to a second name on the same storage.
+
+Two things are recorded for every `let` before that:
 
 - its innermost open block is recorded (the `decl_scope` field of `Walker`), because
   the binding that later inherits an abandoned backing is the one that owed nothing
@@ -226,7 +240,7 @@ Two things happen to every `let` before any shape is asked:
 | Shape | What is filed | Why |
 |---|---|---|
 | Value-less owning buffer | starts at null; the first store files the release | the store may sit in a branch; null releases nothing |
-| Abandoned `Future<T>` | `Walker::file_abandoned_handle_release`, no claim | a handle is a scalar index, not a backing the ledger collapses |
+| Abandoned `Future<T>` | `register_cleanup`, no claim | a handle is a scalar index, not a backing the ledger collapses |
 | Stack class with a destructor | `StackDtor`, through the ledger | two names on one stack object would each run the destructor |
 | Same, promoted off the heap by the escape passes | nothing | the frame reclaims the children; the synthesized dtor would corrupt it |
 | Struct value whose fields own storage | `StackDtor` over the fields' buffers only | the frame reclaims the value; a copy comes back `Held` |
@@ -309,7 +323,7 @@ because their tier is routed per site.
 
 ### An owned-object binding
 
-`register_owned_object_cleanup` handles an owned-object binding. A plain surviving
+`file_object_release` handles an owned-object binding. A plain surviving
 `HeapAlloc` has escaped, because `escape_promote` rewrites a non-escaping `new T()` to
 `StackAlloc`, so it is left for its new owner. The backing is joined first, or a bare
 `let c = b` matching no provenance would miss the ledger and double-release.

@@ -117,23 +117,6 @@ pub(in super::super) struct AroundStatement {
 }
 
 impl Walker<'_> {
-    /// Register the scope-exit release of a task handle no join consumes,
-    /// answering whether `local` is one.
-    ///
-    /// A handle is a scalar index into the task table, not storage the release
-    /// ledger tracks, so no claim stands behind it: a local the abandoned-handle
-    /// scan did not name is refused.
-    pub(in crate::hir_passes::memory::drop_insertion) fn file_abandoned_handle_release(
-        &mut self,
-        local: LocalId,
-    ) -> bool {
-        if !self.abandoned_futures.contains(&local) {
-            return false;
-        }
-        self.register_cleanup(local);
-        true
-    }
-
     /// The statements to emit around `expr`: a store of a tracked handle into a
     /// place gets the local cleared after it, and a launch that overwrites one
     /// gets the old handle cancelled before it. Anything else gets nothing.

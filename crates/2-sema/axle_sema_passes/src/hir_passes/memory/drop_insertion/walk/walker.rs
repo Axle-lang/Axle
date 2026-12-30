@@ -116,7 +116,7 @@ pub(in super::super) struct Walker<'a> {
     /// The entry bindings minted for the `own` parameters this scope is the
     /// sole owner of — see [`Self::enter_body`].
     ///
-    /// `register_owned_object_cleanup` reads it: an object reaching it through
+    /// `file_object_release` reads it: an object reaching it through
     /// one of these carries a provenance the initialiser's *shape* cannot show,
     /// a bare parameter being neither an allocation nor a call.
     pub(in super::super) adopted_params: HashSet<LocalId>,

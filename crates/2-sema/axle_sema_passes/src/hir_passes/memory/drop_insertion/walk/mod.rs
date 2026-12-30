@@ -5,6 +5,7 @@
 //! body carries its scope-exit releases and a balanced scope stack.
 
 pub(super) mod block_tail;
+pub(super) mod bound_storage;
 pub(super) mod branch_owner;
 pub(super) mod callee_results;
 pub(super) mod carried_fields;
