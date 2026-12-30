@@ -289,6 +289,20 @@ impl SemanticError {
     );
 
     def_error!(
+        new_on_enum(name: &str) = E0741,
+        "`{name}` is an enum, and `new` does not build one",
+        label = "an enum",
+        hint = "Write one of its variants, as in `{name}::Variant`."
+    );
+
+    def_error!(
+        new_on_trait(name: &str) = E0741,
+        "`{name}` is a trait, and `new` does not build one",
+        label = "a trait",
+        hint = "Build a class that declares it: `class C : {name}`, then `new C(…)`."
+    );
+
+    def_error!(
         struct_literal_missing_fields(name: &str, missing: &str) = E0743,
         "`{name} {{ … }}` gives no value to {missing}",
         hint = "Write every field, give the field a default in the declaration of \

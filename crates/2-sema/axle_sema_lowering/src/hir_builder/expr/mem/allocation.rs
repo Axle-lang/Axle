@@ -22,6 +22,7 @@ use axle_hir_core::verdict::HirAllocStrategy;
 use axle_ast::expression::Expression as AstExpression;
 use axle_ast::types::AxleType;
 use axle_hir::expr::{HirAllocation, HirArenaAllocation, HirExpr, HirExprKind};
+use axle_hir::program::HirTypeDef;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -44,6 +45,26 @@ pub(crate) enum AllocShape {
     /// Compiler-inserted arena allocation → `ArenaRef<User(ty), 0>` +
     /// `ArenaAlloc`.
     Arena,
+}
+
+/// Whether `new` builds `id`, reported when it does not: an enum is one of its variants,
+/// and a trait is only a contract.
+///
+/// Asked of the kind, which a type declared further down already carries.
+fn accepts_new(ctx: &mut LowerCtx, name: &str, id: TypeId, span: Span) -> bool {
+    let refusal = match ctx.program.try_type_def(id) {
+        Some(HirTypeDef::Enum { .. }) => SemanticError::new_on_enum(name, span),
+        Some(HirTypeDef::Trait { .. }) => SemanticError::new_on_trait(name, span),
+        Some(
+            HirTypeDef::Class { .. }
+            | HirTypeDef::Exception { .. }
+            | HirTypeDef::Struct { .. }
+            | HirTypeDef::Alias { .. },
+        )
+        | None => return true,
+    };
+    ctx.err(refusal);
+    false
 }
 
 /// Factored lowering for `new` and arena allocations. The two share
@@ -94,7 +115,7 @@ fn lower_named_alloc(
             }
         }
     };
-    let Some(ty_id) = resolved else {
+    let Some(ty_id) = resolved.filter(|id| accepts_new(ctx, class_name, *id, span)) else {
         ctx.walk_args_for_errors(args);
         return ctx.make_error(span, HirType::Error);
     };
