@@ -292,7 +292,7 @@ pub(super) struct FieldEvidence {
 }
 
 impl FieldEvidence {
-    /// Walk every user body once.
+    /// Walk every body a run may execute, once.
     fn gathered(inputs: FieldPlanInputs) -> Self {
         let FieldPlanInputs {
             program,
@@ -315,7 +315,7 @@ impl FieldEvidence {
         let mut carried = HashSet::new();
         let mut holders = StructHolders::new();
         let mut views = AccessorViews::default();
-        for f in program.iter_user_functions() {
+        for f in program.iter_runnable_functions() {
             let own_params = SoleUseParams::owned(f);
             let temps = SoleUseTemps::of(f, ownership, strings);
             let mut body = FieldDisqualifier {

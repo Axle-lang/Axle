@@ -144,7 +144,7 @@ impl FieldElementOwners {
             .collect();
         let mut rejected: HashSet<Place> = HashSet::new();
         let mut life = ViewLife::of(writers, program, ownership);
-        for f in program.iter_user_functions() {
+        for f in program.iter_runnable_functions() {
             // A synthesised destructor, a user `drop()`, or a carried generic
             // body reads the field by design. None is a name a user store could
             // dangle, so none may disqualify the place.

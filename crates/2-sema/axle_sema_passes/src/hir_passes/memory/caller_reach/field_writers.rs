@@ -136,17 +136,17 @@ pub(in crate::hir_passes::memory) struct FieldWriters {
 }
 
 impl FieldWriters {
-    /// What every body of `program` does itself.
+    /// What every body a run of `program` may execute does itself.
     pub(in crate::hir_passes::memory) fn of(program: &HirProgram, facts: &OwnershipFacts) -> Self {
         let mut writers = Self {
             constructors: program
-                .iter_user_functions()
+                .iter_runnable_functions()
                 .filter(|f| matches!(f.kind, HirFunctionKind::Constructor { .. }))
                 .map(|f| f.id)
                 .collect(),
             ..Default::default()
         };
-        for f in program.iter_user_functions() {
+        for f in program.iter_runnable_functions() {
             let mut body = BodyWalk {
                 writers: &mut writers,
                 function: f.id,
