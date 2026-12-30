@@ -18,6 +18,7 @@ use axle_hir_core::ty::HirType;
 use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
+use axle_sema_decisions::{recording, Blocker};
 use axle_sema_facts::ownership::rc::branch_owns_its_count;
 use axle_sema_facts::ownership::retention::{ConstructorArgument, OwnershipFacts};
 use axle_sema_facts::ownership::strings::OwnedStringProducers;
@@ -26,6 +27,7 @@ use super::walker::Walker;
 use crate::hir_passes::memory::drop_insertion::elements::fresh_arrays::FreshArrayProducers;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
+use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
 
 /// What an exit retains: the locals that must outlive the scope-exit cleanup
 /// because the value being handed out may name storage they own, or because a
@@ -121,6 +123,25 @@ impl Walker<'_> {
             return self.held_with(HashSet::new());
         }
         self.kept_at_exit(value)
+    }
+
+    /// File each counted handle of `kept` this exit leaves for a part of its object that
+    /// `value` hands out: the part took no count, and nobody gives this one back.
+    pub(in super::super) fn note_counts_left(&self, value: &HirExpr, kept: &HashSet<LocalId>) {
+        if !recording() || value.ty.is_counted_handle() {
+            return;
+        }
+        let owed = self
+            .exits
+            .entries()
+            .filter_map(CleanupEntry::released_local);
+        for handle in owed.filter(|local| kept.contains(local) && self.release_is_a_count(*local)) {
+            self.note_unreleased(
+                handle,
+                Blocker::HandedOutPartHasNoCount,
+                "keeps its count, for the part of its object the exit hands out",
+            );
+        }
     }
 
     /// The bindings an exit must not release while `value` is still to be

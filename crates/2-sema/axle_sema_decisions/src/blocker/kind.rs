@@ -172,6 +172,9 @@ pub enum Blocker {
     /// Another name, a parameter's holder or a capture may hold the environment
     /// of the function value too.
     EnvironmentHeldElsewhere,
+    /// An exit hands out a part of a counted object, and the part has no count of
+    /// its own: the handle is kept, and nobody gives its count back.
+    HandedOutPartHasNoCount,
     /// The byte size is not known at compile time, so no fixed-size tier
     /// applies.
     SizeNotStatic,

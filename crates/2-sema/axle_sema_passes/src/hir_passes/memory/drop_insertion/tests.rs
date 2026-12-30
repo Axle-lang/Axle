@@ -1541,10 +1541,10 @@ fn test_return_of_a_projection_of_a_net_zero_alias_is_computed_before_the_releas
     );
 }
 
-/// The block-tail spelling of the same read: the result is bound to a temp
-/// ahead of the frame's releases.
+/// No count is proven paid for a handle a block yields, so the object it is read out of
+/// stays: `cur`, which the alias only names a second time.
 #[test]
-fn test_block_tail_projection_of_a_net_zero_alias_is_computed_before_the_release() {
+fn test_block_tail_projection_of_a_net_zero_alias_keeps_what_the_alias_names() {
     let mut prog = net_zero_alias_function(|stmts| {
         HirBlock::with_result(stmts, shared_projection_of(1), sp())
     });
@@ -1552,13 +1552,11 @@ fn test_block_tail_projection_of_a_net_zero_alias_is_computed_before_the_release
     run_analysed(&mut prog, &mut errors);
     assert!(errors.is_empty(), "unexpected errors: {errors:?}");
     let body = &prog.functions[0].body;
-    let value = position_of(body, is_projection_decl)
-        .expect("the tail value is hoisted into a temp declaration");
-    let release = position_of(body, is_refcount_dec).expect("`cur` is released at the exit");
     assert!(
-        value < release,
-        "the tail must be read before `cur` is released"
+        position_of(body, is_projection_decl).is_some(),
+        "the tail value is hoisted into a temp declaration"
     );
+    assert_eq!(position_of(body, is_refcount_dec), None);
     assert!(
         matches!(
             body.result.as_ref().map(|r| &r.kind),

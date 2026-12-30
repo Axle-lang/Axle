@@ -104,6 +104,7 @@ impl Blocker {
             | Blocker::SlotMayHaveAnotherOwner
             | Blocker::LoanNoFlagFollows
             | Blocker::EnvironmentHeldElsewhere
+            | Blocker::HandedOutPartHasNoCount
             | Blocker::SizeNotStatic
             | Blocker::TeardownHasNoDestructor
             | Blocker::RecursionNotInTailPosition

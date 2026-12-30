@@ -106,7 +106,16 @@ a count of its own (`refcount_balance`), so the binding still owes the one it ho
 
 Both go through the `held_with` closure in `walk/exit_retention.rs`, which adds:
 
-- the owners each borrow alias points into (`bindings::borrow_alias`);
+- the owners each borrow alias points into (`bindings::borrow_alias`), a counted handle
+  included unless the alias holds a count itself (`Walker::each_holds_a_count`):
+
+  ```text
+   let q = s;         q took a count                 return q;   s gives its own back
+   let q = s;         q is net-zero, it took none    ┐
+   let l = s.leaf;    l is a part, it took none      ┴ return l;   s is kept: a leak,
+                                                       filed `HandedOutPartHasNoCount`
+  ```
+
 - the name the ledger filed as holder of each binding's storage. After `out = doc;`
   the release may stay with `doc`, under the flag the two names share, so
   `return out` spares `doc` too. A counted handle is left out: its release is one

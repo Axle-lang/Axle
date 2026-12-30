@@ -90,7 +90,12 @@ const KEPT: i32 = 5;
 
 /// A program whose one read across a store is `body` exits with [`KEPT`].
 fn assert_kept(tag: &str, body: &str) {
-    let source = format!("{PRELUDE}\nfn main() : i32 {{\n{body}\n}}\n");
+    assert_kept_beside(tag, "", body);
+}
+
+/// [`assert_kept`] for a `body` that calls `declarations`, which no other case holds.
+fn assert_kept_beside(tag: &str, declarations: &str, body: &str) {
+    let source = format!("{PRELUDE}{declarations}\nfn main() : i32 {{\n{body}\n}}\n");
     for level in [OptLevel::O0, OptLevel::O2] {
         let (code, stderr) = build_source_and_run_at(
             &source,
@@ -166,6 +171,63 @@ fn test_read_of_what_an_accessor_of_the_holder_returned_stays_valid() {
             return valueOf(n);
         ",
     );
+}
+
+/// A holder that counts its node, and what `taken` gives back out of it or of a node of
+/// its own.
+fn assert_handed_out_kept(tag: &str, taken: &str) {
+    let declarations = format!(
+        "
+class Counter {{
+    pub node : Shared<Node>;
+    Counter() {{ self.node = share family(); }}
+}}
+
+fn taken(c : Counter, again : bool) : Node | null {{
+    {taken}
+}}
+"
+    );
+    assert_kept_beside(
+        tag,
+        &declarations,
+        "
+            var c = new Counter();
+            let n = taken(c, true);
+            churn();
+            return valueOf(n);
+        ",
+    );
+}
+
+/// The function made the handle, and its exit gives the only count back.
+#[test]
+fn test_read_of_what_a_function_took_out_of_its_own_handle_stays_valid() {
+    let own = "let s = share family();";
+    let cases = [
+        ("own_handle", "let n = s.next; return n;"),
+        ("own_handle_slot", "let n = s.kids[0]; return n;"),
+        (
+            "own_handle_copy",
+            "let n = s.next; let same = n; return same;",
+        ),
+        (
+            "own_handle_second_count",
+            "let t = s; let n = t.next; return n;",
+        ),
+        (
+            "own_handle_older",
+            "var n : Node | null = null; if (again) { n = s.next; } return n;",
+        ),
+        (
+            "own_handle_chosen",
+            "let n = again ? s.kids[0] : new Node(9); return n;",
+        ),
+        ("own_handle_accessor", "let n = s.after(); return n;"),
+    ];
+    for (tag, taken) in cases {
+        assert_handed_out_kept(tag, &format!("{own} {taken}"));
+    }
 }
 
 #[test]

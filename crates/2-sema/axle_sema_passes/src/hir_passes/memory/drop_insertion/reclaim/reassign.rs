@@ -119,7 +119,7 @@ impl Walker<'_> {
         target: LocalId,
         mut sources: Vec<LocalId>,
     ) {
-        sources.retain(|source| !self.release_is_a_count(*source));
+        sources.retain(|source| !self.each_holds_a_count(target, *source));
         let beside_its_target = self.decl_scope.get(&target) == Some(&self.current_scope());
         let runs_on_every_path = match site {
             StoreSite::Statement => beside_its_target,

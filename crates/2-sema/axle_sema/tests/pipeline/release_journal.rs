@@ -122,6 +122,47 @@ fn f(c : i32, b : Box) : i32 {{ {body} }}"
     }
 }
 
+/// The part handed out took no count, so the one that keeps it alive is never given back.
+#[test]
+fn test_release_journal_a_handle_kept_for_a_part_of_its_object_is_filed() {
+    let left = [
+        "fn f() : Node { let s = shared(); return s.item; }",
+        "fn f() : Node { let s = shared(); let n = s.item; return n; }",
+        "fn f() : Node { let s = shared(); let t = s; let n = t.item; return n; }",
+        "fn f(mut b : Held) : Node { let n = b.held.item; b.held = shared(); return n; }",
+    ];
+    for function in left {
+        assert_eq!(counts_left(function), 1, "{function}");
+    }
+}
+
+#[test]
+fn test_release_journal_a_handle_that_leaves_with_its_count_is_not_filed() {
+    let settled = [
+        "fn f() : Shared<Box> { let s = shared(); return s; }",
+        "fn f() : Shared<Box> { let s = shared(); let t = s; return t; }",
+        "fn f() : i32 { let s = shared(); let n = s.item; return n.v; }",
+        "fn f() : Held { let s = shared(); let b = new Held(s); return b; }",
+    ];
+    for function in settled {
+        assert_eq!(counts_left(function), 0, "{function}");
+    }
+}
+
+/// The handles filed as kept for a part of their object while `f` is analysed.
+fn counts_left(f: &str) -> usize {
+    let filed = Filed::of(&format!(
+        "{BOX}class Held {{ pub held : Shared<Box>; Held(b : Shared<Box>) {{ self.held = b; }} }}
+fn shared() : Shared<Box> {{ return share new Box(1); }}
+{f}"
+    ));
+    filed
+        .refused_in("f")
+        .iter()
+        .filter(|line| line.outcome == Outcome::Declined(Blocker::HandedOutPartHasNoCount))
+        .count()
+}
+
 #[test]
 fn test_release_journal_an_array_released_with_its_objects_files_no_refusal() {
     let filed = Filed::of("fn f() : i32 { let a = new Node[2]; a[0] = made(1); return a[0].v; }");

@@ -136,6 +136,9 @@ impl Blocker {
             Blocker::EnvironmentHeldElsewhere => {
                 "return a closure made here on every path, and keep it in one name"
             }
+            Blocker::HandedOutPartHasNoCount => {
+                "return the counted handle, and read the part from it in the caller"
+            }
             Blocker::SizeNotStatic => "give the allocation a compile-time size",
             Blocker::HandleClassHasNoStorage => {
                 "nothing — a handle class has no storage a tier could hold"

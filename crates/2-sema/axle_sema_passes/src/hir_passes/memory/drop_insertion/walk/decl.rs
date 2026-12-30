@@ -252,9 +252,24 @@ impl Walker<'_> {
     fn record_borrow_alias(&mut self, local: LocalId, init: &HirExpr) {
         let named = self.tables.locals_named_by(init).into_iter();
         let sources: Vec<LocalId> = named
-            .filter(|source| !self.release_is_a_count(*source))
+            .filter(|source| !self.each_holds_a_count(local, *source))
             .collect();
         self.borrow_aliases.record(local, sources);
+    }
+
+    /// Does `reader` keep what it names alive by itself, whatever `owner` releases?
+    ///
+    /// Only when both hold a count. A pointer read out of a counted object has none, and
+    /// neither has a second name `refcount_balance` proved to need none:
+    ///
+    /// ```text
+    ///  let q = s;         q took a count      return q;   s gives its own back
+    ///  let l = s.leaf;    l took none         return l;   s has to be kept
+    /// ```
+    pub(in super::super) fn each_holds_a_count(&self, reader: LocalId, owner: LocalId) -> bool {
+        let reader_took_one =
+            self.release_is_a_count(reader) && !self.net_zero_pairs.contains(&reader);
+        reader_took_one && self.release_is_a_count(owner)
     }
 
     /// Is `local`'s scope-exit release a **count** operation rather than a

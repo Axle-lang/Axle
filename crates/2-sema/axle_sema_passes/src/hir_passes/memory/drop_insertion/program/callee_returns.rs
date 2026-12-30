@@ -336,8 +336,19 @@ impl CalleeReturns<'_> {
         self.values_named_by(value)
             .into_iter()
             .filter(|named| !self.facts.names_no_storage(&named.ty))
-            .filter_map(|named| named.root_binding()?.local())
+            .flat_map(|named| self.locals_at_the_root_of(named))
             .collect()
+    }
+
+    /// The local `place` is read out of, or those the value its chain starts on is
+    /// reached through: `{ t = h.node; t }.leaf` is read out of `t`.
+    fn locals_at_the_root_of(&self, place: &HirExpr) -> Vec<LocalId> {
+        let root = place.place_steps().into_root();
+        match root.reads_local() {
+            Some(local) => vec![local],
+            None if ptr::eq(root, place) => Vec::new(),
+            None => self.locals_reached_by(root),
+        }
     }
 
     /// The local `value` is: the local itself ([`HirExpr::stored_local`]), or
