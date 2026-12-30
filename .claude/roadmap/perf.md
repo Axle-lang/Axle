@@ -3540,7 +3540,7 @@ What it does to a program: copying 512 `i64` into a new array takes 850 ns, into
 **Missing fact.** Not established: which call spends the time. To look at first: the C runtime the program is linked with (a debug heap fills blocks on both calls), then `__axle_runtime_huge_free`.
 **Guard.** A bench row: 8 KiB made and dropped under 100 ns on Windows, and the ratio between 256 B and 8 KiB under 3 below the "huge" tier.
 **Size**: to be measured.
-**See also** `§800` (every array release goes through the huge path), `§1241`.
+**See also** `§800` (every array release goes through the huge path).
 > **To reconfirm:** Linux was not measured.
 **Source**: requested by a server program, axle 0.25.0, Windows 11, Ryzen 9 9900X, `-O 2`, 2026-12-25. Best of nine rounds or more.
 
@@ -3631,18 +3631,6 @@ An object holding 256 `Shared` leaves, each with one array of 8 `i64`, costs 42 
 **Guard.** A bench row for the tree, and the balance of `--alloc-stats`.
 **Size**: XL
 **See also** `§6.1`, `§672`, `§1234` (part of the 42 ns is the cost of the blocks themselves).
-**Source**: requested by a server program, axle 0.25.0, Windows 11, Ryzen 9 9900X, `-O 2`, 2026-12-25. Best of nine rounds or more.
-
-### §1241 — An array filled whole by a copy loop is zeroed first 🟡
-
-`let out : i64[] = new i64[n]; for (i of 0..n) { out[i] = v + i; }` allocates with `malloc`: the analysis sees that every cell is written. Put `out[i] = a[i]` in the body, with `n = a.length`, and the loop becomes one `llvm.memcpy` over the whole block, but the allocation stays a `calloc`: the block is written twice. It is the most common way to fill a new array.
-
-**Cost** 🟡: in C, `calloc` over `malloc` is 30 ns at 8 KiB and 350 ns at 64 KiB. In Axle it is hidden today behind `§1234`.
-**Missing fact.** `unzeroed_alloc` reads the element stores and not the copy the idiom pass has made of them.
-**Guard.** An IR test: `malloc` for the copy of `n` cells into an array of `n`; `calloc` when the copy is shorter.
-**Where**: the `unzeroed_alloc` analysis and the array copy idiom of `axle_sema_passes`.
-**Size**: S
-**See also** `§801`, `§810`: other fills the same proof misses.
 **Source**: requested by a server program, axle 0.25.0, Windows 11, Ryzen 9 9900X, `-O 2`, 2026-12-25. Best of nine rounds or more.
 
 ### §1242 — The position of the least element, and a copy in reverse order, are left to scalar code 🟢

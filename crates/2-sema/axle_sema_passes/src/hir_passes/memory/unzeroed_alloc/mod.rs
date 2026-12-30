@@ -1,5 +1,5 @@
 //! Drop the zero-fill from `let arr = T[N];` and `let arr = new T[n];` when sema
-//! proves a following fill loop overwrites every element: setting `fill_elision` on
+//! proves a following fill overwrites every element: setting `fill_elision` on
 //! the `ArrayRepeat` lets codegen short-circuit `calloc` to plain `malloc`, and
 //! stamping `DataInit::Unzeroed` on the `NewArray` drops its clearing pass
 //! (or, on the huge tier, picks the allocation that promises no zeros), so the
@@ -26,6 +26,9 @@
 //! over `A * B` elements is matched too ([`nest`]): the index is a bijection
 //! onto the buffer, and the same body clauses hold for both levels.
 //!
+//! A bulk copy over the buffer's whole range is a fill too ([`bulk_copy`]):
+//! `array_idioms` runs first and leaves no loop to match.
+//!
 //! A `new T[n]` of owning elements is never matched: the store into a slot
 //! nobody wrote would release a garbage previous occupant.
 //!
@@ -40,6 +43,7 @@
 //! | [`store`] | the `buffer[index] = value` shape every fill reads |
 //! | [`single_loop`] | the one-level fill, by a `for` or a counted `while` |
 //! | [`nest`] | the two-level fill over a row-major index |
+//! | [`bulk_copy`] | the fill a copy loop became |
 //! | [`local_uses`] | whether a statement touches or diverts around the buffer |
 //! | [`quiet_callees`] | which callees a stored value may call |
 //! | [`scan`] | the pass: find the declaration, find its fill, stamp it |
@@ -53,6 +57,7 @@
 //! so the proof must be exact: every element written before any read, on every
 //! path the loop can take.
 
+mod bulk_copy;
 mod local_uses;
 mod nest;
 mod quiet_callees;

@@ -513,6 +513,9 @@ mod upsert_idiom_ir;
 #[path = "integration/native_malloc_import_keeps_allocator_attrs_ir.rs"]
 mod native_malloc_import_keeps_allocator_attrs_ir;
 
+#[path = "integration/unzeroed_alloc_copy_ir.rs"]
+mod unzeroed_alloc_copy_ir;
+
 #[path = "integration/unzeroed_alloc_while_fill_ir.rs"]
 mod unzeroed_alloc_while_fill_ir;
 #[path = "integration/unzeroed_array_ir.rs"]
