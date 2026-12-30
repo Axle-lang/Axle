@@ -80,7 +80,7 @@ impl HirVisit for FrameWalker<'_> {
             HirStmtKind::Throw(t) => self.mark_frame(&t.value, EscapeRoute::Thrown),
             HirStmtKind::SuperCall(call) => {
                 for arg in self.facts.constructor_args(call.base_ctor, &call.args) {
-                    if arg.retains() || matches!(arg.value.ty, HirType::Function(_)) {
+                    if arg.may_be_used_later() {
                         self.mark_frame(arg.value, EscapeRoute::HandedToBaseConstructor);
                     }
                 }

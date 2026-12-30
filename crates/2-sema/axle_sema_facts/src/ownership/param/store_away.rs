@@ -108,9 +108,7 @@ pub(crate) fn build(program: &HirProgram, trait_rows: &TraitRows) -> StoreAwayTa
         }
         let (stored, forwards) = Scan::new(program, &tables).keeps_of(f);
         for (param, &keep) in stored.iter().enumerate() {
-            // Not `retains()`: a caller that forwards its parameter here inherits
-            // "not proven dead" as well.
-            if keep != Keep::Nothing {
+            if keep.may_be_kept() {
                 if let Some(n) = index.of(fid, param) {
                     seeds.push((n as u32, keep));
                 }

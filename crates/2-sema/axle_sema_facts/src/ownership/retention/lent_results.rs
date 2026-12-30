@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
 
-use axle_hir::expr::{Binding, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{Binding, HirCallExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{DeclaredNativeResult, HirFunction, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -42,6 +42,14 @@ use super::OwnershipFacts;
 struct Input {
     function: FunctionId,
     position: usize,
+}
+
+impl Input {
+    /// Input `position` of each of `bodies`.
+    fn of_each(bodies: &[FunctionId], position: usize) -> impl Iterator<Item = Self> + '_ {
+        let bodies = bodies.iter();
+        bodies.map(move |&function| Self { function, position })
+    }
 }
 
 /// Where a value a body hands back was read from.
@@ -113,22 +121,13 @@ impl LentResults {
     ) -> Vec<&'e HirExpr> {
         let bodies = facts.bodies_run_by(&call.target);
         let is_lender = |position: usize| {
-            let mut inputs = bodies.iter().map(|&function| Input { function, position });
-            inputs.any(|input| self.lent.contains(&input))
+            Input::of_each(&bodies, position).any(|input| self.lent.contains(&input))
         };
         let arguments = call.args.iter().enumerate();
         arguments
             .filter(|(position, _)| is_lender(*position))
             .map(|(_, argument)| argument)
             .collect()
-    }
-}
-
-impl OwnershipFacts {
-    /// Every body a call to `target` may run, none when that is not known.
-    fn bodies_run_by(&self, target: &HirCallTarget) -> Vec<FunctionId> {
-        self.bodies_of_a_trait_call(target)
-            .unwrap_or_else(|| self.resolve(target).into_iter().collect())
     }
 }
 
@@ -203,8 +202,7 @@ impl Road<'_> {
     }
 
     fn is_lent_by_one_of(&self, bodies: &[FunctionId], position: usize) -> bool {
-        let mut inputs = bodies.iter().map(|&function| Input { function, position });
-        inputs.any(|input| self.lent.contains(&input))
+        Input::of_each(bodies, position).any(|input| self.lent.contains(&input))
     }
 
     fn leads_there_through(&mut self, local: LocalId) -> bool {

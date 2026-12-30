@@ -26,10 +26,7 @@ impl OwnershipFacts {
     /// A trait slot answers for every body it can run: one that keeps the object
     /// is enough for it to live on.
     pub fn releases_arg(&self, target: &HirCallTarget, i: usize, result: &HirType) -> bool {
-        let bodies = match self.slot_bodies(target) {
-            Some(bodies) => bodies,
-            None => self.resolve(target).into_iter().collect(),
-        };
+        let bodies = self.bodies_run_by(target);
         !bodies.is_empty()
             && !self.is_open_trait_slot(target)
             && self.result_cannot_name_an_argument(target, result)
