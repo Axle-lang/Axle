@@ -201,6 +201,9 @@ impl Walker<'_> {
                 }
                 self.stamp_super_call(&mut call, span);
                 self.walk_parts(HirStmtKind::SuperCall(call), span, out);
+                if self.is_straight_line() {
+                    self.field_stores.record_base_built();
+                }
             }
             // Enumerated (no `other =>`): a new loop-bearing statement must
             // break compilation rather than skip `walk_loop_body`'s refcount

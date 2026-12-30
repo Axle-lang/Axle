@@ -2451,7 +2451,7 @@ one that carries none is an internal error (`store_without_release_verdict`). Re
 |---|---|
 | reading of the decision | the reclaims conclude then deposit; they do not read the deposited decision to emit the release |
 | declared leaks of the storages | `DisplacedOwnerUnproven` (local that `local_reclaim` does not prove sole owner alone, `q = p` towards a nullable, array of arrays) and `DisplacedValueShared` on the local side (`s ??= v`, `x = f(x)`) remain declared leaks; `AXLE_OWNERSHIP_AUDIT` lists them |
-| writes of the base constructor | a first storage of an inherited field is declared `DisplacedStoreUnplaced` for lack of knowing whether `super(..)` wrote it; a method call on `self` that writes the field before the first storage is not seen |
+| writes made by a method | a method call on `self` that writes a field before the constructor's first storage of it is not seen |
 
 Still retained by §696: a member of an alias set stored under a branch or in a loop
 that an output value names, that a later copy names, or that flows into a non-primitive

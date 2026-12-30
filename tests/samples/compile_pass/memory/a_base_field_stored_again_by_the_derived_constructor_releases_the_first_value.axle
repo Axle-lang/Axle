@@ -1,0 +1,181 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: released 1
+// EXPECTED_STDOUT: object 11
+// EXPECTED_STDOUT: released 11
+// EXPECTED_STDOUT: released 2
+// EXPECTED_STDOUT: shared 12
+// EXPECTED_STDOUT: released 12
+// EXPECTED_STDOUT: released 3
+// EXPECTED_STDOUT: items 13
+// EXPECTED_STDOUT: released 13
+// EXPECTED_STDOUT: maybe 14
+// EXPECTED_STDOUT: released 14
+// EXPECTED_STDOUT: second name 5, long enough to be on the heap
+// EXPECTED_STDOUT: released 4
+// EXPECTED_STDOUT: released 15
+// EXPECTED_STDOUT: twice 16
+// EXPECTED_STDOUT: released 16
+// EXPECTED_STDOUT: released 1
+// EXPECTED_STDOUT: far 17
+// EXPECTED_STDOUT: released 17
+//
+// `super(…)` completed, so the fields of the base class hold what it stored. A store into one of
+// them after it replaces that value, and nothing else would release it.
+
+class Tag {
+    pub n : i32;
+
+    Tag(n : i32) {
+        self.n = n;
+    }
+    drop() {
+        println("released ${self.n}");
+    }
+}
+
+class OfObject {
+    pub kept : Tag;
+
+    OfObject(n : i32) {
+        self.kept = new Tag(n);
+    }
+}
+
+class ObjectAgain extends OfObject {
+    ObjectAgain() {
+        super(1);
+        self.kept = new Tag(11);
+    }
+}
+
+class OfShared {
+    pub kept : Shared<Tag>;
+
+    OfShared() {
+        self.kept = share new Tag(2);
+    }
+}
+
+class SharedAgain extends OfShared {
+    SharedAgain() {
+        super();
+        self.kept = share new Tag(12);
+    }
+}
+
+class OfItems {
+    pub items : Tag[];
+
+    OfItems() {
+        self.items = [new Tag(3)];
+    }
+}
+
+class ItemsAgain extends OfItems {
+    ItemsAgain() {
+        super();
+        self.items = [new Tag(13)];
+    }
+}
+
+// The base leaves the field null: there is nothing to release.
+class OfMaybe {
+    pub kept : Tag | null;
+
+    OfMaybe() {
+        self.kept = null;
+    }
+}
+
+class MaybeAgain extends OfMaybe {
+    MaybeAgain() {
+        super();
+        self.kept = new Tag(14);
+    }
+}
+
+class OfName {
+    pub name : string;
+
+    OfName(n : i32) {
+        self.name = "first name ${n}, long enough to be on the heap";
+    }
+}
+
+class NameAgain extends OfName {
+    NameAgain(n : i32) {
+        super(n);
+        self.name = "second name ${n}, long enough to be on the heap";
+    }
+}
+
+class Twice extends OfObject {
+    Twice() {
+        super(4);
+        self.kept = new Tag(15);
+        self.kept = new Tag(16);
+    }
+}
+
+// The field comes from two classes up.
+class Far extends ObjectBetween {
+    Far() {
+        super();
+        self.kept = new Tag(17);
+    }
+}
+
+class ObjectBetween extends OfObject {
+    ObjectBetween() {
+        super(1);
+    }
+}
+
+fn object() : void {
+    let a = new ObjectAgain();
+    println("object ${a.kept.n}");
+}
+
+fn counted() : void {
+    let a = new SharedAgain();
+    println("shared ${a.kept.n}");
+}
+
+fn items() : void {
+    let a = new ItemsAgain();
+    println("items ${a.items[0].n}");
+}
+
+fn maybe() : void {
+    let a = new MaybeAgain();
+    let kept = a.kept;
+    if (kept != null) {
+        println("maybe ${kept.n}");
+    }
+}
+
+fn named() : void {
+    let a = new NameAgain(5);
+    println(a.name);
+}
+
+fn twice() : void {
+    let a = new Twice();
+    println("twice ${a.kept.n}");
+}
+
+fn far() : void {
+    let a = new Far();
+    println("far ${a.kept.n}");
+}
+
+fn main() : i32 {
+    object();
+    counted();
+    items();
+    maybe();
+    named();
+    twice();
+    far();
+    return 0;
+}

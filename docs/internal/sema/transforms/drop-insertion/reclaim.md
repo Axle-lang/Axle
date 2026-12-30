@@ -80,7 +80,19 @@ The decline reasons are `Decline` in `fields/decline.rs`, the constructor and sp
 | `FirstStore` | nothing is displaced: the slot holds what `zero_init` left |
 | `NotStraightLine` | a constructor store inside a branch or nested block, where whether an earlier store ran is not known |
 | `NotSelfReceiver` | a constructor store whose receiver is neither `self` nor a parameter |
-| `EarlierWriteUnplaced` | a constructor's first top-level store into a field something else may have written: a store of `self` to it in a branch, or the base constructor for a field a base class declares |
+| `EarlierWriteUnplaced` | a constructor's first top-level store into a field something else may have written: a store of `self` to it in a branch, or for a field a base class declares, a `super(..)` not known to have completed |
+
+`super(..)` settles the question for the fields the base classes declare (`BaseFields`):
+
+```text
+ super(new Tag(1))         Base wrote `kept`        ──► `kept` holds a value, or a null
+ self.kept = new Tag(2)    displaces the first tag  ──► released after the store
+ self.kept = new Tag(3)    displaces the second     ──► released after the store
+```
+
+A field the base left unwritten holds the null of the zeroed object, and a release skips a null. The
+zero-fill is dropped only when the base constructor writes every field it declares
+([`shape.md`](../../analyses/shape.md#ctor_initrs)), so the slot never holds stray memory here.
 
 `field_plan`'s eligibility is whole-program, and it is solved before any body is
 rewritten. A field qualifies when it is a single-owner owned slot, when no value is ever aliased out of it, and when every store moves a unique
