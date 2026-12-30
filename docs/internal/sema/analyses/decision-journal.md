@@ -232,8 +232,9 @@ every loop in the program buries the refusals someone asked for.
 ### The releases nobody files
 
 A release `drop_insertion` leaves out is filed `Declined`, through one door
-(`drop_insertion/decision/journal.rs`). A value that is released files no
-refusal.
+(`drop_insertion/decision/journal.rs`). A value that never had a name never
+reaches it, so `own_arg_temps` files that one itself. A value that is released
+files no refusal.
 
 ```text
  decision table ──┐  (site, store)
@@ -245,6 +246,7 @@ refusal.
 | What was refused | Placed by | `Blocker` |
 |---|---|---|
 | an allocation or store with a declared leak | function and node | one per `LeakReason` |
+| a value computed where no name could be given to it (`c ? read(make()) : 0`) | function and node | `TemporaryHasNoName` |
 | an allocation no rule claims (also an internal error) | function and node | `NoSingleReleaser` |
 | a field a constructor or a teardown leaves | the constructor, or nothing | one per `LeakReason`, or `FieldReleaseNotFiled` |
 | storage of unstated origin, the ledger's `Unproven` claims | function and name | `StorageOriginUnstated` |

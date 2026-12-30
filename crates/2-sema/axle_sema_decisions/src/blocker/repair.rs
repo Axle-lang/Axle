@@ -500,7 +500,7 @@ impl Blocker {
                 "declare the name in the block that stores into it"
             }
             Blocker::TemporaryHasNoName => {
-                "bind the buffer to a name before it is read or lent"
+                "bind the value to a name before it is read or lent"
             }
             Blocker::HolderHasNoDestructor => {
                 "declare a `drop()` on the class that holds the field"

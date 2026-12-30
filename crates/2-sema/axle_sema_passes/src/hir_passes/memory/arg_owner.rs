@@ -8,7 +8,7 @@
 
 use axle_hir_core::ty::{ArraySize, HirType};
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 
 /// What receives the arguments an expression carries, which decides whether an
 /// owning rvalue handed there still owes its caller a release.
@@ -38,6 +38,19 @@ pub(super) enum CtorArgument {
 }
 
 impl ArgsOwner {
+    /// What receives the arguments of a call to `target`.
+    pub(super) fn of_target(target: &HirCallTarget) -> Self {
+        match target {
+            HirCallTarget::Method { .. } | HirCallTarget::TraitMethod { .. } => Self::Method,
+            HirCallTarget::Function(_)
+            | HirCallTarget::Builtin(_)
+            | HirCallTarget::Constructor(_)
+            | HirCallTarget::VectorBuiltin { .. }
+            | HirCallTarget::Indirect(_)
+            | HirCallTarget::Import(_) => Self::Call,
+        }
+    }
+
     /// The receiver as one argument sees it: a constructor that only borrows
     /// an argument is a call for that argument.
     pub(super) fn seen_by(self, argument: Option<CtorArgument>) -> Self {

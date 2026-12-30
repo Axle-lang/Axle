@@ -292,3 +292,45 @@ fn test_release_journal_loops_that_release_everything_file_no_refusal() {
         );
     }
 }
+
+/// The refusals `f` earns for a value no name holds.
+fn unnamed_in_f(body: &str) -> usize {
+    let filed = Filed::of(&format!(
+        "fn read(n : Node) : i32 {{ return n.v; }}
+fn keep(own n : Node) : i32 {{ return n.v; }}
+fn f(c : i32) : i32 {{ {body} }}"
+    ));
+    filed
+        .refused_in("f")
+        .iter()
+        .filter(|line| line.outcome == Outcome::Declined(Blocker::TemporaryHasNoName))
+        .count()
+}
+
+#[test]
+fn test_release_journal_a_temporary_on_one_path_only_is_filed_as_unnamed() {
+    let shapes = [
+        "return c > 0 ? read(made(1)) : 0;",
+        "if (c > 0 && read(made(1)) == 1) { return 1; } return 0;",
+        "return match c { 0 => read(made(1)), _ => 0 };",
+        "var i = 0; while (i < read(made(3))) { i = i + 1; } return i;",
+        "return c > 0 ? made(1).v : 0;",
+    ];
+    for shape in shapes {
+        assert_eq!(unnamed_in_f(shape), 1, "{shape}");
+    }
+}
+
+#[test]
+fn test_release_journal_a_temporary_with_an_owner_files_nothing() {
+    let shapes = [
+        "return read(made(1));",
+        "return made(1).v;",
+        "made(1); return 0;",
+        "let n = made(1); return c > 0 ? read(n) : 0;",
+        "return c > 0 ? keep(made(1)) : 0;",
+    ];
+    for shape in shapes {
+        assert_eq!(unnamed_in_f(shape), 0, "{shape}");
+    }
+}
