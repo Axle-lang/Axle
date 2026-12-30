@@ -214,7 +214,7 @@ return __ret;           // the caller owns it alone
 
 `program::returns_fresh` reads the same answer to make the caller the owner: a path
 that takes its object out is `SoleOwner`. The walk answers over the body
-`walk::first_store` folded, which only turns stores into declarations, so every path
+`stores::first_store` folded, which only turns stores into declarations, so every path
 `returns_fresh` proves is one the walk empties; one it did not prove leaks the
 object, never releases it twice
 (`tests/samples/compile_pass/memory/field_returned_out_of_a_released_holder.axle`).

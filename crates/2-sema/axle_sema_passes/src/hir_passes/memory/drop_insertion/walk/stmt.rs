@@ -9,15 +9,16 @@
 
 use std::mem;
 
+use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 
+use axle_hir::expr::HirExpr;
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirTryCatchStmt};
 use axle_hir::visitor;
 use axle_hir::visitor::HirStmtRewrite;
 
 use super::walker::Walker;
 use crate::error::SemanticError;
-use crate::hir_passes::memory::drop_insertion::handles::stores::AroundStatement;
 use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::{
     CleanupEntry, ExitPaths, ScopeSerial,
@@ -165,69 +166,10 @@ impl Walker<'_> {
             }
             HirStmtKind::Return(expr) => self.handle_return(expr, span, out),
             HirStmtKind::Throw(throw) => self.handle_throw(throw, span, out),
-            HirStmtKind::While(mut s) => {
-                // A throwing call in the loop condition (`while (g())`) runs
-                // with the owned locals live; snapshot them on its unwind
-                // edge, in mirror of the `If` condition, so an exception with
-                // no enclosing `try` still releases them (else they leak).
-                self.stamp_throwing_calls(&s.condition, span);
-                self.walk_loop_body(&mut s.body);
-                out.push(HirStmt::new(HirStmtKind::While(s), span));
-            }
-            HirStmtKind::DoWhile(mut s) => {
-                self.stamp_throwing_calls(&s.condition, span);
-                self.walk_loop_body(&mut s.body);
-                out.push(HirStmt::new(HirStmtKind::DoWhile(s), span));
-            }
-            HirStmtKind::ForLoop(mut s) => {
-                // The `for` init binding lives across every iteration, so it is
-                // routed through `walk::stmt` in the enclosing frame — not the
-                // per-iteration body frame — to register its cleanup once.
-                let header = s.header_local();
-                if let Some(init) = s.init.take() {
-                    let mut init = *init;
-                    // Mirror `rewrite_block`'s pre-pass: a value-position block in
-                    // the init hosts owning bindings `walk::stmt` never descends
-                    // into, so only this pre-walk files their cleanup. It is
-                    // add-only — each inner block is rewritten through its own scope
-                    // frame.
-                    self.reaching_value_blocks(|walker| {
-                        visitor::rewrite_value_blocks_in_stmt(walker, &mut init);
-                    });
-                    let mut scratch = Vec::new();
-                    self.handle_stmt(init, &mut scratch);
-                    let mut produced = scratch.into_iter();
-                    s.init = produced.next().map(Box::new);
-                    // What follows the binding is its drop flag's declaration:
-                    // the header has no block to hold it, and the flag must
-                    // exist before the loop for every exit to read it.
-                    out.extend(produced);
-                }
-                self.hold_apart_ahead_of_for(&s, header, span, out);
-                // The condition and update expressions run each iteration
-                // with the owned locals live; a throwing call in either needs
-                // its unwind-edge snapshot, in mirror of the `If` condition.
-                if let Some(cond) = &s.condition {
-                    self.stamp_throwing_calls(cond, span);
-                }
-                if let Some(update) = &s.update {
-                    self.stamp_throwing_calls(update, span);
-                }
-                self.walk_loop_body(&mut s.body);
-                // After the body's frame has closed: a `break` written in the update
-                // leaves the loop around this one, and owes that loop's releases.
-                if let Some(update) = &mut s.update {
-                    self.reach_discarded_expr(update);
-                }
-                out.push(HirStmt::new(HirStmtKind::ForLoop(s), span));
-            }
-            HirStmtKind::ForOf(mut s) => {
-                // The iterable is evaluated with the owned locals live; a
-                // throwing call in it needs its unwind-edge snapshot too.
-                self.stamp_throwing_calls(&s.iterable, span);
-                self.walk_loop_body(&mut s.body);
-                out.push(HirStmt::new(HirStmtKind::ForOf(s), span));
-            }
+            HirStmtKind::While(turn) => self.handle_while(turn, span, out),
+            HirStmtKind::DoWhile(turn) => self.handle_do_while(turn, span, out),
+            HirStmtKind::ForLoop(turn) => self.handle_for(turn, span, out),
+            HirStmtKind::ForOf(turn) => self.handle_for_of(turn, span, out),
             // A `defer` is a registration, not an instruction: it emits nothing
             // here and its body is scheduled onto the current frame.
             HirStmtKind::Defer(body) => self.register_defer(*body),
@@ -245,12 +187,15 @@ impl Walker<'_> {
                 self.rewrite_try_catch(&mut tc);
                 out.push(HirStmt::new(HirStmtKind::TryCatch(tc), span));
             }
+            HirStmtKind::Expression(expr) => self.handle_expression(expr, span, out),
+            HirStmtKind::If(branch) => {
+                self.stamp_throwing_calls(&branch.condition, span);
+                self.walk_parts(HirStmtKind::If(branch), span, out);
+            }
             // Enumerated (no `other =>`): a new loop-bearing statement must
             // break compilation rather than skip `walk_loop_body`'s refcount
-            // decrements. `VariableDecl` is the only arm that registers a cleanup.
-            mut other @ (HirStmtKind::Expression(_)
-            | HirStmtKind::If(_)
-            | HirStmtKind::Block(_)
+            // decrements.
+            other @ (HirStmtKind::Block(_)
             | HirStmtKind::LeaveTry(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
@@ -271,65 +216,62 @@ impl Walker<'_> {
             | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::Error) => {
-                // The displaced value of an owned field is released once the
-                // store has run, so the value it is replaced by reads a live
-                // buffer and a raise inside it leaves the field untouched.
-                let mut displaced_field_release = None;
-                let mut carried_flag_write = None;
-                let mut displaced_local_release = Vec::new();
-                let around = match &mut other {
-                    HirStmtKind::Expression(e) => {
-                        // A flagged name is marked handed on ahead of the call,
-                        // so every edge that leaves the call reads the mark.
-                        out.extend(self.flag_moves_before(e, span));
-                        // A name this statement hands to a callee stops holding
-                        // its release before the unwind snapshot is taken, so a
-                        // raise in the call never releases what the callee took.
-                        self.note_own_moves(e);
-                        // The store may be a value-less buffer's acquisition:
-                        // file its release before the unwind snapshot, so the
-                        // edge sees the slot it would release.
-                        self.claim_store_release(e);
-                        self.stamp_throwing_calls(e, span);
-                        self.defuse_realiased_assigns(e);
-                        self.reclaim_reassigned_local(e, span, out);
-                        self.flagged_store(e, span, out);
-                        self.rearm_after_hand_release(e);
-                        self.rearm_caller_owned_store(e);
-                        displaced_local_release = mem::take(&mut self.store_epilogue);
-                        displaced_field_release = self.handle_field_store(e, out);
-                        carried_flag_write = self.carried_flag_after_store(e, span);
-                        self.file_written_field_release(e);
-                        self.reclaim_element_store(e, span, out);
-                        self.around_hand_over(e, span)
-                    }
-                    // An `if (g()) { … }` condition runs with the
-                    // current owned locals live; the branches are
-                    // recursed (with their own scopes) by `rewrite_block`.
-                    HirStmtKind::If(ifs) => {
-                        self.stamp_throwing_calls(&ifs.condition, span);
-                        AroundStatement::default()
-                    }
-                    _ => AroundStatement::default(),
-                };
-                out.extend(around.before);
                 visitor::walk_stmt_rewrite(self, HirStmt::new(other, span), out);
-                out.extend(displaced_local_release);
-                out.extend(displaced_field_release);
-                out.extend(carried_flag_write);
-                out.extend(around.after);
             }
         }
+    }
+
+    /// Rewrite the blocks and the values `kind` holds, and keep the statement.
+    fn walk_parts(&mut self, kind: HirStmtKind, span: Span, out: &mut Vec<HirStmt>) {
+        visitor::walk_stmt_rewrite(self, HirStmt::new(kind, span), out);
+    }
+
+    /// Rewrite an expression statement, with what its store or its call releases around it.
+    ///
+    /// ```text
+    ///  the names it gives a callee      marked, then off their release: a raise in the
+    ///                                   call never releases what the callee took
+    ///  the buffer a store acquires      filed, so an unwind edge sees the slot it releases
+    ///  its raising sites                stamped with what is owned after that
+    ///  the store                        what it displaces is planned
+    ///  ─────────── the statement ───────────
+    ///  the release of what a local held, then of what a field held: the new value read a
+    ///  live buffer, and a raise inside it left the place untouched
+    /// ```
+    fn handle_expression(&mut self, mut expr: HirExpr, span: Span, out: &mut Vec<HirStmt>) {
+        out.extend(self.flag_moves_before(&expr, span));
+        self.note_own_moves(&expr);
+        self.claim_store_release(&expr);
+        self.stamp_throwing_calls(&expr, span);
+
+        self.defuse_realiased_assigns(&expr);
+        self.reclaim_reassigned_local(&expr, span, out);
+        self.flagged_store(&expr, span, out);
+        self.rearm_after_hand_release(&expr);
+        self.rearm_caller_owned_store(&expr);
+        let displaced_local_release = mem::take(&mut self.store_epilogue);
+
+        let displaced_field_release = self.handle_field_store(&expr, out);
+        let carried_flag_write = self.carried_flag_after_store(&expr, span);
+        self.file_written_field_release(&expr);
+        self.reclaim_element_store(&mut expr, span, out);
+        let around = self.around_hand_over(&expr, span);
+
+        out.extend(around.before);
+        self.walk_parts(HirStmtKind::Expression(expr), span, out);
+        out.extend(displaced_local_release);
+        out.extend(displaced_field_release);
+        out.extend(carried_flag_write);
+        out.extend(around.after);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, TypeId};
     use axle_hir_core::ty::HirType;
 
-    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::expr::HirExprKind;
 
     use super::*;
     use crate::hir_analyses::alloc_routing::ArrayBufferDrop;

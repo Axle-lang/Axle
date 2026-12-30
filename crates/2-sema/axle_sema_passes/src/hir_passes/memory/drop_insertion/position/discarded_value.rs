@@ -43,7 +43,7 @@ impl<'e> DiscardedValue<'e> {
 }
 
 /// [`DiscardedValue`], to be rewritten.
-pub(super) enum DiscardedValueMut<'e> {
+pub(in super::super) enum DiscardedValueMut<'e> {
     Block(&'e mut HirBlock),
     Match(&'e mut HirMatch),
     MatchType(&'e mut HirMatchType),
@@ -51,7 +51,7 @@ pub(super) enum DiscardedValueMut<'e> {
 }
 
 impl<'e> DiscardedValueMut<'e> {
-    pub(super) fn of(expr: &'e mut HirExpr) -> Self {
+    pub(in super::super) fn of(expr: &'e mut HirExpr) -> Self {
         match expr.kind {
             HirExprKind::Block(ref mut block) => Self::Block(block),
             HirExprKind::Match(ref mut choice) => Self::Match(choice),

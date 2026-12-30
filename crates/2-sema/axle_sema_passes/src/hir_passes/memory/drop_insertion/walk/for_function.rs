@@ -11,7 +11,7 @@
 //! is a walker built the way the pass builds one.
 //!
 //! Entry: the body with its declarations folded
-//! (`walk::first_store::fold_into_declarations`) and the program-level tables.
+//! (`stores::first_store::fold_into_declarations`) and the program-level tables.
 //! Exit: a walker with an empty scope stack whose every field is frozen but the
 //! ones the walk itself maintains.
 
@@ -29,7 +29,7 @@ use axle_sema_ownership::exits::ExitFrames;
 
 use super::body_facts::{ElementOwners, ExitReleases, LeavingNames, SharedNames, StoreReleases};
 use super::carried_fields::NamedFieldStores;
-use super::walker::{BlockPosition, Unwinding, Walker};
+use super::walker::{Unwinding, Walker};
 use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::bindings::departing::DepartureWatch;
 use crate::hir_passes::memory::drop_insertion::bindings::departure_kinds::BodyDepartures;
@@ -39,6 +39,7 @@ use crate::hir_passes::memory::drop_insertion::fields::taken_field::TakenFields;
 use crate::hir_passes::memory::drop_insertion::fields::written_fields::WrittenFields;
 use crate::hir_passes::memory::drop_insertion::handles::abandoned::abandoned_future_handles;
 use crate::hir_passes::memory::drop_insertion::handles::stores::HandleStores;
+use crate::hir_passes::memory::drop_insertion::position::BlockPosition;
 use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureNames;
 use crate::hir_passes::memory::drop_insertion::program::program_tables::ProgramTables;
 use crate::hir_passes::memory::drop_insertion::reclaim::string_reclaim::{

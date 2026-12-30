@@ -15,7 +15,7 @@
 //! | `walk::return_exit` | does this `return` take its object out of a field first? |
 //! | `program::returns_fresh` | does the caller own what this path returns? |
 //!
-//! The walk answers over the body `walk::first_store` folded, which only turns
+//! The walk answers over the body `stores::first_store` folded, which only turns
 //! a store into a declaration, so every return `returns_fresh` proves is one
 //! the walk empties. The walk may empty a field `returns_fresh` did not prove:
 //! the caller then releases nothing, and the object leaks.

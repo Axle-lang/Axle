@@ -25,8 +25,8 @@ use axle_hir_core::ids::LocalId;
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::visitor::HirVisit;
 
-use super::store_rebind::StoreSite;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, Withheld};
+use crate::hir_passes::memory::drop_insertion::position::StoreSite;
 use crate::hir_passes::memory::drop_insertion::program::collectors::AssignPairs;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 

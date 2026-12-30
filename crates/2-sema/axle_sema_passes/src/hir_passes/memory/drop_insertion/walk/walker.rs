@@ -28,7 +28,7 @@ use axle_hir_core::verdict::{MachineForm, PointerNullability};
 
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::UnwindCleanups;
-use axle_hir::program::{HirFunction, NodeIdAllocator};
+use axle_hir::program::NodeIdAllocator;
 use axle_hir::stmt::HirStmt;
 
 use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
@@ -58,6 +58,7 @@ use crate::hir_passes::memory::drop_insertion::ledger::release::{
     Backed, FieldReaders, ReleasePlan, Withheld,
 };
 use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
+use crate::hir_passes::memory::drop_insertion::position::BlockPosition;
 use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;
 use crate::hir_passes::memory::drop_insertion::program::collectors::RootedField;
 use crate::hir_passes::memory::drop_insertion::program::program_tables::ProgramTables;
@@ -65,30 +66,6 @@ use crate::hir_passes::memory::drop_insertion::reclaim::string_reclaim::StringAc
 use crate::hir_passes::memory::drop_insertion::reclaim::turns::leaving::LeavingValues;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::TryFrame;
 use crate::hir_passes::LocalMinter;
-
-/// Whether the value of the block the walk is about to enter is read.
-///
-/// A block's tail is its value, and an assignment in tail position is typed by
-/// its target, so a tail store may be lifted into a statement only where nobody
-/// reads the block's value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in super::super) enum BlockPosition {
-    /// A branch, a loop body, a `try` body: the tail's value is dropped.
-    Statement,
-    /// A block expression, or the body of a function that returns a value.
-    Value,
-}
-
-impl BlockPosition {
-    /// The position of `f`'s own body.
-    pub(super) fn of_body(f: &HirFunction) -> Self {
-        if f.body_yields_value() {
-            Self::Value
-        } else {
-            Self::Statement
-        }
-    }
-}
 
 /// Whether the code being walked is replayed by an unwind edge.
 ///

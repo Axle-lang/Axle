@@ -36,7 +36,7 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use crate::hir_analyses::shared::handle_flow::{self, Unread};
-use crate::hir_passes::memory::drop_insertion::walk::discarded_value::DiscardedValue;
+use crate::hir_passes::memory::drop_insertion::position::discarded_value::DiscardedValue;
 
 /// The scalar `Future<T>` locals of `f` a launch minted and every exit of the
 /// function leaves unread.

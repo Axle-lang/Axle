@@ -12,7 +12,8 @@ use axle_hir::expr::{HirExpr, HirMatch};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::HirStmtRewrite;
 
-use super::walker::{BlockPosition, Walker};
+use super::walker::Walker;
+use crate::hir_passes::memory::drop_insertion::position::BlockPosition;
 
 impl Walker<'_> {
     /// Open the frame of a block, and file the payloads its arm took.

@@ -24,8 +24,9 @@ use axle_hir::pattern::HirPattern;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{self, HirStmtRewrite};
 
-use super::discarded_value::DiscardedValueMut;
-use super::walker::{BlockPosition, Walker};
+use super::walker::Walker;
+use crate::hir_passes::memory::drop_insertion::position::discarded_value::DiscardedValueMut;
+use crate::hir_passes::memory::drop_insertion::position::BlockPosition;
 
 impl Walker<'_> {
     /// Reach the blocks of `stmt`'s own expressions. The value of an expression

@@ -186,7 +186,7 @@ declared.
 ### A value-less declaration
 
 `let a : T[];` has no initialiser, so no provenance question has an answer where
-the declaration sits. `walk/first_store.rs` folds the value into the declaration
+the declaration sits. `stores/first_store.rs` folds the value into the declaration
 when the binding's first mention is a plain store in the same statement list.
 
 A store inside a branch is not folded: `walk/decl.rs` starts the declaration at

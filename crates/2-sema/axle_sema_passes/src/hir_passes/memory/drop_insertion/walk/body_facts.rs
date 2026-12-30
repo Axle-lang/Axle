@@ -13,7 +13,7 @@
 //!  SharedNames      which names stand for a value another one holds
 //! ```
 //!
-//! Entry: the body as folded by `walk::first_store`. Exit: `walk::for_function`
+//! Entry: the body as folded by `stores::first_store`. Exit: `walk::for_function`
 //! moves each answer into the walker; nothing here is written again.
 
 use std::collections::{HashMap, HashSet};

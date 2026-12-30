@@ -26,6 +26,9 @@
 //! - `program` — the shared-borrow fact tables: destructor registry, callee
 //!   argument ownership, fresh-returning functions, closure environments, owning
 //!   enums, the program tables a body reads;
+//! - `stores` — the rewrites ahead of both: a first store becomes the declaration it
+//!   fills, a nested store becomes a statement;
+//! - `position` — whether a block's value is read and whether a store is a statement;
 //! - `bindings` — per-binding facts: borrow and net-zero aliases, moved-out and
 //!   transferred names, parked names, hand-written frees, the cleanup-shape
 //!   classification;
@@ -70,8 +73,10 @@ mod elements;
 mod fields;
 mod handles;
 mod ledger;
+mod position;
 pub(in crate::hir_passes) mod program;
 mod reclaim;
+mod stores;
 mod unwind;
 mod walk;
 
@@ -95,7 +100,10 @@ pub use driver::run;
 /// The pass's name: its row in the check schedule, and the pass a
 /// broken-invariant diagnostic of it names.
 pub(crate) const PASS_NAME: &str = "drop_insertion";
+
 /// The callee verdicts the destructor synthesis reads before this pass runs.
 pub(in crate::hir_passes::memory) use bindings::fresh_storage::FreshStorage;
+/// The fields a body takes the object of, read before the destructors are written.
 pub(in crate::hir_passes::memory) use fields::taken_field::TakenFields;
+/// The callee verdicts the destructor synthesis reads before this pass runs.
 pub(crate) use program::callee_returns::{CalleeReturns, ProgramCallees};

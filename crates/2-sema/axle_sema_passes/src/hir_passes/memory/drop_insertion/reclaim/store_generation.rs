@@ -47,13 +47,14 @@ use axle_sema_facts::ownership::reclaim::is_fresh_owned_alloc;
 
 use super::alias_handoff::AliasHandoff;
 use super::joined_displaced::AfterTasks;
-use super::store_rebind::{DisplacedBacking, StoreSite};
+use super::store_rebind::DisplacedBacking;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{
     displaced_handed_on_site, displaced_leaked_site, displaced_released_site, DisplacedLeft,
     DisplacedLocal,
 };
 use crate::hir_passes::memory::drop_insertion::decision::SiteFacts;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, Withheld};
+use crate::hir_passes::memory::drop_insertion::position::StoreSite;
 use crate::hir_passes::memory::drop_insertion::program::collectors::AssignedName;
 use crate::hir_passes::memory::drop_insertion::walk::site_decision::DisplacedStore;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
@@ -294,10 +295,11 @@ mod tests {
     use axle_sema_ownership::decide::ReleaseOwner;
     use axle_sema_ownership::ledger::Origin;
 
-    use super::super::store_rebind::{DisplacedBacking, StoreSite};
+    use super::super::store_rebind::DisplacedBacking;
     use crate::hir_analyses::alloc_routing::ArrayBufferDrop;
     use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan};
     use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
+    use crate::hir_passes::memory::drop_insertion::position::StoreSite;
     use crate::hir_passes::memory::drop_insertion::program::collectors::AssignedName;
     use crate::hir_passes::memory::drop_insertion::reclaim::string_reclaim::StringAccumulators;
     use crate::hir_passes::memory::drop_insertion::test_support::{

@@ -229,8 +229,8 @@ mod tests {
     use axle_hir::visitor::HirStmtRewrite;
 
     use super::*;
+    use crate::hir_passes::memory::drop_insertion::position::BlockPosition;
     use crate::hir_passes::memory::drop_insertion::test_support::{local_operand, with_walker};
-    use crate::hir_passes::memory::drop_insertion::walk::walker::BlockPosition;
 
     const FIRST: LocalId = LocalId::new(1);
     const SECOND: LocalId = LocalId::new(2);
