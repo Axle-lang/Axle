@@ -891,7 +891,12 @@ fn prediscover_stdlib_classes(
                     let mut next: i128 = 0;
                     for v in &e.variants {
                         let disc = match &v.discriminant {
-                            Some(expr) => expr.const_int().unwrap_or(next),
+                            Some(expr) => expr.const_int().unwrap_or_else(|| {
+                                panic!(
+                                    "the discriminant of `{}::{}` is not an integer constant",
+                                    e.name, v.name
+                                )
+                            }),
                             None => next,
                         };
                         next = next_enum_discriminant(disc);
