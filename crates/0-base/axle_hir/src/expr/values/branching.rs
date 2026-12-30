@@ -74,12 +74,29 @@ impl HirExpr {
                 if matches!(e.kind, HirExprKind::RefcountInc { .. }))
         })
     }
+
+    /// Whether evaluating `self` hands its reader a strong count of its own: a counted
+    /// object just made, a count raised on an owned value or through a `Weak<T>`, what
+    /// a call or a wait hands back. A `null` qualifies: it leaves no count to raise. The
+    /// node is read bare: a branch is asked path by path.
+    pub fn arrives_with_a_count(&self) -> bool {
+        matches!(
+            self.kind,
+            HirExprKind::SharedAlloc(_)
+                | HirExprKind::ShareOwned(_)
+                | HirExprKind::UpgradeWeak(_)
+                | HirExprKind::Call(_)
+                | HirExprKind::Await(_)
+                | HirExprKind::AwaitTimeout(_)
+                | HirExprKind::NullLiteral
+        )
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
 
     use super::*;
@@ -88,6 +105,28 @@ mod tests {
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::new(0, 1), HirType::I32, kind)
+    }
+
+    #[test]
+    fn test_arrives_with_a_count_accepts_a_count_just_raised() {
+        let owned = || expr(HirExprKind::Local(LocalId::new(1)));
+        let raised = [
+            expr(HirExprKind::ShareOwned(Box::new(owned()))),
+            expr(HirExprKind::UpgradeWeak(Box::new(owned()))),
+            expr(HirExprKind::NullLiteral),
+        ];
+        for value in raised {
+            assert!(value.arrives_with_a_count(), "{value:?}");
+        }
+    }
+
+    #[test]
+    fn test_arrives_with_a_count_refuses_a_read_and_a_weak_count() {
+        let handle = || expr(HirExprKind::Local(LocalId::new(1)));
+        let without = [handle(), expr(HirExprKind::Downgrade(Box::new(handle())))];
+        for value in without {
+            assert!(!value.arrives_with_a_count(), "{value:?}");
+        }
     }
 
     #[test]

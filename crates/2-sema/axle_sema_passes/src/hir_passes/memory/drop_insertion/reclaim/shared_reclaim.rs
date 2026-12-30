@@ -12,9 +12,9 @@
 //! the old object, and a throwing one leaves `p` to the unwind path that still
 //! holds its scope entry. Only a name with a live scope entry qualifies — the
 //! entry is the proof the binding owns a count at all — and only a right-hand
-//! side whose count is provably its own (`classify_init` answers `SoleOwner`
-//! for a fresh allocation, a call, a wait or `null`; a conditional that may yield an
-//! alias is left alone, which leaks instead of double-freeing).
+//! side whose count is provably its own ([`HirExpr::arrives_with_a_count`], or a
+//! conditional whose every path does; one that may yield an alias is left alone,
+//! which leaks instead of double-freeing).
 //!
 //! A store into a `Shared<T>` **field** (`h.cur = v`) displaces a count the same
 //! way: every value reaching such a field arrives with a count of its own
@@ -34,7 +34,7 @@ use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::build::NodeBuilder;
-use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr, HirLValue, StorageOrigin};
+use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr, HirLValue};
 use axle_hir::stmt::HirStmt;
 
 use axle_sema_facts::ownership::rc::{branch_owns_its_count, classify_init, RcInitSource};
@@ -53,16 +53,11 @@ impl Walker<'_> {
             .local_tys
             .get(&local)
             .is_some_and(|ty| ty.is_strong_refcounted());
-        let fresh_leaf = matches!(
-            assign.value.storage_origin(),
-            StorageOrigin::SharedObject
-                | StorageOrigin::Call(_)
-                | StorageOrigin::Awaited
-                | StorageOrigin::Null
-        ) && matches!(
-            classify_init(&assign.value, &self.local_tys),
-            RcInitSource::SoleOwner
-        );
+        let fresh_leaf = assign.value.arrives_with_a_count()
+            && matches!(
+                classify_init(&assign.value, &self.local_tys),
+                RcInitSource::SoleOwner
+            );
         let fresh = fresh_leaf || branch_owns_its_count(&assign.value, &self.local_tys);
         let owes_release = self
             .exits
@@ -232,8 +227,37 @@ fn main() : i32 {{
         assert_eq!(releases_in_main(body), 2);
     }
 
+    /// `share b` brings a count of its own, as `share new` does.
+    #[test]
+    fn test_store_of_a_shared_local_releases_the_displaced_reference() {
+        let body = "    var p : Shared<G> = share new G(1);
+    let b : G = new G(2);
+    p = share b;";
+        assert_eq!(releases_in_main(body), 2);
+    }
+
+    /// So does the count an `upgrade` raises: `q`, the displaced value and the final one.
+    #[test]
+    fn test_store_of_an_upgraded_handle_releases_the_displaced_reference() {
+        let body = "    let q : Shared<G> = share new G(1);
+    let w : Weak<G> = downgrade q;
+    var p : Shared<G> | null = share new G(2);
+    p = upgrade w;";
+        assert_eq!(releases_in_main(body), 3);
+    }
+
     /// `b` leaves on one path only, so a flag guards its release. The store that
-    /// shares it into a field also displaces a handle, and marks the flag once.
+    /// takes it also displaces a handle, and marks the flag once.
+    #[test]
+    fn test_store_of_a_flagged_local_marks_its_departure_once() {
+        let body = "    var p : Shared<G> = share new G(1);
+    let c : bool = p.v > 0;
+    let b : G = new G(2);
+    if (c) { p = share b; }";
+        assert_eq!(releases_in_main(body), 2);
+    }
+
+    /// The same store into a field.
     #[test]
     fn test_field_store_of_a_flagged_local_marks_its_departure_once() {
         let body = "    let h : H = new H();

@@ -1,0 +1,80 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: share -9 read -1 = 1
+// EXPECTED_STDOUT: upgrade -9 read -2 = 2
+// EXPECTED_STDOUT: path taken -9 read -3 = 3
+// EXPECTED_STDOUT: path not taken read -1 -9 = 9
+// EXPECTED_STDOUT: loop -9 -0 -1 read -2 = 2
+// EXPECTED_STDOUT: alias read -9 -4 = 13
+// ALLOC_BALANCED
+//
+// `share b` and `upgrade w` bring a count of their own, as `share new` does. Storing one
+// over a handle gives back the count the handle held, and the old object goes.
+
+class Book {
+    pub n : i32;
+    Book(n : i32) { self.n = n; }
+    drop() { print(" -${self.n}"); }
+}
+
+fn by_share(k : i32) : i32 {
+    var p : Shared<Book> = share new Book(9);
+    let b : Book = new Book(k);
+    p = share b;
+    print(" read");
+    return p.n;
+}
+
+fn by_upgrade(k : i32) : i32 {
+    var p : Shared<Book> | null = share new Book(9);
+    let q : Shared<Book> = share new Book(k);
+    let w : Weak<Book> = downgrade q;
+    p = upgrade w;
+    print(" read");
+    return p?.n ?? 0;
+}
+
+fn on_one_path(k : i32) : i32 {
+    var p : Shared<Book> = share new Book(9);
+    let b : Book = new Book(k);
+    if (k > 1) {
+        p = share b;
+    }
+    print(" read");
+    return p.n;
+}
+
+fn in_a_loop(k : i32) : i32 {
+    var p : Shared<Book> = share new Book(9);
+    for (i of 0..k) {
+        let b : Book = new Book(i);
+        p = share b;
+    }
+    print(" read");
+    return p.n;
+}
+
+/// `q` still counts the old object, which goes with it.
+fn beside_an_alias(k : i32) : i32 {
+    var p : Shared<Book> = share new Book(9);
+    let q : Shared<Book> = p;
+    let b : Book = new Book(k);
+    p = share b;
+    print(" read");
+    return p.n + q.n;
+}
+
+fn main() : i32 {
+    print("share");
+    println(" = ${by_share(1)}");
+    print("upgrade");
+    println(" = ${by_upgrade(2)}");
+    print("path taken");
+    println(" = ${on_one_path(3)}");
+    print("path not taken");
+    println(" = ${on_one_path(1)}");
+    print("loop");
+    println(" = ${in_a_loop(3)}");
+    print("alias");
+    println(" = ${beside_an_alias(4)}");
+    return 0;
+}

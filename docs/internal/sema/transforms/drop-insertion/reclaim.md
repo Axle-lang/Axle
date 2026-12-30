@@ -371,6 +371,18 @@ and nothing else.
 nothing) and `record_store` (the store ran), so the owned-field reclaim above and
 this one read one answer about whether a slot holds a value.
 
+### A `Shared<T>` local
+
+`p = V` takes the same three statements while the exit still owes `p` a release. The value
+decides whether the store may release what it displaces.
+
+| `V` | Whose count | Old object |
+|---|---|---|
+| `share new T(…)`, `share b`, `upgrade w`, a call, a wait, `null` | its own (`HirExpr::arrives_with_a_count`) | released |
+| a branch whose every path is one of these, or an alias raised in place | its own (`branch_owns_its_count`) | released |
+| a read of another handle (`p = q`) | raised by `refcount_balance`, which also releases the old one | released there |
+| anything else | unknown | left to leak |
+
 ## Local reclaim
 
 A store into an owned local ends one **generation** of its value and begins the next
