@@ -687,7 +687,7 @@ src/
       mod.rs                                 291
       ops.rs                                  45
       stmt.rs                                430
-  program/                                  7615  (64 files)
+  program/                                  7602  (64 files)
     analyses_run.rs                          150
     doors.rs                                 197
     fact_doors.rs                            274
@@ -733,7 +733,7 @@ src/
         mod.rs                                 6
         object_address.rs                    147
         value_type.rs                        419
-    query/                                  2160  (26 files)
+    query/                                  2147  (26 files)
       function_scan.rs                        40
       mod.rs                                  19
       queries.rs                             345
@@ -742,8 +742,8 @@ src/
         binding_queries.rs                   117
         mod.rs                                 5
         written_value.rs                      40
-      calls/                                 364  (5 files)
-        accessor.rs                           80
+      calls/                                 351  (5 files)
+        accessor.rs                           67
         call_resolve.rs                      167
         launch_storage.rs                     31
         mod.rs                                 9

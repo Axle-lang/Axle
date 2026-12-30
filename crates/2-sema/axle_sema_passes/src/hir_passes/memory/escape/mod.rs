@@ -1,11 +1,11 @@
 //! Escape analysis + stack promotion.
 //!
-//! Two passes over the shared `OwnershipFacts`, plus the arena and owned-child
-//! sub-passes. [`collector::collect_escaped_block`] is a read-only `HirVisit` walk
-//! that stamps `AllocEscape` on every `HeapAlloc` in a position forcing it to
-//! outlive its scope; [`promoter::StackPromoter`] is the `HirVisitMut` rewrite
-//! that turns each `Confined` one into `StackAlloc`, keeping its `ty` — codegen
-//! dispatches on kind, not type, so the type is untouched.
+//! Two passes, each over the `OwnershipFacts` of the program it receives, plus the
+//! arena and owned-child sub-passes. [`collector::collect_escaped_block`] is a
+//! read-only `HirVisit` walk that stamps `AllocEscape` on every `HeapAlloc` in a
+//! position forcing it to outlive its scope; [`promoter::StackPromoter`] is the
+//! `HirVisitMut` rewrite that turns each `Confined` one into `StackAlloc`, keeping
+//! its `ty` — codegen dispatches on kind, not type, so the type is untouched.
 //!
 //! # The contract the argument rule rests on
 //!

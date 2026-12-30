@@ -363,7 +363,7 @@ resolved HIR, and has no edge to the passes that run on it. Its door is on its
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_builder/                             50911  (300 files)
+  hir_builder/                             50893  (300 files)
     declaration_visitor.rs                   120
     mod.rs                                    44
     module_key.rs                             46
@@ -377,10 +377,10 @@ src/
       resolve.rs                              83
       site.rs                                 97
       vocabulary.rs                          177
-    bounds/                                 1053  (6 files)
+    bounds/                                 1052  (6 files)
       infer.rs                                92
       infer_tests.rs                         385
-      mod.rs                                 212
+      mod.rs                                 211
       propagate.rs                           138
       scope.rs                               226
       tests.rs                               321  [test]
@@ -644,7 +644,7 @@ src/
           mod.rs                             263
           rewrite.rs                         399
           verify.rs                          176
-    stmt/                                   3101  (19 files)
+    stmt/                                   3084  (19 files)
       block.rs                               161
       defer.rs                                17
       destructure.rs                         170
@@ -657,7 +657,7 @@ src/
       release_slot.rs                        138
       return_stmt.rs                          42
       super_call.rs                          185
-      synchronized.rs                        104
+      synchronized.rs                         87
       var_decl.rs                            302
       loops/                                 926  (5 files)
         for_of_array.rs                      208
@@ -1302,7 +1302,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              79479  (478 files)
+  hir_passes/                              79475  (478 files)
     config.rs                                295
     mod.rs                                    64
     temp_local.rs                            151
@@ -1482,7 +1482,7 @@ src/
         mod.rs                                73
         rewrite.rs                           284
         transform.rs                         226
-    memory/                                46242  (284 files)
+    memory/                                46238  (284 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                           127
       exception_message.rs                   325
@@ -1501,7 +1501,7 @@ src/
         field_writers.rs                     240
         mod.rs                                18
         reach.rs                             155
-      drop_insertion/                      30304  (185 files)
+      drop_insertion/                      30300  (185 files)
         awaited_tests.rs                     375  [test]
         driver.rs                            149
         exit_paths_tests.rs                  934  [test]
@@ -1509,7 +1509,7 @@ src/
         mod.rs                               101
         test_support.rs                      217  [test]
         tests.rs                            2054  [test]
-        bindings/                           8433  (48 files)
+        bindings/                           8429  (48 files)
           beyond_use.rs                      206
           borrow_alias.rs                     89
           call_moves.rs                      275
@@ -1533,7 +1533,7 @@ src/
           moved_out.rs                       301
           net_zero_alias.rs                   73
           own_param_binding.rs               290
-          own_params.rs                      427
+          own_params.rs                      423
           owner_set.rs                        60
           parked_locals.rs                   280
           partly_owned_choice.rs             108

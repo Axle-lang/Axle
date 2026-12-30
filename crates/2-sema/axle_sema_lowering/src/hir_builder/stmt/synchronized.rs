@@ -56,7 +56,7 @@ fn check_lock_operand(ctx: &mut LowerCtx, lock: &HirExpr, span: Span) {
         return;
     }
     if is_stdlib_handle(&lock.ty, ctx)
-        || is_value_type(&lock.ty, ctx)
+        || ctx.program.is_bare_value_type(&lock.ty)
         || !lock.ty.is_escapable_ref()
     {
         let found = ctx.pretty_type(&lock.ty);
@@ -83,23 +83,6 @@ fn is_stdlib_handle(ty: &HirType, ctx: &LowerCtx) -> bool {
         HirType::User(id) => ctx.program.stdlib_handle_classes.contains(id),
         _ => false,
     }
-}
-
-/// `true` when `ty` is a **value type** — a `struct` or an `enum` — whose value
-/// is the aggregate itself rather than an address.
-///
-/// `is_escapable_ref` answers `true` for every `User(_)`, because it was written
-/// for the parameter-ABI question ("may this reference outlive the call"), not
-/// for "does this operand name a stable object". A value type is not an
-/// address, so `synchronized (someStructValue)` would spill the aggregate into a
-/// temporary and take the monitor on that — the very dead end this check
-/// exists to refuse.
-fn is_value_type(ty: &HirType, ctx: &LowerCtx) -> bool {
-    let bare = match ty {
-        HirType::Nullable(inner) => inner.as_ref(),
-        other => other,
-    };
-    matches!(bare, HirType::User(id) if ctx.program.is_value_type(*id))
 }
 
 #[cfg(test)]

@@ -13,8 +13,8 @@
 //! - this module — [`check_index_access`], the single point that reads the
 //!   scope and finalises each index's [`axle_hir_core::verdict::BoundsCheckPolicy`].
 //!
-//! Consumed by [`crate::hir_builder::expr::collections::index_access`] and
-//! `expr::lvalue::convert` for the `arr[idx]` proof, and seeded by
+//! Consumed by the lowering of a read `arr[idx]` (`expr::mem::collections`) and of
+//! a write (`expr::access_grp::lvalue`), and seeded by
 //! [`crate::hir_builder::stmt::loops`] (`for-of` induction) and the `if` /
 //! `while` guard propagation.
 
@@ -103,9 +103,8 @@ pub(crate) fn len_source_of(ty: &HirType) -> HirLenSource {
 }
 
 /// Run the index-access bounds check against a statically-sized
-/// receiver. Shared by `expr::collections::index_access` (rvalue
-/// reads) and `expr::lvalue::convert` (writes through `arr[i] = …`)
-/// so both surfaces enforce the same compile-time guarantees.
+/// receiver. Shared by the reads (`expr::mem::collections`) and the
+/// writes through `arr[i] = …` (`expr::access_grp::lvalue`), so both surfaces enforce the same compile-time guarantees.
 ///
 /// Emits hard errors only for *provably* bad accesses (literal
 /// out-of-range, for-of range overflow, provably-negative index).

@@ -65,16 +65,3 @@ pub enum HirAccessor {
         store: Box<HirExpr>,
     },
 }
-
-impl HirAccessor {
-    /// The field a bounds guard on this accessor names — the length field for
-    /// every variant, which is what makes a `Length` accessor and a
-    /// `BoundedRead` on the same field known to speak about one quantity.
-    pub fn bound_field(&self) -> FieldIndex {
-        match self {
-            HirAccessor::Length { field } => *field,
-            HirAccessor::BoundedRead { bound_field, .. }
-            | HirAccessor::BoundedWrite { bound_field, .. } => *bound_field,
-        }
-    }
-}

@@ -6,7 +6,7 @@
 //! the scope stack it pushes and pops, the program-level tables it reads, and
 //! the [`axle_sema_ownership::ledger::ReleaseLedger`] that arbitrates who
 //! releases what. The steps themselves live in sibling modules
-//! (`walk::stmt`, `walk::decl`, `emit_dec`, `field_store`, `walker_ops`, …)
+//! (`walk::stmt`, `walk::decl`, `walk::emit_dec`, `fields::field_store`, …)
 //! as inherent `impl Walker` blocks; what is here is the state, and
 //! `walk::rewrite` is the block walk that owns the scope stack's balance.
 //! `walk::for_function` builds one.
