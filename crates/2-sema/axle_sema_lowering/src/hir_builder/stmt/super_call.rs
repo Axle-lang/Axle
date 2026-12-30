@@ -71,6 +71,7 @@ pub(crate) fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span)
         HirStmtKind::SuperCall(HirSuperCall {
             args: hir_args,
             base_ctor,
+            ..Default::default()
         }),
         span,
     )

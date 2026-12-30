@@ -699,6 +699,7 @@ mod tests {
             HirStmtKind::SuperCall(HirSuperCall {
                 args: vec![],
                 base_ctor: Some(FunctionId::new(1)),
+                ..Default::default()
             }),
             sp(),
         );
@@ -716,6 +717,7 @@ mod tests {
             HirStmtKind::SuperCall(HirSuperCall {
                 args: vec![],
                 base_ctor: Some(FunctionId::new(1)),
+                ..Default::default()
             }),
             sp(),
         );
@@ -739,6 +741,7 @@ mod tests {
             HirStmtKind::SuperCall(HirSuperCall {
                 args: vec![],
                 base_ctor: None,
+                ..Default::default()
             }),
             sp(),
         );
@@ -757,6 +760,7 @@ mod tests {
             HirStmtKind::SuperCall(HirSuperCall {
                 args: vec![param(3)],
                 base_ctor: Some(FunctionId::new(1)),
+                ..Default::default()
             }),
             sp(),
         );

@@ -4,7 +4,8 @@
 //! list, whose scope-exit cleanups sema already emitted. The unwind one bypasses
 //! that list entirely, so the site carries its own replay list — on
 //! [`axle_hir::expr::CallEffect`] for a call, on [`axle_hir::expr::UnwindEdge`] for an
-//! allocation or an `await`.
+//! allocation or an `await`. `super(…)` is a statement: its edge is on
+//! [`axle_hir::stmt::HirSuperCall`], read by [`HirStmt::unwind_cleanups`].
 //!
 //! Four passes touch that list: `hir_passes::drop_insertion` writes it,
 //! `hir_passes::machine_lowering` redirects the `Local` reads inside it onto frame

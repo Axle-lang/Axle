@@ -97,6 +97,9 @@ impl HirVisit for UniverseCollector<'_> {
     }
 
     fn visit_stmt(&mut self, stmt: &HirStmt) {
+        for cleanup in stmt.unwind_cleanups() {
+            self.visit_stmt(cleanup);
+        }
         match &stmt.kind {
             HirStmtKind::FreeArray {
                 element_cleanup: ArrayElementCleanup::RefcountDec(Some(id), _),
@@ -248,6 +251,11 @@ impl HirVisitMut for AtomicityStamper<'_> {
     }
 
     fn visit_stmt(&mut self, stmt: &mut HirStmt) {
+        if let Some(cleanups) = stmt.unwind_cleanups_mut_keeping_set() {
+            for cleanup in cleanups.iter_mut() {
+                self.visit_stmt(cleanup);
+            }
+        }
         match &mut stmt.kind {
             HirStmtKind::FreeArray {
                 element_cleanup: ArrayElementCleanup::RefcountDec(class, atomicity),

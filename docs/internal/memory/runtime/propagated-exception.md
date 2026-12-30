@@ -24,8 +24,19 @@ Related: [`destructors.md`](destructors.md) (index), [`unwind-floor.md`](unwind-
 |---|---|---|---|
 | a throwing call | `CallEffect::site` | `exceptions/post_call_check.rs` | the owned locals live at the call |
 | a constructor-invoking allocation (`HeapAlloc`, `StackAlloc`, `ArenaAlloc`, `SharedAlloc`) | the allocation node's `UnwindEdge` | `call_ctor` passes the node's edge | the locals live at `new C(…)` |
+| `super(…)` in a derived constructor | `HirSuperCall::unwind` | `expr/super_call.rs` | the locals live at the call; what `super` was given is the base constructor's |
 | an `await` or `await … timeout` | the `Await` / `AwaitTimeout` node's `UnwindEdge` | `concurrency/await_op.rs` | an owned local live across the await |
 | a launch the platform refuses (`spawn`, `Thread::run`) | the `Spawn` node's `UnwindEdge` | `concurrency/launch/spawn.rs` | an owned local live across the launch |
+
+`super(…)` is the one site that is a statement. `HirStmt::unwind_cleanups` reads its list, and a pass that rewrites releases asks it beside `cfg::unwind`. Three frames release in turn:
+
+```text
+ new Derived(…) ─► Derived ─► super(…) ─► Base throws
+                                            │
+   Base         its locals, the fields it wrote
+   Derived      stops at super(…): its locals, the fields it wrote
+   the caller   the block, then its own locals
+```
 
 The edge rides the node, so it survives a clone that a node-id-keyed table would not.
 The `Thread::create` door raises nothing, so its edge is never taken.

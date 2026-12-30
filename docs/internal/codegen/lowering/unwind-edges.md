@@ -88,7 +88,7 @@ and spuriously unwind. They then diverge:
   of the frame, so the normal-path decs for those locals are never
   also reached.
 
-Two more sites take the same path:
+Three more sites take the same path:
 
 - **A throwing constructor.** `call_ctor` (`alloc/heap.rs`) calls
   `emit_polled_unwind_check` with the allocation node's own unwind edge when
@@ -113,6 +113,9 @@ Two more sites take the same path:
   stack or arena allocation, and a constructor run over a parent's sub-object,
   release nothing. The constructor's arguments are evaluated before the block is
   obtained, so an argument that raises owes nothing.
+- **A `super(…)`.** `lower_super_call` (`expr/super_call.rs`) makes the check of
+  `call_ctor` with the edge `HirSuperCall` carries. It names no abandoned block: the
+  block belongs to the allocation that runs the derived constructor.
 - **A `spawn`.** The lowerer (`concurrency/launch/spawn.rs`) hands the node's own
   unwind edge into the same check, and the unwind pass counts a spawn alongside
   a throwing call: the task door and the `Thread::run` door raise

@@ -79,6 +79,11 @@ impl HirVisitMut for FoldedFinalizers<'_> {
             stmt.kind = HirStmtKind::Block(HirBlock::new(Vec::new(), stmt.span));
             return;
         }
+        if let Some(cleanups) = stmt.unwind_cleanups_mut_keeping_set() {
+            for cleanup in cleanups.iter_mut() {
+                self.visit_stmt(cleanup);
+            }
+        }
         walk_hir_stmt_mut(self, stmt);
     }
 

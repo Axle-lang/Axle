@@ -406,6 +406,7 @@ where a plain `Call` would hand `i64 resume(frame*)` the user's arguments.
 
 `CallSites::rewrite_unwind_cleanups` rewrites both lists a call carries: the
 statements replayed at once and the withheld ones owed after a `finally`.
+`CallSites::visit_stmt` rewrites the list of a `super(…)`.
 `test_machine_lowering_unwind_lists_hold_no_plain_call_to_a_machine` asserts no
 plain call to a machine survives in any of them
 (`tests/samples/compile_pass/concurrency/defer_calls_a_waiting_function.axle`

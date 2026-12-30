@@ -598,6 +598,7 @@ fn test_rewrite_retargets_super_call_base_ctor_via_fid_map() {
         HirStmtKind::SuperCall(crate::stmt::HirSuperCall {
             args: Vec::new(),
             base_ctor: Some(FunctionId::new(5)),
+            ..Default::default()
         }),
         Span::dummy(),
     );

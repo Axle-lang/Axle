@@ -14,7 +14,7 @@ use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir::expr::{HirCallTarget, HirCoroCreate, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirBlock, HirStmt};
-use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr_mut, HirVisitMut};
+use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 
 use axle_sema_facts::cfg::unwind;
 
@@ -63,6 +63,14 @@ pub(in super::super) struct CallSites<'a> {
 }
 
 impl HirVisitMut for CallSites<'_> {
+    fn visit_stmt(&mut self, stmt: &mut HirStmt) {
+        let span = stmt.span;
+        if let Some(cleanups) = stmt.unwind_cleanups_mut_keeping_set() {
+            self.rewrite_stmts(cleanups, span);
+        }
+        walk_hir_stmt_mut(self, stmt);
+    }
+
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         walk_hir_expr_mut(self, expr);
         self.rewrite_unwind_cleanups(expr);

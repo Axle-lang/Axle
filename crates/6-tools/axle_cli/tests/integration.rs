@@ -137,6 +137,8 @@
 //!   instructions in every lane type, and a conversion with no packed instruction
 //!   stays a scalar loop.
 
+#[path = "integration/super_raise.rs"]
+mod super_raise;
 #[path = "integration/support.rs"]
 mod support;
 
