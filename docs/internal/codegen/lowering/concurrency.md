@@ -291,8 +291,10 @@ discarded-coroutine-result release reaches:
 proven to hand its caller ownership of the value. Stamped `None` instead:
 
 - an entry that may return an alias of an argument (`return p;`), because the
-  launching frame still releases what it passed;
-- a shape no release is stamped for — a tuple with owned fields.
+  launching frame still releases what it passed.
+
+A tuple that owns a part is a struct by then
+([`owning-tuples.md`](../../sema/transforms/owning-tuples.md)) and takes the struct's release.
 
 A `Thread` entry's `T[]`, destructor-bearing struct or stdlib handle result is
 released by the walk `DiscardedRelease::Walked` names, and so is an owned

@@ -186,7 +186,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§149` | The carrier that boots runs none of the tasks it launches | [`perf.md`](perf.md) |
 | `§165` | A task handle is a bare `i64` throughout the runtime | [`refactor.md`](refactor.md) |
 | `§168` | Since the carrier reservation, a burst-launched team of tasks slumps again | [`perf.md`](perf.md) |
-| `§174` | Four `Thread` results stay leaking by choice (tuple, alias, trait slot, `async fn`) | [`bugs.md`](bugs.md) |
+| `§174` | Three `Thread` results stay leaking by choice (alias, trait slot, `async fn`) | [`bugs.md`](bugs.md) |
 | `§179` | The end of an offload job does not wake a carrier parked on its event queue | [`perf.md`](perf.md) |
 | `§180` | A task deadline is not removed when the task resumes before it | [`perf.md`](perf.md) |
 | `§181` | A `close()` broadcasts the abandon to every thread that has an event loop | [`perf.md`](perf.md) |

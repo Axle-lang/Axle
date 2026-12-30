@@ -24,7 +24,7 @@ An entry stays open as long as the blocker described below is not lifted
 | `§527` | A `for … of` variable or a `try` resource cannot be written | 🟢 | sema · loops / try |
 | `§108` | A handle whose index comes out as `i64` keeps its register slot | 🟢 | sema · drop_insertion / stdlib net |
 | `§1103` | A redirect's absolute Location is read after the response that owned it is released | 🟠 | stdlib · net, ownership |
-| `§174` | Four `Thread` results remain leaked by choice (tuple, alias, trait slot, `async fn`) | 🟡 | sema · launch_result |
+| `§174` | Three `Thread` results remain leaked by choice (alias, trait slot, `async fn`) | 🟡 | sema · launch_result |
 | `§340` | Two generic classes that are named after their parameter are refused | 🟢 | sema · instantiation |
 | `§281` | A reserved word is reserved everywhere, without grammatical context | 🟢 | front-end · lexer |
 | `§344` | The receiver leaks when the result is a projection of it | 🟢 | sema · drop_insertion |
@@ -544,7 +544,7 @@ the monitor outside the corpus.
 
 ## Concurrency and runtime
 
-### §174 — Four `Thread` results are leaked on purpose (tuple, alias, trait slot, `async fn`) 🟡
+### §174 — Three `Thread` results are leaked on purpose (alias, trait slot, `async fn`) 🟡
 
 The `string` result of a `Thread` entry is now released by the worker:
 `returns_owned_string` recognises an `own : string` parameter returned as it is, so the
@@ -553,10 +553,9 @@ releases it through `SlotDropKind::String`. The other named forms were already c
 `T[]`, a struct with a destructor, a handle class and an owned object returned through an
 `own` parameter (`HirSpawn::result_release`).
 
-Four forms stay leaked **on purpose**, because a wrong release would be a double free
+Three forms stay leaked **on purpose**, because a wrong release would be a double free
 (`handles::release` rebuilds a `Box`):
 
-- a tuple with owned fields (no arm of `release_of`; `SlotDropKind::of_value` returns `None`);
 - an alias return `return p;` from an entry whose ownership nothing proves (provenance `Unproven`);
 - an entry through a trait slot or a function value (no single resolved owner, E0748);
 - an `async fn` entry (`CoroCreate`, which `launched_hands_over` refuses).
@@ -570,11 +569,9 @@ Four forms stay leaked **on purpose**, because a wrong release would be a double
 **Docs** : `docs/internal/concurrency/thread-world.md` (the result of a `Thread` entry) ;
 `docs/internal/sema/analyses/lowering-stamps.md` (`HirSpawn::result_release`).
 
-**Repro** : a `Thread` entry that returns a tuple with owned fields, an alias `return p;`,
-an entry reached through a trait slot, or an `async fn`: nobody releases the result.
+**Repro** : a `Thread` entry that returns an alias `return p;`, an entry reached through a trait slot, or an `async fn`: nobody releases the result.
 
-**What blocks** : each form needs the missing provenance fact — the arm of `release_of`
-for the tuple, a single-ownership proof for the alias and the trait slot, and the handover
+**What blocks** : each form needs the missing provenance fact — a single-ownership proof for the alias and the trait slot, and the handover
 proof for a `CoroCreate` — and each one leans to the anti-conservative side if it is
 wrong: it releases storage the caller still holds.
 

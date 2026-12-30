@@ -19,6 +19,7 @@ use super::facts::class_invariant::HirClassInvariant;
 use super::facts::enum_teardown::EnumTeardown;
 use super::facts::loop_guard::HirLoopGuardRanges;
 use super::model::dispatch_tables::{ImplMethod, TraitDefaultImpl, TraitEdgeArgs};
+use super::model::type_def::HirTypeDef;
 use super::HirProgram;
 
 impl HirProgram {
@@ -47,6 +48,13 @@ impl HirProgram {
     /// arguments substituted.
     pub fn record_trait_edge_args(&mut self, edge: TraitEdgeArgs) {
         self.trait_edge_args.push(edge);
+    }
+
+    /// Declare `definition` as the struct that stands for an owning tuple.
+    pub fn push_tuple_struct(&mut self, definition: HirTypeDef) -> TypeId {
+        let id = self.push_type(definition);
+        self.tuple_structs.insert(id);
+        id
     }
 
     /// Record that `id` is declared by `module` — see [`Self::type_modules`]

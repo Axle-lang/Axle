@@ -19,14 +19,7 @@ use axle_hir::program::HirFunction;
 /// parameters, return type, `throws` list and locals) through `map`. The HIR
 /// visitors reach the body but not these annotations on the function struct.
 pub(crate) fn remap_signature_ids(f: &mut HirFunction, map: &impl Fn(TypeId) -> TypeId) {
-    for p in &mut f.params {
-        p.ty = map_user_ids(&p.ty, map);
-    }
-    f.return_type = map_user_ids(&f.return_type, map);
-    f.throws = f.throws.iter().map(|t| map_user_ids(t, map)).collect();
-    for l in &mut f.locals {
-        l.ty = map_user_ids(&l.ty, map);
-    }
+    f.for_each_signature_type_mut(&mut |ty| *ty = map_user_ids(ty, map));
 }
 
 /// Walk a `HirType` rewriting every `User(id)` reference through `f`.

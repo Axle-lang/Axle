@@ -21,7 +21,7 @@ use std::collections::HashSet;
 
 use axle_common::OwnershipKind;
 use axle_hir_core::ids::TypeId;
-use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::ty::{ArraySize, HirType, TupleShape};
 
 use crate::program::{HirProgram, HirTypeDef};
 
@@ -400,10 +400,19 @@ impl HirProgram {
         visiting.remove(id);
     }
 
-    /// One field's verdict: a nested value type recurses, anything that
+    /// `true` when a tuple of this shape holds, at any depth, something its owner has
+    /// to release. Errs as [`Self::is_inert_value_type`] does: what it cannot see
+    /// through owns.
+    pub fn tuple_owns_a_resource(&self, shape: &TupleShape) -> bool {
+        shape
+            .iter()
+            .any(|elem| !self.field_type_is_inert(elem, &mut HashSet::new()))
+    }
+
+    /// One field's verdict: a nested value type or tuple recurses, anything that
     /// owns a resource fails, and everything else is a scalar.
     fn field_type_is_inert(&self, ty: &HirType, visiting: &mut HashSet<TypeId>) -> bool {
-        // Written as two guards rather than a `match` with a catch-all, so the
+        // Written as guards rather than a `match` with a catch-all, so the
         // remaining question — does this field own a resource — is answered by
         // the one enumerated predicate for every other shape, not absorbed by a
         // wildcard that would swallow a new `HirType` variant.
@@ -412,6 +421,11 @@ impl HirProgram {
         }
         if let HirType::Nullable(inner) = ty {
             return self.field_type_is_inert(inner, visiting);
+        }
+        if let HirType::Tuple(shape) = ty {
+            return shape
+                .iter()
+                .all(|elem| self.field_type_is_inert(elem, visiting));
         }
         !ty.enum_payload_owns_resource()
     }

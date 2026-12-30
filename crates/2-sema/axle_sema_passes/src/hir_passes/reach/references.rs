@@ -35,16 +35,7 @@ impl BodyReferences {
     }
 
     fn note_signature(&mut self, function: &HirFunction) {
-        function
-            .params
-            .iter()
-            .for_each(|param| self.note_type(&param.ty));
-        function
-            .locals
-            .iter()
-            .for_each(|local| self.note_type(&local.ty));
-        function.throws.iter().for_each(|ty| self.note_type(ty));
-        self.note_type(&function.return_type);
+        function.for_each_signature_type(&mut |ty| self.note_type(ty));
         self.types.extend(function.kind.class());
         self.types.extend(function.machine_frame());
     }

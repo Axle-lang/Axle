@@ -146,15 +146,12 @@ that took the argument through `own` hands the buffer home, and the worker frees
 An object argument never reaches this question: a class parameter is borrowed, and
 returning it is rejected as an escape from its owner.
 
-Left alone: a shape with no stamped release (a tuple with owned fields) and an
-entry not proven to transfer. That is a leak, never a second release
+A tuple that owns a part is a struct here
+([`owning-tuples.md`](../../sema/transforms/owning-tuples.md)), so it takes the struct's
+row.
+
+Left alone: an entry not proven to transfer. That is a leak, never a second release
 or a free through the wrong primitive.
-
-## Limits
-
-| Item | State | Where it would plug in |
-|---|---|---|
-| Thread entries that return an owned value of a shape with no stamped release (a tuple with owned fields) | left alone, which leaks | `axle_codegen_lowering/src/concurrency/launch/discard.rs` and the stamped `SpawnResult::Discarded` |
 
 ## See also
 

@@ -266,14 +266,14 @@ pub struct HirProgram {
     /// not run it (the stdlib build) has no entry and keeps the inline lowering,
     /// as does a generic trait, whose release is instantiation specific.
     pub trait_destroy_fns: HashMap<TypeId, FunctionId>,
-    /// Per class a subclass of which has more to release: the function that runs
-    /// the destructor of the object's own class, and frees nothing. Written by
-    /// `synth_destructors`, read by [`crate::query::destructors::DtorIndex`].
+    /// Per class with a subclass that has more to release: the function that asks an
+    /// object its class, runs that destructor and frees nothing. Sole writer `synth_destructors`.
     pub class_teardown_fns: HashMap<TypeId, FunctionId>,
-    /// Per enum that owns a payload, what each variant releases. An enum left out
-    /// owns nothing: releasing one is an internal error. Sole writer
-    /// `hir_analyses::enum_teardown`.
+    /// Per enum that owns a payload, what each variant releases; releasing one left
+    /// out is an internal error. Sole writer `hir_analyses::enum_teardown`.
     pub enum_teardowns: HashMap<TypeId, EnumTeardown>,
+    /// The structs that stand for an owning tuple. Sole writer `hir_passes::owning_tuples`.
+    pub tuple_structs: HashSet<TypeId>,
     /// Per receiver trait and slot ([`TraitCallSlot`]), the one function that
     /// dispatches that method for every call site: a body whose single `TraitMethod` call
     /// codegen lowers into the tag `switch`. Non-applied calls are rewritten to

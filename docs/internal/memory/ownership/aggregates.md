@@ -428,7 +428,7 @@ The sharing the compiler builds is the class case, described in [`transitions.md
 | Item | State | Where it would plug in |
 |---|---|---|
 | The rule for arrays and class objects | Not implemented: `let ys = xs;` and `let q = p;` keep their meaning | `Keep::of_stored_type` read from the kind; the `own` gesture accepted on those types |
-| A whole read of an enum with a payload, a tuple or a `T[N]` | Not asked for a gesture: only a struct is. An enum's copy collapses onto one release. A tuple or a `T[N]` holding a struct with storage, once named twice, is released by nobody | `contract::note_whole_read`, asked of every type `holds_a_resource` answers for |
+| A whole read of an enum with a payload, a tuple or a `T[N]` | Not asked for a gesture: only a struct is. An enum's copy collapses onto one release. A `T[N]` holding a struct with storage, once named twice, is released by nobody | `contract::note_whole_read`, asked of every type `holds_a_resource` answers for |
 | `copy` of a struct holding a function value, a `Weak<T>`, a nullable struct or an array of arrays | Refused, E0796 | a duplicate for each shape in `value_gestures::copy_shape`; a nullable struct is a tagged value whose teardown nothing runs |
 | `copy` of a `string[]` field | A buffer of its own naming the same strings, because a `string[]` does not own its strings | a clone per element, the day a `string[]` slot owns its payload |
 | An array of **objects** passed whole to a function | The buffer is freed and the objects are left allocated: an object slot is a pointer the callee can park, where a struct leaves its slot only as a copy | the retention verdict, extended to what a callee does with an element of its parameter |
@@ -445,6 +445,7 @@ The sharing the compiler builds is the class case, described in [`transitions.md
 
 - [`../../sema/lowering/value-gestures.md`](../../sema/lowering/value-gestures.md) — how `copy` and `own` are lowered and where a missing gesture is found
 - [`../../sema/transforms/drop-insertion/elements.md`](../../sema/transforms/drop-insertion/elements.md) — the proof an array of structs is released under
+- [`../../sema/transforms/owning-tuples.md`](../../sema/transforms/owning-tuples.md) — why a tuple follows a struct's rules
 - [`keywords.md`](keywords.md) — the parameter prefixes as they behave
 - [`transitions.md`](transitions.md) — what a store does to its source, and `share` / `unshare`
 - [`flow-lattice.md`](flow-lattice.md) — E0501 to E0506

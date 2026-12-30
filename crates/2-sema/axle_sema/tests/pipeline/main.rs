@@ -69,6 +69,7 @@ mod nullable_return_lift;
 mod object_sharing;
 mod ownership_soundness_refusals;
 mod ownership_verbs;
+mod owning_tuples;
 mod param_alias_release;
 mod pipeline_gating;
 mod purity_branching;
