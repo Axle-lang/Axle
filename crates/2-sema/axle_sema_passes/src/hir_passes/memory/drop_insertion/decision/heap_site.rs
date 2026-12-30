@@ -143,14 +143,20 @@ impl HeapSite {
     }
 
     /// The door the value leaves by, as far as a producer proved one.
+    ///
+    /// A value lent to a task is a declared leak only when nothing says where it
+    /// goes: one that leaves at a statement is the frame's on the exits before it.
     fn stated_kind(&self) -> Option<DepartureKind<HirNodeId>> {
         match (&self.departures, self.handover) {
             (RecordedDepartures::One(kind), _) => Some(kind.clone()),
             (RecordedDepartures::Several, _)
             | (
-                RecordedDepartures::Unrecorded,
+                RecordedDepartures::Unrecorded | RecordedDepartures::LentToATask,
                 Handover::Conditional { .. } | Handover::LaterInBlock,
             ) => Some(DepartureKind::HandedOn),
+            (RecordedDepartures::LentToATask, Handover::Always) => Some(DepartureKind::Leaks {
+                reason: LeakReason::LentToAnUnjoinedTask,
+            }),
             (RecordedDepartures::Unrecorded, Handover::Always) => None,
         }
     }
@@ -266,6 +272,27 @@ mod tests {
         let mut departing = site(AllocEscape::Escapes, Handover::LaterInBlock);
         departing.departures = RecordedDepartures::Unrecorded;
         assert_eq!(departing.decision().normal, ReleaseOwner::Frame);
+    }
+
+    /// A task borrows the value and no proof found the frame waiting for it.
+    #[test]
+    fn test_heap_site_lent_to_a_task_on_every_path_is_a_declared_leak() {
+        let lent = HeapSite::in_place(SITE, AllocEscape::Escapes, RecordedDepartures::LentToATask);
+        assert_eq!(
+            lent.decision().normal,
+            ReleaseOwner::Leaked {
+                reason: LeakReason::LentToAnUnjoinedTask,
+            }
+        );
+    }
+
+    /// `if (bad) { return 1; } spawn read(s);`: the task has nothing yet when the
+    /// first exit runs, which releases `s`.
+    #[test]
+    fn test_heap_site_lent_to_a_task_at_a_statement_is_the_frames_until_it() {
+        let mut lent = site(AllocEscape::Escapes, Handover::LaterInBlock);
+        lent.departures = RecordedDepartures::LentToATask;
+        assert_eq!(lent.decision().normal, ReleaseOwner::Frame);
     }
 
     #[test]

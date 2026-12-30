@@ -10,7 +10,7 @@
 //! answer of its own, never folded into "handed on": the site states it as
 //! such, and the kernel refuses an escaping value that departs nowhere.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::verdict::DepartureKind;
@@ -57,6 +57,8 @@ impl BodyDepartures {
 #[derive(Debug, Default)]
 pub(in super::super) struct DepartureKinds {
     by_local: HashMap<LocalId, Vec<DepartureKind<HirNodeId>>>,
+    /// The locals a task borrows ([`ValuePositions::lent_to_tasks`]).
+    lent_to_tasks: HashSet<LocalId>,
 }
 
 /// What the producers recorded of the ways one value leaves the frame.
@@ -64,6 +66,8 @@ pub(in super::super) struct DepartureKinds {
 pub(in super::super) enum RecordedDepartures {
     /// No position the producers read sends the value anywhere.
     Unrecorded,
+    /// No door either, but a task borrows the value for its run.
+    LentToATask,
     /// Exactly one way.
     One(DepartureKind<HirNodeId>),
     /// Several distinct ways: each hands the value to a holder that releases
@@ -74,7 +78,10 @@ pub(in super::super) enum RecordedDepartures {
 impl DepartureKinds {
     /// The departures each local of the body `positions` was read over takes.
     pub(in super::super) fn of(positions: &ValuePositions) -> Self {
-        let mut kinds = Self::default();
+        let mut kinds = Self {
+            by_local: HashMap::new(),
+            lent_to_tasks: positions.lent_to_tasks.clone(),
+        };
         let mut written_into: Vec<(LocalId, LocalId)> = Vec::new();
         for (local, position) in positions.local_departures() {
             match position {
@@ -94,7 +101,10 @@ impl DepartureKinds {
     /// What was recorded of the ways `local` leaves.
     pub(in super::super) fn recorded(&self, local: LocalId) -> RecordedDepartures {
         match self.by_local.get(&local).map(Vec::as_slice) {
-            None | Some([]) => RecordedDepartures::Unrecorded,
+            None | Some([]) => match self.lent_to_tasks.contains(&local) {
+                true => RecordedDepartures::LentToATask,
+                false => RecordedDepartures::Unrecorded,
+            },
             Some([only]) => RecordedDepartures::One(only.clone()),
             Some([_, _, ..]) => RecordedDepartures::Several,
         }

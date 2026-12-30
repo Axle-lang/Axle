@@ -48,6 +48,9 @@ impl PositionScan<'_> {
     /// handover's door, or with the launch when the callee keeps it or the
     /// result may name it: its storage is then in use after the task has ended.
     ///
+    /// An argument that leaves by neither door is lent, with every local it is
+    /// read through.
+    ///
     /// A named argument the result of an awaited launch may be stays with the
     /// frame, which reads that result as the call's own value and releases the
     /// name after it.
@@ -65,8 +68,9 @@ impl PositionScan<'_> {
                 || (result_names_an_argument && !read_through_the_result);
             let by_launch = leaves_with_the_launch.then_some(DepartureKind::Launch);
             let by_handover = spawn.arg_handover(index).departure();
-            if let Some(kind) = by_handover.or(by_launch) {
-                self.place(arg, ValuePosition::Departs(kind));
+            match by_handover.or(by_launch) {
+                Some(kind) => self.place(arg, ValuePosition::Departs(kind)),
+                None => self.positions.lent_to_tasks.extend(arg.local_reads()),
             }
         }
         for (root, _) in spawn.handed_roots() {

@@ -109,6 +109,9 @@ impl Scan<'_> {
 
     /// A local read inside a launch operand. It stays an escape site, so no
     /// store can take it over while a task reads it.
+    ///
+    /// The frame of a task that waits holds its arguments until it ends. That is
+    /// the hold a joined launch already answers for, not one more.
     fn note_launch_read(&mut self, expr: &HirExpr) {
         let HirExprKind::Local(id) = expr.kind else {
             return;
@@ -246,7 +249,10 @@ impl HirVisit for Scan<'_> {
         // retaining constructor argument) escapes: the destination now shares
         // its value, so freeing it on a later reassignment would double free.
         for operand in aliased_operands(expr, self.callees.facts) {
-            self.note_escape(operand);
+            match self.in_spawn > 0 {
+                true => self.note_launch_read(operand),
+                false => self.note_escape(operand),
+            }
         }
 
         // `spawn f(s)` hands `s` to a thread outliving the spawning frame, so

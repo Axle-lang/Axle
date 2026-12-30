@@ -136,3 +136,27 @@ fn main() : i32 { let c = child_of(7); return c.v; }
         "only the early return, which leaves without the child, releases the node"
     );
 }
+
+/// A variable lent to a task, then given another object: the frame releases both
+/// once the task has ended, and a task that waits is no other holder.
+#[test]
+fn test_rebound_object_lent_to_an_awaited_task_releases_both_objects() {
+    let waits = "sleep(1); return leaf.v;";
+    let runs_through = "return leaf.v;";
+    for body in [waits, runs_through] {
+        let source = format!(
+            "{LEAF}
+fn read(leaf : Leaf) : i32 {{ {body} }}
+fn rebound() : i32 {{
+    var leaf = new Leaf(5);
+    let task = spawn read(leaf);
+    leaf = new Leaf(9);
+    return await task;
+}}
+fn main() : i32 {{ return rebound(); }}
+"
+        );
+        let program = analyze_code(&source).expect("the fixture compiles");
+        assert_eq!(object_releases(&program, "rebound"), 2, "{body}");
+    }
+}

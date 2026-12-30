@@ -505,6 +505,9 @@ impl Blocker {
             Blocker::HolderHasNoDestructor => {
                 "declare a `drop()` on the class that holds the field"
             }
+            Blocker::LentToAnUnjoinedTask => {
+                "await the task on every path before the function ends"
+            }
             Blocker::NoSingleReleaser => {
                 "nothing — the compiler refuses this program as its own defect"
             }

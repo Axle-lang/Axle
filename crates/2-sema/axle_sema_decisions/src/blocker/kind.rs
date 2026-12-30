@@ -649,6 +649,9 @@ pub enum Blocker {
     TemporaryHasNoName,
     /// The field's holder has no destructor to release its last value.
     HolderHasNoDestructor,
+    /// A task borrows the value and nothing proves the frame waits for it
+    /// before its exit.
+    LentToAnUnjoinedTask,
     /// No single rule claims the release of an allocation, which is refused
     /// as an internal error.
     NoSingleReleaser,

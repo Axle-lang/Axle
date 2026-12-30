@@ -115,6 +115,7 @@ pub(in super::super) fn leak_blocker(reason: LeakReason) -> Blocker {
         LeakReason::StoredOffTheDeclaringBlock => Blocker::StoredOffDeclaringBlock,
         LeakReason::UnnamedTemporary => Blocker::TemporaryHasNoName,
         LeakReason::HolderWithoutDestructor => Blocker::HolderHasNoDestructor,
+        LeakReason::LentToAnUnjoinedTask => Blocker::LentToAnUnjoinedTask,
     }
 }
 

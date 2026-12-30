@@ -517,6 +517,69 @@ fn probe() : i32 {
     assert_eq!(stamp, LaunchJoins::AwaitedAtEveryNormalExit);
 }
 
+/// A local rebound after its task is awaited: both objects it holds over the
+/// body are the frame's, since one release serves the name.
+#[test]
+fn test_joined_launch_every_object_of_a_reassigned_local_is_the_frames() {
+    let verdicts = verdicts_of_probe(
+        "fn probe() : i32 {
+    var c : Cell = new Cell();
+    let f : Future<i32> = spawn read(c);
+    let r : i32 = await f;
+    c = new Cell();
+    return r + c.n;
+}",
+    );
+    assert_eq!(verdicts, vec![AllocEscape::EscapesToJoinedTasks; 2]);
+}
+
+/// One object of a reassigned local is also returned, so none is the frame's:
+/// the release of the name could not tell which it holds.
+#[test]
+fn test_joined_launch_a_reassigned_local_also_returned_keeps_every_object_escaping() {
+    let verdicts = verdicts_of_probe(
+        "fn probe() : Cell {
+    var c : Cell = new Cell();
+    let r : i32 = await spawn read(c);
+    c = new Cell();
+    return c;
+}",
+    );
+    assert!(!verdicts.contains(&AllocEscape::EscapesToJoinedTasks));
+}
+
+/// A reassigned local whose task may outlive its deadline is nobody's to
+/// release: the program compiles, and its objects are declared leaks.
+#[test]
+fn test_joined_launch_a_reassigned_local_bounded_by_a_deadline_compiles_and_leaks() {
+    let verdicts = verdicts_of_probe(
+        "fn probe() : i32 {
+    var c : Cell = new Cell();
+    let r : i32 = await (spawn read(c)).timeout(5);
+    c = new Cell();
+    return r + c.n;
+}",
+    );
+    assert_eq!(verdicts, vec![AllocEscape::Escapes; 2]);
+}
+
+/// The object is launched on through a second name the proof does not follow:
+/// the reassigned local keeps every object escaping.
+#[test]
+fn test_joined_launch_a_reassigned_local_launched_through_an_alias_keeps_escaping() {
+    let verdicts = verdicts_of_probe(
+        "fn probe() : i32 {
+    var c : Cell = new Cell();
+    let other : Cell = c;
+    let f : Future<i32> = spawn read(other);
+    let r : i32 = await spawn read(c);
+    c = new Cell();
+    return r + c.n + await f;
+}",
+    );
+    assert!(!verdicts.contains(&AllocEscape::EscapesToJoinedTasks));
+}
+
 /// A local no launch reads has no task to wait for and keeps the default.
 #[test]
 fn test_joined_launch_a_reassigned_local_no_launch_reads_is_not_stamped() {

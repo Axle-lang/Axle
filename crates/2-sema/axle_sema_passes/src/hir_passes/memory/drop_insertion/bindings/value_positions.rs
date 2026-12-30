@@ -68,6 +68,9 @@ pub(in super::super) struct ValuePositions {
     /// Each local read at a position, and each object a launch hands over
     /// through a chain of field reads, with where it goes.
     pub(super) local_departures: Vec<(LocalId, ValuePosition)>,
+    /// The locals a task borrows for its run: read by a launch argument that
+    /// leaves by no door.
+    pub(super) lent_to_tasks: HashSet<LocalId>,
 }
 
 impl ValuePositions {

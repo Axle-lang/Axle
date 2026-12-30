@@ -35,6 +35,7 @@ The producer facts and the owner each earns:
 | `bindings/departing` | the same kind, `FromStatement` | `Frame` until the statement |
 | escape verdict `Unproven` | `Leaks { EscapeUnproven }` | `Leaked` |
 | a launch whose argument handover is `Abandoned` | `Leaks { HandleAbandoned }` | `Leaked` |
+| escape verdict `Escapes`, no door recorded, lent to a launch | `Leaks { LentToAnUnjoinedTask }` | `Leaked` |
 | a `share new` initialiser | `Counted` | `Counted` |
 | a stack object with a destructor, a branch of objects the frame releases | none | `Frame` |
 | a stack or arena allocation, an array buffer routed to the frame or the arena | `HeldByTier` | `TierReclaims`: nothing releases it |
@@ -62,6 +63,11 @@ Notes on the rows:
 - **Abandoned launch.** The handle is left open and nothing closes it. One whose
   every task is awaited is lent instead, and decided `FrameAfterJoin`
   (`bindings/departure_kinds`).
+- **Lent to a launch.** A launch argument no handover, keep or result carries away is
+  borrowed by the task (`ValuePositions::lent_to_tasks`). The launches the frame
+  awaits promote the object to `EscapesToJoinedTasks` first, so what still escapes here
+  is lent to a task nothing proves ended. An exit written before the launch
+  still releases the object: the task has nothing yet.
 - **Stack object, or a branch the frame releases.** The arms keep their own decision,
   `FrameAfterJoin` for a joined arm.
 - **Heap object read in place.** An argument, a returned or stored value, a branch arm.

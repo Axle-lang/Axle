@@ -72,4 +72,8 @@ pub enum LeakReason {
     /// holder has no destructor to run that release: the value it holds last
     /// is never freed.
     HolderWithoutDestructor,
+    /// A task borrows the value and nothing proves the frame waits for it
+    /// before its exit, so releasing the value there could free what the task
+    /// still reads.
+    LentToAnUnjoinedTask,
 }
