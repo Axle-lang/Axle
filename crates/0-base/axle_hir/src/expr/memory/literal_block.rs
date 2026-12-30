@@ -20,19 +20,23 @@ impl HirStmt {
     /// buffer it allocates, or fills a slot of one.
     fn binds_or_fills(&self, bound: &HashSet<LocalId>) -> bool {
         let HirStmtKind::VariableDecl(decl) = &self.kind else {
-            return self
-                .filled_buffer()
-                .is_some_and(|buffer| buffer.is_one_of(bound));
+            return SlotStore::of(self).is_some_and(|store| store.buffer.is_one_of(bound));
         };
         decl.init
             .as_ref()
             .is_some_and(|init| init.is_one_of(bound) || init.allocation_shape().is_some())
     }
+}
 
-    /// The buffer `buffer[i] = value;` stores into, when nobody reads the store's own
-    /// value.
-    fn filled_buffer(&self) -> Option<&HirExpr> {
-        let HirStmtKind::Expression(store) = &self.kind else {
+/// `buffer[i] = value;`, a statement whose own value nobody reads.
+struct SlotStore<'e> {
+    buffer: &'e HirExpr,
+    value: &'e HirExpr,
+}
+
+impl<'e> SlotStore<'e> {
+    fn of(stmt: &'e HirStmt) -> Option<Self> {
+        let HirStmtKind::Expression(store) = &stmt.kind else {
             return None;
         };
         let HirExprKind::Assign(assign) = &store.kind else {
@@ -41,7 +45,10 @@ impl HirStmt {
         let HirLValue::Index { receiver, .. } = &assign.target else {
             return None;
         };
-        Some(receiver)
+        Some(SlotStore {
+            buffer: receiver,
+            value: &assign.value,
+        })
     }
 }
 
@@ -76,6 +83,29 @@ impl HirExpr {
             && self
                 .block_tail_binding_init()
                 .is_some_and(|origin| origin.peel_transparent().allocation_shape().is_some())
+    }
+
+    /// The values written in the slots of the buffer `self` makes: the elements of an
+    /// array literal, in either form it lowers to, and none for `new T[n]`. `None` when
+    /// `self` makes no buffer, or fills it by copying another.
+    pub fn elements_of_a_new_buffer(&self) -> Option<Vec<&HirExpr>> {
+        if matches!(self.kind, HirExprKind::NewArray(_)) {
+            return Some(Vec::new());
+        }
+        if let HirExprKind::HeapArrayInit { elements, .. } = &self.kind {
+            return Some(elements.iter().collect());
+        }
+        let HirExprKind::Block(block) = &self.kind else {
+            return None;
+        };
+        let starts_empty = self
+            .block_tail_binding_init()
+            .is_some_and(|origin| matches!(origin.kind, HirExprKind::NewArray(_)));
+        if !starts_empty || !self.fills_a_buffer_it_allocated() {
+            return None;
+        }
+        let stores = block.stmts.iter().filter_map(SlotStore::of);
+        Some(stores.map(|store| store.value).collect())
     }
 
     /// The initialiser a value-position block's tail resolves to, following the
@@ -150,11 +180,16 @@ impl HirExpr {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::DataInit;
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{
+        AccessBytes, FrameConfinement, HirAllocStrategy, HirLenSource, IndexSignedness,
+    };
 
-    use crate::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+    use crate::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirNewArray};
     use crate::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
     const BUFFER: LocalId = LocalId::new(1);
@@ -208,6 +243,57 @@ mod tests {
         assert_eq!(renamed.stored_local(), Some(BUFFER));
         assert_eq!(read(OUTER).stored_local(), Some(OUTER));
         assert_eq!(array().stored_local(), None);
+    }
+
+    fn new_buffer() -> HirExpr {
+        expr(HirExprKind::NewArray(HirNewArray {
+            elem: HirType::I32,
+            count: Box::new(expr(HirExprKind::IntLiteral(2))),
+            strategy: HirAllocStrategy::default(),
+            count_proof: Box::default(),
+            data_init: DataInit::default(),
+            supersedes: None,
+            confinement: FrameConfinement::default(),
+        }))
+    }
+
+    fn put_in_a_slot(value: HirExpr) -> HirStmt {
+        stmt(HirStmtKind::Expression(expr(HirExprKind::Assign(
+            HirAssignExpr {
+                target: HirLValue::Index {
+                    receiver: Box::new(read(BUFFER)),
+                    idx: Box::new(expr(HirExprKind::IntLiteral(0))),
+                    idx_signedness: IndexSignedness::default(),
+                    check: Stamped::default(),
+                    len_source: HirLenSource::default(),
+                    bytes: AccessBytes::default(),
+                },
+                value: Box::new(value),
+            },
+        ))))
+    }
+
+    #[test]
+    fn test_elements_of_a_new_buffer_reads_both_forms_of_a_literal() {
+        let one_node = expr(HirExprKind::HeapArrayInit {
+            elements: vec![read(OUTER), read(OUTER)],
+            strategy: HirAllocStrategy::default(),
+        });
+        let filled = block_over(new_buffer(), vec![put_in_a_slot(read(OUTER))]);
+        let count = |made: &HirExpr| made.elements_of_a_new_buffer().map(|put| put.len());
+        assert_eq!(count(&one_node), Some(2));
+        assert_eq!(count(&filled), Some(1));
+        assert_eq!(count(&new_buffer()), Some(0));
+    }
+
+    /// A buffer that comes from elsewhere holds values this expression does not name.
+    #[test]
+    fn test_elements_of_a_new_buffer_refuses_what_it_did_not_fill() {
+        let renamed = block_over(read(OUTER), vec![put_in_a_slot(read(OUTER))]);
+        let over_a_literal = block_over(array(), Vec::new());
+        assert!(read(OUTER).elements_of_a_new_buffer().is_none());
+        assert!(renamed.elements_of_a_new_buffer().is_none());
+        assert!(over_a_literal.elements_of_a_new_buffer().is_none());
     }
 
     /// `{ let t = [..]; keep = t; t }`: the buffer has a second holder.

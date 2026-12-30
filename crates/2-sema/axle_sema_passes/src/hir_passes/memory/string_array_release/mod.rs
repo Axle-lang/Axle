@@ -15,8 +15,8 @@
 //!
 //! # What has to be true for an array to own its elements
 //!
-//! 0. **This scope allocated the buffer**, by a `new string[n]` and nothing
-//!    else. An array arriving by any other route holds payloads someone else
+//! 0. **This scope allocated the buffer**, by a `new string[n]` or a literal, and
+//!    nothing else. An array arriving by any other route holds payloads someone else
 //!    filled in: a container's rehash binds `let oldKeys : string[] = self.keys`,
 //!    **moves** every payload into the fresh table, and frees the old buffer bare;
 //!    a per-slot walk there releases every string the new table now owns. An alias
@@ -73,7 +73,7 @@ use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ArrayElementCleanup;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::HirExpr;
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{
@@ -129,7 +129,7 @@ fn upgradable_release(kind: &HirStmtKind) -> Option<&HirExpr> {
 }
 
 /// The candidates: locals that are **both** released here as a `string[]`
-/// buffer *and* allocated here by a `new string[n]` — conditions 0 and
+/// buffer *and* allocated here by a `new string[n]` or a literal — conditions 0 and
 /// the existence of a release to upgrade, in one walk.
 ///
 /// Reading the emitted *release statement* rather than the local's type is
@@ -156,7 +156,7 @@ fn candidate_arrays(f: &HirFunction) -> HashSet<LocalId> {
             }
             if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
                 if let Some(init) = decl.init.as_ref() {
-                    if matches!(init.kind, HirExprKind::NewArray(_)) {
+                    if init.elements_of_a_new_buffer().is_some() {
                         self.allocated.insert(decl.local);
                     }
                 }

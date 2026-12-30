@@ -11,7 +11,7 @@
 //!
 //! | Appearance | Verdict |
 //! |---|---|
-//! | `arr[i] = v;` as a statement | the store: `v` must be a fresh owner |
+//! | `arr[i] = v;` as a statement, `let arr = [v]` | the store: `v` must be a fresh owner |
 //! | `arr.length` | cleared, it exposes neither the buffer nor a payload |
 //! | `f(arr[i])`, the parameter proven not to keep it | cleared, lent for the call |
 //! | `"x" + arr[i]`, `"${arr[i]}"` | cleared, the bytes are copied into a new string |
@@ -101,7 +101,17 @@ impl Disqualifier<'_> {
     }
 
     /// `let name = init`: a payload gets a second name, and what it is used for decides.
+    /// The elements of a literal are stores into the array it is given to.
     fn visit_binding(&mut self, name: LocalId, init: &HirExpr) {
+        if self.candidates.contains(&name) {
+            let elements = init.elements_of_a_new_buffer().unwrap_or_default();
+            if !elements
+                .iter()
+                .all(|stored| stores_fresh_owner(stored, self.facts))
+            {
+                self.disqualified.insert(name);
+            }
+        }
         match self.array_of_payload(init) {
             Some(array) => {
                 self.payload_names.insert(name, array);

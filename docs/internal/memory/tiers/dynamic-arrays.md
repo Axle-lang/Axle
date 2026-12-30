@@ -212,7 +212,8 @@ scope allocated and filled with fresh payloads** does walk its slots.
 `hir_passes::string_array_release` upgrades its release when
 four things hold:
 
-1. the buffer came from a `new string[n]` here — never an alias (a
+1. the buffer came from a `new string[n]` or an array literal here, whose elements count
+   as stores — never an alias (a
    container's rehash binds `let oldKeys = self.keys` and moves the payloads
    on);
 2. every store is a fresh producer or a literal *whose own value is discarded*;

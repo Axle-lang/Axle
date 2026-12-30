@@ -87,6 +87,24 @@ fn test_string_array_release_a_slot_rebuilt_from_itself_is_a_fresh_store() {
     assert!(walks_after("words[0] = words[0] + \"!\"; return size(words[0]);") > 0);
 }
 
+/// Each element of a literal is a store, and the first one that is somebody else's keeps
+/// the bare free.
+#[test]
+fn test_string_array_release_a_literal_owns_what_it_was_made_of() {
+    let walks = |elements: &str| {
+        walks_after(&format!(
+            "let row : string[] = [{elements}]; return size(words[0] + row[0]);"
+        ))
+    };
+    let only_words = walks_after("return size(words[0]);");
+    assert_eq!(walks("made(n), made(n + 1)"), only_words + 1);
+    assert_eq!(walks("\"literal\", made(n)"), only_words + 1);
+    assert_eq!(walks("made(n) + \"!\""), only_words + 1);
+
+    let other = "let kept = made(n); let row : string[] = [made(n), kept]; return size(kept);";
+    assert_eq!(walks_after(other), only_words);
+}
+
 /// A comparison looks at its operands, and at nothing they had to call to be computed.
 #[test]
 fn test_string_array_release_an_operand_that_hands_a_payload_on_is_still_seen() {
