@@ -159,6 +159,7 @@ so `elements/element_reclaim.rs` admits a buffer only when its slots are
   | Stored | Slot-owning |
   |---|---|
   | `new T[n]`, a literal every element of which is fresh | yes |
+  | `[new T(), held(h)]`, one element of which another holder keeps | no |
   | `pair(k)`, a callee `OwnedArrayProducers` proved to hand its objects over | yes |
   | `c ? pair(k) : new T[n]` | when every value it may be is |
   | `pool.row()`, whose objects stay with the pool, `grown(self.kids)`, which copies them | no |

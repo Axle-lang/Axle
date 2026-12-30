@@ -82,6 +82,36 @@ fn test_replaced_array_a_function_filled_is_released_with_its_objects() {
     }
 }
 
+/// The objects of a literal are the field's when each was made for it.
+#[test]
+fn test_replaced_array_a_literal_filled_is_released_with_its_objects() {
+    let filled = [
+        "[new Card(1), new Card(2)]",
+        "[made(1), new Card(2)]",
+        "[made(1), made(2), made(3)]",
+        "[c ? made(1) : new Card(2)]",
+    ];
+    for array in filled {
+        assert!(replacing_releases("new Card[2]", array), "{array}");
+        assert!(replacing_releases(array, "new Card[2]"), "{array}");
+        assert!(replacing_releases(array, array), "{array}");
+    }
+}
+
+/// One object that is still somebody else's keeps every release back.
+#[test]
+fn test_replaced_array_a_literal_filled_with_a_held_object_is_left_alone() {
+    let held = [
+        "[held(s)]",
+        "[new Card(1), held(s)]",
+        "[c ? new Card(1) : held(s)]",
+    ];
+    for array in held {
+        assert!(!replacing_releases("new Card[2]", array), "{array}");
+        assert!(!replacing_releases("[new Card(1)]", array), "{array}");
+    }
+}
+
 /// A function that hands on what the field already holds keeps every release back.
 #[test]
 fn test_replaced_array_a_function_filled_from_the_field_is_left_alone() {

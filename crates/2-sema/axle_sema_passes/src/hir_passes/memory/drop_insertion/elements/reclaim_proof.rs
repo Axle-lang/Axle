@@ -102,12 +102,24 @@ impl OwnershipScan<'_> {
         }
     }
 
-    /// `true` when `value` is a buffer whose slots are the field's own: a `new T[n]`,
-    /// a literal every element of which moves in, or a name given up to the store.
+    /// `true` when every buffer `value` may be is one whose slots are the field's own.
     ///
-    /// The block a literal lowers to answers as the name it yields, never as a buffer
-    /// made here: what the block wrote into the slots is not judged by this store.
+    /// A buffer made here is judged by what is put in it. It is asked before the value is
+    /// opened: past the block of a literal, only the name the block yields is left.
     fn is_fresh_buffer(&self, value: &HirExpr) -> bool {
+        if let Some(elements) = value.elements_of_a_new_buffer() {
+            let mut elements = elements.into_iter();
+            return elements.all(|element| self.slot_values.moves_in(element));
+        }
+        match value.value_children() {
+            Some(choices) => choices.into_iter().all(|one| self.is_fresh_buffer(one)),
+            None => self.owns_its_slots(value),
+        }
+    }
+
+    /// `true` for a `new T[n]`, a literal every element of which moves in, a name given
+    /// up to the store, or what a callee filled with objects of its own.
+    fn owns_its_slots(&self, value: &HirExpr) -> bool {
         match value.buffer_fill() {
             BufferFill::Zeroed => true,
             BufferFill::Literal(elements) => elements
