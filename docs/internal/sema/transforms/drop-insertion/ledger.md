@@ -194,6 +194,22 @@ null, and the store itself files the release (`Walker::claim_store_release`) in 
 block that owns the binding. Every path that exits before the store releases the
 null, which frees nothing; the path that stored releases what it acquired.
 
+### A store written as a value
+
+The release of a displaced value is a statement next to its store, so a store must
+be a statement. `stores/nested_store.rs` rewrites the ones that are not, before
+anything is decided:
+
+| Written | Becomes |
+|---|---|
+| `f(a = b)` | `f({ a = b; a })` |
+| `for (…; …; a = b)` | `for (…; …; { a = b; })` |
+| `for (a = b; …; …)` | the store runs ahead of the loop |
+
+The value is read back from its place, never from a temporary: a temporary would be
+a second name for the storage. A place that cannot be read twice (behind a call, a
+computed index) stays as written, and closing the decision table refuses it.
+
 ### Origin
 
 A backing carries an `Origin`. A claim on a backing that nobody vouched for is

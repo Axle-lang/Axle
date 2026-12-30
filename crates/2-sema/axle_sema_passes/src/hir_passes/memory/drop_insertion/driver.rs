@@ -36,6 +36,7 @@ use super::program::join_ownership;
 use super::program::program_facts::ProgramFacts;
 use super::program::program_tables::ProgramTables;
 use super::stores::first_store;
+use super::stores::nested_store::NestedStores;
 use super::unwind::unwind_stamp::stamp_node_unwind_cleanups;
 use super::walk::for_function::WalkSinks;
 use super::walk::walker::Walker;
@@ -113,6 +114,12 @@ impl FunctionRewriter<'_> {
         // Every fact is asked of a declaration's initialiser, and a `let a : T[];`
         // has none until the first store is folded into it.
         first_store::fold_into_declarations(&mut f.body);
+        // The reclaims read stores that are statements.
+        NestedStores {
+            types: self.tables.reclaimable_types(),
+            ids: &mut self.ids,
+        }
+        .settle_in(&mut f.body);
         // Before any per-body fact: a parameter handed on along some paths
         // only becomes a local the flag plan reads like any other.
         PartialHandOffBinder {

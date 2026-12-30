@@ -65,7 +65,8 @@ impl Walker<'_> {
             .and_then(|init| self.handle_loop_init(*init, out));
         self.hold_apart_ahead_of_for(&loop_stmt, header, span, out);
 
-        if let Some(condition) = &loop_stmt.condition {
+        if let Some(condition) = &mut loop_stmt.condition {
+            self.reach_read_expr(condition);
             self.stamp_throwing_calls(condition, span);
         }
         if let Some(update) = &loop_stmt.update {
@@ -81,8 +82,10 @@ impl Walker<'_> {
 
     /// Walk the init of a `for`, and return what its header keeps.
     ///
-    /// The header holds one statement. What the walk adds after a declaration is its drop
-    /// flag, which must exist before the loop for every exit to read it.
+    /// The header holds one statement. A declaration stays in it, and what the
+    /// walk adds after it is its drop flag, which must exist before the loop for
+    /// every exit to read it. Anything else names nothing the loop scopes, so it
+    /// runs ahead of the loop whole, with the releases written around it.
     ///
     /// A block in value position there holds bindings of its own, which only the visit
     /// ahead of the statement reaches.
@@ -94,11 +97,15 @@ impl Walker<'_> {
         self.reaching_value_blocks(|walker| {
             visitor::rewrite_value_blocks_in_stmt(walker, &mut init);
         });
+        let declares = matches!(init.kind, HirStmtKind::VariableDecl(_));
         let mut walked = Vec::new();
         self.handle_stmt(init, &mut walked);
 
         let mut walked = walked.into_iter();
-        let kept = walked.next().map(Box::new);
+        let kept = match declares {
+            true => walked.next().map(Box::new),
+            false => None,
+        };
         out.extend(walked);
         kept
     }

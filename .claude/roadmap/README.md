@@ -707,7 +707,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§1221` | A `Shared` made by a getter and passed straight to a method that stores it is never released | [`bugs.md`](bugs.md) |
 | `§1222` | An object made by a method call and passed straight as an argument, in a constructor, is never freed | [`bugs.md`](bugs.md) |
 | `§1226` | The leaks the ownership journeys pin, reduced | [`bugs.md`](bugs.md) |
-| `§1228` | A store between owners in a loop header stops the build | [`bugs.md`](bugs.md) |
+| `§1228` | A store written as a value leaks what it displaces, or stops the build | [`bugs.md`](bugs.md) |
 | `§1229` | What a loop that mixes two owners still leaks | [`bugs.md`](bugs.md) |
 | `§1230` | Four ownership leaks met while fixing others | [`bugs.md`](bugs.md) |
 | `§1231` | A nullable function cannot be called after its null check | [`bugs.md`](bugs.md) |

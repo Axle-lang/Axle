@@ -125,7 +125,7 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1221` | A `Shared` made by a getter and passed straight to a method that stores it is never released | 🔴 | Requested by a server program |
 | `§1222` | An object made by a method call and passed straight as an argument, in a constructor, is never freed | 🔴 | Requested by a server program |
 | `§1226` | The leaks the ownership journeys pin, reduced | 🟠 | `sema · drop_insertion` |
-| `§1228` | A store between owners in a loop header stops the build | 🟠 | `sema · drop_insertion × loops` |
+| `§1228` | A store written as a value leaks what it displaces, or stops the build | 🟠 | `sema · drop_insertion` |
 | `§1229` | What a loop that mixes two owners still leaks | 🟠 | `sema · drop_insertion × loops` |
 | `§1230` | Four ownership leaks met while fixing others | 🟠 | `sema · drop_insertion` |
 | `§1231` | A nullable function cannot be called after its null check | 🟢 | `sema · calls × narrowing` |
@@ -2913,27 +2913,24 @@ for the last.
 **Guard**: the counts of `Journey::leaked` go to zero; a pair that is balanced turns its test red until then.
 **Size**: one lot per row.
 
-### §1228 — A store between owners in a loop header stops the build 🟠
+### §1228 — A store written as a value leaks what it displaces, or stops the build 🟠
 
-`a = b` written as the update of a `for`, or inside the test of a `while`, on two arrays, fails with `internal:
-drop_insertion left this store with no verdict on the value it displaces`.
+Allocations and frees at `-O 0`, on `var a = new i32[4]; var b = new i32[4];` and `fn f(x : i32[]) : i32`:
 
-**Repro**:
+| Written | Result |
+|---|---|
+| `f(a = b)` | 2 allocated, 1 freed |
+| `a = b = new i32[4]` | 3 allocated, 1 freed |
+| `if (cond && (a = b).length > 0) { … }` | 2 allocated, 1 freed |
+| `f(make().field = x)`, or a target with a computed index | internal error: the store has no verdict |
 
-```axle
-fn main() : i32 {
-    var a = new i32[4];
-    var b = new i32[4];
-    for (var k = 0; k < 2; a = b) { k = k + 1; }
-    return a[0];
-}
-```
-
-**Workaround**: write the store in the body.
-**Where**: `drop_insertion/walk/stmt.rs`: the header of a loop is walked as an expression, and no reclaim reads a store
-there.
-**Guard**: the program above as a sample, with the same store in a `while` test.
-**Size**: S.
+**Where**: `drop_insertion/walk/nested_store.rs` turns `f(a = b)` into `f({ a = b; a })`. The flow graph of
+`reclaim/local_cfg.rs` refuses a candidate inside a block that yields a value (`candidate_in_complex_expr`), and
+`Scan::visit_block` counts the tail of any block as an escape, also when a call only borrows it. For the last row,
+`HirExpr::store_read_back` cannot spell the target twice.
+**Workaround**: write the store on its own line.
+**Guard**: the rows above in `a_store_written_as_a_value_releases_what_it_displaces.axle`, frees equal to allocations.
+**Size**: M.
 
 ### §1229 — What a loop that mixes two owners still leaks 🟠
 
