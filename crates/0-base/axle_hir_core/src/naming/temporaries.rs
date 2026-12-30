@@ -200,6 +200,13 @@ pub fn owned_param_binding_name(param: &str) -> String {
     format!("__owned_{}", param)
 }
 
+/// Temporary minted by drop-insertion to hold a part of the place a store writes,
+/// when the value of the store is read
+/// (`f(made().node = b)` is `f({ let __placeN = made(); … })`).
+pub fn store_target_name(id: LocalId) -> String {
+    format!("__place{}", id)
+}
+
 /// Temporary minted by drop-insertion to hold a return value across the
 /// scope-exit releases (`let __retN = <value>; …frees…; return __retN;`).
 pub fn return_temp_name(id: LocalId) -> String {
@@ -300,6 +307,7 @@ mod tests {
             own_operand_temp(local),
             own_discarded_temp(local),
             return_temp_name(LocalId::new(4)),
+            store_target_name(LocalId::new(4)),
             field_release_temp(local),
             string_temp_name(LocalId::new(4)),
             machine_await_temp_name(LocalId::new(4)),

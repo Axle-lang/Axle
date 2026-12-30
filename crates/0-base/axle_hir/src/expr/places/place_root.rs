@@ -104,6 +104,18 @@ pub enum PlaceStep<'a> {
 }
 
 impl<'a> PlaceStep<'a> {
+    /// The index of an element step.
+    pub fn index(self) -> Option<&'a HirExpr> {
+        match self {
+            PlaceStep::Index(access) => Some(&access.idx),
+            PlaceStep::Field(_)
+            | PlaceStep::SafeField(_)
+            | PlaceStep::TupleElement(_)
+            | PlaceStep::Deref(_)
+            | PlaceStep::AddrOf(_) => None,
+        }
+    }
+
     /// The expression this step reads out of, one link closer to the root.
     pub fn inner(self) -> &'a HirExpr {
         match self {

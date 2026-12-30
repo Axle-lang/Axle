@@ -12,37 +12,58 @@
 //! | `for (…; …; a = b)` | `for (…; …; { a = b; })` |
 //!
 //! The value is read back from the place it was stored in: a temporary would be a
-//! second name for the storage.
+//! second name for the storage. A place that cannot be spelled twice has the parts
+//! in the way named first, in the order the store evaluates them:
+//!
+//! | Written | Becomes |
+//! |---|---|
+//! | `f(made().node = b)` | `f({ let t = made(); t.node = b; t.node })` |
+//! | `f(xs[next()] = b)` | `f({ let i = next(); xs[i] = b; xs[i] })` |
 //!
 //! Entry: a body whose first stores are folded into their declarations. Exit: a
 //! store of a type the reclaims release is a statement or the tail of a block.
-//! The one exception is a store whose target cannot be spelled twice
-//! (`HirExpr::store_read_back`); it is left as written, and closing the decision
-//! table reports it.
+//! The one exception is a store behind a raw pointer, or into a value nothing
+//! holds (`HirExpr::store_target_parts`); it is left as written, and closing the
+//! decision table reports it.
 
 use std::mem;
 
+use axle_common::Mutability;
+use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::NodeIdAllocator;
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::program::{HirFunction, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
+use crate::hir_passes::LocalMinter;
 
 /// Rewrites the nested stores of one body.
 pub(in super::super) struct NestedStores<'a> {
     /// The types whose displaced value a reclaim releases.
     pub(in super::super) types: ReclaimableTypes<'a>,
     /// Mints the nodes that read a value back.
-    pub(in super::super) ids: &'a mut NodeIdAllocator,
+    ids: &'a mut NodeIdAllocator,
+    /// Mints the names that hold the parts of a place.
+    minter: LocalMinter,
 }
 
-impl NestedStores<'_> {
-    /// Make every nested store of `body` a statement.
-    pub(in super::super) fn settle_in(mut self, body: &mut HirBlock) {
-        self.visit_block(body);
+impl<'a> NestedStores<'a> {
+    /// Make every nested store of `f` a statement.
+    pub(in super::super) fn settle_in(
+        f: &mut HirFunction,
+        types: ReclaimableTypes<'a>,
+        ids: &'a mut NodeIdAllocator,
+    ) {
+        let mut stores = Self {
+            types,
+            ids,
+            minter: LocalMinter::for_function(f),
+        };
+        stores.visit_block(&mut f.body);
+        stores.minter.commit_to(f);
     }
 
     /// `true` when the value `expr` stores is one a reclaim answers for.
@@ -67,12 +88,43 @@ impl NestedStores<'_> {
     fn settle_discarded(&mut self, expr: &mut HirExpr) {
         self.settle_inside(expr);
         if self.is_owned_store(expr) {
-            self.wrap_store(expr, None);
+            self.wrap_store(expr, Vec::new(), None);
         }
     }
 
-    /// Replace the store `expr` by a block that runs it, then yields `value`.
-    fn wrap_store(&mut self, expr: &mut HirExpr, value: Option<HirExpr>) {
+    /// Name the parts of the place `store` writes that a second spelling of it
+    /// would run again or find moved: one declaration each, in evaluation order.
+    /// `None` leaves the store as it is.
+    fn name_target_parts(&mut self, store: &mut HirExpr) -> Option<Vec<HirStmt>> {
+        let parts = store.store_target_parts()?;
+        Some(parts.into_iter().map(|part| self.name_part(part)).collect())
+    }
+
+    /// Read `part` through a new local, and return the declaration that fills it.
+    fn name_part(&mut self, part: &mut HirExpr) -> HirStmt {
+        let (span, ty) = (part.span, part.ty.clone());
+        let local = self
+            .minter
+            .fresh(naming::store_target_name, ty.clone(), span);
+        let read = HirExpr::new(
+            self.ids.fresh(),
+            span,
+            ty.clone(),
+            HirExprKind::Local(local),
+        );
+        let decl = HirVariableDecl {
+            local,
+            name: naming::store_target_name(local),
+            ty,
+            init: Some(mem::replace(part, read)),
+            mutability: Mutability::Immutable,
+        };
+        HirStmt::new(HirStmtKind::VariableDecl(decl), span)
+    }
+
+    /// Replace the store `expr` by a block that runs `named`, then the store, then
+    /// yields `value`.
+    fn wrap_store(&mut self, expr: &mut HirExpr, mut named: Vec<HirStmt>, value: Option<HirExpr>) {
         let id = self.ids.fresh();
         let span = expr.span;
         let ty = match &value {
@@ -80,9 +132,9 @@ impl NestedStores<'_> {
             None => HirType::Unit,
         };
         let store = mem::replace(expr, HirExpr::error(id, span, ty));
-        let run = HirStmt::new(HirStmtKind::Expression(store), span);
+        named.push(HirStmt::new(HirStmtKind::Expression(store), span));
         expr.kind = HirExprKind::Block(Box::new(HirBlock {
-            stmts: vec![run],
+            stmts: named,
             result: value.map(Box::new),
             span,
         }));
@@ -118,7 +170,16 @@ impl HirVisitMut for NestedStores<'_> {
             return;
         }
         if let Some(value) = expr.store_read_back(self.ids) {
-            self.wrap_store(expr, Some(value));
+            return self.wrap_store(expr, Vec::new(), Some(value));
+        }
+        // Named on a copy: a place that still cannot be read back stays as written.
+        let mut store = expr.clone();
+        let Some(named) = self.name_target_parts(&mut store) else {
+            return;
+        };
+        if let Some(value) = store.store_read_back(self.ids) {
+            *expr = store;
+            self.wrap_store(expr, named, Some(value));
         }
     }
 }
@@ -138,6 +199,13 @@ class Holder {
     pub node : Node;
     Holder() { self.node = new Node(0); }
 }
+struct Row { pub node : Node; }
+class Table {
+    pub row : Row;
+    Table() { self.row = Row { node: new Node(0) }; }
+}
+fn copied(n : Node) : Node { return new Node(n.v); }
+fn next() : i32 { return 0; }
 fn read(n : Node) : i32 { return n.v; }
 fn made() : Holder { return new Holder(); }
 ";
@@ -149,8 +217,9 @@ fn made() : Holder { return new Holder(); }
         yielding: usize,
         /// The blocks that run one and yield nothing.
         silent: usize,
-        /// The stores left as written, which the decision table refuses.
-        refused: usize,
+        /// The diagnostics of the whole program. A store left as written is one: the
+        /// decision table refuses it.
+        diagnostics: usize,
     }
 
     impl HirVisit for Settled {
@@ -183,11 +252,24 @@ fn made() : Holder { return new Holder(); }
         let (program, errors) = tests::analyze_code_recovering(&source);
 
         let mut settled = Settled {
-            refused: errors.len(),
+            diagnostics: errors.len(),
             ..Settled::default()
         };
         settled.visit_block(&tests::user_fn(&program, "run").body);
         settled
+    }
+
+    /// The type of each name the pass gave a part of a place, by its first word.
+    fn names_given_in(body: &str) -> Vec<String> {
+        let source = format!("{PRELUDE}fn run() : i32 {{\n{body}\nreturn 0;\n}}");
+        let program = tests::analyze_code_uninlined(&source);
+        tests::user_fn(&program, "run")
+            .locals
+            .iter()
+            .filter(|local| local.name == naming::store_target_name(local.id))
+            .map(|local| format!("{:?}", local.ty))
+            .map(|ty| ty.split(['(', ' ']).next().unwrap_or_default().to_string())
+            .collect()
     }
 
     /// Exactly `yielding` stores wrapped with their value read back.
@@ -236,6 +318,33 @@ for (var i = 0; (a = new Node(i)).v < 2; i = i + 1) { }";
     }
 
     #[test]
+    fn test_nested_stores_a_while_test_is_wrapped_and_read_back() {
+        let body = "var a = new Node(1); var i = 0;
+while ((a = new Node(i)).v < 2) { i = i + 1; }";
+        assert_eq!(settled(body), yields(1));
+    }
+
+    #[test]
+    fn test_nested_stores_a_returned_value_is_wrapped_and_read_back() {
+        let body = "var a = new Node(1); if (true) { return read(a = new Node(2)); }";
+        assert_eq!(settled(body), yields(1));
+    }
+
+    #[test]
+    fn test_nested_stores_a_constant_index_gets_no_name() {
+        let body = "let xs = new Node[2]; read(xs[0] = new Node(2));";
+        assert_eq!(settled(body), yields(1));
+        assert!(names_given_in(body).is_empty());
+    }
+
+    #[test]
+    fn test_nested_stores_a_store_in_a_try_is_wrapped_and_read_back() {
+        let body = "var a = new Node(1);
+try { read(a = new Node(2)); } catch e : Exception { read(a); }";
+        assert_eq!(settled(body), yields(1));
+    }
+
+    #[test]
     fn test_nested_stores_a_statement_and_a_block_tail_stay_as_written() {
         let body = "var a = new Node(1);
 a = new Node(2);
@@ -249,26 +358,60 @@ if (true) { a = new Node(3); }";
         assert_eq!(settled(body), Settled::default());
     }
 
+    /// The object a call hands back is named, so the call runs once.
     #[test]
-    fn test_nested_stores_a_target_behind_a_call_is_left() {
-        let body = "read(made().node = new Node(2));";
-        let expected = Settled {
-            refused: 1,
-            ..Settled::default()
-        };
-        assert_eq!(settled(body), expected);
+    fn test_nested_stores_a_target_behind_a_call_is_named_then_read_back() {
+        assert_eq!(settled("read(made().node = new Node(2));"), yields(1));
     }
 
-    /// The inner store is settled; the outer one would be read back from
-    /// another object.
+    /// The table is named, not the row: a row is a value, and a store into a copy
+    /// of it would be lost.
     #[test]
-    fn test_nested_stores_a_value_that_moves_its_own_target_is_left() {
+    fn test_nested_stores_a_field_of_a_struct_names_the_object_that_holds_it() {
+        let body = "var t = new Table(); read(t.row.node = copied((t = new Table()).row.node));";
+        assert_eq!(settled(body), yields(2));
+        assert_eq!(names_given_in(body), ["HeapOwned"]);
+    }
+
+    /// The index runs a call, so it is named; the array is a name already.
+    #[test]
+    fn test_nested_stores_a_computed_index_is_named_then_read_back() {
+        let body = "let xs = new Node[2]; read(xs[next()] = new Node(2));";
+        assert_eq!(settled(body), yields(1));
+        assert_eq!(names_given_in(body), ["I32"]);
+    }
+
+    /// A `T[N]` and the rows in it are values: only the index is named.
+    #[test]
+    fn test_nested_stores_a_field_of_a_row_at_a_computed_index_names_the_index() {
+        let body = "var rows = [Row { node: new Node(1) }];
+read(rows[next()].node = new Node(2));";
+        assert_eq!(settled(body), yields(1));
+        assert_eq!(names_given_in(body), ["I32"]);
+    }
+
+    /// The store writes the object `h` named before its value moved `h`.
+    #[test]
+    fn test_nested_stores_a_value_that_moves_its_own_target_reads_the_first_object() {
         let body = "var h = new Holder(); var other = new Holder();
-read(h.node = (h = other).node);";
-        let expected = Settled {
-            refused: 1,
-            ..yields(1)
-        };
-        assert_eq!(settled(body), expected);
+read(h.node = copied((h = other).node));";
+        assert_eq!(settled(body), yields(2));
+        assert_eq!(names_given_in(body), ["HeapOwned"]);
+    }
+
+    /// The value moves the index of the row, so the first index is named.
+    #[test]
+    fn test_nested_stores_a_value_that_moves_the_index_of_a_row_names_the_index() {
+        let body = "var rows = [Row { node: new Node(1) }, Row { node: new Node(2) }]; var i = 0;
+read(rows[i].node = new Node(i = 1));";
+        assert_eq!(settled(body), yields(1));
+        assert_eq!(names_given_in(body), ["I32"]);
+    }
+
+    /// A place already reached through names is given none.
+    #[test]
+    fn test_nested_stores_a_place_reached_by_names_gets_no_other_name() {
+        let body = "var h = new Holder(); read(h.node = new Node(2));";
+        assert!(names_given_in(body).is_empty());
     }
 }

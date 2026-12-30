@@ -115,11 +115,7 @@ impl FunctionRewriter<'_> {
         // has none until the first store is folded into it.
         first_store::fold_into_declarations(&mut f.body);
         // The reclaims read stores that are statements.
-        NestedStores {
-            types: self.tables.reclaimable_types(),
-            ids: &mut self.ids,
-        }
-        .settle_in(&mut f.body);
+        NestedStores::settle_in(f, self.tables.reclaimable_types(), &mut self.ids);
         // Before any per-body fact: a parameter handed on along some paths
         // only becomes a local the flag plan reads like any other.
         PartialHandOffBinder {

@@ -204,11 +204,23 @@ anything is decided:
 |---|---|
 | `f(a = b)` | `f({ a = b; a })` |
 | `for (…; …; a = b)` | `for (…; …; { a = b; })` |
+| `for (…; (a = b).v < 2; …)`, `while (…)`, `return f(a = b)` | the same block, where the value is read |
 | `for (a = b; …; …)` | the store runs ahead of the loop |
+| `f(made().node = b)` | `f({ let t = made(); t.node = b; t.node })` |
+| `f(xs[next()] = b)` | `f({ let i = next(); xs[i] = b; xs[i] })` |
 
 The value is read back from its place, never from a temporary: a temporary would be
-a second name for the storage. A place that cannot be read twice (behind a call, a
-computed index) stays as written, and closing the decision table refuses it.
+a second name for the storage. What stands between the place and a second reading (a
+call, a computed index, a name the value moves) is named first, in the order the
+store evaluates it: the target before the value. A struct or a `T[N]` is never
+named: the name would be a copy, and the store would land in it.
+
+A store through a raw pointer stays as written, and closing the decision table
+refuses it.
+
+Guards: the tests of `stores/nested_store.rs`,
+`compile_pass/memory/a_store_written_as_a_value_releases_what_it_displaces.axle` and
+`compile_pass/memory/a_store_behind_a_call_is_read_back_from_its_object.axle`.
 
 ### Origin
 
