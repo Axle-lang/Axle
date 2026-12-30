@@ -27,6 +27,7 @@ use axle_sema_facts::ownership::retention::ConstructorArgument;
 
 use super::diagnostics::{field_path_of, key_of, FieldPath};
 use super::gifts::{end_other_names, reject_second_gift, Gift, NewOwner};
+use super::one_site::OneSite;
 use super::state::{BindingKey, BindingState, State};
 use super::tracker::Tracker;
 use crate::error::SemanticError;
@@ -47,8 +48,11 @@ pub(super) fn apply_call_consume(
     span: Span,
     state: &mut State,
 ) {
-    let mut charged = ChargedByThisSite::default();
+    let mut site = OneSite::at(span);
     for (i, arg) in c.args.iter().enumerate() {
+        if !t.facts.consumes_arg(&c.target, i) {
+            site.lend(arg);
+        }
         let Some(source) = transfer_source(arg) else {
             continue;
         };
@@ -56,7 +60,7 @@ pub(super) fn apply_call_consume(
             reject_borrow_transfer(t, source.root(), span, state);
         }
         if t.facts.consumes_arg(&c.target, i) {
-            charged.transfer(
+            site.give(
                 t,
                 source,
                 Gift {
@@ -68,6 +72,7 @@ pub(super) fn apply_call_consume(
             );
         }
     }
+    site.refuse_lending_what_it_gave(t, state);
 }
 
 /// `new Class(args)` or `super(args)`: the edge into a constructor, which is not a
@@ -79,8 +84,11 @@ pub(super) fn apply_constructor_consume(
     span: Span,
     state: &mut State,
 ) {
-    let mut charged = ChargedByThisSite::default();
+    let mut site = OneSite::at(span);
     for arg in args {
+        if !arg.consumes() {
+            site.lend(arg.value);
+        }
         let Some(source) = transfer_source(arg.value) else {
             continue;
         };
@@ -88,7 +96,7 @@ pub(super) fn apply_constructor_consume(
             reject_borrow_transfer(t, source.root(), span, state);
         }
         if arg.consumes() {
-            charged.transfer(
+            site.give(
                 t,
                 source,
                 Gift {
@@ -100,6 +108,7 @@ pub(super) fn apply_constructor_consume(
             );
         }
     }
+    site.refuse_lending_what_it_gave(t, state);
 }
 
 /// `place = value` — a store into a location that outlives the binding the
@@ -149,7 +158,7 @@ pub(super) fn apply_store_consume(
 }
 
 /// Where a transferred value is taken from.
-enum TransferSource {
+pub(super) enum TransferSource {
     /// A bare place: the binding itself leaves.
     Binding(BindingKey),
     /// A field of a binding: only the field leaves.
@@ -204,49 +213,14 @@ fn transfer_source(value: &HirExpr) -> Option<TransferSource> {
     }
 }
 
-/// The bindings one call or allocation has already taken, so a second argument
-/// naming the same binding is a second transfer of it.
-///
-/// Every argument is read against the state the site was entered with, before
-/// any transfer is charged, so `pair(b, b)` reads `b` live twice and the read
-/// walk reports nothing. The second hand-over is the misuse, and only the site
-/// knows it happened in the same breath: a binding consumed by an *earlier* site
-/// is reported at its read, once, and charging it again would say it twice.
-#[derive(Default)]
-struct ChargedByThisSite {
-    keys: Vec<BindingKey>,
-}
-
-impl ChargedByThisSite {
-    /// Charge `source`, or report it when this site already took the same
-    /// binding.
-    fn transfer(
-        &mut self,
-        t: &mut Tracker<'_>,
-        source: TransferSource,
-        site: Gift,
-        state: &mut State,
-    ) {
-        let TransferSource::Binding(key) = source else {
-            apply_transfer(t, source, site, state);
-            return;
-        };
-        if self.keys.contains(&key) {
-            let name = t.name_of(key);
-            t.errors
-                .push(SemanticError::use_after_consume(&name, site.value));
-            return;
-        }
-        apply_transfer(t, TransferSource::Binding(key), site, state);
-        if matches!(state.get(key), Some(BindingState::Consumed { at }) if at == site.at) {
-            self.keys.push(key);
-        }
-    }
-}
-
 /// Charge the transfer to the place it came from, then to the object's other
 /// names when its new owner releases it.
-fn apply_transfer(t: &mut Tracker<'_>, source: TransferSource, site: Gift, state: &mut State) {
+pub(super) fn apply_transfer(
+    t: &mut Tracker<'_>,
+    source: TransferSource,
+    site: Gift,
+    state: &mut State,
+) {
     match source {
         TransferSource::Binding(key) => {
             if reject_second_gift(t, key, site, state) {
