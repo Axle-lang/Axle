@@ -176,7 +176,7 @@ three shapes:
 - otherwise every binding the value reads (`read_at_exit`) is spared, and the chain
   decides where the value runs (below).
 
-The block-tail mirror, `block_tail::hoist_result_past_decs`, applies the same rules
+The block-tail mirror, `block_tail::value_then_releases`, applies the same rules
 to a single block frame. The tail rules are on
 [`match-and-value-blocks.md`](match-and-value-blocks.md#value-position-blocks).
 

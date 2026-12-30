@@ -76,7 +76,7 @@ fn array_local(id: u32) -> HirLocal {
 /// The emitted order: the reclaim lands in the statement
 /// list, before `finalize_block_tail` hoists the result, so the free of
 /// `A` precedes the store that overwrites it. The escaping half is
-/// unchanged — `hoist_result_past_decs` still skips the binding the result
+/// unchanged — `value_then_releases` still skips the binding the result
 /// reads (`ExitRetention::locals_kept_by`), which is what keeps `B` from
 /// being released under a caller.
 #[test]
@@ -117,7 +117,7 @@ fn test_free_array_reassign_as_block_result_frees_each_buffer_once() {
          addressed through `a`: the first before the store that displaces \
          `a`'s own buffer, the second at scope exit on the buffer `a` then \
          holds. `b` is not released here — the result reads it, so \
-         `hoist_result_past_decs` skips it."
+         `value_then_releases` skips it."
     );
     assert_eq!(count_free_arrays(&prog.functions[0].body), 2);
     let _ = b;

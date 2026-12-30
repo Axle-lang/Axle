@@ -22,7 +22,7 @@ so an owning binding declared inside it is cleaned up.
 
 A block is a value only where something reads it. The braced arms of a `match` or
 `match type` whose value is dropped are walked in statement position
-(`walk::block_tail::reach_discarded_expr`). Two places drop it: an expression statement, and
+(`walk::nested_blocks::reach_discarded_expr`). Two places drop it: an expression statement, and
 the tail of a block that is itself in statement position (a loop, `if` or `try` body,
 the body of a function that returns `Unit`).
 
@@ -35,10 +35,24 @@ the body of a function that returns `Unit`).
   keeps its arms as values.
 
 The same rules govern the `Return` path (`walk/return_exit.rs`, which names
-`block_tail` as its mirror). Which tails run first is decided by
-`block_tail::tail_must_run_first`: a pending `defer`, a tail that reads a
-released binding, a `Unit` tail when the frame owes releases, or a primitive tail
-that reads through a released local.
+`block_tail` as its mirror). `block_tail::runs_before_releases` decides which tails
+run first, in a frame that owes something:
+
+| The tail | Runs first because |
+|---|---|
+| any, when the frame runs a `defer` | the deferred body may write what the tail reads |
+| is `Unit` | it binds no temporary, and may hold a raw address into a freed buffer |
+| reads a name the frame releases | the name is gone afterwards |
+| is plain data read out of some name | the name may be a view of what is released |
+
+```text
+ { let a = make(); a.size() }          runs first            left in place
+
+                                       let a = make();       let a = make();
+                                       let tmp = a.size();   release a;
+                                       release a;            7
+                                       tmp                   { let a = make(); 7 }
+```
 
 ## Payload binders moved out of a `match` scrutinee
 
@@ -62,7 +76,7 @@ the arm body starts, and this pass files the binder itself as the arm's release.
   while `B(y) => y.tags` keeps `s` alive, because the buffer handed out is in
   the payload `s` still owns. A scrutinee that is not a bare local is read as
   before.
-- `Walker::rewrite_arm_body` gives the arm body a block when it was a bare
+- `Walker::reach_arm_body` gives the arm body a block when it was a bare
   expression, sets `pending_binders`, and `rewrite_block` drains them into that
   block's frame. The release therefore fires at the arm's end, before the arm's
   value leaves it, and the block-tail hoist keeps a result that still reads the

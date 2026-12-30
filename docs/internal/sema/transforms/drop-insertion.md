@@ -101,7 +101,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 - **Answers.** the per-function walk and the steps it takes
 - **Files.** `walker`, `walker_ops`, `rewrite`, `for_function`, `stmt`,
   `element_store`, `decl`, `branch_owner`, `return_exit`, `throw_exit`,
-  `exit_value`, `block_tail`, `first_store`, `emit_dec`, `exit_retention`,
+  `exit_value`, `block_tail`, `nested_blocks`, `discarded_value`, `first_store`, `emit_dec`, `exit_retention`,
   `terminates`, `site_decision`, `inline_elements`, `carried_fields`
 
 **Folder.** `reclaim/`

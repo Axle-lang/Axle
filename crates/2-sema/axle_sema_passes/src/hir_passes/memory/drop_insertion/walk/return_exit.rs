@@ -32,7 +32,7 @@ impl Walker<'_> {
     /// a temp computed *before* them. Three cases, freeing as much as is
     /// provably safe.
     ///
-    /// The block-tail mirror is `block_tail::hoist_result_past_decs`: same
+    /// The block-tail mirror is `block_tail::value_then_releases`: same
     /// rules (`is_returnable_pod` ⇒ free every owning binding, since a
     /// scalar copy cannot alias freed storage; else keep the
     /// `ExitRetention::locals_kept_by` set alive), but applied to the single

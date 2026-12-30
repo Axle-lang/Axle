@@ -214,7 +214,11 @@ impl Walker<'_> {
                     self.stamp_throwing_calls(update, span);
                 }
                 self.walk_loop_body(&mut s.body);
-                self.reach_update_blocks(&mut s.update);
+                // After the body's frame has closed: a `break` written in the update
+                // leaves the loop around this one, and owes that loop's releases.
+                if let Some(update) = &mut s.update {
+                    self.reach_discarded_expr(update);
+                }
                 out.push(HirStmt::new(HirStmtKind::ForLoop(s), span));
             }
             HirStmtKind::ForOf(mut s) => {

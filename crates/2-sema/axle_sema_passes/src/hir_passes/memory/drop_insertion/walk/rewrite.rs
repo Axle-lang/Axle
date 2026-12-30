@@ -10,21 +10,11 @@ use std::mem;
 
 use axle_hir::expr::{HirExpr, HirMatch};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-use axle_hir::visitor;
 use axle_hir::visitor::HirStmtRewrite;
 
-use super::block_tail::ArmPosition;
 use super::walker::{BlockPosition, Walker};
 
 impl Walker<'_> {
-    /// Run `reach` with every block it enters read as a value position — the
-    /// blocks [`visitor::rewrite_value_blocks`] diverts to `rewrite_block`.
-    pub(super) fn reaching_value_blocks(&mut self, reach: impl FnOnce(&mut Self)) {
-        let outer = mem::replace(&mut self.block_position, BlockPosition::Value);
-        reach(self);
-        self.block_position = outer;
-    }
-
     /// Lift a store parked in `block`'s tail into its statements when the
     /// statement walk owes it an epilogue. Left in the tail it would get none.
     fn settle_tail_stores(&self, block: &mut HirBlock) {
@@ -108,20 +98,10 @@ impl HirStmtRewrite for Walker<'_> {
         if let Some(result) = block.result.as_ref() {
             self.release_leaving_bindings_before_tail(result);
         }
-        // The tail result may itself host a value-position block
-        // (`fn f() { … match k { … } }`); clean those arm bodies too. The
-        // enclosing-binding hoist for the result is handled by
-        // `finalize_block_tail`. In statement position the result is dropped,
-        // so a trailing `match` keeps its arms in statement position too.
+        // The tail may hold blocks of its own (`fn f() { … match k { … } }`), which
+        // sit where this block does.
         if let Some(result) = block.result.as_mut() {
-            match position {
-                BlockPosition::Statement => self.reach_discarded_expr(result),
-                BlockPosition::Value => {
-                    self.reaching_value_blocks(|walker| {
-                        visitor::rewrite_value_blocks(walker, result);
-                    });
-                }
-            }
+            self.reach_expr(result, position);
         }
 
         // A tail-position store parks its value in `result`, where `walk::stmt`
@@ -182,21 +162,9 @@ impl HirStmtRewrite for Walker<'_> {
         self.handle_accumulator_stmt(stmt, out);
     }
 
-    /// A `match` in value position: the scrutinee and the guards are read, each
-    /// arm body is a value. An arm whose pattern bound a stamped payload binder
-    /// gets a block it did not have, so the binder's release has a scope to run
-    /// at — the `pending_binders` seam `rewrite_block` drains.
-    fn rewrite_match(&mut self, m: &mut HirMatch) {
-        self.reaching_value_blocks(|walker| {
-            visitor::rewrite_value_blocks(walker, &mut m.scrutinee);
-        });
-        for arm in &mut m.arms {
-            visitor::rewrite_pattern_value_blocks(self, &mut arm.pattern);
-            if let Some(guard) = arm.guard.as_mut() {
-                self.reaching_value_blocks(|walker| visitor::rewrite_value_blocks(walker, guard));
-            }
-            let span = arm.span;
-            self.rewrite_arm_body(&mut arm.body, &arm.pattern, span, ArmPosition::Value);
-        }
+    /// The visitor asks this of a `match` it finds inside a value, so its arms are
+    /// values. One whose value is dropped is reached by `reach_discarded_expr`.
+    fn rewrite_match(&mut self, choice: &mut HirMatch) {
+        self.reach_match(choice, BlockPosition::Value);
     }
 }
