@@ -36,7 +36,7 @@ Why the kernel did not stop it:
 
 | Where | What it assumes | What falsifies it |
 |---|---|---|
-| `synth_destructors::owned_field_cleanup` (`ElementOwnership::owns_objects()`, `FieldCleanup::DropObject`) | "a field is filled only by `own` / `new` — a borrow is E0513 — so the parent's destructor is its sole releaser" | a **projection of another owning place** stored into a field or element. E0513 tracks borrows rooted at a parameter and exempts `self`, so `self.a[0]` is not a borrow |
+| `synth_destructors::owned_field_cleanup` (`ElementOwnership::owns_objects()`, `ReleaseShape::Object`) | "a field is filled only by `own` / `new` — a borrow is E0513 — so the parent's destructor is its sole releaser" | a **projection of another owning place** stored into a field or element. E0513 tracks borrows rooted at a parameter and exempts `self`, so `self.a[0]` is not a borrow |
 | `ReleaseLedger` | one release **per backing** | a slot's pointer is a runtime value; per-slot walks file nothing (`docs/internal/sema/ownership-engine.md`, "Why the two releasing arms need evidence") |
 | local `T[]` | `elem_ownership` withholds the walk when a second name can reach a slot | works — this is why `dst[0] = src[0]` on **locals** leaks instead of corrupting; the field path has no such gate |
 

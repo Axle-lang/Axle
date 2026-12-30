@@ -21,8 +21,7 @@ pub(crate) use layout::{
     layout_repr,
 };
 pub(crate) use naming::{
-    handle_ctor, is_heap_class, is_stdlib_handle, is_throwable, qualified_name,
-    stdlib_exception_name,
+    handle_ctor, is_stdlib_handle, is_throwable, qualified_name, stdlib_exception_name,
 };
 pub(crate) use policy::{keeps_rtti_header, needs_zero_init};
 pub(crate) use registry::{all_classes, destructor, object_teardown, site_constructor};

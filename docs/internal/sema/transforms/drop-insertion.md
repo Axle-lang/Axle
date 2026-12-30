@@ -235,14 +235,6 @@ function has unmodelled control flow or a non-convergent solve
 - **Where it would plug in.** `local_flow`'s shape coverage and the `local_cfg`
   bridge ([`reclaim.md`](drop-insertion/reclaim.md#local-reclaim))
 
-**Item.** An owning-enum **field** replaced, or torn down with its class
-
-- **State.** The displaced payload, and the final one, leak: no field cleanup
-  names an enum
-- **Where it would plug in.** a `FieldCleanup` for an owning enum, released from
-  a snapshot of the field, once the stores into the field are proven
-  unique-owner moves
-
 **Item.** A string accumulator that is captured, launched or read in another
 shape
 

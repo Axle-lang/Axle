@@ -91,9 +91,17 @@ Two families of call edge are inserted by sema/codegen rather than written as a
   carries; both are fed to the fixpoint like any callee, so a program that only
   *allocates* keeps its proof instead of forfeiting it to a phantom opaque
   edge;
-- a **destructor edge** — `StackDtor` / `DropOwnedObject` / a `FreeArray` (or
-  `ReclaimSlot`) `DtorThenFree` element walk / a `DropEnumPayload` owning-object
-  field each emit a direct `<class>::__dtor(ptr)` call to a user-authored body.
+- a **destructor edge** — a release that may run a `drop()` is a call to a
+  user-authored body:
+
+  | Release | Bodies it may run |
+  |---|---|
+  | `StackDtor`, `DropOwnedObject` | the class's |
+  | `DropTraitObject` | each declarer's |
+  | `FreeArray`, `ReclaimSlot` | what one slot is owed: a class's, each declarer's of a trait, the last drop of a handle |
+  | `DropEnumPayload` | those of every payload in `enum_teardowns`, whichever variant the value holds |
+  | `RefcountDec` | the class's: whether the reference is the last is decided at run time |
+
   They resolve against `DtorIndex`, as the call graph's do: under the object's own
   class for a `StackDtor`, under the type of its owner for the others
   ([`synthesised-destructors.md`](../../../memory/runtime/synthesised-destructors.md#an-owner-typed-by-a-base)).

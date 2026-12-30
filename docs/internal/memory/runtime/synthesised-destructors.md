@@ -153,18 +153,18 @@ Guards: `synth_destructors/runtime_class_tests.rs`;
 ## Field release shapes
 
 `hir_passes::synth_destructors::field_cleanup::owned_field_cleanup` maps each owned field
-type to a `FieldCleanup`, and `field_cleanup_stmts_with_receiver` builds the statements.
+type to a `ReleaseShape`, and `field_cleanup_stmts_with_receiver` builds the statements.
 
-| Field type | `FieldCleanup` | Emitted release | Null handling |
+| Field type | `ReleaseShape` | Emitted release | Null handling |
 |---|---|---|---|
-| `T[]` (dynamic) | `FreeArray(element cleanup)` | `HirStmtKind::FreeArray { ptr: self.field, element_cleanup }` | guarded on the buffer pointer |
-| `Shared<U>` | `RefcountDec` | `RefcountDec` on the field | `PointerNullability::MaybeNull` |
-| `Weak<U>` | `WeakDec` | `WeakDec` on the field | `PointerNullability::MaybeNull` |
-| `HeapOwned<class>` | `DropObject(Some(class))` | `DropOwnedObject { class_id, ptr, nullable: true }`: the class destructor, then `free` | behind `ptr != null` |
-| `HeapOwned<non-class>` | `DropObject(None)` | `Free` | null-safe `free` |
-| `string` the object allocated | `FreeString` | `axle_string_free` | null-safe |
-| a struct value with owning fields | `NestedValue(type)` | the type's destructor over the field's address | no allocation to free |
-| an enum whose payload owns a resource | `EnumPayload(enum)` | a bound copy of the field, then `DropEnumPayload` over it: the tag selects the variant's release | each payload slot behind a null test |
+| `T[]` (dynamic) | `Array(element cleanup)` | `HirStmtKind::FreeArray { ptr: self.field, element_cleanup }` | guarded on the buffer pointer |
+| `Shared<U>` | `Shared(class)` | `RefcountDec` on the field | `PointerNullability::MaybeNull` |
+| `Weak<U>` | `Weak` | `WeakDec` on the field | `PointerNullability::MaybeNull` |
+| `HeapOwned<class>` | `Object(Some(class))` | `DropOwnedObject { class_id, ptr, nullable: true }`: the class destructor, then `free` | behind `ptr != null` |
+| `HeapOwned<non-class>` | `Object(None)` | `Free` | null-safe `free` |
+| `string` the object allocated | `String` | `axle_string_free` | null-safe |
+| a struct value with owning fields | `Value(type)` | the type's destructor over the field's address | no allocation to free |
+| an enum whose payload owns a resource | `Enum(enum)` | a bound copy of the field, then `DropEnumPayload` over it: the tag selects the variant's release | each payload slot behind a null test |
 | `T | null` / `T[] | null` over an owned object | the payload, as above | the same release | skips a null |
 
 The element cleanup of a `T[]` field is the same `ArrayElementCleanup` a local array gets, `ValueDtor` included: a

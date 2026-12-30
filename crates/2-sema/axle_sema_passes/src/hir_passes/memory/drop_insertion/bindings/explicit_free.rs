@@ -246,7 +246,7 @@ impl Walker<'_> {
         // synthesiser emits skips a null slot: `FreeArray` guards the pointer,
         // `DropOwnedObject` is `nullable: true`, a class-less `HeapOwned` field
         // is a plain `libc::free`, and refcount / weak decrements carry
-        // `MaybeNull`. A new `FieldCleanup` variant carries its null-skip.
+        // `MaybeNull`. A new `ReleaseShape` variant carries its null-skip.
         //
         // The place is spoken for: nothing else may file a release against the
         // storage it held. A local that had already claimed the field's backing

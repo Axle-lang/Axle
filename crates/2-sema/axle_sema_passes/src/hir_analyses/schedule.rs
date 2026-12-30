@@ -73,9 +73,17 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         ),
         // Per-fn purity classification — drives `memory(none)`.
         analysis!(purity::PASS_NAME, purity::run, flips = purity),
+        // Per-enum releases, by variant — what `DropEnumPayload` transcribes.
+        analysis!("enum_teardown", enum_teardown::run),
         // Per-fn termination — drives `mustprogress`; `will_return` gates callees
         // and is never LLVM's `willreturn`, which a trap-ending path would violate.
-        analysis!("termination", termination::compute, flips = termination),
+        // Requires `enum_teardown` for the destructors a dying enum runs.
+        analysis!(
+            "termination",
+            termination::compute,
+            requires = &["enum_teardown"],
+            flips = termination
+        ),
         // Per-fn "always throws" — drives the LLVM `cold` attribute.
         analysis!(cold_fn::PASS_NAME, cold_fn::run, flips = cold_fn),
         // Per-fn arena usage — drives `emit_arena_reset_if_used`.
@@ -437,6 +445,7 @@ mod tests {
         "tail_call",
         "call_effects",
         "purity",
+        "enum_teardown",
         "termination",
         "cold_fn",
         "arena_usage",

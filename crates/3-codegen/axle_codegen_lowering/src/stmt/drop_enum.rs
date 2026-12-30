@@ -1,35 +1,30 @@
-//! `HirStmtKind::DropEnumPayload` lowering: tag-keyed teardown of a
-//! payload-bearing enum binding's owning fields at scope exit.
+//! `HirStmtKind::DropEnumPayload` lowering: tag-keyed teardown of the payload an
+//! enum value owns.
 //!
-//! The enum value is an inline value-type union (`{ tag, storage }`), so there
-//! is no allocation to free, only the owned resources a variant's payload holds.
-//! Codegen loads the tag, `switch`es on the discriminant, and in the matched
-//! variant's block releases each owning field read out of the shared storage:
+//! The value is an inline union (`{ tag, storage }`), so there is nothing to free
+//! but what the active variant holds. Sema stamps which fields those are and how
+//! each is released ([`EnumTeardown`]); this file loads the tag, switches on it
+//! and transcribes the shapes.
 //!
-//! * a `string` field: `axle_string_free`;
-//! * an owning object pointer `HeapOwned<User>`: the class dtor-then-free;
-//! * a `Shared<T>` reference: a strong `RefcountDec` (dtor + `axle_shared_free`
-//!   on the last drop). `hir_passes::refcount_balance` raises the matching inc
-//!   at the `EnumCtor` site, so the pair balances (the source keeps its own
-//!   scope-exit dec: co-own, not a move);
-//! * a `Weak<T>` reference: a null-safe `axle_weak_decrement`;
-//! * a dynamic `T[]` buffer: the shared per-element walk and tier-correct free
-//!   ([`lower_free_array_ptr`]), driven from the raw union pointer.
+//! ```text
+//!   tag ──► switch ──► variant 1 ──► field: load, null? ──► its ReleaseShape ─┐
+//!                 ├──► variant 4 ──► field: …                                ├─► cont
+//!                 └──► any other: nothing owed ──────────────────────────────┘
+//! ```
 //!
-//! Variants with no owning field fall through the `switch` default.
+//! Every release sits behind a null test. A slot a `match` arm moved the payload
+//! out of is cleared when that arm starts, while the tag still names the variant:
+//! only the pointer says whether the payload is still here.
 //!
-//! Every field teardown sits behind a null test. A slot a `match` arm moved the
-//! payload out of was cleared to null at that arm's entry, so the release has to
-//! read the pointer rather than trust the tag: the variant is still the active
-//! one, and the payload already belongs to the binder.
+//! [`EnumTeardown`]: axle_hir::program::EnumTeardown
 
 use axle_common::abi::symbol;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::positions::FieldIndex;
-use axle_hir_core::ty::{ElementClassFacts, EnumPayloadDrop, HirType};
-use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ReleaseShape;
 
-use axle_hir::program::HirTypeDef;
+use axle_hir::program::{HirEnumVariant, VariantTeardown};
 use axle_hir::stmt::ReleasedStorage;
 
 use axle_codegen_llvm_kernel::ir::Pointer;
@@ -45,17 +40,13 @@ use crate::labels;
 use crate::read;
 use crate::runtime_call::RuntimeCall;
 
-/// One payload field that owns a resource.
-///
-/// Codegen reads the teardown shape ([`EnumPayloadDrop`]) and never classifies;
-/// the details a shape leaves open (a `Shared`'s atomics, a `T[]`'s per-element
-/// cleanup) resolve from the field type.
-struct OwningField<'hir> {
+/// One payload field the enum releases.
+struct OwnedPayload<'hir> {
     /// Its index in the variant struct, for the GEP.
     index: FieldIndex,
-    /// The teardown shape classified by `HirType::enum_payload_drop`.
-    drop: EnumPayloadDrop,
-    /// The declared field type: a `Shared`'s class, a `T[]`'s element type.
+    /// How sema says it is released.
+    shape: &'hir ReleaseShape,
+    /// The declared field type, which the walk of a `T[]` reads its slots by.
     ty: &'hir HirType,
 }
 
@@ -76,23 +67,51 @@ struct OwningVariant<'ctx, 'hir> {
     discriminant: i128,
     /// The LLVM types of every payload field, for the variant-struct GEP.
     field_tys: Vec<Repr<'ctx>>,
-    /// The fields with something to release; never empty.
-    owning: Vec<OwningField<'hir>>,
+    /// The fields it releases; never empty.
+    owned: Vec<OwnedPayload<'hir>>,
+}
+
+impl<'ctx, 'hir> OwningVariant<'ctx, 'hir> {
+    /// Pairs a variant's stamped `teardown` with the field types it is `declared`
+    /// with, or `None` when the stamp names a field the variant does not have.
+    fn of(
+        cg: &ProgramCodegen<'ctx, 'hir>,
+        declared: &'hir HirEnumVariant,
+        teardown: &'hir VariantTeardown,
+    ) -> Result<Option<Self>, CodegenError> {
+        let owned: Option<Vec<OwnedPayload<'hir>>> = teardown
+            .payloads
+            .iter()
+            .map(|payload| {
+                Some(OwnedPayload {
+                    index: payload.field,
+                    shape: &payload.shape,
+                    ty: declared.fields.get(payload.field.index())?,
+                })
+            })
+            .collect();
+        let field_tys = declared
+            .fields
+            .iter()
+            .map(|ty| cg.mcg.type_mapper.map(ty))
+            .collect::<Result<Vec<_>, _>>()?;
+
+        Ok(owned.map(|owned| OwningVariant {
+            discriminant: declared.discriminant,
+            field_tys,
+            owned,
+        }))
+    }
 }
 
 /// Lowers `DropEnumPayload` over `storage`: a `switch` on its tag that releases
-/// the owning fields of the matched variant. Emits nothing when no variant owns
-/// a field.
+/// what the matched variant owns.
 pub(crate) fn lower_drop_enum_payload(
     cg: &mut ProgramCodegen,
     storage: ReleasedStorage,
     enum_ty: TypeId,
 ) -> Result<(), CodegenError> {
-    // Tolerated though sema inserts the statement only for an owning enum.
-    let owning = collect_owning_variants(cg, enum_ty)?;
-    if owning.is_empty() {
-        return Ok(());
-    }
+    let owning = owning_variants(cg, enum_ty)?;
 
     let slot_ptr = cg.released_storage(storage)?.ptr();
     let enum_st = cg
@@ -130,13 +149,13 @@ pub(crate) fn lower_drop_enum_payload(
         switch.arm(&cg.ir(), case_tag)?;
 
         let variant_st = cg.types().struct_of(&variant.field_tys, Packing::Padded);
-        for field in &variant.owning {
-            // Every owning field is one pointer in the union slot (a `string`
+        for payload in &variant.owned {
+            // Every payload an enum releases is one pointer in the union slot (a `string`
             // buffer, an object / `Shared` / `Weak`, or a `T[]` user pointer).
             let f_ptr = cg.declared_field_addr(
                 variant_st,
                 storage_ptr.ptr(),
-                field.index,
+                payload.index,
                 labels::LL_ENUM_FIELD_GEP,
             )?;
             let sv = cg.ir().load_ptr_at(f_ptr, labels::LL_ENUM_PAYLOAD_LOAD)?;
@@ -154,7 +173,7 @@ pub(crate) fn lower_drop_enum_payload(
                     join: labels::LL_DROP_ENUM_FIELD_JOIN_BB,
                 },
             )?;
-            emit_field_teardown(cg, field, sv)?;
+            emit_payload_release(cg, payload, sv)?;
             guard.close(&cg.ir())?;
         }
     }
@@ -166,113 +185,60 @@ pub(crate) fn lower_drop_enum_payload(
     Ok(())
 }
 
-/// Releases one owning payload field from the pointer loaded out of the union slot.
-///
-/// Exhaustive over [`EnumPayloadDrop`] with no wildcard, so a new teardown
-/// shape breaks compilation here rather than silently freeing nothing.
-fn emit_field_teardown<'ctx>(
+/// Transcribes the release of one payload field, from the pointer loaded out of
+/// the union slot.
+fn emit_payload_release<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-    field: &OwningField<'_>,
+    payload: &OwnedPayload<'_>,
     sv: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
-    match field.drop {
-        // `collect_owning_variants` keeps only owning shapes.
-        EnumPayloadDrop::None => {}
-        EnumPayloadDrop::StringFree => {
+    match payload.shape {
+        ReleaseShape::String => {
             RuntimeCall::new(cg, symbol::STRING_FREE)
                 .arg(sv)
                 .build(labels::LL_FFI_STR_FREE_CALL)?;
+            Ok(())
         }
-        EnumPayloadDrop::Object(class) => {
-            emit_dtor_then_free(cg, Some(class), sv, FreeDoor::Frame)?
-        }
-        EnumPayloadDrop::SharedDec => emit_shared_dec(cg, field.ty, sv)?,
+        ReleaseShape::Object(class) => emit_dtor_then_free(cg, *class, sv, FreeDoor::Frame),
+        ReleaseShape::Shared(class) => emit_shared_dec(cg, *class, sv),
         // Releases the weak count only: a live strong owner still holds the payload.
-        EnumPayloadDrop::WeakDec => emit_weak_dec_slot(cg, sv)?,
-        EnumPayloadDrop::DynArray => emit_dyn_array_free(cg, field.ty, sv)?,
+        ReleaseShape::Weak => emit_weak_dec_slot(cg, sv),
+        ReleaseShape::Array(slots) => lower_free_array_ptr(cg, sv, payload.ty, slots),
+        ReleaseShape::Value(_) | ReleaseShape::Enum(_) => {
+            Err(internal_err(msg::ENUM_PAYLOAD_NOT_A_POINTER))
+        }
     }
-    Ok(())
 }
 
 /// Strong drop of a co-owned `Shared<T>` payload, pairing with the
 /// `refcount_balance` increment raised at the `EnumCtor`.
 ///
-/// The class id is read off the field type, this being a node-less site, as the
-/// array-slot walk does.
-///
 /// The slot is null-guarded whatever the type says: an enum in a class field
 /// the pre-constructor `memset` zeroed reads back tag 0 with a null payload.
 fn emit_shared_dec<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-    field_ty: &HirType,
+    class: Option<TypeId>,
     sv: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
-    let class = field_ty.peel_class_id();
     let atomicity = cg.refcount_atomicity(class);
     emit_refcount_dec_with_drop(cg, sv, class, atomicity, PointerNullability::MaybeNull)
 }
 
-/// Walks a `T[]` payload like a scope-exit `FreeArray`, from the array's user
-/// pointer.
-///
-/// The variant owns its payload outright (constructing it moves the array in),
-/// so the objects are this teardown's to release. A `string[]` stays borrowed:
-/// an enum never carries the instantiation stamp that makes it element-owning.
-fn emit_dyn_array_free<'ctx>(
-    cg: &mut ProgramCodegen<'ctx, '_>,
-    field_ty: &HirType,
-    sv: Pointer<'ctx>,
-) -> Result<(), CodegenError> {
-    let HirType::Array { elem, .. } = field_ty else {
-        return Err(internal_err(msg::DYN_ARRAY_PAYLOAD_NOT_ARRAY));
-    };
-    let element_cleanup = ArrayElementCleanup::classify_with_facts(
-        elem,
-        ElementClassFacts {
-            has_dtor: |c| read::class::object_teardown(cg, c).is_some(),
-            is_trait: |c| matches!(cg.type_def(c), Some(HirTypeDef::Trait { .. })),
-            is_heap_class: |c| read::class::is_heap_class(cg, c),
-            is_struct_value: |c| matches!(cg.type_def(c), Some(HirTypeDef::Struct { .. })),
-        },
-        ElementOwnership::owns_objects(),
-    );
-    lower_free_array_ptr(cg, sv, field_ty, &element_cleanup)
-}
-
-/// Every variant holding at least one owning field; one whose fields all
-/// classify as [`EnumPayloadDrop::None`] is skipped.
-///
-/// `HirType::enum_payload_drop` is also read by the declaration gate and the
-/// `drop_insertion` collector, so the three cannot partition differently; a
-/// field owning upstream but unmatched here would be a silent leak.
-fn collect_owning_variants<'ctx, 'hir>(
+/// The variants of `enum_ty` that release something, as sema stamped them.
+fn owning_variants<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     enum_ty: TypeId,
 ) -> Result<Vec<OwningVariant<'ctx, 'hir>>, CodegenError> {
-    let Some(variants) = read::layout::enum_variants(cg, enum_ty) else {
-        return Err(internal_err(msg::scoped_path_not_enum(enum_ty)));
-    };
-    let mut out = Vec::new();
-    for v in variants {
-        let owning: Vec<OwningField<'hir>> = FieldIndex::numbered(&v.fields)
-            .filter_map(|(index, t)| match t.enum_payload_drop() {
-                EnumPayloadDrop::None => None,
-                drop => Some(OwningField { index, drop, ty: t }),
-            })
-            .collect();
-        if owning.is_empty() {
-            continue;
-        }
-        let field_tys = v
-            .fields
-            .iter()
-            .map(|t| cg.mcg.type_mapper.map(t))
-            .collect::<Result<Vec<_>, _>>()?;
-        out.push(OwningVariant {
-            discriminant: v.discriminant,
-            field_tys,
-            owning,
-        });
-    }
-    Ok(out)
+    let unknown = || internal_err(msg::enum_teardown_unknown(enum_ty));
+    let declared = read::layout::enum_variants(cg, enum_ty).ok_or_else(unknown)?;
+    let teardown = read::layout::enum_teardown(cg, enum_ty).ok_or_else(unknown)?;
+
+    teardown
+        .variants
+        .iter()
+        .map(|owed| {
+            let variant = declared.get(owed.variant.index()).ok_or_else(unknown)?;
+            OwningVariant::of(cg, variant, owed)?.ok_or_else(unknown)
+        })
+        .collect()
 }

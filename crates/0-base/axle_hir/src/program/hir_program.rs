@@ -18,6 +18,7 @@ use axle_interval::Interval;
 use axle_sema_kernel::relational::Dbc;
 
 use super::facts::class_invariant::HirClassInvariant;
+use super::facts::enum_teardown::EnumTeardown;
 use super::facts::loop_guard::HirLoopGuardRanges;
 use super::facts::ownership_proofs::OwnershipProofs;
 use super::facts::return_bound::HirReturnBound;
@@ -230,12 +231,8 @@ pub struct HirProgram {
     /// so an absent class claims nothing.
     ///
     /// Its one production reader is the pass-effect fingerprint (`hash_program`)
-    /// behind the `--emit=decisions` journal's "did this pass change anything";
-    /// the tier that consumes the invariants reads them in the analysis's own
-    /// vocabulary. Dropping the projection would report `relational` as inert on
-    /// every program whose only change is a published invariant. Unlike
-    /// [`HirFunction::accessor`] it survives monomorphisation: an edge names field
-    /// indices, which a generic class's instances share.
+    /// behind the `--emit=decisions` journal, which would otherwise report
+    /// `relational` as inert on a program whose only change is an invariant.
     pub class_invariants: HashMap<TypeId, Vec<HirClassInvariant>>,
     /// Per call site (`HirNodeId`), what the caller proves about the **actuals**,
     /// over the callee's *formal interface* keys (κ0, each parameter, its
@@ -271,9 +268,12 @@ pub struct HirProgram {
     pub trait_destroy_fns: HashMap<TypeId, FunctionId>,
     /// Per class a subclass of which has more to release: the function that runs
     /// the destructor of the object's own class, and frees nothing. Written by
-    /// `synth_destructors`; read through
-    /// [`crate::query::destructors::DtorIndex::of_object`].
+    /// `synth_destructors`, read by [`crate::query::destructors::DtorIndex`].
     pub class_teardown_fns: HashMap<TypeId, FunctionId>,
+    /// Per enum that owns a payload, what each variant releases. An enum left out
+    /// owns nothing: releasing one is an internal error. Sole writer
+    /// `hir_analyses::enum_teardown`.
+    pub enum_teardowns: HashMap<TypeId, EnumTeardown>,
     /// Per receiver trait and slot ([`TraitCallSlot`]), the one function that
     /// dispatches that method for every call site: a body whose single `TraitMethod` call
     /// codegen lowers into the tag `switch`. Non-applied calls are rewritten to

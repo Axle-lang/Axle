@@ -1,8 +1,8 @@
 //! Boolean type predicates on [`HirType`] — the "is this a …?" half of the type
 //! model, split by question: [`scalar`] (integers, floats, value primitives),
 //! [`pointer`] (non-null, slot contents, loaded alignment), [`storage`] (arrays,
-//! handles, SSA fit), [`ownership`] (refcount, freeable, what a value can carry),
-//! [`enum_payload`] (what a payload owes) and [`contents`] (recursive walks).
+//! handles, SSA fit), [`ownership`] (refcount, freeable, what a value can carry)
+//! and [`contents`] (recursive walks).
 //!
 //! Entry invariant: the input is a fully-resolved `HirType` (no `Inferred`).
 //! Exit invariant: every predicate is a total `match` over the enum with no
@@ -12,12 +12,9 @@
 //! classification).
 
 mod contents;
-mod enum_payload;
 mod ownership;
 mod pointer;
 mod scalar;
 mod storage;
 #[cfg(test)]
 mod tests;
-
-pub use enum_payload::EnumPayloadDrop;

@@ -4,7 +4,7 @@
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 
-use axle_hir::program::{HirEnumVariant, HirTypeDef};
+use axle_hir::program::{EnumTeardown, HirEnumVariant, HirTypeDef};
 
 use crate::ProgramCodegen;
 
@@ -17,6 +17,15 @@ pub(crate) fn enum_variants<'hir>(
         Some(HirTypeDef::Enum { variants, .. }) => Some(variants.as_slice()),
         _ => None,
     }
+}
+
+/// What each variant of enum `id` releases, or `None` when sema found nothing to
+/// release.
+pub(crate) fn enum_teardown<'hir>(
+    cg: &ProgramCodegen<'_, 'hir>,
+    id: TypeId,
+) -> Option<&'hir EnumTeardown> {
+    cg.hir.enum_teardowns.get(&id)
 }
 
 /// The variants of enum `id` together with its backing integer type — the tag

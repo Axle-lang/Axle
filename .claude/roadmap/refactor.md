@@ -1831,31 +1831,6 @@ align the completion on `pretty_type`.
 
 **Size** : S.
 
-### §617 — The teardown of an enum class payload classifies its array elements in codegen 🟡
-
-`stmt/drop_enum.rs::emit_dyn_array_free` calls `ArrayElementCleanup::classify_with_facts` with
-the evidence `ElementOwnership::owns_objects()`: it is codegen that decides how the elements
-of an array carried by a variant are freed, and under which proof of ownership. The three other
-readers of this classifier are in sema (`drop_insertion`, `synth_destructors`), which stamp `HirStmtKind::FreeArray { element_cleanup }`;
-here the decision is taken at emission time, out of
-reach of any sema analysis (termination, effects, reachability of the called destructor).
-
-**Repro** : `enum Bag { Empty, Of(Item[]) }` with a class `Item` that has a destructor;
-the HIR's `DropEnumPayload` names no element form, yet the IR contains the walk
-`dtor_then_free`.
-
-**Leads** : carry the form per variant and per field on `HirStmtKind::DropEnumPayload` (or on
-the enum definition), stamped by `drop_insertion` where it emits the statement; codegen reads.
-Serialised field: bump `CURRENT_SCHEMA_VERSION` and a `METADATA_VERSIONS.md` entry.
-
-**Guard** : an `axle_sema` test that reads the form on the statement, and the rule
-`hir-fact-call-in-codegen` extended to `classify_with_facts`.
-
-**Where** : `crates/3-codegen/axle_codegen_lowering/src/stmt/drop_enum.rs`,
-`crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/walk/emit_dec.rs`.
-
-**Size** : M.
-
 ### §619 — The entry identity and the promotion of `main`'s return are recomputed by codegen 🟡
 
 The program's entry is asked through `HirFunction::is_program_entry()`, a name test, at about six places in codegen, and the

@@ -16,6 +16,7 @@ use axle_interval::Interval;
 use axle_sema_kernel::relational::Dbc;
 
 use super::facts::class_invariant::HirClassInvariant;
+use super::facts::enum_teardown::EnumTeardown;
 use super::facts::loop_guard::HirLoopGuardRanges;
 use super::model::dispatch_tables::{ImplMethod, TraitDefaultImpl, TraitEdgeArgs};
 use super::HirProgram;
@@ -222,6 +223,12 @@ impl HirProgram {
     /// concludes it.
     pub fn set_program_weak_free(&mut self, program_weak_free: bool) {
         self.program_weak_free = program_weak_free;
+    }
+
+    /// Publish [`Self::enum_teardowns`]; `hir_analyses::enum_teardown` alone
+    /// concludes it, one entry per enum that owns a payload.
+    pub fn set_enum_teardowns(&mut self, enum_teardowns: HashMap<TypeId, EnumTeardown>) {
+        self.enum_teardowns = enum_teardowns;
     }
 
     /// Publish [`Self::class_teardown_fns`]; `synth_destructors` alone calls it,

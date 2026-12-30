@@ -14,12 +14,12 @@ use std::collections::HashSet;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{ElementOwnership, FieldSlot, SlotOwnership};
+use axle_hir_core::verdict::{ElementOwnership, FieldSlot, ReleaseShape, SlotOwnership};
 
 use axle_hir::program::{HirProgram, HirTypeDef};
 
 use crate::hir_passes::memory::slot_tables::SlotTables;
-use crate::hir_passes::synth_destructors::field_cleanup::{owned_field_cleanup, FieldCleanup};
+use crate::hir_passes::synth_destructors::field_cleanup::owned_field_cleanup;
 
 use super::field_plan::FieldEvidence;
 
@@ -27,7 +27,7 @@ use super::field_plan::FieldEvidence;
 /// destructor emits for the same field, addressed at the store's own receiver.
 pub(super) struct FieldRelease {
     pub(super) ty: HirType,
-    pub(super) cleanup: FieldCleanup,
+    pub(super) cleanup: ReleaseShape,
 }
 
 /// The release each field's type calls for, read as its destructor reads it.
@@ -68,13 +68,13 @@ impl<'a> FieldReleases<'a> {
     ) -> Option<FieldRelease> {
         let release = self.by_its_destructor(field)?;
         let frees_only_its_own = match &release.cleanup {
-            FieldCleanup::NestedValue(value) => self.teardown_frees_only_its_own(*value, evidence),
-            FieldCleanup::FreeArray(_)
-            | FieldCleanup::DropObject(_)
-            | FieldCleanup::FreeString
-            | FieldCleanup::EnumPayload(_) => true,
+            ReleaseShape::Value(value) => self.teardown_frees_only_its_own(*value, evidence),
+            ReleaseShape::Array(_)
+            | ReleaseShape::Object(_)
+            | ReleaseShape::String
+            | ReleaseShape::Enum(_) => true,
             // The count is `refcount_balance`'s to settle.
-            FieldCleanup::RefcountDec | FieldCleanup::WeakDec => false,
+            ReleaseShape::Shared(_) | ReleaseShape::Weak => false,
         };
         frees_only_its_own.then_some(release)
     }
@@ -93,6 +93,9 @@ impl<'a> FieldReleases<'a> {
     /// A view an accessor returns (`return self.kept.node`) needs no rule here: it is
     /// read out of the outer field too, which is refused where a store can meet it.
     /// An array whose slots may have moved into the value replacing it is refused.
+    ///
+    /// A counted part is no obstacle, though a field holding one alone is refused: the
+    /// value raised that count for itself, and nothing but its teardown gives it back.
     fn teardown_frees_only_its_own(&self, struct_ty: TypeId, evidence: &FieldEvidence) -> bool {
         let parts = self.program.type_def(struct_ty).declared_fields().len();
         let every_part_is_its_own = FieldIndex::first(parts).all(|index| {
@@ -105,14 +108,14 @@ impl<'a> FieldReleases<'a> {
             };
             let held_alone = evidence.has_one_holder(part);
             match &release.cleanup {
-                FieldCleanup::NestedValue(inner) => {
+                ReleaseShape::Value(inner) => {
                     held_alone && self.teardown_frees_only_its_own(*inner, evidence)
                 }
-                FieldCleanup::FreeArray(slots) => held_alone && !slots.releases_a_moved_element(),
-                FieldCleanup::DropObject(_)
-                | FieldCleanup::FreeString
-                | FieldCleanup::EnumPayload(_) => held_alone,
-                FieldCleanup::RefcountDec | FieldCleanup::WeakDec => true,
+                ReleaseShape::Array(slots) => held_alone && !slots.releases_a_moved_element(),
+                ReleaseShape::Object(_) | ReleaseShape::String | ReleaseShape::Enum(_) => {
+                    held_alone
+                }
+                ReleaseShape::Shared(_) | ReleaseShape::Weak => true,
             }
         });
         evidence.is_never_copied(struct_ty) && every_part_is_its_own

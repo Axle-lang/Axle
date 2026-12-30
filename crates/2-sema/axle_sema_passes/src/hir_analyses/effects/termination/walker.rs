@@ -16,11 +16,10 @@
 
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::positions::TraitMethodIndex;
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::ArrayElementCleanup;
+use axle_hir_core::verdict::{ArrayElementCleanup, ReleaseShape};
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
-use axle_hir::program::{HirProgram, HirTypeDef};
+use axle_hir::program::HirProgram;
 use axle_hir::query::destructors::DtorIndex;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -83,26 +82,37 @@ impl TerminationWalker<'_> {
         self.record_edge(self.destructors.of_object(class));
     }
 
-    /// Record every destructor edge a `DropEnumPayload` runs: codegen walks
-    /// the enum's variants and, for each owning-object payload field
-    /// (`HeapOwned<User>`), emits that class's `__dtor`. Mirrors codegen's
-    /// `EnumPayloadDrop::Object` arm in `stmt::drop_enum` so the two agree on
-    /// which fields carry a destructor.
+    /// Record what giving a `Shared<T>` reference back may run: whether it is the
+    /// last one is decided at run time, so the destructor always counts. A class
+    /// that registers none has nothing to run.
+    fn record_last_drop(&mut self, class: Option<TypeId>) {
+        if let Some(teardown) = class.and_then(|class| self.destructors.of_object(class)) {
+            self.record_edge(Some(teardown));
+        }
+    }
+
+    /// Record every destructor edge a `DropEnumPayload` runs, whichever variant the
+    /// value holds. An enum without a teardown is one nothing was concluded of,
+    /// and the edge is opaque.
     fn record_enum_dtor_edges(&mut self, enum_ty: TypeId) {
-        let classes: Vec<TypeId> = match self.program.type_def(enum_ty) {
-            HirTypeDef::Enum { variants, .. } => variants
-                .iter()
-                .flat_map(|v| v.fields.iter())
-                .filter_map(HirType::directly_owned_user)
-                .collect(),
-            HirTypeDef::Struct { .. }
-            | HirTypeDef::Class { .. }
-            | HirTypeDef::Exception { .. }
-            | HirTypeDef::Trait { .. }
-            | HirTypeDef::Alias { .. } => Vec::new(),
+        let Some(teardown) = self.program.enum_teardowns.get(&enum_ty) else {
+            return self.record_edge(None);
         };
-        for class in classes {
-            self.record_dtor_edge(class);
+        for shape in teardown.shapes() {
+            self.record_shape_dtor_edges(shape);
+        }
+    }
+
+    /// Record the destructor edges the release of one owned value runs.
+    fn record_shape_dtor_edges(&mut self, shape: &ReleaseShape) {
+        match shape {
+            ReleaseShape::Object(Some(class)) | ReleaseShape::Value(class) => {
+                self.record_dtor_edge(*class)
+            }
+            ReleaseShape::Shared(class) => self.record_last_drop(*class),
+            ReleaseShape::Array(slots) => self.record_element_dtor_edges(slots),
+            ReleaseShape::Enum(inner) => self.record_enum_dtor_edges(*inner),
+            ReleaseShape::String | ReleaseShape::Object(None) | ReleaseShape::Weak => {}
         }
     }
 
@@ -124,8 +134,8 @@ impl TerminationWalker<'_> {
                 self.record_dtor_edge(*class)
             }
             ArrayElementCleanup::TraitObject(trait_id) => self.record_trait_dtor_edges(*trait_id),
+            ArrayElementCleanup::RefcountDec(class, _) => self.record_last_drop(*class),
             ArrayElementCleanup::None
-            | ArrayElementCleanup::RefcountDec(..)
             | ArrayElementCleanup::WeakDec
             | ArrayElementCleanup::FreeString
             | ArrayElementCleanup::FreeBuffer => {}
@@ -270,6 +280,9 @@ impl HirVisit for TerminationWalker<'_> {
         }
         if let HirExprKind::Call(c) = &expr.kind {
             self.record_call(&c.target);
+        }
+        if let HirExprKind::RefcountDec { class_id, .. } = &expr.kind {
+            self.record_last_drop(*class_id);
         }
         // Recurse into every operand-bearing variant (Field / Index / StructInit /
         // ArrayInit / Cast / NullCoalesce / …) so a call buried in `a[f()]` or

@@ -890,5 +890,5 @@ fn test_plan_for_class_writes_every_owning_enum_field_as_a_candidate() {
     let plan = plan_for_class(&facts, holder, &types[1].1, 0, None)
         .expect("a candidate enum field keeps the plan");
     assert_eq!(plan.owned.len(), 1);
-    assert!(plan.owned[0].cleanup.is_enum_payload());
+    assert!(plan.owned[0].cleanup.is_enum());
 }

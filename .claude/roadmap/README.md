@@ -387,7 +387,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§454` | The handover reads the `returns_owned_string` proof before it is complete | [`refactor.md`](refactor.md) |
 | `§455` | `EnumeratedCalls` declares the complete constructors that no walk lists | [`refactor.md`](refactor.md) |
 | `§456` | `sole_class_bodies`: a missing dispatch row counts as agreement on the single body | [`refactor.md`](refactor.md) |
-| `§617` | The teardown of an enum payload classifies its array elements in codegen | [`refactor.md`](refactor.md) |
 | `§619` | The entry identity and the promotion of `main`'s return are recomputed by codegen | [`refactor.md`](refactor.md) |
 | `§620` | The `udiv`/`sdiv` choice and the `INT_MIN / -1` clause are derived from the ranges by codegen | [`refactor.md`](refactor.md) |
 | `§621` | The atomicity of a reference count without a `Refcount*` node is recomputed by codegen | [`refactor.md`](refactor.md) |

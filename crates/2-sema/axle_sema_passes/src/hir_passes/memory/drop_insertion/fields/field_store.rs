@@ -422,7 +422,7 @@ mod tests {
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::AccessBytes;
+    use axle_hir_core::verdict::{AccessBytes, ReleaseShape};
 
     use axle_hir::expr::{HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr};
     use axle_hir::stmt::HirStmtKind;
@@ -439,7 +439,6 @@ mod tests {
     use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
     use crate::hir_passes::memory::drop_insertion::program::collectors::FieldHolder;
     use crate::hir_passes::memory::drop_insertion::test_support::with_field_plan;
-    use crate::hir_passes::synth_destructors::field_cleanup::FieldCleanup;
 
     /// The first field of `self`.
     const FIRST_FIELD: RootedField = RootedField {
@@ -494,7 +493,7 @@ mod tests {
             FieldIndex::new(0),
             FieldRelease {
                 ty: HirType::String,
-                cleanup: FieldCleanup::FreeString,
+                cleanup: ReleaseShape::String,
             },
         )
     }

@@ -25,6 +25,7 @@ pub use analyses_run::AnalysesRun;
 pub use doors::ClauseInstalled;
 pub use facts::class_facts::ClassFacts;
 pub use facts::class_invariant::{HirClassInvariant, HirFieldTerm};
+pub use facts::enum_teardown::{EnumTeardown, PayloadRelease, VariantTeardown};
 pub use facts::loop_guard::{GuardOperands, HirLoopGuardRanges};
 pub use facts::ownership_proofs::{FieldPayloadOwnership, OwnershipProofs};
 pub use facts::return_bound::HirReturnBound;

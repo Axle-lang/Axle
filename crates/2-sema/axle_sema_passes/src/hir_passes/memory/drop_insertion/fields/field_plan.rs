@@ -55,7 +55,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::positions::FieldIndex;
-use axle_hir_core::verdict::{ArrayElementCleanup, FieldSlot, LocalRole};
+use axle_hir_core::verdict::{ArrayElementCleanup, FieldSlot, LocalRole, ReleaseShape};
 
 use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::visitor::walk_hir_function;
@@ -78,7 +78,6 @@ use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
     CalleeReturns, TraitDispatch,
 };
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
-use crate::hir_passes::synth_destructors::field_cleanup::FieldCleanup;
 
 use super::accessor_views::AccessorViews;
 use super::disqualifier::FieldDisqualifier;
@@ -175,7 +174,7 @@ impl FieldPlan {
     pub(in super::super) fn enum_payload_fields(&self) -> HashSet<FieldSlot> {
         self.eligible
             .iter()
-            .filter(|(_, release)| release.cleanup.is_enum_payload())
+            .filter(|(_, release)| release.cleanup.is_enum())
             .map(|(key, _)| *key)
             .collect()
     }
@@ -186,7 +185,7 @@ impl FieldPlan {
         let mut fields: Vec<FieldSlot> = self
             .eligible
             .iter()
-            .filter(|(_, release)| !release.cleanup.is_enum_payload())
+            .filter(|(_, release)| !release.cleanup.is_enum())
             .map(|(key, _)| *key)
             .collect();
         fields.sort_unstable();
@@ -214,7 +213,7 @@ impl FieldPlan {
                 once_taken_over.insert(field, release);
                 continue;
             }
-            if matches!(&release.cleanup, FieldCleanup::FreeArray(elem) if elem.releases_a_moved_element())
+            if matches!(&release.cleanup, ReleaseShape::Array(elem) if elem.releases_a_moved_element())
             {
                 owned_element_fields.insert(field);
             }
@@ -254,7 +253,7 @@ impl FieldPlan {
                 continue;
             }
             if let Some(release) = self.eligible.get_mut(&FieldSlot { origin, index }) {
-                release.cleanup = FieldCleanup::FreeArray(ArrayElementCleanup::None);
+                release.cleanup = ReleaseShape::Array(ArrayElementCleanup::None);
             }
         }
     }
@@ -1421,7 +1420,7 @@ mod tests {
             .lookup(class, FieldIndex::new(0))
             .expect("the field is still single-owner: only its elements moved");
         match &release.cleanup {
-            FieldCleanup::FreeArray(ArrayElementCleanup::None) => {}
+            ReleaseShape::Array(ArrayElementCleanup::None) => {}
             other => panic!("a read slot may have moved out; expected a bare free, got {other:?}"),
         }
     }
@@ -1444,7 +1443,7 @@ mod tests {
             .lookup(class, FieldIndex::new(0))
             .expect("the field is eligible");
         match &release.cleanup {
-            FieldCleanup::FreeArray(ArrayElementCleanup::FreeString) => {}
+            ReleaseShape::Array(ArrayElementCleanup::FreeString) => {}
             other => panic!("no slot is read, so the walk stays; got {other:?}"),
         }
     }

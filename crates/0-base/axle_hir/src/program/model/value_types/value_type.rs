@@ -223,7 +223,7 @@ impl HirProgram {
     /// The tag-keyed teardown has to be able to release whatever a
     /// variant holds, and what it can release is: a scalar (nothing to
     /// do), a tag-only `enum` (a scalar by another name), and the four
-    /// owning shapes [`HirType::enum_payload_drop`] classifies — a
+    /// owning shapes [`HirType::enum_payload_release`] classifies — a
     /// `string`, an owning object, a `Shared` / `Weak` handle, a dynamic
     /// array. A static `T[N]`, a tuple, a vector and a payload-*bearing*
     /// enum are out: releasing one would need a teardown no lowering
