@@ -25,17 +25,30 @@ use crate::visitor::{
 
 impl HirExpr {
     /// Whether a choice has an arm that is a block which only fills a name
-    /// ([`HirBlock::name_it_only_fills`]), in this choice or in one of its arms. Each arm
-    /// that gives a value gives it at the type of the choice.
+    /// ([`HirBlock::name_it_only_fills`]), in this choice or in one of its arms.
     pub fn fills_a_name_in_an_arm(&self) -> bool {
+        self.has_an_arm_that(Self::only_fills_a_name)
+    }
+
+    /// Whether a choice has an arm that runs statements before it gives its value, in this
+    /// choice or in one of its arms. The block an array literal lowers to is the literal.
+    pub fn builds_its_value_in_an_arm(&self) -> bool {
+        self.has_an_arm_that(|arm| {
+            let gives_after_statements =
+                matches!(&arm.kind, HirExprKind::Block(block) if block.result.is_some());
+            gives_after_statements && !arm.is_an_array_literal_block()
+        })
+    }
+
+    /// Whether an arm of a choice, or of a choice it gives, `is` as asked. Each arm that
+    /// gives a value must give it at the type of the choice.
+    fn has_an_arm_that(&self, is: fn(&HirExpr) -> bool) -> bool {
         let Some(arms) = self.arms_that_end_apart() else {
             return false;
         };
         let mut giving = arms.iter().filter(|arm| !arm.leaves_join());
         giving.all(|arm| arm.ty == self.ty)
-            && arms
-                .iter()
-                .any(|arm| arm.only_fills_a_name() || arm.fills_a_name_in_an_arm())
+            && arms.iter().any(|arm| is(arm) || arm.has_an_arm_that(is))
     }
 
     /// The locals a `let` declares inside this expression, at any depth. What a pattern
@@ -46,7 +59,8 @@ impl HirExpr {
         binders.declared
     }
 
-    fn only_fills_a_name(&self) -> bool {
+    /// Whether this is a block which only fills a name ([`HirBlock::name_it_only_fills`]).
+    pub fn only_fills_a_name(&self) -> bool {
         matches!(&self.kind, HirExprKind::Block(block) if block.name_it_only_fills().is_some())
     }
 }

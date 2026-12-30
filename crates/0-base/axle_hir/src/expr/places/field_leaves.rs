@@ -48,7 +48,7 @@ impl HirExpr {
     /// block made, and that name is no value the program had before.
     pub fn value_leaves_through_casts(&self) -> Vec<&HirExpr> {
         let carrier = self.peel_casts();
-        if carrier.fills_a_buffer_it_allocated() {
+        if carrier.is_an_array_literal_block() {
             return vec![carrier];
         }
         match carrier.value_children() {
@@ -151,7 +151,7 @@ mod tests {
     use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
     use axle_hir_core::ops::CastKind;
     use axle_hir_core::positions::{FieldIndex, VariantIndex};
-    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
 
     use super::*;
     use crate::expr::{HirCastExpr, HirConditional, HirMatch, HirMatchArm, HirNullCoalesce};
@@ -179,17 +179,21 @@ mod tests {
 
     /// `{ let buffer = []; buffer }`, what an array literal of pointers lowers to.
     fn array_literal() -> HirExpr {
+        let array = HirType::Array {
+            elem: Box::new(HirType::String),
+            size: ArraySize::Dynamic,
+        };
         let buffer = HirVariableDecl {
             local: LocalId::new(3),
             name: "buffer".to_string(),
-            ty: HirType::I32,
-            init: Some(node(HirType::I32, HirExprKind::ArrayInit(Vec::new()))),
+            ty: array.clone(),
+            init: Some(node(array.clone(), HirExprKind::ArrayInit(Vec::new()))),
             mutability: Mutability::Immutable,
         };
         let made = HirStmt::new(HirStmtKind::VariableDecl(buffer), Span::dummy());
-        let yielded = node(HirType::I32, HirExprKind::Local(LocalId::new(3)));
+        let yielded = node(array.clone(), HirExprKind::Local(LocalId::new(3)));
         let block = HirBlock::with_result(vec![made], yielded, Span::dummy());
-        node(HirType::I32, HirExprKind::Block(Box::new(block)))
+        node(array, HirExprKind::Block(Box::new(block)))
     }
 
     /// The name the literal's block ends in is its own, under a branch too.

@@ -26,8 +26,8 @@ use axle_hir_core::ids::LocalId;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirFunction;
-use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use super::reclaimable_ty::ReclaimableTypes;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
@@ -85,6 +85,43 @@ impl Finder<'_> {
             .is_none_or(|init| matches!(init.peel_casts().kind, HirExprKind::NullLiteral));
         holds_nothing && self.types.admits_null(&decl.ty)
     }
+
+    /// The name the last statement of `block` gives an object the block made:
+    /// `{ let made = new T(); …; t = made; }`. The name that held it ends with the block,
+    /// so `t` is its one owner, as if the object had been made in the store.
+    fn name_given_at_the_end_of(&self, block: &HirBlock) -> Option<LocalId> {
+        let last = match block.result.as_deref() {
+            Some(result) => result,
+            None => block.stmts.last()?.as_expression()?,
+        };
+        let HirExprKind::Assign(store) = &last.kind else {
+            return None;
+        };
+        let target = store.target.as_local()?;
+        let given = store.value.reads_local_under_casts()?;
+        self.made_by(block, given).then_some(target)
+    }
+
+    /// Whether `name` holds an object a statement of `block` made, straight or through
+    /// other names the block declares.
+    fn made_by(&self, block: &HirBlock, name: LocalId) -> bool {
+        let mut held = name;
+        let last_first = block.stmts.iter().rev();
+        let declarations = last_first.filter_map(HirStmt::as_variable_decl);
+        for decl in declarations {
+            if decl.local != held {
+                continue;
+            }
+            let Some(init) = &decl.init else {
+                return false;
+            };
+            match init.reads_local_under_casts() {
+                Some(source) => held = source,
+                None => return self.results.makes_a_sole_owner(init),
+            }
+        }
+        false
+    }
 }
 
 impl HirVisit for Finder<'_> {
@@ -95,6 +132,11 @@ impl HirVisit for Finder<'_> {
             }
         }
         walk_hir_stmt(self, stmt);
+    }
+
+    fn visit_block(&mut self, block: &HirBlock) {
+        self.filled.extend(self.name_given_at_the_end_of(block));
+        walk_hir_block(self, block);
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
@@ -258,6 +300,49 @@ fn keep(own node : Node) : void {}
 ",
         );
         assert!(found.is_empty(), "{found:?}");
+    }
+
+    /// The object has a name of its own until the block that made it ends.
+    #[test]
+    fn test_null_start_a_name_given_at_the_end_of_a_block_owns_what_it_is_given() {
+        let blocks = [
+            "let made = make(n); t = made;",
+            "let made = make(n); let again = made; t = again;",
+        ];
+        for block in blocks {
+            let found = null_starts(&format!(
+                "fn caller(n : i64) : i64 {{
+    var t : Node | null = null;
+    if (n > 0) {{ {block} }}
+    if (t != null) {{ return t.n; }}
+    return 0;
+}}
+"
+            ));
+            assert_eq!(found, ["t"], "{block}");
+        }
+    }
+
+    /// The first name outlives the block, or never owned the object.
+    #[test]
+    fn test_null_start_a_name_lent_at_the_end_of_a_block_is_not_one() {
+        let bodies = [
+            "let made = make(n); if (n > 0) { t = made; }",
+            "if (n > 0) { let seen = given; t = seen; }",
+            "if (n > 0) { let seen = given; let again = seen; t = again; }",
+        ];
+        for body in bodies {
+            let found = null_starts(&format!(
+                "fn caller(given : Node, n : i64) : i64 {{
+    var t : Node | null = null;
+    {body}
+    if (t != null) {{ return t.n; }}
+    return 0;
+}}
+"
+            ));
+            assert!(found.is_empty(), "{body}: {found:?}");
+        }
     }
 
     /// A store inside a loop and one inside a `try` are stores like any other.

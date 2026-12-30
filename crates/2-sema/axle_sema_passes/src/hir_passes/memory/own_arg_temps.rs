@@ -11,6 +11,7 @@
 
 mod emptied_slot;
 mod filled_in_place;
+mod given_by_an_arm;
 mod held_handles;
 mod held_views;
 mod in_place;

@@ -184,6 +184,12 @@ impl HirExpr {
         None
     }
 
+    /// Whether this is the block an array literal lowers to. One that makes an object and
+    /// gives it by its name, `{ let made = new T(); made }`, has the same shape and is not.
+    pub fn is_an_array_literal_block(&self) -> bool {
+        self.ty.peel_nullable().is_dynamic_array() && self.fills_a_buffer_it_allocated()
+    }
+
     /// The local a store of `self` gives a second name to, when it is one.
     ///
     /// The block of an array literal ends in a name too, but in one of its own: it

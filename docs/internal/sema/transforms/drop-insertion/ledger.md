@@ -192,6 +192,7 @@ the declaration has no provenance to state. What decides is what the body stores
 |---|---|
 | stores the value in the same statement list, before any other mention | the value moves up into it (`stores/first_store.rs`), and it is an ordinary `let` |
 | stores, somewhere, a value the binding becomes the one owner of | starts at null **and files the release** (`bindings/null_start.rs`) |
+| is given, at the end of a block, an object that block made and named (`{ let a = new T(); t = a; }`) | the same: the first name ends with the block |
 | stores only borrowed values | starts at null, files nothing |
 
 **A null is owned by nobody, so releasing one is always right.** That is what lets the

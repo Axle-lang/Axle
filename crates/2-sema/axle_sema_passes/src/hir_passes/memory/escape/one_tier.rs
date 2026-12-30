@@ -62,8 +62,9 @@ struct PlaceContents {
     objects: Vec<HirNodeId>,
     /// Those of `objects` whose class runs a destructor.
     torn_down: Vec<HirNodeId>,
-    /// Whether a call hands over an object put there.
-    receives_handed_over: bool,
+    /// Whether an object put there is on the heap whatever this body decides: a call hands
+    /// it over, or a block of the value made it and gives it by its name.
+    receives_a_heap_object: bool,
     /// Whether an object put there already had an owner, outside this body or
     /// on the other branch of a choice.
     receives_owned_elsewhere: bool,
@@ -73,7 +74,7 @@ struct PlaceContents {
 
 impl PlaceContents {
     fn objects_kept_on_the_heap(self) -> Vec<HirNodeId> {
-        match (self.receives_handed_over, self.receives_owned_elsewhere) {
+        match (self.receives_a_heap_object, self.receives_owned_elsewhere) {
             (true, _) => self.objects,
             (false, true) => self.torn_down,
             (false, false) => Vec::new(),
@@ -110,10 +111,11 @@ impl PlacesWalk<'_> {
                     place.torn_down.push(leaf.id);
                 }
             }
-            place.receives_handed_over |= self.callees.hands_over_value(leaf);
+            place.receives_a_heap_object |= self.callees.hands_over_value(leaf);
             match &leaf.kind {
                 HirExprKind::Local(name) if !makes_an_object || declared_inside.contains(name) => {
                     place.copied_names.push(*name);
+                    place.receives_a_heap_object |= declared_inside.contains(name);
                 }
                 _ => {
                     place.receives_owned_elsewhere |=
@@ -137,6 +139,10 @@ impl PlacesWalk<'_> {
     }
 
     /// Give each name, then each choice, what the names copied into it hold.
+    ///
+    /// A callee's object also reaches the other way: `let mine = new Node(2); held = mine;`
+    /// puts the object of `mine` in `held`, where the release that serves the callee's one
+    /// serves it too.
     fn follow_the_names(&mut self) {
         let mut copied_into: HashMap<LocalId, Vec<LocalId>> = HashMap::new();
         for (name, held) in &self.names {
@@ -144,31 +150,39 @@ impl PlacesWalk<'_> {
                 copied_into.entry(*source).or_default().push(*name);
             }
         }
-        let holders_of = |is_source: fn(&PlaceContents) -> bool| {
-            let sources = self
-                .names
-                .iter()
-                .filter(|(_, held)| is_source(held))
-                .map(|(name, _)| *name);
-            dataflow::propagate(sources, |source| {
-                copied_into.get(&source).cloned().unwrap_or_default()
-            })
+        let copies_of = |name: LocalId| copied_into.get(&name).cloned().unwrap_or_default();
+        let copies_and_sources_of = |name: LocalId| {
+            let mut linked = copies_of(name);
+            let held = self.names.get(&name);
+            linked.extend(held.into_iter().flat_map(|held| &held.copied_names));
+            linked
         };
-        let handed_over = holders_of(|held| held.receives_handed_over);
-        let owned_elsewhere = holders_of(|held| held.receives_owned_elsewhere);
+        let beside_a_heap_object = dataflow::propagate(
+            self.names_that(|held| held.receives_a_heap_object),
+            copies_and_sources_of,
+        );
+        let owned_elsewhere = dataflow::propagate(
+            self.names_that(|held| held.receives_owned_elsewhere),
+            copies_of,
+        );
         for (name, held) in &mut self.names {
-            held.receives_handed_over |= handed_over.contains(name);
+            held.receives_a_heap_object |= beside_a_heap_object.contains(name);
             held.receives_owned_elsewhere |= owned_elsewhere.contains(name);
         }
         for choice in &mut self.choices {
             let picks_from = |names: &HashSet<LocalId>| {
                 choice.copied_names.iter().any(|name| names.contains(name))
             };
-            let from_a_call = picks_from(&handed_over);
+            let from_the_heap = picks_from(&beside_a_heap_object);
             let from_another_owner = picks_from(&owned_elsewhere);
-            choice.receives_handed_over |= from_a_call;
+            choice.receives_a_heap_object |= from_the_heap;
             choice.receives_owned_elsewhere |= from_another_owner;
         }
+    }
+
+    fn names_that(&self, holds: fn(&PlaceContents) -> bool) -> Vec<LocalId> {
+        let holding = self.names.iter().filter(|(_, held)| holds(held));
+        holding.map(|(name, _)| *name).collect()
     }
 
     fn put_in_choice(&mut self, choice: &HirExpr) {
@@ -249,6 +263,53 @@ fn read(n : Plain) : i32 { return n.v; }
         );
     }
 
+    /// The object is named before it is stored where a callee's one was: one release
+    /// serves both, so it leaves the frame as if the store had made it.
+    #[test]
+    fn test_one_tier_a_named_object_stored_beside_a_calls_leaves_the_frame() {
+        let bodies = [
+            "var n = made(1); if (c > 0) { let mine = new Plain(2); n = mine; } return n.v;",
+            "var n = made(1); if (c > 0) { let mine = new Plain(2); let again = mine; n = again; } return n.v;",
+            "let mine = new Plain(2); let n = c > 0 ? mine : made(1); return n.v;",
+        ];
+        for body in bodies {
+            let function = format!("fn f(c : i32) : i32 {{ {body} }}");
+            assert_eq!(heap_objects(&function), 1, "{body}");
+        }
+    }
+
+    /// What a block of an arm makes and names leaves that block on the heap, and the object
+    /// the name held before shares its release.
+    #[test]
+    fn test_one_tier_an_object_replaced_by_what_an_arm_builds_leaves_the_frame() {
+        assert_eq!(
+            heap_objects(
+                "fn f(c : i32) : i32 {
+    var n = new Plain(9);
+    n = match c { 1 => new Plain(1), _ => { let mine = new Plain(2); mine; }, };
+    return n.v;
+}"
+            ),
+            3
+        );
+    }
+
+    /// A parameter is nobody's to release here: the object keeps its own name's release.
+    #[test]
+    fn test_one_tier_a_named_object_stored_over_a_parameter_stays_in_the_frame() {
+        assert_eq!(
+            heap_objects(
+                "fn f(c : i32, mut lent : Plain) : i32 {
+    let mine = new Plain(2);
+    var n = lent;
+    if (c > 0) { n = mine; }
+    return n.v;
+}"
+            ),
+            0
+        );
+    }
+
     /// The parameter reaches `n` through `through`.
     #[test]
     fn test_one_tier_a_parameter_is_followed_through_the_names_that_copy_it() {
@@ -306,11 +367,12 @@ fn read(n : Plain) : i32 { return n.v; }
     /// objects the choice can give are released by one name.
     #[test]
     fn test_one_tier_an_object_beside_a_call_behind_a_catch_leaves_the_stack() {
-        for body in [
+        let bodies = [
             "let n = c > 0 ? new Plain(1) : (raises(c) catch _ { new Plain(2); }); return n.v;",
             "return read(c > 0 ? (raises(c) catch _ { new Plain(2); }) : new Plain(1));",
             "var n = new Plain(1); n = c > 0 ? new Plain(2) : (raises(c) catch _ { new Plain(3); }); return n.v;",
-        ] {
+        ];
+        for body in bodies {
             let function = format!("fn f(c : i32) : i32 {{ {body} }}");
             assert_eq!(stack_objects(&function), 0, "{body}");
         }

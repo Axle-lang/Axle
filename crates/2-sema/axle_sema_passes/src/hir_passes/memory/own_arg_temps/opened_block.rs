@@ -43,6 +43,7 @@ use std::mem;
 use axle_common::lang::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
 
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
@@ -129,7 +130,11 @@ impl Binder<'_> {
         if self.known.facts.names_no_storage(&value.ty) {
             return None;
         }
-        if value.fills_a_name_in_an_arm() {
+        let is_opened = match Self::is_an_object_or_a_buffer(&value.ty) {
+            true => value.fills_a_name_in_an_arm() || value.builds_its_value_in_an_arm(),
+            false => value.fills_a_name_in_an_arm(),
+        };
+        if is_opened {
             let read = self.build_expr(value.span, value.ty.clone(), HirExprKind::Local(receiver));
             let choice = mem::replace(value, read);
             let span = choice.span;
@@ -140,6 +145,11 @@ impl Binder<'_> {
             return Some(vec![HirStmt::new(arms.take_from_each_arm(choice), span)]);
         }
         Self::filling_of_a_block(value, receiver)
+    }
+
+    /// Whether a name of type `ty` releases what each store gives it, whichever arm ran.
+    fn is_an_object_or_a_buffer(ty: &HirType) -> bool {
+        ty.is_heap_owned_object() || ty.peel_nullable().is_dynamic_array()
     }
 
     /// The statements of the block `value` is, storing into `receiver` what they stored
@@ -163,8 +173,9 @@ impl Binder<'_> {
     }
 }
 
-/// Stores what each arm of a choice gives into `receiver`. The walk then meets the arm's
-/// own block as the value of an ordinary store, and opens it.
+/// Stores what each arm of a choice gives into `receiver`. The walk then meets a block that
+/// only fills a name as the value of an ordinary store, and opens it; any other block ends
+/// with the store.
 struct FilledByEachArm<'b, 'a> {
     receiver: LocalId,
     binder: &'b mut Binder<'a>,
@@ -178,7 +189,16 @@ impl NodeBuilder for FilledByEachArm<'_, '_> {
 
 impl ArmEnds for FilledByEachArm<'_, '_> {
     fn take(&mut self, value: HirExpr) -> HirStmtKind {
-        self.binder.store_into(self.receiver, value).kind
+        let only_fills_a_name = value.only_fills_a_name();
+        match value.kind {
+            HirExprKind::Block(block) if !only_fills_a_name => {
+                HirStmtKind::Block(self.binder.ending_with_a_store(*block, self.receiver))
+            }
+            kind => {
+                let value = HirExpr { kind, ..value };
+                self.binder.store_into(self.receiver, value).kind
+            }
+        }
     }
 }
 

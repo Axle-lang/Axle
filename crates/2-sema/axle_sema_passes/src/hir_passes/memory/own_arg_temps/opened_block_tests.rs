@@ -1,6 +1,7 @@
 //! Which inline `catch` has its block opened, and where its statements land.
 
 use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
@@ -157,6 +158,54 @@ fn test_opened_block_stays_behind_an_operand_that_keeps_its_place() {
     assert_eq!(closed_blocks(behind), 1);
 }
 
+/// How many values `job` with `body` still takes out of a `match` or a `?:`.
+fn choices_taken_whole(body: &str) -> usize {
+    struct Whole {
+        choices: usize,
+    }
+    impl HirVisit for Whole {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            let gives_a_value = expr.ty != HirType::Unit;
+            self.choices += usize::from(gives_a_value && expr.arms_that_end_apart().is_some());
+            walk_hir_expr(self, expr);
+        }
+    }
+
+    let source = format!("{MAKERS}fn job(held : Held, n : i32) : i32 {{ {body} }}");
+    let program = analyze_code_uninlined(&source);
+    let mut whole = Whole { choices: 0 };
+    walk_hir_function(&mut whole, user_fn(&program, "job"));
+    whole.choices
+}
+
+/// An arm that builds its object over several statements stores it like any other.
+#[test]
+fn test_opened_block_an_arm_of_several_statements_ends_with_a_store() {
+    let bodies = [
+        "let node = match n { 1 => new Node(1), _ => { let a = new Node(2); a; }, }; return node.v;",
+        "let node = match n { 1 => new Node(1), _ => { turns(n); new Node(2); }, }; return node.v;",
+        "let node = match n { 1 => { let c = new Node(1); c; }, _ => { let a = new Node(2); let b = a; b; }, }; return node.v;",
+        "return read(match n { 1 => new Node(1), _ => { let a = new Node(2); a; }, });",
+        "let row = match n { 1 => new i32[1], _ => { turns(n); new i32[2]; }, }; return row[0];",
+    ];
+    for body in bodies {
+        assert_eq!(choices_taken_whole(body), 0, "{body}");
+    }
+}
+
+/// What an arm gives in place needs no statement, and a payload stays the enum's.
+#[test]
+fn test_opened_block_leaves_whole_a_choice_with_nothing_to_open() {
+    let bodies = [
+        "let node = match n { 1 => new Node(1), _ => new Node(2), }; return node.v;",
+        "let count = match n { 1 => 1, _ => { let k = turns(n); k; }, }; return count;",
+        "let row = match n { 1 => [1, 2], _ => [3, 4], }; return row[0];",
+    ];
+    for body in bodies {
+        assert_eq!(choices_taken_whole(body), 1, "{body}");
+    }
+}
+
 /// The name an argument is given is filled arm by arm, as the name of a `let` is.
 #[test]
 fn test_opened_block_in_an_arm_of_an_argument_fills_the_name_of_the_argument() {
@@ -250,6 +299,7 @@ fn test_opened_block_builds_on_the_heap_what_its_name_releases() {
         format!("let node = n > 3 ? {caught} : new Node(1); return node.v;"),
         format!("let node = match n {{ 1 => new Node(1), _ => {caught}, }}; return node.v;"),
         format!("return both(held.view(), {caught});"),
+        "let node = match n { 1 => new Node(1), _ => { let a = new Node(2); let b = a; b; }, }; return node.v;".to_string(),
         format!("let node : Node | null = {caught}; return node?.v ?? 0;"),
         "let node = made(n) catch _ { n > 3 ? new Node(3) : new Node(4); }; return node.v;"
             .to_string(),

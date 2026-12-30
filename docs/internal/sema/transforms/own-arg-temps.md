@@ -249,11 +249,32 @@ would release it beside what the call hands over:
 | is an arm of `?:` or of `match` whose value goes to a name | yes, with the choice around it (`HirExpr::fills_a_name_in_an_arm`) |
 | runs on one path only anywhere else, or behind an operand that keeps its place | it stays where the value stands |
 
+An arm may also build its object over ordinary statements. Read closed, the block gives away an
+object no statement gives to `n`; opened, it ends with a store
+(`own_arg_temps/given_by_an_arm.rs`):
+
+```text
+ let n = match c { 1 => new Node(1), _ => { let a = new Node(2); a }, };
+
+   let n : Node;
+   match c { 1 => { n = new Node(1); }, _ => { let a = new Node(2); n = a; }, }
+```
+
+Only an object or a buffer is stored this way: `drop_insertion` releases either whichever arm
+ran. An enum given by an arm stays whole.
+
+| Still kept to the end of the program | Why |
+|---|---|
+| each arm gives an object it named | the second store finds a name of the first arm on the storage, `DisplacedOwnerUnproven` in the journal |
+| `n = match …`, over an object `n` already holds | the same refusal |
+| `{ let a = new i32[5]; …; a }` | it has the shape of an array literal, so it stays closed |
+
 `memory::arm_ends` writes the choice around the arms, here and for a returned choice
 ([`returned_choice`](overview.md#returned_choice)). A `match` an arm of which hands out what its
 pattern bound stays whole: taken by a statement, that payload would still be the enum's.
 
 Guards, under `tests/samples/compile_pass/`:
+`memory/an_object_built_in_a_match_arm_is_released.axle`,
 `memory/an_object_received_through_an_inline_catch_is_released.axle` and
 `exceptions/inline_catch_spare_object_released_once.axle`, which counts the runs of `drop()`.
 
