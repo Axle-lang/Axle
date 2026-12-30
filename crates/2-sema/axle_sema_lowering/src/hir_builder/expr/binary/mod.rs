@@ -3,7 +3,7 @@
 //! count's own window (`shift_count`).
 
 use axle_diagnostics::Span;
-use axle_hir_core::ty::HirType;
+use axle_hir_core::ty::{HirType, NumericJoin};
 
 use axle_hir::expr::HirExpr;
 
@@ -46,6 +46,26 @@ pub mod structural;
 pub(crate) fn adopt_unsigned_literal_type(lhs: &mut HirExpr, rhs: &mut HirExpr) {
     adopt_against_unsigned(lhs, &rhs.ty);
     adopt_against_unsigned(rhs, &lhs.ty);
+}
+
+/// Give a literal shifted by a variable the type it meets the other operand at,
+/// so `flags | (1 << n)` over an `i64` shifts in 64 bits.
+///
+/// That type is the promoted one: beside a narrow signed value it is `i32`, as it
+/// is for a bare literal. An unsigned value gives its own type, which is the only
+/// one the two can meet at.
+pub(crate) fn adopt_shifted_literal_width(lhs: &mut HirExpr, rhs: &mut HirExpr) {
+    adopt_shift_beside(lhs, &rhs.ty);
+    adopt_shift_beside(rhs, &lhs.ty);
+}
+
+fn adopt_shift_beside(shifted: &mut HirExpr, other: &HirType) {
+    let other = other.peel_nullable();
+    match shifted.ty.join_numeric(other) {
+        NumericJoin::Ok(joined) => shifted.adopt_shifted_width(&joined),
+        NumericJoin::SignednessMismatch => shifted.adopt_shifted_width(other),
+        NumericJoin::NotNumeric => false,
+    };
 }
 
 fn adopt_against_unsigned(lit: &mut HirExpr, other: &HirType) {
@@ -92,17 +112,19 @@ pub(crate) fn adopt_float_literal_width(lhs: &mut HirExpr, rhs: &mut HirExpr) {
 /// type, so the comparison runs widened and a vector select over it is refused
 /// as mixing lanes.
 pub(crate) fn adopt_comparison_literal_types(lhs: &mut HirExpr, rhs: &mut HirExpr) {
+    adopt_shifted_literal_width(lhs, rhs);
     literals::adopt_literal_type(lhs, &rhs.ty);
     literals::adopt_literal_type(rhs, &lhs.ty);
     literals::adopt_exact_float_literal_width(lhs, &rhs.ty);
     literals::adopt_exact_float_literal_width(rhs, &lhs.ty);
 }
 
-/// Both literal adoptions for two values that meet at one type — the operands
+/// Every literal adoption for two values that meet at one type — the operands
 /// of an operator, the branches of a ternary, a pair of match arms — so every
 /// door that joins two values lets a bare constant take the typed side's width
 /// the same way.
 pub(crate) fn adopt_literal_widths(lhs: &mut HirExpr, rhs: &mut HirExpr) {
+    adopt_shifted_literal_width(lhs, rhs);
     adopt_unsigned_literal_type(lhs, rhs);
     adopt_float_literal_width(lhs, rhs);
 }

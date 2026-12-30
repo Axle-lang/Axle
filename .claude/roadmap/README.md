@@ -685,7 +685,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1160` | Diagnostics are drawn for a human eye: consolidate them for an agent | [`tooling.md`](tooling.md) |
 | `§1161` | No MCP server for people who write Axle: it is not shipped, and nothing asks the language server | [`tooling.md`](tooling.md) |
 | `§1162` | A top-level constant cannot be an array, nor two constant strings joined | [`features.md`](features.md) |
-| `§1165` | `1 << n` in an `i64` context shifts 32 bits: the constant form is right, the variable form is silently wrong | [`bugs.md`](bugs.md) |
 | `§1166` | A generic class built inside a generic `Thread::run` entry fails LLVM verification | [`bugs.md`](bugs.md) |
 | `§1167` | `ArrayList<Shared<Slot<K>>>` in a generic method, with a `spawn` on its elements, breaks codegen (`store_at`) | [`bugs.md`](bugs.md) |
 | `§1168` | A class with a base class never frees the array a field assignment replaces | [`bugs.md`](bugs.md) |

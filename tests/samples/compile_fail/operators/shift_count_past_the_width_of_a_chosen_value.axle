@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0001
+
+// Neither arm has a width of its own, so both would take the `u8` of the variable, where a
+// count of 20 names no bit.
+fn flag(wide : bool) : u8 {
+    let bit : u8 = wide ? 1 << 20 : 1;
+    return bit;
+}
+
+fn main() : i32 {
+    return flag(true) as i32;
+}

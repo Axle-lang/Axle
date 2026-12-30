@@ -12,5 +12,6 @@ pub mod operand_nullability;
 pub mod pure_leaf;
 pub mod roundtrip;
 pub mod runs_apart;
+pub mod shifted_width;
 pub mod trivial_leaf;
 pub mod value_children;

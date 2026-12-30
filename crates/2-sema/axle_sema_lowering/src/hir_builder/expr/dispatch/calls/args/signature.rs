@@ -187,7 +187,9 @@ pub(crate) fn coerce_call_args(
             // change the HIR later passes are built against. An adopted literal
             // is then an argument like any other and takes the wraps below: one
             // adopted into a `T | null` parameter is still a bare `T`.
-            let adopted = (literals::adopt_literal_type(arg, pty) || arg.adopt_float_width(pty))
+            let adopted = (literals::adopt_literal_type(arg, pty)
+                || arg.adopt_float_width(pty)
+                || arg.adopt_shifted_width(pty))
                 && ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument);
             if !adopted {
                 ctx.err_argument_mismatch(&arg.ty, pty, arg.span);

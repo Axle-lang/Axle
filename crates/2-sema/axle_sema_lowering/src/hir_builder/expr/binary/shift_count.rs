@@ -2,11 +2,10 @@
 //!
 //! LLVM's `shl` / `lshr` / `ashr` answer `poison` for a count at or past the
 //! shifted type's width, so a count nothing bounds cannot reach one as
-//! written. Axle's rule is Java's, C#'s and JavaScript's: the count is taken
-//! modulo the width, which for the power-of-two widths an integer has is the
-//! mask `n & (width - 1)`. A count that is negative at run time masks into the
-//! same window rather than into a value the optimiser may assume unreachable.
-//! A count written as a literal is refused instead — see [`confine`].
+//! written. The count is taken modulo the width, which for the power-of-two
+//! widths an integer has is the mask `n & (width - 1)`. A count that is negative
+//! at run time masks into the same window rather than into a value the optimiser
+//! may assume unreachable. A count written as a literal is refused instead — see [`confine`].
 //!
 //! The mask is inserted into the HIR here, so codegen transcribes a
 //! confinement it reads rather than deciding a guard of its own (CONV-001) and

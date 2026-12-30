@@ -51,7 +51,15 @@ every literal under the arithmetic and bitwise operators (a comparison, a
 logical operator and a range are not among them — their result is not the
 operand type, so the slot says nothing about what is under them). A shift is
 the asymmetric one: the slot types the value being shifted, never the count,
-whose window is its own.
+whose window is its own. The count may therefore be any value: in `let m : i64 =
+1 << n;` the `1` is an `i64`, as it is in `1 << 40`.
+
+| Where `1 << n` stands | The `1` is |
+|---|---|
+| a declared slot, a `return`, an argument, `x \|= 1 << n` | the type of the slot |
+| beside a typed value: `flags \| (1 << n)`, `x == 1 << n` | the type the two join to: `i64`, the unsigned type, `i32` for a narrow signed one |
+| nowhere that says more | `i32` |
+| under a `-`, where an unsigned type is asked | `i32`, and the slot refuses it: an unsigned integer has no negative values |
 
 The rule stops at the first *typed value*. `g + 100` where `g : i8` still
 promotes to `i32` and yields 200 — the promotion already accepts the literal,

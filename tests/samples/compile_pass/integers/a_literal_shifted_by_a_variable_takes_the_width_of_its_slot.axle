@@ -1,0 +1,85 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 1099511627776 1099511627776
+// EXPECTED_STDOUT: 1099511627775 1099511627775
+// EXPECTED_STDOUT: 1099511627777 1099511627777 1099511627777
+// EXPECTED_STDOUT: 1099511627776 1099511627776 1099511627776
+// EXPECTED_STDOUT: true false
+// EXPECTED_STDOUT: 1099511627776 1099511627776 1099511627776 1099511627776
+// EXPECTED_STDOUT: 1099511627776 1099511627776 1099511627776
+// EXPECTED_STDOUT: 9223372036854775808 1099511627777 1099511627776
+// EXPECTED_STDOUT: 256 256
+// EXPECTED_STDOUT: 256
+
+// `1 << n` and `1 << 40` are the same expression when `n` holds 40: the literal
+// takes the width the result flows into, whoever holds the count.
+class Mask {
+    pub bits : i64;
+
+    Mask(bits : i64) { self.bits = bits; }
+
+    pub fn has(self, bit : i64) : bool { return self.bits == bit; }
+
+    pub static fn echo(bits : i64) : i64 { return bits; }
+}
+
+class NamedMask extends Mask {
+    NamedMask(n : i64) { super(1 << n); }
+}
+
+class Unsigned {
+    pub bits : u64;
+
+    Unsigned(bits : u64) { self.bits = bits; }
+}
+
+struct Pair { first : i64, second : i64 }
+
+enum Slot { Full(i64), Empty }
+
+fn same(x : i64) : i64 { return x; }
+
+fn bit(n : i64) : i64 { return 1 << n; }
+
+fn main() : i32 {
+    let n : i64 = 40;
+
+    let constant : i64 = 1 << 40;
+    let variable : i64 = 1 << n;
+    println("${constant} ${variable}");
+
+    let below : i64 = (1 << n) - 1;
+    println("${constant - 1} ${below}");
+
+    let one : i64 = 1;
+    var flags : i64 = 1;
+    flags |= 1 << n;
+    println("${one | (1 << n)} ${(1 << n) | one} ${flags}");
+
+    println("${same(1 << n)} ${bit(n)} ${new Mask(1 << n).bits}");
+    println("${new Mask(variable).has(1 << n)} ${one == 1 << n}");
+
+    let pair : Pair = Pair { first: 1 << n, second: 0 };
+    let cells : i64[] = [1 << n, 0];
+    println("${new NamedMask(n).bits} ${Mask::echo(1 << n)} ${pair.first} ${cells[0]}");
+
+    let chosen : i64 = n > 1 ? 1 << n : 0;
+    let call : (i64) => i64 = (x : i64) => x;
+    let full : Slot = Slot::Full(1 << n);
+    let held : i64 = match (full) { Slot::Full(bits) => bits, Slot::Empty => 0 };
+    println("${chosen} ${call(1 << n)} ${held}");
+
+    let top : u64 = 1 << (n + 23);
+    var bits : u64 = 1;
+    bits |= 1 << n;
+    println("${top} ${bits} ${new Unsigned(1 << n).bits}");
+
+    // A value that has a type keeps it: these shift an `i32`, then widen.
+    let typed : i32 = 1;
+    let from_typed : i64 = typed << n;
+    let from_cast : i64 = (1 as i32) << n;
+    println("${from_typed} ${from_cast}");
+
+    // With nothing to widen it, the literal is an `i32` and the count wraps.
+    println("${1 << n}");
+    return 0;
+}

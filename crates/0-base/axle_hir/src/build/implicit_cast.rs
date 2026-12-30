@@ -22,10 +22,17 @@ impl HirExpr {
     /// `target`. A no-op for matching types and for a non-numeric pair, which
     /// is either irrelevant here (a pointer, a class) or already refused.
     ///
+    /// A literal shifted by a variable is retyped and not converted: its result
+    /// has lost the bits a wider `target` would have kept
+    /// ([`HirExpr::adopt_shifted_width`]).
+    ///
     /// The kind is [`CastKind::between`]'s, the answer the explicit `as` site
     /// reads too.
     pub fn widen_into(&mut self, ids: &mut NodeIdAllocator, target: &HirType) {
         if self.ty == *target || !(self.ty.is_numeric() && target.is_numeric()) {
+            return;
+        }
+        if self.adopt_shifted_width(target) {
             return;
         }
         let Some(kind) = CastKind::between(&self.ty, target) else {

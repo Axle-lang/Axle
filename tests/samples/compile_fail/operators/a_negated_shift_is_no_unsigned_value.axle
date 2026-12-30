@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0001
+
+// `-` has no meaning on an unsigned integer, so the shifted literal cannot take the `u64`
+// of the slot, whatever the count is.
+fn lowBits(count : i32) : u64 {
+    let mask : u64 = -(1 << count);
+    return mask;
+}
+
+fn main() : i32 {
+    return lowBits(3) as i32;
+}

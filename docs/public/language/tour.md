@@ -211,7 +211,9 @@ fn main() : i32 {
 The rule exists because the same 32 bits are `-1` read signed and `4294967295`
 read unsigned, and the two disagree about whether `-1 < 1`. C picks unsigned
 and answers *false*; Axle asks instead. Shifts are exempt — `x << n` does not
-join its operands — and mixing an integer with a float is unchanged
+join its operands: the result has the type of `x`, and a literal shifted by a
+variable takes the type it flows into, so `let m : i64 = 1 << n;` is a 64-bit
+shift — and mixing an integer with a float is unchanged
 (`u32 + f64` is `f64`).
 
 `-x` on an unsigned value is an error too (**E0038**): `-a` on a `u32` holding 5

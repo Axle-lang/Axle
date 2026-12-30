@@ -101,7 +101,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1062` | `std::time` and `std::net`: a recursion on `i64::MIN`, probes that multiply a deadline, closes that declare what they never raise | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1063` | The stdlib build script checks less than it claims, and folds an enum discriminant with a wrapping shift | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1153` | `@float(strict)` is lost when a small function is inlined into a caller of another mode | 🟡 | Requested by a server program |
-| `§1165` | `1 << n` in an `i64` context shifts 32 bits: the constant form is right, the variable form is silently wrong | 🟠 | Requested by a server program |
 | `§1166` | A generic class built inside a generic `Thread::run` entry fails LLVM verification | 🟠 | Requested by a server program |
 | `§1167` | `ArrayList<Shared<Slot<K>>>` in a generic method, with a `spawn` on its elements, breaks codegen (`store_at`) | 🟡 | Requested by a server program |
 | `§1168` | A class with a base class never frees the array a field assignment replaces | 🟠 | Requested by a server program |
@@ -2130,32 +2129,6 @@ fn main() : void {
 **Guard**: an IR test at `-O1`: the operations of a strict callee inlined into a default caller carry no `contract`, and into a `@float(fast)` caller no `reassoc`. Red today.
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/dispatch/inline_trivial/mod.rs` (`trivial_body_table`, `try_inline_call`), `crates/3-codegen/axle_codegen_lowering/src/ctx/resolve.rs` (`current_fp_mode`).
 **Docs**: `docs/internal/codegen/optimization/metadata.md`.
-**Size**: S
-**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
-
-### §1165 — `1 << n` in an `i64` context shifts 32 bits: the constant form is right, the variable form is silently wrong 🟠
-
-A shift does not join its operands (`tour.md` says so), so the result has the type of the left one. An untyped literal there becomes `i32` even when the expected type is `i64`, and the count is taken modulo 32. Nothing is reported.
-
-**Repro**:
-
-```axle
-fn main() : i32 {
-    let n : i64 = 40;
-    let a : i64 = 1 << 40;   // 1099511627776
-    let b : i64 = 1 + n;     // 41
-    let c : i64 = 1 << n;    // 256, expected 1099511627776
-    println("${a} ${b} ${c}");
-    return 0;
-}
-```
-
-Seen at `-O0` and `-O3`. It bit a real port: setting bit 52 of a double's mantissa gave `1048576`. Workaround: `let one : i64 = 1; one << n`.
-
-**What blocks**: choose between giving the literal the expected type, which makes the two forms agree, and refusing or warning when an `i32` shift is widened by its context.
-**Guard**: the sample above, `a` and `c` equal, at `-O0` and `-O3`.
-**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/binary/bit.rs` (the result type of a shift is `lhs.ty`).
-**Docs**: `docs/public/language/tour.md`, the paragraph on mixed signs.
 **Size**: S
 **Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
