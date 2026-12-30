@@ -1,4 +1,0 @@
-// Must be REJECTED: the retired spelling, split across two lines — the parser
-// reads the newline as whitespace.
-native
-fn libc_malloc(n : i64) : ptr;

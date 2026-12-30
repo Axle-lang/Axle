@@ -62,8 +62,7 @@ fn main() : i32 {
 ```
 
 A raw-pointer cast outside an `unsafe { … }` block is rejected by sema
-(E0707), mirrored at the stdlib boundary by
-`tools/watchdogs/check_no_raw_ptr_outside_unsafe.sh`.
+(E0707), here as in any program.
 
 ## Cross-platform notes
 
