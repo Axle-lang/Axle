@@ -58,6 +58,27 @@ fn test_held_views_names_a_local_the_body_stores_over() {
     assert_viewed_as_it_is("let s = made(); let l = s.leaf; swap(mut h); return l.v;");
 }
 
+/// The name is older than the view it is given: the handle waits from the entry on.
+#[test]
+fn test_held_views_names_the_handle_of_a_view_stored_over_a_name() {
+    assert_held("var l = new Leaf(8); l = h.node.leaf; swap(mut h); return l.v;");
+    assert_held("let d = new Leaf(8); var l = d; if (h.count > 0) { l = h.node.leaf; } swap(mut h); return l.v;");
+    assert_held("var l : Leaf | null = null; for i of 0..3 { l = h.node.leaf; swap(mut h); } return l?.v ?? 0;");
+}
+
+/// Each path holds the handle it reads, and the others hold a null.
+#[test]
+fn test_held_views_names_the_handle_of_each_value_a_choice_may_be() {
+    let choices = |body: &str| names_in("i64", body);
+    let one =
+        "let d = new Leaf(8); let l = h.count > 0 ? h.node.leaf : d; swap(mut h); return l.v;";
+    let two = "let l = h.count > 0 ? h.node.leaf : h.many[0].leaf; swap(mut h); return l.v;";
+    let stored = "var l = new Leaf(8); l = match h.count { 0 => h.node.leaf, _ => h.many[0].leaf, }; swap(mut h); return l.v;";
+    assert_eq!(choices(one), 1);
+    assert_eq!(choices(two), 2);
+    assert_eq!(choices(stored), 2);
+}
+
 /// Nothing the body runs releases an object: no count is taken.
 #[test]
 fn test_held_views_leaves_a_body_that_releases_nothing() {

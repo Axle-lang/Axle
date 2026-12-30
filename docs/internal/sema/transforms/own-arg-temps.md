@@ -283,6 +283,18 @@ A `let` has the same problem for longer: the name may be read until the scope en
 | What is the value? | an object, an array, a text: a number is copied, and a handle takes a count itself |
 | Does the function hand the name out? | no: the exit could not give the count back, since the caller goes on reading |
 
+A name declared earlier, or given one of several values, meets its handle on some paths
+only. The handle's name then waits at null, and each path fills it:
+
+| Source | HIR |
+|---|---|
+| `l = h.node.leaf;` | `l = { t = h.node; t }.leaf;`, `t` declared where the body begins |
+| `let l = c ? h.node.leaf : d;` | `let l = c ? { t = h.node; t }.leaf : d;`, `t` declared ahead of the `let` |
+| `l = c ? h.node.leaf : d;` | the same arm, `t` declared where the body begins |
+
+A path that gives another value leaves `t` at null, and releasing a null frees nothing.
+A second turn of a loop gives back the handle of the turn before.
+
 A `for` over an array is covered by the same rule, being a loop over
 `let x = array[i]` by then, with the array itself bound to a name.
 

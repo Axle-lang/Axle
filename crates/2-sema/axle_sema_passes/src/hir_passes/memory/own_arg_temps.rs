@@ -69,10 +69,13 @@ pub(crate) fn run(program: &mut HirProgram) {
             facts: &facts,
             reach: &reach,
             viewing: &viewing,
+            waiting_at_entry: Vec::new(),
             address_taken: &address_taken,
             program,
         };
         binder.rewrite_block(&mut body);
+        body.stmts
+            .splice(0..0, mem::take(&mut binder.waiting_at_entry));
         binder.note_unnamed(function, &body);
         if let Some(f) = program.functions.get_mut(index) {
             f.body = body;
@@ -90,6 +93,9 @@ struct Binder<'a> {
     reach: &'a CallerReach<'a>,
     /// What the function does with the names it gives to views.
     viewing: &'a ViewingBody,
+    /// The names declared at null where the body begins, for a handle whose view goes
+    /// to a name declared earlier.
+    waiting_at_entry: Vec<HirStmt>,
     /// The bindings of the function whose value a call can change through a
     /// pointer: a lifted call may run before a read of one of them that the
     /// source evaluated first.
@@ -563,6 +569,7 @@ mod tests {
             facts: &facts,
             reach: &reach,
             viewing: &viewing,
+            waiting_at_entry: Vec::new(),
             address_taken,
             program: &program,
         };

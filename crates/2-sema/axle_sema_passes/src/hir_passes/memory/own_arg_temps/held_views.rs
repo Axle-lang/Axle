@@ -10,17 +10,29 @@
 //!                                   read(l.v);             given back after the last read
 //! ```
 //!
+//! A name declared earlier, or given one of several values, meets its handle on one path
+//! or another. The handle's own name then waits at null where the view's name lives:
+//!
+//! ```text
+//! var l = other;                    var t : Shared<Node> | null = null;
+//!                                   var l = other;
+//! if (c) { l = h.node.leaf; }  ──►  if (c) { l = { t = h.node; t }.leaf; }
+//!
+//! let l = c ? h.node.leaf : other;  let l = c ? { t = h.node; t }.leaf : other;
+//! ```
+//!
 //! Which way it errs: a name the function hands out keeps its view as it was written.
 //! The exit cannot give back the count of an object the caller goes on reading, so
 //! holding it there would leak it at each call.
 //!
-//! Entry: a body, before its rewrite. Exit: the handles to name ahead of each `let`.
+//! Entry: a body, before its rewrite. Exit: the handles to name for each value a name is
+//! given.
 
 use std::collections::HashSet;
 
 use axle_hir_core::ids::LocalId;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{
@@ -108,27 +120,101 @@ impl HirVisit for NamesRead {
     }
 }
 
+/// Where the name a statement gives a value to was declared.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NameDeclared {
+    /// By this very statement.
+    Here,
+    /// Ahead of it: the name may outlive the block the statement stands in.
+    Earlier,
+}
+
+/// A value a statement gives to a name.
+struct Named<'s> {
+    name: LocalId,
+    declared: NameDeclared,
+    value: &'s mut HirExpr,
+}
+
+impl<'s> Named<'s> {
+    /// `let name = value;` or `name = value;`.
+    fn by(stmt: &'s mut HirStmt) -> Option<Self> {
+        let stored = match &mut stmt.kind {
+            HirStmtKind::VariableDecl(decl) => {
+                return Some(Named {
+                    name: decl.local,
+                    declared: NameDeclared::Here,
+                    value: decl.init.as_mut()?,
+                });
+            }
+            HirStmtKind::Expression(stored) => stored,
+            _ => return None,
+        };
+        let HirExprKind::Assign(store) = &mut stored.kind else {
+            return None;
+        };
+        let HirLValue::Local(name) = store.target else {
+            return None;
+        };
+        Some(Named {
+            name,
+            declared: NameDeclared::Earlier,
+            value: &mut store.value,
+        })
+    }
+}
+
 impl Binder<'_> {
-    /// Name the handle the value of a `let` is read through, when the body may release
-    /// it while the name lives.
+    /// Name each handle the value `stmt` gives to a name may be read through, when the
+    /// body may release it while the name lives. The statements returned go ahead of
+    /// `stmt`.
     pub(super) fn hold_viewed(&mut self, stmt: &mut HirStmt) -> Vec<HirStmt> {
-        let HirStmtKind::VariableDecl(decl) = &mut stmt.kind else {
+        let Some(named) = Named::by(stmt) else {
             return Vec::new();
         };
-        let body = self.viewing;
-        if !body.releases || body.handed_out.contains(&decl.local) {
+        if !self.viewing.releases || self.viewing.handed_out.contains(&named.name) {
             return Vec::new();
         }
-        // A number is copied, and a handle given to a name takes a count of its own.
-        let view = decl
-            .init
-            .as_mut()
-            .filter(|value| !value.ty.is_primitive_or_void() && !value.ty.is_strong_refcounted());
-        let handle = view.and_then(HirExpr::handle_read_through_mut);
-        match handle.filter(|handle| body.may_lose(handle)) {
-            Some(handle) => self.name_owed(handle),
-            None => Vec::new(),
+        let is_one_view = named.value.value_children().is_none();
+        if is_one_view && named.declared == NameDeclared::Here {
+            return match self.handle_it_may_lose(named.value) {
+                Some(handle) => self.name_owed(handle),
+                None => Vec::new(),
+            };
         }
+        let mut waiting = Vec::new();
+        self.hold_each_view(named.value, &mut waiting);
+        match named.declared {
+            NameDeclared::Here => waiting,
+            NameDeclared::Earlier => {
+                self.waiting_at_entry.append(&mut waiting);
+                Vec::new()
+            }
+        }
+    }
+
+    /// Hold the handle of each value `value` may turn out to be, on the path that
+    /// computes it. `waiting` receives the declarations of the names.
+    fn hold_each_view(&mut self, value: &mut HirExpr, waiting: &mut Vec<HirStmt>) {
+        if let Some(choices) = value.value_children_mut() {
+            for choice in choices {
+                self.hold_each_view(choice, waiting);
+            }
+            return;
+        }
+        if let Some(handle) = self.handle_it_may_lose(value) {
+            waiting.push(self.fill_in_place(handle));
+        }
+    }
+
+    /// The handle `value` is read through, when the body may release it. A number is
+    /// copied, and a handle given to a name takes a count of its own.
+    fn handle_it_may_lose<'v>(&self, value: &'v mut HirExpr) -> Option<&'v mut HirExpr> {
+        if value.ty.is_primitive_or_void() || value.ty.is_strong_refcounted() {
+            return None;
+        }
+        let handle = value.handle_read_through_mut()?;
+        self.viewing.may_lose(handle).then_some(handle)
     }
 }
 
