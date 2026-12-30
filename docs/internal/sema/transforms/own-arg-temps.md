@@ -4,6 +4,7 @@
 |---|---|
 | Pass | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps.rs` |
 | Walk | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/operands.rs` (ahead of the statement) and `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/in_place.rs` (where the value stands) |
+| Name and value parted | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/filled_in_place.rs` (an owed argument behind a pin) |
 | Row | a blocking-checks schedule row, after `ownership` and before `drop_insertion`, whose vocabulary it widens |
 
 ## Why it exists
@@ -37,7 +38,8 @@ a statement's expression:
 - a bare expression statement, a `let` initialiser, a `return` operand, an `if`
   condition;
 - below those, the operands of arithmetic, comparison and bitwise operations, a
-  unary, a cast, the awaited call of an `await`, the receiver of a field read,
+  unary, a cast, the awaited call of an `await`, the receiver of a read (a field,
+  an element, a length) then the index of an element,
   the value of a store into a place reached without acting, the arguments of a
   call, and the condition or left side of `?:`, `&&` and `||`;
 - the arguments of an `await spawn f(new T())` whose result may name one of
@@ -65,14 +67,20 @@ One walk decides between the two, operand by operand:
  lift_operand(value)
   │
   ├─ operands in a known order ──► lift_in_order
-  │     call, new, arithmetic        │
+  │     call, new, arithmetic,       │
+  │     field, element, length       │
   │                                  ├─ nothing pinned yet ──► lifted ahead of the statement
-  │                                  └─ behind a pin ────────► name_inside
+  │                                  └─ behind a pin ────────► name_behind_a_pin
   │
   ├─ a side that always runs ────► lift_operand      condition, left side, scrutinee
   ├─ a side that may not run ────► name_inside       arm, guard, right side
   ├─ an unmodelled order ────────► name_inside, each operand
   └─ a leaf, a place, a launch ──► left as it is
+
+ name_behind_a_pin(operand)
+  │
+  ├─ it owes its release, to the caller ──► fill_in_place    name ahead, value in place
+  └─ anything else ───────────────────────► name_inside
 
  name_inside(value)
   │
@@ -85,7 +93,7 @@ One walk decides between the two, operand by operand:
 | the right side of `&&`, `||` and `??`, an arm of `?:`, a guard or an arm of `match` | it runs on some paths only |
 | the condition of a `while`, a `do … while` or a `for` | it runs on every turn, a declaration ahead of the loop runs once |
 | what an operand is made from, behind an acting one that cannot be copied ([below](#the-order-rule)) | it would run ahead of that operand |
-| an operand of an index, of string interpolation, of an array, struct, tuple or enum literal | the walk does not model their operand order |
+| an operand of string interpolation, of an array, struct, tuple or enum literal | the walk does not model their operand order |
 | the value of a store whose place must be found first ([below](#the-value-of-a-store)) | the place is evaluated first |
 
 A block yields its value after its statements and before its releases:
@@ -107,9 +115,13 @@ each operand before it is either:
 let b = new B();` and the expression `first + peek(b)`.
 
 An acting operand that is not a plain scalar (an object, a handle) cannot be copied into a
-temp without a second owner. So it pins the order: what the later operands
-are made from is named in place, and a later argument that owes its own release is declined
-([below](#what-it-declines)).
+temp without a second owner. So it **pins** the order, and nothing after it moves:
+
+| Behind a pin | What is done |
+|---|---|
+| what a later operand is made from | named in place |
+| a later argument that owes its release | its name and its value part ([below](#behind-a-pin-the-name-and-the-value-part)) |
+| a later argument the callee takes with `own` | left as it is: the callee releases it |
 
 A read of a name is an acting operand when what follows can change the name. That is so in
 two cases:
@@ -125,6 +137,30 @@ The receiver's handle and an indirect call's callee expression are evaluated
 with the call and obey the same rule: a handle read out of an index or a call
 pins the order.
 
+## Behind a pin, the name and the value part
+
+`both(h.view(), made(2))` leaves two wrong places for `let t = made(2)`:
+
+- ahead of the statement, it would run before `h.view()`;
+- in a block of its own, it would be released before `both` reads it.
+
+So the name goes ahead, at null, and the value stays where it was written.
+
+```text
+ source      both( h.view() ,  made(2) )
+
+ HIR         var t : Node | null = null;             acts on nothing, so it can go first
+             both( h.view() ,  { t = made(2); t } )
+
+ at run      t = null ─► h.view() ─► t = made(2) ─► both(..) ─► scope exit: release t
+                            │            │
+                            └─ throws ───┴─ throws ─► release of a null: frees nothing
+```
+
+`drop_insertion` already owns a variable that starts at null
+([`drop-insertion/ledger.md`](drop-insertion/ledger.md)), so nothing else is needed.
+A struct has no null to start at: one made behind a pin is declined.
+
 ## What it declines
 
 A declined shape leaks. That is the safe direction: a name given to a value
@@ -133,7 +169,7 @@ another owner releases is a double free.
 | Declined | Why |
 |---|---|
 | a call result that may be one of the call's arguments | it has an owner already ([below](#what-is-not-named)) |
-| an argument that owes its release, behind an operand that pins the order: `both(h.view(), make())` | ahead of the statement it would run before `h.view()`; in a block of its own it would be released before the call reads it |
+| a struct value that owns a resource, behind an operand that pins the order | its name has no null to wait at |
 | the operand of `&`, `*`, `++` or `--` | the operand is a place, and a block would hand back a copy of it |
 | the arguments of a launch | they are the task's |
 
@@ -161,10 +197,16 @@ nothing; when the handle under it is an unbound rvalue, the handle is what is
 named, so its count is given back at scope exit. A handle that is already a name
 keeps its one owner. Only argument 0 of a method call is looked through.
 
-The receiver of a field read is the same position: `make().n` evaluates
-`make()` first and nothing names it, so the call result is named
-(`let t = make(); t.n`) and released at the scope exit, the field read staying a
-view into it.
+The receiver of a read is the same position: the read evaluates it first and
+nothing names it. The walk treats it as argument 0 of a method (`Operand::receiver`).
+
+| Source | HIR | Released at the scope exit |
+|---|---|---|
+| `make().n` | `let t = make(); t.n` | the object |
+| `row(4)[i]`, `row(4).length` | `let t = row(4); t[i]` | the array |
+| `source.get().cells[i]` | `let t = source.get(); t.cells[i]` | the count the getter handed back |
+
+The read itself stays a view into the named value.
 
 ## What is not named
 

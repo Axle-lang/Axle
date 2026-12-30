@@ -299,6 +299,9 @@ fn unnamed_in_f(body: &str) -> usize {
         "fn read(n : Node) : i32 {{ return n.v; }}
 fn keep(own n : Node) : i32 {{ return n.v; }}
 fn both(a : Node, b : Node) : i32 {{ return a.v + b.v; }}
+struct Pack {{ item : Node; }}
+fn pack(v : i32) : Pack {{ return Pack {{ item: made(v) }}; }}
+fn weigh(a : Node, b : Pack) : i32 {{ return a.v + b.item.v; }}
 class Held {{ item : Node; Held() {{ self.item = new Node(1); }}
     pub fn view(self) : Node {{ return self.item; }} }}
 fn f(c : i32) : i32 {{ {body} }}"
@@ -310,12 +313,18 @@ fn f(c : i32) : i32 {{ {body} }}"
         .count()
 }
 
-/// `view` acts, and its result is neither a scalar to copy nor the caller's to
-/// name: nothing after it may run before it.
+/// `view` acts, so nothing after it may run before it, and the name of a struct
+/// has no null to wait at.
 #[test]
-fn test_release_journal_a_temporary_behind_an_operand_that_acts_is_filed_as_unnamed() {
-    let body = "let h = new Held(); return both(h.view(), made(2));";
+fn test_release_journal_a_struct_behind_an_operand_that_acts_is_filed_as_unnamed() {
+    let body = "let h = new Held(); return weigh(h.view(), pack(2));";
     assert_eq!(unnamed_in_f(body), 1);
+}
+
+#[test]
+fn test_release_journal_an_object_behind_an_operand_that_acts_files_nothing() {
+    let body = "let h = new Held(); return both(h.view(), made(2));";
+    assert_eq!(unnamed_in_f(body), 0);
 }
 
 /// A value that runs on one path, or on every turn, is named where it stands.

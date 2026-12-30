@@ -97,19 +97,10 @@ impl Unnamed<'_, '_> {
             }
             let handed_to = owner.seen_by(constructor_arguments.get(index).copied());
             let owed = self.binder.owes_release(handed_to, arg);
-            if owed && !self.is_given(call, index, arg) {
+            if owed && !self.binder.is_given(call, index, arg) {
                 self.note(arg, Position::Argument { index });
             }
         }
-    }
-
-    /// Whether the callee takes argument `index` for its own. A counted handle
-    /// is never given: the callee raises a count of its own beside the caller's.
-    fn is_given(&self, call: &HirExpr, index: usize, arg: &HirExpr) -> bool {
-        let HirExprKind::Call(c) = &call.kind else {
-            return false;
-        };
-        !arg.ty.is_strong_refcounted() && self.binder.facts.consumes_arg(&c.target, index)
     }
 }
 

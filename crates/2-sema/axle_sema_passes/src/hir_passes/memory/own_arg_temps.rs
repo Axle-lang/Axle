@@ -8,6 +8,7 @@
 //! Entry: a row of the blocking-checks schedule, before `drop_insertion` (whose
 //! vocabulary it widens) and after `ownership`.
 
+mod filled_in_place;
 mod in_place;
 mod operands;
 mod unnamed;
@@ -115,6 +116,16 @@ impl Binder<'_> {
             &arg.kind,
             HirExprKind::AddrOf(place) if self.program.is_inert_value_ty(&place.ty)
         )
+    }
+
+    /// Whether `call` takes argument `index`, `arg`, for its own. A counted
+    /// handle is never given: the callee raises a count of its own beside the
+    /// caller's.
+    fn is_given(&self, call: &HirExpr, index: usize, arg: &HirExpr) -> bool {
+        let HirExprKind::Call(c) = &call.kind else {
+            return false;
+        };
+        !arg.ty.is_strong_refcounted() && self.facts.consumes_arg(&c.target, index)
     }
 
     /// The arguments of the root expression, with what owns them.
@@ -860,9 +871,9 @@ fn main() : i32 { return chain() - 3; }
     }
 
     /// `slots[i].m(make())`: the receiver read can throw, so lifting `make()`
-    /// ahead of it would run the allocation first.
+    /// ahead of it would run the allocation first. Only its name goes ahead.
     #[test]
-    fn test_bind_args_declines_past_a_receiver_that_can_throw() {
+    fn test_bind_args_fills_in_place_past_a_receiver_that_can_throw() {
         let mut call = a_method_call(method_target(), payload_of(indexed_handle()));
         call = match call.kind {
             HirExprKind::Call(mut c) => {
@@ -871,7 +882,19 @@ fn main() : i32 { return chain() - 3; }
             }
             other => node(other, HirType::I32),
         };
-        assert!(bind(&mut call).is_empty());
+        assert_waits_at_null(&bind(&mut call));
+    }
+
+    /// The one declaration made names a value that is made later.
+    fn assert_waits_at_null(decls: &[HirStmt]) {
+        let [decl] = decls else {
+            panic!("one declaration, found {decls:?}");
+        };
+        let HirStmtKind::VariableDecl(decl) = &decl.kind else {
+            panic!("a declaration, found {decl:?}");
+        };
+        let start = decl.init.as_ref().map(|init| &init.kind);
+        assert!(matches!(start, Some(HirExprKind::NullLiteral)), "{start:?}");
     }
 
     /// An indirect call whose callee expression is a call pins the order.
@@ -919,15 +942,24 @@ fn main() : i32 { return chain() - 3; }
     }
 
     /// An address-taken operand that is not a scalar cannot be copied, so it
-    /// pins the walk and what follows is declined.
+    /// pins the walk and what follows is made where it stands.
     #[test]
-    fn test_bind_args_declines_past_an_address_taken_object() {
+    fn test_bind_args_fills_in_place_past_an_address_taken_object() {
         let mut taken = AddressTaken::default();
         taken.locals.insert(LocalId::new(0));
         let mut call = scalar_then_owned_call(owned_ty());
-        assert!(bind_with(&mut call, &taken).is_empty());
+        assert_waits_at_null(&bind_with(&mut call, &taken));
+
         let mut untaken = scalar_then_owned_call(owned_ty());
-        assert_eq!(bind(&mut untaken).len(), 1);
+        let lifted = bind(&mut untaken);
+        assert_eq!(lifted.len(), 1);
+        let HirStmtKind::VariableDecl(decl) = &lifted[0].kind else {
+            panic!("a declaration, found {:?}", lifted[0]);
+        };
+        assert!(decl
+            .init
+            .as_ref()
+            .is_some_and(|init| matches!(init.kind, HirExprKind::Call(_))));
     }
 
     /// `f(&n, make())`: the address of a name reads no value, so it stays inert
@@ -1240,15 +1272,55 @@ fn scale(n : i32) : i32 { return n * 2; }
         );
     }
 
-    /// An index is a shape whose operand order the walk does not model.
+    /// The receiver of an index runs first, and a name is inert: what the index
+    /// owes moves past it.
     #[test]
-    fn test_bind_args_names_in_place_an_index() {
-        assert_named_in_place(
+    fn test_bind_args_lifts_what_an_index_owes_past_a_named_receiver() {
+        let names = temporaries_in_order(
             "fn scenario(row : i32[]) : i32 {
     let n : i32 = row[peek(new Tag(1))];
     return n;
 }",
+            "scenario",
         );
+        assert_eq!(names.len(), 1, "{names:?}");
+    }
+
+    /// Fresh storage read through `read`, at the top of a statement.
+    fn names_for_a_read_of(read: &str) -> usize {
+        let source = format!(
+            "fn spell(n : i32) : i32 {{ var k = 0; while (k < n) {{ k += 1; }} return k; }}
+fn row(n : i32) : i32[] {{ return new i32[spell(n) as i64]; }}
+fn rows(n : i32) : i32[][] {{ return new i32[][spell(n) as i64]; }}
+fn counted(n : i32) : Shared<Tag> {{ return share new Tag(spell(n)); }}
+fn scenario(given : i32[]) : i32 {{ let n = {read}; return n as i32; }}"
+        );
+        named_with_helpers(&source, "scenario")
+    }
+
+    #[test]
+    fn test_bind_args_names_a_result_read_through_an_index_or_its_length() {
+        let reads = [
+            "row(4)[1]",
+            "row(4).length",
+            "rows(2)[1][0]",
+            "counted(3).v",
+        ];
+        for read in reads {
+            assert_eq!(names_for_a_read_of(read), 1, "{read}");
+        }
+    }
+
+    #[test]
+    fn test_bind_args_names_both_the_result_indexed_and_what_its_index_owes() {
+        assert_eq!(names_for_a_read_of("row(4)[peek(new Tag(1))]"), 2);
+    }
+
+    #[test]
+    fn test_bind_args_leaves_a_named_array_read_alone() {
+        for read in ["given[1]", "given.length"] {
+            assert_eq!(names_for_a_read_of(read), 0, "{read}");
+        }
     }
 
     /// A loop condition runs every iteration; a declaration ahead of the loop

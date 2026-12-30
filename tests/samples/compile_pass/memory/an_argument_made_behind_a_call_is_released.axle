@@ -1,0 +1,86 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: view
+// EXPECTED_STDOUT: make 2
+// EXPECTED_STDOUT: read
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: plain 3
+// EXPECTED_STDOUT: view
+// EXPECTED_STDOUT: make 4
+// EXPECTED_STDOUT: read
+// EXPECTED_STDOUT: drop 4
+// EXPECTED_STDOUT: given 5
+// EXPECTED_STDOUT: view
+// EXPECTED_STDOUT: make 6
+// EXPECTED_STDOUT: read
+// EXPECTED_STDOUT: drop 6
+// EXPECTED_STDOUT: one path 7
+// EXPECTED_STDOUT: view
+// EXPECTED_STDOUT: refused
+// EXPECTED_STDOUT: view
+// EXPECTED_STDOUT: make 8
+// EXPECTED_STDOUT: read
+// EXPECTED_STDOUT: drop 8
+// EXPECTED_STDOUT: left early 9
+// EXPECTED_STDOUT: view
+// EXPECTED_STDOUT: make 0
+// EXPECTED_STDOUT: read
+// EXPECTED_STDOUT: drop 0
+// EXPECTED_STDOUT: view
+// EXPECTED_STDOUT: make 1
+// EXPECTED_STDOUT: read
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: turns 1
+// EXPECTED_STDOUT: drop 1
+// ALLOC_BALANCED
+//
+// `held.view()` runs first and hands back an object somebody else owns, so the
+// argument after it can be neither made earlier nor released before the call
+// reads it. Each one is made in its turn and released with its scope.
+class Node {
+    pub v : i32;
+    Node(v : i32) { self.v = v; }
+    drop() { Console::println("drop ${self.v}"); }
+}
+
+class Held {
+    item : Node;
+    Held() { self.item = new Node(1); }
+    pub fn view(self) : Node { Console::println("view"); return self.item; }
+}
+
+fn made(v : i32) : Node { Console::println("make ${v}"); return new Node(v); }
+
+fn risky(v : i32) : Node !Exception {
+    if (v < 0) { throw Exception("refused"); }
+    return made(v);
+}
+
+fn both(a : Node, b : Node) : i32 { Console::println("read"); return a.v + b.v; }
+fn keep(a : Node, own b : Node) : i32 { Console::println("read"); return a.v + b.v; }
+
+fn plain(held : Held) : i32 { return both(held.view(), made(2)); }
+
+fn given(held : Held) : i32 { return keep(held.view(), made(4)); }
+
+fn one_path(held : Held, yes : bool) : i32 { return yes ? both(held.view(), made(6)) : 0; }
+
+fn left_early(held : Held, v : i32) : i32 {
+    try { return both(held.view(), risky(v)); } catch e : Exception { Console::println(e.getMessage()); }
+    return 0;
+}
+
+fn each_turn(held : Held) : i32 {
+    var turns = 0;
+    while (both(held.view(), made(turns)) < 2) { turns += 1; }
+    return turns;
+}
+
+fn main() : i32 {
+    let held = new Held();
+    Console::println("plain ${plain(held)}");
+    Console::println("given ${given(held)}");
+    Console::println("one path ${one_path(held, true) + one_path(held, false)}");
+    Console::println("left early ${left_early(held, -1) + left_early(held, 8)}");
+    Console::println("turns ${each_turn(held)}");
+    return 0;
+}

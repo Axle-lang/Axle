@@ -28,13 +28,13 @@ use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming::machine_operand_temp_name;
-use axle_hir_core::ops::{CastKind, CmpOp, LogicOp};
+use axle_hir_core::ops::{CmpOp, LogicOp};
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{
-    HirAssignExpr, HirCastExpr, HirCmpBinary, HirConditional, HirExpr, HirExprKind, HirLValue,
-    HirLogicBinary, HirNullCoalesce,
+    HirAssignExpr, HirCmpBinary, HirConditional, HirExpr, HirExprKind, HirLValue, HirLogicBinary,
+    HirNullCoalesce,
 };
 use axle_hir::program::NodeIdAllocator;
 use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl};
@@ -216,20 +216,12 @@ impl Choices<'_> {
     /// What `slot` holds once it is known not to be null, for a reader that may
     /// still want the `T | null` whole.
     fn present(&mut self, slot: &Slot, into: &Yield, span: Span) -> HirExpr {
-        let whole = self.read(slot, span);
+        let mut held = self.read(slot, span);
         let taken_whole = matches!(into, Yield::Into(target) if target.ty == slot.ty);
-        let payload = match &slot.ty {
-            HirType::Nullable(payload) if !taken_whole => payload.as_ref().clone(),
-            _ => return whole,
-        };
-        let unwrapped = HirCastExpr {
-            expr: Box::new(whole),
-            to: payload.clone(),
-            kind: CastKind::NullableUnwrap,
-            signedness: ScalarSignedness::default(),
-            narrowing_fit: Default::default(),
-        };
-        self.build_expr(span, payload, HirExprKind::Cast(unwrapped))
+        if !taken_whole {
+            held.read_as_present(self.node_ids());
+        }
+        held
     }
 }
 

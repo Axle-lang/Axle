@@ -213,10 +213,7 @@ pub(crate) fn safe_field_access(
 
     // `?.` returns `Nullable<T>` — the receiver may be null, in which
     // case the result is null; otherwise the field load runs normally.
-    let ty = match found.ty {
-        already @ HirType::Nullable(_) => already,
-        other => HirType::Nullable(Box::new(other)),
-    };
+    let ty = found.ty.or_null();
     let read = HirFieldExpr::of_slot(found.slot, receiver);
     ctx.make_expr(span, ty, HirExprKind::SafeField(read))
 }

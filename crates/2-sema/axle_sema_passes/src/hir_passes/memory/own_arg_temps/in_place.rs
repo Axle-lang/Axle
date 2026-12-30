@@ -26,11 +26,16 @@ impl Binder<'_> {
     /// made where the value is computed: `d += { let node = make(d = 5); mix(node) }`.
     pub(super) fn name_inside(&mut self, value: &mut HirExpr) {
         let names = self.lift_operand(value);
-        if names.is_empty() {
-            return;
+        if !names.is_empty() {
+            self.yield_after(names, value);
         }
+    }
+
+    /// Put a block in the place of `value`: it runs `stmts`, then yields what
+    /// `value` was.
+    pub(super) fn yield_after(&mut self, stmts: Vec<HirStmt>, value: &mut HirExpr) {
         let (span, ty) = (value.span, value.ty.clone());
-        let block = HirExprKind::Block(Box::new(HirBlock::new(names, span)));
+        let block = HirExprKind::Block(Box::new(HirBlock::new(stmts, span)));
         let computed = mem::replace(value, HirExpr::new(self.ids.fresh(), span, ty, block));
         if let HirExprKind::Block(block) = &mut value.kind {
             Self::end_with(block, computed);

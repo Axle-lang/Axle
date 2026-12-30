@@ -1,0 +1,207 @@
+//! A name declared ahead of the statement and given its value where the value
+//! stands.
+//!
+//! An owed argument behind an operand that pins the order can be neither moved
+//! ahead of that operand nor named in a block of its own, whose end would
+//! release it before the call reads it. So its name and its value part:
+//!
+//! ```text
+//! both(h.view(), made(2));
+//!
+//! var t : Node | null = null;             released with the scope of the statement
+//! both(h.view(), { t = made(2); t });     made after h.view(), as written
+//! ```
+//!
+//! A path that leaves before the store releases the null, which frees nothing.
+//!
+//! Entry: an argument its caller owes a release for. Exit: the declaration to
+//! place ahead of the statement, and a block in the argument's place.
+
+use std::mem;
+
+use axle_common::lang::Mutability;
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
+
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::NodeIdAllocator;
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
+
+use super::Binder;
+
+impl NodeBuilder for Binder<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
+    }
+}
+
+impl Binder<'_> {
+    /// Whether a name of type `ty` can wait at null for its value. A struct is
+    /// its own storage: no null stands for one that is not made yet.
+    pub(super) fn can_start_at_null(ty: &HirType) -> bool {
+        !matches!(ty.peel_nullable(), HirType::User(_))
+    }
+
+    /// Name `owed` where it stands, and return the declaration of the name.
+    pub(super) fn fill_in_place(&mut self, owed: &mut HirExpr) -> HirStmt {
+        let (span, ty) = (owed.span, owed.ty.clone());
+        let nullable = ty.clone().or_null();
+        let name_of = naming::own_argument_temp;
+        let name = self.minter.fresh(name_of, nullable.clone(), span);
+
+        let mut filling = self.lift_operand(owed);
+        let mut read = self.build_expr(span, nullable.clone(), HirExprKind::Local(name));
+        if ty != nullable {
+            read.read_as_present(self.ids);
+        }
+        let value = mem::replace(owed, read);
+        filling.push(self.store_into(name, value, &nullable));
+        self.yield_after(filling, owed);
+
+        let null = self.build_expr(span, nullable.clone(), HirExprKind::NullLiteral);
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: name,
+                name: name_of(name),
+                ty: nullable,
+                init: Some(null),
+                mutability: Mutability::Mutable,
+            }),
+            span,
+        )
+    }
+
+    /// `name = value;`, `name` being a `nullable`.
+    fn store_into(&mut self, name: LocalId, mut value: HirExpr, nullable: &HirType) -> HirStmt {
+        let span = value.span;
+        value.lift_into_nullable(self.ids, nullable);
+        let store = HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(name),
+            value: Box::new(value),
+        });
+        let store = self.build_expr(span, nullable.clone(), store);
+        HirStmt::new(HirStmtKind::Expression(store), span)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_hir_core::naming::OWN_TEMP_PREFIX;
+
+    use crate::tests;
+
+    use super::*;
+
+    /// `held.view()` acts and hands back an object of `held`: it pins the order.
+    /// Each maker loops, so no inliner turns the call into the allocation.
+    const MAKERS: &str = "class Node { pub n : i64; Node(n : i64) { self.n = n; } }
+class Held {
+    item : Node;
+    Held() { self.item = new Node(1); }
+    pub fn view(self) : Node { return self.item; }
+}
+struct Pack { item : Node; }
+fn turns(n : i64) : i64 { var k : i64 = 0; while (k < n) { k = k + 1; } return k; }
+fn make(n : i64) : Node { return new Node(turns(n)); }
+fn counted(n : i64) : Shared<Node> { return share new Node(turns(n)); }
+fn row(n : i64) : i64[] { return new i64[turns(n)]; }
+fn pack(n : i64) : Pack { return Pack { item: make(n) }; }
+fn both(a : Node, b : Node) : i64 { return a.n + b.n; }
+fn three(a : Node, b : Node, c : Node) : i64 { return a.n + b.n + c.n; }
+fn keep(a : Node, own b : Node) : i64 { return a.n + b.n; }
+fn with_count(a : Node, b : Shared<Node>) : i64 { return a.n + b.n; }
+fn with_row(a : Node, b : i64[]) : i64 { return a.n + b.length; }
+fn with_pack(a : Node, b : Pack) : i64 { return a.n + b.item.n; }
+fn relay(a : Node, b : Node) : Node { return make(a.n + b.n); }
+";
+
+    /// How the temporaries of one body were given their value.
+    #[derive(Debug, PartialEq, Eq)]
+    struct Named {
+        /// Declared with it.
+        with_its_value: usize,
+        /// Declared at null and filled where the value stands.
+        filled_in_place: usize,
+    }
+
+    /// The owned temporaries of `caller(held)`, whose body is `body`.
+    fn named_in(body: &str) -> Named {
+        let source = format!("{MAKERS}fn caller(held : Held, n : i64) : i64 {{ {body} }}\n");
+        let program = tests::analyze_code_uninlined(&source);
+        let (filled, valued): (Vec<_>, Vec<_>) = tests::user_fn(&program, "caller")
+            .locals
+            .iter()
+            .filter(|local| local.name.starts_with(OWN_TEMP_PREFIX))
+            .partition(|local| matches!(local.ty, HirType::Nullable(_)));
+        Named {
+            with_its_value: valued.len(),
+            filled_in_place: filled.len(),
+        }
+    }
+
+    fn assert_filled(body: &str, expected: usize) {
+        let named = named_in(body);
+        assert_eq!(named.filled_in_place, expected, "{body}: {named:?}");
+    }
+
+    #[test]
+    fn test_fill_in_place_names_every_owed_kind_behind_a_pin() {
+        assert_filled("return both(held.view(), make(2));", 1);
+        assert_filled("return with_count(held.view(), counted(2));", 1);
+        assert_filled("return with_row(held.view(), row(2));", 1);
+    }
+
+    #[test]
+    fn test_fill_in_place_names_each_argument_behind_the_same_pin() {
+        assert_filled("return three(held.view(), make(2), make(3));", 2);
+    }
+
+    /// Nothing pins the order before the first argument, so it moves as before.
+    #[test]
+    fn test_fill_in_place_leaves_an_argument_ahead_of_the_pin_to_the_lift() {
+        let named = named_in("return three(make(2), held.view(), make(3));");
+        assert_eq!(
+            named,
+            Named {
+                with_its_value: 1,
+                filled_in_place: 1
+            }
+        );
+    }
+
+    /// The argument of the inner call is named inside the block that fills the
+    /// outer name, behind a pin of its own.
+    #[test]
+    fn test_fill_in_place_reaches_a_pin_inside_a_filled_argument() {
+        assert_filled("return both(held.view(), relay(held.view(), make(2)));", 2);
+    }
+
+    #[test]
+    fn test_fill_in_place_follows_a_value_that_runs_on_one_path_or_on_each_turn() {
+        assert_filled("return n > 0 ? both(held.view(), make(2)) : 0;", 1);
+        assert_filled(
+            "var k : i64 = 0; while (both(held.view(), make(k)) < n) { k = k + 1; } return k;",
+            1,
+        );
+    }
+
+    /// The callee releases it: a second name would release it twice.
+    #[test]
+    fn test_fill_in_place_leaves_an_argument_the_callee_takes() {
+        assert_filled("return keep(held.view(), make(2));", 0);
+    }
+
+    /// Both views have an owner.
+    #[test]
+    fn test_fill_in_place_leaves_a_view_behind_a_view() {
+        assert_filled("return both(held.view(), held.view());", 0);
+    }
+
+    /// A struct is its own storage, so its name cannot wait at null.
+    #[test]
+    fn test_fill_in_place_declines_a_struct_value() {
+        assert_filled("return with_pack(held.view(), pack(2));", 0);
+    }
+}

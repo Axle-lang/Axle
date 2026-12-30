@@ -16,10 +16,10 @@
 //! into a local of its own, but only once a later operand actually lifts
 //! something — the spill is what makes the lifted value land after it; any other
 //! acting residue (an object, a handle) cannot be copied into a temp without
-//! inventing a second owner, so it closes the walk, and what follows it leaks
-//! rather than moves.
+//! inventing a second owner, so it closes the walk and nothing after it moves.
 //!
-//! What cannot move is named where it stands, by [`super::in_place`].
+//! What cannot move is named where it stands: what an operand is made from by
+//! [`super::in_place`], an owed operand itself by [`super::filled_in_place`].
 
 use axle_hir_core::naming;
 
@@ -39,6 +39,39 @@ struct Operand<'e> {
     /// call or an allocation; `None` for an operand of an operator, which is
     /// consumed by the operation and owes nothing to a callee.
     handed_to: Option<ArgsOwner>,
+    released_by: ReleasedBy,
+}
+
+impl<'e> Operand<'e> {
+    /// An operand the operation reads and takes nothing of.
+    fn read(expr: &'e mut HirExpr) -> Self {
+        Operand {
+            expr,
+            handed_to: None,
+            released_by: ReleasedBy::Caller,
+        }
+    }
+
+    /// The value a field, an element or a length is read from. It stands where
+    /// the receiver of a method does: the operand evaluated first, lent for the
+    /// read, and an unbound result there has no other name. `make().surface`
+    /// releases what `make` allocated once `make()` is named.
+    fn receiver(expr: &'e mut HirExpr) -> Self {
+        Operand {
+            expr,
+            handed_to: Some(ArgsOwner::Method),
+            released_by: ReleasedBy::Caller,
+        }
+    }
+}
+
+/// Who releases an operand that owes its release.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReleasedBy {
+    /// The frame that evaluates it.
+    Caller,
+    /// The callee that takes it for its own.
+    Callee,
 }
 
 /// Whether a store reads the place it writes before its value is evaluated.
@@ -132,18 +165,33 @@ impl Binder<'_> {
             return Vec::new();
         }
         let constructor_arguments = self.constructor_arguments(call);
+        let releasers = self.argument_releasers(call);
         let Some((args, owner)) = Self::root_args(call) else {
             return Vec::new();
         };
         let operands = args
             .iter_mut()
+            .zip(releasers)
             .enumerate()
-            .map(|(index, arg)| Operand {
-                expr: arg,
+            .map(|(index, (expr, released_by))| Operand {
+                expr,
                 handed_to: Some(owner.seen_by(constructor_arguments.get(index).copied())),
+                released_by,
             })
             .collect();
         self.lift_in_order(operands)
+    }
+
+    /// Who releases each argument of `call`, in order.
+    fn argument_releasers(&self, call: &HirExpr) -> Vec<ReleasedBy> {
+        let args = Self::args_of(call).map_or(&[][..], |(args, _)| args);
+        args.iter()
+            .enumerate()
+            .map(|(index, arg)| match self.is_given(call, index, arg) {
+                true => ReleasedBy::Callee,
+                false => ReleasedBy::Caller,
+            })
+            .collect()
     }
 
     /// Lift what the evaluation of `expr` owes, for each shape whose operands are
@@ -187,8 +235,15 @@ impl Binder<'_> {
                 _ => self.lift_operand(&mut awaited.future),
             },
             HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
-                self.name_field_receiver(&mut f.receiver)
+                self.lift_in_order(vec![Operand::receiver(&mut f.receiver)])
             }
+            HirExprKind::ArrayLen(l) => {
+                self.lift_in_order(vec![Operand::receiver(&mut l.receiver)])
+            }
+            HirExprKind::Index(i) => self.lift_in_order(vec![
+                Operand::receiver(&mut i.receiver),
+                Operand::read(&mut i.idx),
+            ]),
             HirExprKind::Assign(a) => {
                 self.lift_stored_value(&a.target, TargetRead::Written, &mut a.value)
             }
@@ -199,7 +254,6 @@ impl Binder<'_> {
             // Shapes whose operand order this walk does not model.
             HirExprKind::EnumCtor { .. }
             | HirExprKind::TupleAccess { .. }
-            | HirExprKind::Index(_)
             | HirExprKind::RangeBinary(_)
             | HirExprKind::StringConcat { .. }
             | HirExprKind::ArenaAlloc(_)
@@ -211,7 +265,6 @@ impl Binder<'_> {
             | HirExprKind::ArrayConcat { .. }
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::MatchType(_)
-            | HirExprKind::ArrayLen(_)
             | HirExprKind::TypeCheck(_) => {
                 self.name_inside_operands(expr);
                 Vec::new()
@@ -257,11 +310,7 @@ impl Binder<'_> {
 
     /// Lift what the two operands of an operator owe, which takes neither.
     fn lift_both(&mut self, lhs: &mut HirExpr, rhs: &mut HirExpr) -> Vec<HirStmt> {
-        let read = |expr| Operand {
-            expr,
-            handed_to: None,
-        };
-        self.lift_in_order(vec![read(lhs), read(rhs)])
+        self.lift_in_order(vec![Operand::read(lhs), Operand::read(rhs)])
     }
 
     /// Whether `expr` awaits a task where it is launched and the result may name
@@ -293,11 +342,13 @@ impl Binder<'_> {
             BindingWrites::default(),
         );
         for (index, (operand, later)) in operands.into_iter().zip(later).enumerate() {
-            let Operand { expr, handed_to } = operand;
             if pinned {
-                self.name_inside(expr);
+                decls.extend(self.name_behind_a_pin(operand));
                 continue;
             }
+            let Operand {
+                expr, handed_to, ..
+            } = operand;
             let lifted = self.lift_at(expr, handed_to, index);
             if !lifted.is_empty() {
                 for acting in acting_before.drain(..) {
@@ -312,6 +363,23 @@ impl Binder<'_> {
             }
         }
         decls
+    }
+
+    /// Name what `operand` owes without moving it. The declaration returned, if
+    /// any, acts on nothing: it can stand ahead of every operand.
+    fn name_behind_a_pin(&mut self, operand: Operand<'_>) -> Option<HirStmt> {
+        let Operand {
+            expr,
+            handed_to,
+            released_by,
+        } = operand;
+        let owed = released_by == ReleasedBy::Caller
+            && handed_to.is_some_and(|owner| self.owes_release(owner, expr));
+        if owed && Self::can_start_at_null(&expr.ty) {
+            return Some(self.fill_in_place(expr));
+        }
+        self.name_inside(expr);
+        None
     }
 
     /// What operand number `index` lifts: itself when it is an owed argument,
@@ -335,31 +403,15 @@ impl Binder<'_> {
         }
     }
 
-    /// The receiver of a method on a `Shared<T>` is the handle seen as its
-    /// payload. The payload is the lent view; the handle underneath is the value
-    /// that owns a count, and an unbound call result there has no name to release
-    /// it under. A handle read that can throw (`slots[i].m(make())`) is not named
-    /// and its payload view pins the order.
+    /// The receiver of a method or of a read on a `Shared<T>` is the handle seen
+    /// as its payload. The payload is the lent view; the handle underneath is the
+    /// value that owns a count, and an unbound call result there has no name to
+    /// release it under. A handle that has an owner (`slots[i].m(make())`)
+    /// is not named, and its payload view pins the order.
     fn name_receiver_handle(&mut self, handle: &mut HirExpr) -> Vec<HirStmt> {
         match self.owes_release(ArgsOwner::Call, handle) {
             true => self.name_owed(handle),
-            false => Vec::new(),
-        }
-    }
-
-    /// The receiver of a field read runs before anything else the read does, so
-    /// an unbound call result there stands where an argument does: nothing
-    /// names it, and `make().surface` released none of what `make` allocated
-    /// where `let g = make(); g.surface` releases `g` at its scope exit. The
-    /// field read itself stays a view into the named value. A payload view over
-    /// a `Shared` handle names the handle, as a method receiver does.
-    fn name_field_receiver(&mut self, receiver: &mut HirExpr) -> Vec<HirStmt> {
-        match Self::payload_handle(receiver) {
-            Some(handle) => self.name_receiver_handle(handle),
-            None => match self.owes_release(ArgsOwner::Call, receiver) {
-                true => self.name_owed(receiver),
-                false => self.lift_operand(receiver),
-            },
+            false => self.lift_operand(handle),
         }
     }
 

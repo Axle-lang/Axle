@@ -23,6 +23,16 @@ use crate::visitor::{
 };
 
 impl HirBlock {
+    /// Whether the block yields a local declared around it, under any cast:
+    /// `{ t = make(); t }`, and not `{ let t = make(); t }`.
+    pub fn yields_a_name_from_outside(&self) -> bool {
+        let yielded = self
+            .result
+            .as_ref()
+            .and_then(|value| value.reads_local_under_casts());
+        yielded.is_some_and(|name| !self.locals_bound_within().contains(&name))
+    }
+
     /// Every local this block binds, at any depth.
     pub fn locals_bound_within(&self) -> HashSet<LocalId> {
         let Binders {
@@ -193,6 +203,25 @@ mod tests {
             HirStmtKind::Expression(expr(HirExprKind::Match(choice))),
             sp(),
         )
+    }
+
+    fn block_yielding(value: HirExprKind) -> HirBlock {
+        let mut block = HirBlock::new(vec![declaration()], sp());
+        block.result = Some(Box::new(expr(value)));
+        block
+    }
+
+    #[test]
+    fn test_yields_a_name_from_outside_tells_its_own_names_apart() {
+        assert!(block_yielding(HirExprKind::Local(TURN)).yields_a_name_from_outside());
+        assert!(!block_yielding(HirExprKind::Local(DECLARED)).yields_a_name_from_outside());
+    }
+
+    #[test]
+    fn test_yields_a_name_from_outside_refuses_a_block_that_yields_no_name() {
+        assert!(!block_yielding(HirExprKind::IntLiteral(1)).yields_a_name_from_outside());
+        let silent = HirBlock::new(vec![declaration()], sp());
+        assert!(!silent.yields_a_name_from_outside());
     }
 
     #[test]

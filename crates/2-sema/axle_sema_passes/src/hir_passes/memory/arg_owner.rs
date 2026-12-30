@@ -117,6 +117,9 @@ impl ArgsOwner {
 /// parameter) is a view of it, owned by whoever owns the place; the address of an
 /// unowned value (`&make()`) is not.
 ///
+/// A block hands on what it yields: a name declared around it is the owner of the
+/// value still, where a name of the block's own gives it away with the block.
+///
 /// A cast retypes its operand and moves nothing, so it has the operand's owner:
 /// `h as Holder`, the non-null view of a nullable `h` an `if (h != null)` arm
 /// reads, is `h`'s, and naming it would file a second release beside `h`'s own.
@@ -124,6 +127,7 @@ fn has_an_owner(e: &HirExpr) -> bool {
     match &e.kind {
         HirExprKind::Cast(c) => c.kind.is_shared_payload() || has_an_owner(&c.expr),
         HirExprKind::AddrOf(place) => has_an_owner(place),
+        HirExprKind::Block(block) => block.yields_a_name_from_outside(),
         kind => matches!(
             kind,
             HirExprKind::Local(_)
