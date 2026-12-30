@@ -67,7 +67,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§824` | Leaks probed by the re-read of `main..fix/ledger-sweep` | 🟡 | Evidence and context |
 | `§829` | Suspicions from the second re-read of the branch, to probe | 🟡 | Evidence and context |
 | `§915` | A `share` under a condition, or a `drop` nested in a `defer` of a reassigned name, leaks on the path that skips it | 🟡 | Open items consolidated from the audits |
-| `§916` | An element passed to an `async fn` is judged by the sync argument rule, which ends at the call and not at the `await` | 🟡 | Open items consolidated from the audits |
 | `§917` | A whole-field copy held in a local stays disqualified only if the holder's release is counted as a store of the field | 🟠 | Open items consolidated from the audits |
 | `§918` | A copy inside a carried generic body may not be counted as a holder by the field plan | 🟢 | Open items consolidated from the audits |
 | `§944` | A parameter array aliased by a non-`own` local: no evidence yet whether it is rejected | 🟡 | Open items consolidated from the audits |
@@ -1503,15 +1502,6 @@ REPRO (not re-probed at `HEAD`; the record reports it, and the ledger entry that
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/bindings/flagged_stores.rs`, `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/reclaim/`.
 **Size**: M
 **Source**: `.claude/audit/decisions/2026-11-17-ownership-decision-centre.md` §0 (remaining table), §0.B item 4; `git show 6ef83fe0a` (deleted §482).
-
-### §916 — An element passed to an `async fn` is judged by the sync argument rule, which ends at the call and not at the `await` 🟡
-
-REPRO: an element of an `own` array of objects (`Node[]`) passed to an `async fn`; the caller overwrites that element before the `await` runs. Today the program is correct and alloc-balanced, so no fault is shown; the open point is which rule protects the element. The element reclaim reads the sync `retains_arg` (`elem_disqualifier`, `reclaim_lends`) where an `async` callee keeps the argument until its `await` (`retains_arg_async`). Check with `axle build <file> -O 0 --alloc-stats` after reverting the overwrite to after the `await`.
-
-**Guard**: a `compile_pass` sample with an `await` between the call and the overwrite, alloc-balanced; a unit test that forces the async answer in the element disqualifier and sees it red.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/elements/elem_disqualifier.rs`, `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/elements/reclaim_lends.rs`, the `retains_arg_async` reader in `axle_sema_facts/src/ownership/retention/kept.rs`.
-**Size**: S
-**Source**: `.claude/audit/decisions/2026-11-17-ownership-decision-centre.md` §0.B "Open doubt", §4 row 5, §2 q1 table.
 
 ### §917 — A whole-field copy held in a local stays disqualified only if the holder's release is counted as a store of the field 🟠
 

@@ -490,7 +490,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§913` | `const` as a local binding (`const x : T = v;` inside a body is refused) | [`features.md`](features.md) |
 | `§914` | Parser scoria: nested type declarations (E0705), or-pattern bindings (E0001), `>>>=` lexed | [`features.md`](features.md) |
 | `§915` | A `share` under a condition, or a `drop` nested in a `defer` of a reassigned name, leaks on the path that skips it | [`bugs.md`](bugs.md) |
-| `§916` | An element passed to an `async fn` is judged by the sync argument rule, which ends at the call and not at the `await` | [`bugs.md`](bugs.md) |
 | `§917` | A whole-field copy held in a local stays disqualified only if the holder's release is counted as a store of the field | [`bugs.md`](bugs.md) |
 | `§918` | A copy inside a carried generic body may not be counted as a holder by the field plan | [`bugs.md`](bugs.md) |
 | `§919` | The ownership decision centre's planned guards are not written, and the Counted balance has no pinned relation to the decision table | [`refactor.md`](refactor.md) |

@@ -56,7 +56,13 @@ impl OwnershipScan<'_> {
     /// Walk what `expr` holds, stepping over an array lent whole to a call —
     /// [`Self::lends_the_whole_array`]. Every other operand is walked as it
     /// would be.
+    ///
+    /// A task reads what it was handed until it is awaited, so a launch lends
+    /// nothing: a store that ran meanwhile would release an object the task holds.
     pub(super) fn walk_operands(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Spawn(launch) = &expr.kind {
+            return walk_hir_expr(self, &launch.call);
+        }
         let HirExprKind::Call(call) = &expr.kind else {
             return walk_hir_expr(self, expr);
         };
