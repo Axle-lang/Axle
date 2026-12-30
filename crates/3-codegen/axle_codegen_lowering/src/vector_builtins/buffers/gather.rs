@@ -6,13 +6,13 @@
 //! Codegen guards every lane against that count, in lane order, through the
 //! helper a scalar `buf[i]` uses, then reads the lanes one of two ways:
 //!
-//! | Function's tier | Lowers to |
+//! | Build target | Lowers to |
 //! |---|---|
-//! | `X86V3`, `X86V4`, or a build whose target has AVX2 | `llvm.masked.gather` over the vector of lane addresses, every lane on |
+//! | has AVX2 | `llvm.masked.gather` over the vector of lane addresses, every lane on |
 //! | anything else | one element load and one `insertelement` per lane |
 //!
 //! Both read the same addresses after the same guards, so the answer cannot
-//! depend on the tier. The guards come first on both paths: a lane out of range
+//! depend on the target. The guards come first on both paths: a lane out of range
 //! traps before any element is read, as the list written lane by lane would.
 
 use axle_common::IntBits;
@@ -50,7 +50,7 @@ pub(in crate::vector_builtins) enum GatherForm {
 
 impl GatherForm {
     /// The form the build's target allows: one instruction where it has AVX2.
-    pub(in crate::vector_builtins) fn of_current_function(cg: &ProgramCodegen<'_, '_>) -> Self {
+    pub(in crate::vector_builtins) fn of_build_target(cg: &ProgramCodegen<'_, '_>) -> Self {
         let target_has_gather = cg.opts.simd.has_avx2;
 
         match target_has_gather {
@@ -96,7 +96,7 @@ pub(in crate::vector_builtins) fn lower_gather<'ctx, 'hir>(
         addresses.push(compute_index_gep(cg, access, plan)?.ptr());
     }
 
-    match GatherForm::of_current_function(cg) {
+    match GatherForm::of_build_target(cg) {
         GatherForm::Intrinsic => gather_intrinsic(cg, shape, &addresses),
         GatherForm::LaneLoads => lane_loads(cg, shape, &addresses, buffer),
     }

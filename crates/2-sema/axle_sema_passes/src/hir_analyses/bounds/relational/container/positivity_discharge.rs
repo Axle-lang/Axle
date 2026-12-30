@@ -67,8 +67,8 @@ pub(crate) fn all_call_sites_discharge(
     };
     for &caller in scope.callers.callers_of(target) {
         let m = scope.program.function(caller);
-        // A guard `q > self.F` is trustworthy only if `q` is not reassigned in
-        // this method (Axle allows reassigning a non-`mut` param).
+        // A guard `q > self.F` holds for a later use of `q` only while nothing
+        // writes `q` in this method.
         d.receiver = m.receiver_param();
         d.reassigned = Term::reassigned_in(&m.body);
         d.body = Some(&m.body);

@@ -59,8 +59,8 @@ fn find_axle_lib(target: &Target, stem: &str, env_var_full: &str) -> Result<Stri
     Err(LinkError::RuntimeLibNotFound { lib_name, searched })
 }
 
-/// Every archive a binary links, in the order the linker takes them, each with
-/// the full-path override that names it on its own.
+/// Every archive a binary links, each with the full-path override that names it
+/// on its own. The order they are linked in is `linker::argv`'s.
 ///
 /// One table that the set rule, the whole-directory test and the per-archive
 /// search all read, so a new archive is one row.

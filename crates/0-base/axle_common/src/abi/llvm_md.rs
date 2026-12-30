@@ -81,8 +81,8 @@ pub const TBAA_LEAF_PTR: &str = "axle_ptr";
 pub const TBAA_LEAF_UNKNOWN: &str = "axle_unknown";
 
 /// Node-label prefix for a per-user-type struct-path TBAA descriptor
-/// (`!{ !"axle_struct.<id>", leaf0, i64 off0, leaf1, i64 off1, … }`).
-/// The `<id>` suffix (the type's interned `TypeId`) makes each user
+/// (`!{ !"axle_struct.<name>", leaf0, i64 off0, leaf1, i64 off1, … }`).
+/// The `<name>` suffix (the module and the declared name) makes each user
 /// type's descriptor a distinct metadata identity, so two structurally
 /// identical structs never collapse and a field access on one is never
 /// assumed to alias a field access on the other. A field access tag

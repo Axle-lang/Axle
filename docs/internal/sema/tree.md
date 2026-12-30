@@ -719,7 +719,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            52013  (398 files)
+  hir_analyses/                            52010  (398 files)
     mod.rs                                   150
     schedule.rs                              425
     schedule_bounds.rs                       132
@@ -784,7 +784,7 @@ src/
         plan.rs                              118
         tests.rs                             270  [test]
         tours.rs                             171
-    bounds/                                22733  (153 files)
+    bounds/                                22730  (153 files)
       adversarial_tests.rs                   776  [test]
       affine.rs                              112
       bounds_dom.rs                          404
@@ -838,7 +838,7 @@ src/
           tests.rs                           977  [test]
           unbound.rs                          29
           uses.rs                            342
-      relational/                          15731  (106 files)
+      relational/                          15728  (106 files)
         constructor_solves_tests.rs          160  [test]
         interproc_tests.rs                   197  [test]
         invariant_tests.rs                   575  [test]
@@ -873,11 +873,11 @@ src/
           width_stamp.rs                     130
           nonneg/                            225  (1 files)
             def_scan.rs                      225
-        domain/                             1002  (7 files)
+        domain/                              999  (7 files)
           decompose.rs                        27
           field_classes.rs                    90
           mod.rs                              12
-          terms.rs                           370
+          terms.rs                           367
           decompose/                         503  (3 files)
             conditions.rs                    133
             extremum.rs                       56

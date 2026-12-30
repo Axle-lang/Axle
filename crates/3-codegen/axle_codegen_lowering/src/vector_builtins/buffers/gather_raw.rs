@@ -3,12 +3,12 @@
 //! Sema built the op from a literal vector list whose every lane was a call to a
 //! function that does one raw read (`hir_passes::idioms::gather_addresses`).
 //! Codegen evaluates every address, turns each into a pointer, then reads the
-//! lanes one of two ways, chosen by the function's tier through the same
+//! lanes one of two ways, chosen by the build's target through the same
 //! [`GatherForm`] the buffer gather reads:
 //!
-//! | Function's tier | Lowers to |
+//! | Build target | Lowers to |
 //! |---|---|
-//! | `X86V3`, `X86V4`, or a build whose target has AVX2 | `llvm.masked.gather` over the vector of lane pointers, every lane on |
+//! | has AVX2 | `llvm.masked.gather` over the vector of lane pointers, every lane on |
 //! | anything else | one unaligned element load and one `insertelement` per lane |
 //!
 //! There is no guard on either path: a raw address is the program's claim that
@@ -53,7 +53,7 @@ pub(in crate::vector_builtins) fn lower_gather_addresses<'ctx, 'hir>(
         )?);
     }
 
-    match GatherForm::of_current_function(cg) {
+    match GatherForm::of_build_target(cg) {
         GatherForm::Intrinsic => gather_intrinsic(cg, shape, &pointers),
         GatherForm::LaneLoads => unaligned_lane_loads(cg, shape, &pointers),
     }

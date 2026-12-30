@@ -6,7 +6,7 @@
 //!
 //! 1. **Clean exit** (return / tail expr) — the
 //!    [`crate::ProgramCodegen::emit_function_exit`] chain, which
-//!    runs [`steps::emit`] between the `finally` sweep and its terminator.
+//!    runs [`steps::emit`] ahead of its terminator.
 //! 2. **Unwind exit** (throw / post-call propagation / rethrow) —
 //!    used by `exceptions::lower_throw`,
 //!    `exceptions::unwind::emit_unwind_propagation`, and

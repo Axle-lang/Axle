@@ -20,10 +20,9 @@ pub fn infix_binding_power(op: &Token) -> Option<(u8, u8)> {
         | Token::OrAssign
         | Token::CoalesceAssign => Some((2, 1)),
         Token::Question => Some((4, 3)),
-        // Null coalesce sits just above ternary so `a ?? b ? c : d`
-        // parses as `(a ?? b) ? c : d`. Right-associative
-        // (`a ?? b ?? c` ⇒ `a ?? (b ?? c)`) since the right hand
-        // side is the fallback expression.
+        // The right-hand side of a null coalesce is the whole fallback
+        // expression: `a ?? b ?? c` is `a ?? (b ?? c)`, and `a ?? b ? c : d`
+        // is `a ?? (b ? c : d)`.
         Token::QuestionQuestion => Some((4, 3)),
         Token::Or => Some((5, 6)),
         Token::And => Some((7, 8)),

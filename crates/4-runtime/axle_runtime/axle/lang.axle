@@ -11,7 +11,7 @@ class Object {
 }
 
 // The root of the throwable circuit, and the only declaration that
-// derives nothing — an `exception` with no `: Base` clause derives
+// derives nothing — an `exception` with no `extends` clause derives
 // `Exception`, which this one cannot do without deriving itself.
 // Everything throwable descends from here, so a `catch (e : Exception)`
 // is the catch-all and the LUB of any multi-catch union.

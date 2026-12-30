@@ -108,8 +108,8 @@ fn discharges(helper_fid: FunctionId, x: u32, helper: &GrowHelper, scope: GrowSc
         ok: 0,
     };
     for f in scope.fns {
-        // A `q > self.cap` guard is trustworthy only if `q` is unrebound in this
-        // method (Axle allows reassigning a non-`mut` param).
+        // A `q > self.cap` guard holds for a later use of `q` only while nothing
+        // writes `q` in this method.
         d.receiver = f.receiver_param();
         d.reassigned = Term::reassigned_in(&f.body);
         d.aliases = self_alias_locals(&f.body, d.receiver);

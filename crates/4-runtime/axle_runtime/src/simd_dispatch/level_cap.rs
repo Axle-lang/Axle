@@ -1,7 +1,7 @@
-//! The `AXLE_SIMD_LEVEL` cap on the CPU level the startup probe records.
+//! The `AXLE_SIMD_LEVEL` cap on the CPU level the startup probe finds.
 //!
-//! The variable lowers the recorded level, never raises it: a level above the
-//! host's would let the switch enter an `x86-64-v3` body on a CPU without AVX2.
+//! The variable lowers the probed level, never raises it: a level above the
+//! host's would install a kernel whose instructions the CPU does not have.
 //! An unset, unparsable or out-of-ladder value is no cap, not a refusal to
 //! start — a tuning knob on a program that was going to run anyway.
 //!

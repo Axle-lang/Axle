@@ -106,11 +106,8 @@ impl Term {
     /// The bare-binding terms (`Local` / `Param`) that appear as a mutation target
     /// (`=`, `op=`, `++` / `--`) **or whose address is taken** (`&q`) anywhere in
     /// `body`. A guard `q > self.f` is only trustworthy at a *later* call `M(q)`
-    /// when `q` is **not** in this set: Axle permits reassigning a non-`mut`
-    /// param, and once `&q` escapes to a pointer `p`, a later `*p = …` can change
-    /// `q` between the guard and the call — either way breaking the `q`-value
-    /// identity a guarded discharge relies on. Used by both the positivity and
-    /// grow-precondition Pattern-B discharges.
+    /// when `q` is **not** in this set: a store may change it between the guard and the
+    /// call, and so may a `*p = …` once `&q` escapes to a pointer `p`.
     pub(crate) fn reassigned_in(body: &HirBlock) -> HashSet<Term> {
         let writes = body.binding_writes();
         let locals = writes.locals.iter().map(|id| Term::Local(id.0));

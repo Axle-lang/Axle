@@ -280,7 +280,7 @@ fn test_grow_precondition_verifies_len_le_cap_with_guarded_reserve() {
 /// Soundness of the guarded discharge: a `reserve` that **reassigns** `capacity`
 /// after the guard (`capacity > self.cap`) but before `__growTo(capacity)` must
 /// *not* verify `len <= cap` — the guard proved `capacity_old > cap`, not the
-/// value actually passed. Axle permits reassigning a non-`mut` param, so the
+/// value actually passed. A `mut` parameter may be rebound, so the
 /// guard is dropped and the discharge fails (a kept check, never a wrong elision).
 const MINIVEC_RESERVE_REASSIGNS: &str = r#"
 class MiniVec {

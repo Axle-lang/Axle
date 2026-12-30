@@ -97,7 +97,7 @@ const SNIPPETS: &[(&str, &str, &str)] = &[
     (
         "defer",
         "defer ${1:cleanup}();$0",
-        "Schedule cleanup at function exit.",
+        "Schedule cleanup at the end of the block.",
     ),
     (
         "spawn",

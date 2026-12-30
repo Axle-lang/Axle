@@ -12,7 +12,7 @@
 //! for (i of 0..n) { if (converged) break; …; converged = true; iter = i; }
 //! ```
 //!
-//! Entry: [`run`], every function of the program. Exit: the rewritten body, the
+//! Entry: [`run`], every user function of the program. Exit: the rewritten body, the
 //! synthesised guard stamped `SyntheticReason::MonotonicBreak`. The shape gates
 //! live in `pattern.rs`.
 //!
@@ -57,7 +57,7 @@ use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
 use pattern::{detect_monotonic_flag_pattern, ForbiddenLocals};
 use rewrite::rewrite_body_with_break;
 
-/// Public entry: walk every function in `program` and apply the
+/// Public entry: walk every user function in `program` and apply the
 /// monotonic-flag → break transform in place.
 pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
     let mut ids = program.take_node_id_allocator();

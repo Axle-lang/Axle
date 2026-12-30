@@ -387,16 +387,15 @@ pub struct HirFunction {
     /// line. Not persisted: a template or carried body is never split.
     #[serde(skip)]
     pub split_from: Option<FunctionId>,
-    /// The element count of the buffer the one caller of a split-off function
-    /// passes for each array parameter it knows a count for, written by the
-    /// pass that moves a loop out into a function of its own through
+    /// The element count of the buffer that every caller passes for an array
+    /// parameter, for each parameter they agree on. Written by
+    /// `hir_analyses::length::entry_counts` through
     /// [`Self::set_entry_buffer_counts`].
     ///
     /// A fact about the call, not the parameter: it holds at entry, and a body
     /// that re-binds the parameter or takes its address no longer holds it.
     /// Readers come through `axle_sema_facts::place::counts::BufferCounts`,
-    /// which refuses it for such a parameter. Empty for every function with
-    /// more than one caller, and not persisted.
+    /// which refuses it for such a parameter. Not persisted.
     #[serde(skip)]
     pub entry_buffer_counts: BTreeMap<ParamId, u64>,
     /// Whether the program's entry can reach this function — see [`Reach`].

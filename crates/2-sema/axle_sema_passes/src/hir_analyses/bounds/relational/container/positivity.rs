@@ -154,8 +154,8 @@ fn rebind_keeps_positive(
     if !scope.calls.complete(method.id) {
         return false;
     }
-    // `params[0]` is `self`, mirrored by call `args[0]`, so parameter `pid`
-    // binds call argument `args[pid.0]`.
+    // `self` is a parameter and a call argument alike, so a parameter binds the
+    // argument at its own position.
     all_call_sites_discharge(method.id, pid.0 as usize, positive, scope)
 }
 

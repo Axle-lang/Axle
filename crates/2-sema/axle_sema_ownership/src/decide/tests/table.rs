@@ -32,7 +32,7 @@ fn test_decision_table_close_lists_unproven_and_missing() {
 }
 
 /// A decision filed on both sides keeps the one filed here, and a site only the
-/// other table decided is no longer missing.
+/// other table decided is taken from it.
 #[test]
 fn test_adopt_missing_takes_new_sites_and_keeps_its_own() {
     let mut table: DecisionTable<u32, &str, &str, u32> = DecisionTable::new();

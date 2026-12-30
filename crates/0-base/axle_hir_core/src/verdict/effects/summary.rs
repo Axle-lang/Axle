@@ -111,8 +111,8 @@ pub struct TerminationInfo {
     /// loop, no unbounded recursion). The callee gate of `must_progress`.
     pub will_return: bool,
     /// `true` when even non-terminating paths progress (forward
-    /// progress is observable from the caller). Subset of
-    /// `will_return`.
+    /// progress is observable from the caller). Wider than
+    /// `will_return`: a counted loop whose bound is proven keeps it.
     pub must_progress: bool,
 }
 
