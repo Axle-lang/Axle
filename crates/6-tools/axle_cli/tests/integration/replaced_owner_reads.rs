@@ -55,6 +55,8 @@ class Holder {
 
     Holder() { self.head = family(); }
 
+    pub fn first(self) : Node { return self.head; }
+
     pub fn second(self) : Node | null { return self.head.next; }
 }
 
@@ -255,6 +257,29 @@ fn test_read_of_an_argument_whose_holder_the_callee_replaces_stays_valid() {
         "
             var h = new Holder();
             return readAfter(h.head.next, mut h);
+        ",
+    );
+}
+
+/// The argument is what a method handed back, whose own call names no field.
+#[test]
+fn test_read_of_an_argument_an_accessor_returned_stays_valid() {
+    assert_kept(
+        "accessor_argument",
+        "
+            var h = new Holder();
+            return readAfter(h.second(), mut h);
+        ",
+    );
+}
+
+#[test]
+fn test_read_of_an_argument_read_out_of_what_an_accessor_returned_stays_valid() {
+    assert_kept(
+        "inside_accessor_argument",
+        "
+            var h = new Holder();
+            return readAfter(h.first().next, mut h);
         ",
     );
 }

@@ -118,8 +118,8 @@ pub(super) struct AccessorViews {
     held: HashMap<(FunctionId, LocalId), HeldViews>,
     /// The views a loop iterates.
     iterated: Vec<View>,
-    /// The fields whose value a caller lends to each function while it runs.
-    lent: HashSet<(FunctionId, FieldSlot)>,
+    /// What a caller lends to each function while it runs.
+    lent: HashSet<(FunctionId, ViewSource)>,
 }
 
 impl AccessorViews {
@@ -225,8 +225,23 @@ impl AccessorViews {
 
     /// `callee` is passed what field `key` holds, or something inside it, and reads
     /// it until it returns: `callee(s.head, mut s)` may replace `s.head` meanwhile.
-    pub(super) fn lend_to(&mut self, callee: FunctionId, key: FieldSlot) {
-        self.lent.insert((callee, key));
+    pub(super) fn lend_field_to(&mut self, callee: FunctionId, key: FieldSlot) {
+        self.lent.insert((callee, ViewSource::Inside(key)));
+    }
+
+    /// `callee` is passed `arg`: every call whose result it can be is a view the callee
+    /// reads until it returns, as in `callee(s.first(), mut s)`.
+    pub(super) fn lend_result_to(
+        &mut self,
+        callees: &CalleeReturns,
+        callee: FunctionId,
+        arg: &HirExpr,
+    ) {
+        let sources = arg
+            .value_leaves_through_casts()
+            .into_iter()
+            .filter_map(|leaf| ViewSource::of_call(callees, leaf));
+        self.lent.extend(sources.map(|source| (callee, source)));
     }
 
     /// `local` of `function` is read as something other than an array in place,
@@ -291,9 +306,9 @@ impl AccessorViews {
                 escapes: views.escapes,
             })
         });
-        let lent = self.lent.iter().map(|&(callee, key)| View {
+        let lent = self.lent.iter().map(|&(callee, source)| View {
             function: callee,
-            source: ViewSource::Inside(key),
+            source,
             escapes: false,
         });
         held.chain(self.iterated.iter().copied()).chain(lent)

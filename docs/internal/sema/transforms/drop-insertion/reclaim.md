@@ -187,7 +187,7 @@ addition for a value that is only lent:
 | Who keeps the value | The field is refused when |
 |---|---|
 | a local, a loop | that function may store into it, or the value leaves the function |
-| an argument, while the call runs | a body the call may run can store into it (`f(s.head.next, mut s)`) |
+| an argument, while the call runs | a body the call may run can store into it (`f(s.head.next, mut s)`, `f(s.first(), mut s)`) |
 | a store, a `return`, an aggregate, an argument the callee keeps | always |
 
 A refusal keeps the displaced object: a leak, never a read of a released block.

@@ -68,6 +68,10 @@ fn test_inside_view_held_across_the_store_keeps_the_object() {
         "var n : Node | null = null; n = h.head.next; replace(mut h); return valueOf(n);",
         "var s = 0; for m of h.head.marks { replace(mut h); s = s + m; } return s;",
         "return replacedMeanwhile(h.head.next, mut h);",
+        "return replacedMeanwhile(h.first(), mut h);",
+        "return replacedMeanwhile(h.second(), mut h);",
+        "return replacedMeanwhile(c ? h.first() : make(3), mut h);",
+        "return replacedMeanwhile(h.first().next, mut h);",
         "return replacedMeanwhile(h.head, mut h);",
         "return h.head.numberAfter(mut h);",
     ];

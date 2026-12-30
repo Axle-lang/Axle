@@ -100,32 +100,29 @@ impl FieldDisqualifier<'_> {
         }
     }
 
-    /// `arg` is lent to the bodies `target` may run. The field it was read from, and
-    /// those it is read out of, keep what they hold only where no such body can
-    /// store into them.
+    /// `arg` is lent to the bodies `target` may run. The field it was read from or an
+    /// accessor returned, and those it is read out of, keep what they hold only where
+    /// no such body can store into them.
     fn lend_to_callee(&mut self, target: &HirCallTarget, arg: &HirExpr) {
         if arg.ty.is_primitive_or_void() {
             return;
         }
-        let mut lent = self.callees.fields_named_by(arg);
-        let enclosing = self.callees.values_enclosing(arg);
-        lent.extend(
-            enclosing
-                .iter()
-                .filter_map(|holder| holder.whole_field_key()),
-        );
-        if lent.is_empty() {
-            return;
-        }
-        match self.callees.bodies_run_by(target) {
-            Some(bodies) => {
-                for body in bodies {
-                    for key in &lent {
-                        self.views.lend_to(body, *key);
-                    }
-                }
+        let mut lent = self.callees.values_named_by(arg);
+        lent.extend(self.callees.values_enclosing(arg));
+        let Some(bodies) = self.callees.bodies_run_by(target) else {
+            for value in lent {
+                self.disqualified.extend(value.whole_field_key());
+                self.views.bind_result(&self.callees, value);
             }
-            None => self.disqualified.extend(lent),
+            return;
+        };
+        for body in bodies {
+            for value in &lent {
+                if let Some(key) = value.whole_field_key() {
+                    self.views.lend_field_to(body, key);
+                }
+                self.views.lend_result_to(&self.callees, body, value);
+            }
         }
     }
 
