@@ -288,22 +288,22 @@ impl OwnershipFacts {
         let Some(fid) = self.resolve(target) else {
             return Keep::Retained;
         };
-        let stored = self
-            .store_away
-            .get(fid.index())
-            .and_then(|p| p.get(i))
-            .copied()
-            .unwrap_or_default();
+        self.param_keep(fid, i)
+    }
+
+    /// The rung `function` keeps its parameter `index` at, body and declaration joined.
+    ///
+    /// A parameter no table declares reads `Retained`: nothing is proven of it. That
+    /// keeps the value alive, where `Nothing` would have the caller release what the
+    /// callee may hold, and `Sole` would refuse valid programs.
+    fn param_keep(&self, function: FunctionId, index: usize) -> Keep {
         let declared = self
             .param_declared
-            .get(fid.index())
-            .and_then(|p| p.get(i))
+            .get(function.index())
+            .and_then(|params| params.get(index))
             .copied()
-            // Nothing is proven. `Retained`, not `Sole`: it keeps the value alive as
-            // [`Self::retains_arg`] owes, while consuming on an unsupported claim
-            // rejects valid programs.
             .unwrap_or(Keep::Retained);
-        stored.join(declared)
+        self.body_keep_of_param(function, index).join(declared)
     }
 
     /// The row an export carries for `function`: the rung each parameter is
@@ -374,15 +374,7 @@ impl OwnershipFacts {
     /// is whichever overload was recorded last, and a site running a constructor
     /// that parks its argument would be told it is the caller's to free.
     pub fn ctor_keep_of_fid(&self, fid: FunctionId, i: usize) -> Keep {
-        let param = i.saturating_add(ALLOC_SELF_OFFSET);
-        let stored = self.body_keep(fid, param).unwrap_or_default();
-        let declared = self
-            .param_declared
-            .get(fid.index())
-            .and_then(|p| p.get(param))
-            .copied()
-            .unwrap_or(Keep::Nothing);
-        stored.join(declared)
+        self.param_keep(fid, i.saturating_add(ALLOC_SELF_OFFSET))
     }
 
     /// Every value argument a `new Class(..)` site hands its constructor, with what
