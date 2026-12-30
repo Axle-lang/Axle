@@ -1,12 +1,13 @@
-//! The release of a struct value whose literal took some owning fields over and
-//! only carries the others.
+//! The release of a struct value whose literal owes one for some of its fields
+//! (a value it took over, a reference it counts) and only carries the others.
 //!
 //! A struct has no header: the value is released by running its synthesised
 //! destructor over its address, which releases every field. A literal that
 //! carries a field for its own owner (`Two { a: new Node(), b: named }`) cannot
 //! hand that field to the destructor, and refusing the whole value leaks what
-//! it did take. So the carried fields are set to null first, and the
-//! destructor, which skips a null field, releases exactly what was taken.
+//! it did take, or the reference its `Shared<T>` field counts. So the carried
+//! fields are set to null first, and the destructor, which skips a null field,
+//! releases exactly what the literal owes.
 //!
 //! A store into a carried field (`two.b = new Node()`) changes what the field
 //! holds. A store of storage the struct is then the only holder of takes the
@@ -112,8 +113,8 @@ impl HirVisit for NamedFieldStores {
 
 impl Walker<'_> {
     /// File the release a struct value `decl` binds owes: the destructor of
-    /// `class` over the whole value, or over the fields its literal took when it
-    /// carries the others. Returns the flag declarations to place after the
+    /// `class` over the whole value, or over what its literal owes when it
+    /// carries some fields. Returns the flag declarations to place after the
     /// `let`.
     ///
     /// A literal that takes every field is storage this body obtained and goes
@@ -155,8 +156,8 @@ impl Walker<'_> {
         flags
     }
 
-    /// The fields `decl`'s literal carries, when it also takes at least one
-    /// over and every carried one can be emptied with a null.
+    /// The fields `decl`'s literal carries, when it owes a release for another
+    /// one and every carried one can be emptied with a null.
     ///
     /// A rebound local is refused: the release is planned from this literal,
     /// and a later one may carry a field this one took.
@@ -169,7 +170,7 @@ impl Walker<'_> {
         }
         let takeover = self.literal_sources().takeover_of(literal);
         let carried: Vec<FieldIndex> = takeover.carried().collect();
-        if carried.is_empty() || takeover.taken().next().is_none() {
+        if carried.is_empty() || !takeover.owes_a_release() {
             return None;
         }
         let all_emptiable = carried

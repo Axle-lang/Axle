@@ -152,15 +152,22 @@ pub trait Premises {
         }
     }
 
-    /// Which owning fields of `literal` it takes over and which it only carries.
+    /// Which owning fields of `literal` it takes over, which it only carries and
+    /// which hold a count of their own.
     ///
-    /// A field that can hold no storage anyone releases (a scalar, a
-    /// `Shared<T>`, a type this reader vouches for) is left out.
+    /// A field that can hold no storage anyone releases (a scalar, a type this
+    /// reader vouches for) is left out.
     fn takeover_of(&self, literal: &HirStructInit) -> LiteralTakeover {
         let holds_storage = |field: &&HirFieldInit| {
             field.value.ty.can_carry_storage() && !self.owns_nothing(&field.value.ty)
         };
         LiteralTakeover {
+            counted: literal
+                .fields
+                .iter()
+                .filter(|field| field.value.ty.is_counted_handle())
+                .map(|field| field.index)
+                .collect(),
             fields: literal
                 .fields
                 .iter()
@@ -223,8 +230,8 @@ impl<L: Premises> Premises for MoveInPremises<'_, L> {
     }
 }
 
-/// Which owning fields of a struct literal it takes over and which it only
-/// carries.
+/// Which owning fields of a struct literal it takes over, which it only
+/// carries, and which hold a count of their own.
 ///
 /// The one per-field answer the readers of a literal share: the release of a
 /// `let` (a literal that carries nothing is fresh), the value positions (a taken
@@ -234,6 +241,9 @@ impl<L: Premises> Premises for MoveInPremises<'_, L> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LiteralTakeover {
     fields: Vec<FieldTakeover>,
+    /// The `Shared<T>` and `Weak<T>` fields, by flattened index. The literal
+    /// holds one reference in each, whoever else holds others.
+    counted: Vec<FieldIndex>,
 }
 
 /// One owning field of a literal, by its flattened index, and where its value
@@ -259,6 +269,13 @@ impl LiteralTakeover {
             .iter()
             .filter(|field| !field.provenance.becomes_a_part())
             .map(|field| field.index)
+    }
+
+    /// `true` when the literal owes a release of its own: for a value it took
+    /// over, or for a reference it counts. One that only carries owes none.
+    #[must_use]
+    pub fn owes_a_release(&self) -> bool {
+        self.taken().next().is_some() || !self.counted.is_empty()
     }
 }
 

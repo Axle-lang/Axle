@@ -263,9 +263,8 @@ fn test_a_literal_taking_one_field_and_carrying_another_splits_its_fields() {
 }
 
 #[test]
-fn test_a_literal_split_leaves_out_the_fields_that_own_nothing() {
-    // A scalar copies a number and a `Shared<T>` is balanced by its count:
-    // neither is a value the literal takes or carries.
+fn test_a_literal_split_neither_takes_nor_carries_a_scalar_or_a_counted_handle() {
+    // A scalar copies a number and a `Shared<T>` is balanced by its count.
     let lit = struct_lit(vec![
         read_local(HirType::I32),
         fresh_array(),
@@ -275,6 +274,30 @@ fn test_a_literal_split_leaves_out_the_fields_that_own_nothing() {
     let takeover = NoPremises.takeover_of(literal_of(&lit));
     assert_eq!(taken(&takeover), vec![1]);
     assert_eq!(carried(&takeover), vec![3]);
+}
+
+#[test]
+fn test_a_literal_carrying_beside_a_counted_handle_owes_the_count() {
+    let shared = || HirType::HeapShared(Box::new(HirType::I32));
+    let handles = [
+        shared(),
+        HirType::HeapWeak(Box::new(HirType::I32)),
+        HirType::Nullable(Box::new(shared())),
+    ];
+    for handle in handles {
+        let lit = struct_lit(vec![read_local(dyn_array_ty()), read_local(handle.clone())]);
+        let takeover = NoPremises.takeover_of(literal_of(&lit));
+        assert_eq!(carried(&takeover), vec![0], "beside {handle:?}");
+        assert!(taken(&takeover).is_empty(), "beside {handle:?}");
+        assert!(takeover.owes_a_release(), "beside {handle:?}");
+    }
+}
+
+#[test]
+fn test_a_literal_that_only_carries_owes_no_release() {
+    let lit = struct_lit(vec![read_local(dyn_array_ty()), read_local(HirType::I32)]);
+    assert!(!NoPremises.takeover_of(literal_of(&lit)).owes_a_release());
+    assert!(!LiteralTakeover::default().owes_a_release());
 }
 
 #[test]

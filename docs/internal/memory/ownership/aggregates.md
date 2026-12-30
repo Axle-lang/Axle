@@ -119,10 +119,12 @@ reader:
 So `node` stays with its own name while the struct stays in the frame, and leaves with the struct when the struct is
 returned, stored or kept by a callee (`tests/samples/compile_pass/memory/struct_literal_named_field_released_by_its_owner.axle`).
 
-A literal that takes one field over and carries another is released over the field it took: each carried field is
-set to null, then the destructor runs and skips it (`ReleasePlan::StackDtorClearing`). The carried value may live in
+A literal that carries a field and **owes a release of its own** is released over what it owes: a field it took
+over, or the reference a `Shared<T>` or `Weak<T>` field counts (`LiteralTakeover::owes_a_release`). Each carried
+field is set to null, then the destructor runs and skips it (`ReleasePlan::StackDtorClearing`). The carried value may live in
 the frame, since nothing but its own name releases it
-(`tests/samples/compile_pass/memory/struct_literal_taking_one_field_and_carrying_another.axle`).
+(`tests/samples/compile_pass/memory/struct_literal_taking_one_field_and_carrying_another.axle`,
+`tests/samples/compile_pass/memory/a_struct_lending_an_object_still_gives_its_count_back.axle`).
 
 A store into a carried field changes what the field holds (`walk::carried_fields`). A store of an object the struct
 is then the only holder of (`two.b = new Node(3)`, by the reading `Premises::of_field` gives a literal's
