@@ -24,8 +24,9 @@
 //!   (`Full(node) => node`): as the value of the arm it takes the payload out of
 //!   its enum, and as a `return` it would be a payload the enum still owns.
 //!
-//! Entry: the program as lowered. Exit: every other choice a function returns
-//! has one `return` per arm. Runs ahead of every row that reads a function's
+//! Entry: the program as lowered, with the copy of a function a `spawn` runs
+//! beside the function. Exit: every other choice either one returns has one
+//! `return` per arm. Runs ahead of every row that reads a function's
 //! return paths, so all of them read the same ones.
 
 use std::mem;
@@ -46,7 +47,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         program,
         ids: &mut ids,
     };
-    for function in functions.iter_mut().filter(|f| f.is_rewritable_body()) {
+    for function in functions.iter_mut().filter(|f| f.reads_as_written()) {
         choices.visit_function(function);
     }
     program.functions = functions;

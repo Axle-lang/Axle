@@ -46,6 +46,27 @@ fn main() : i32 {{ let a = pick(1); return a.v; }}
     assert_eq!(object_releases(&program, "pick"), 1);
 }
 
+/// A task releases what each of its paths leaves behind, as the same function
+/// called in place does. The task runs a copy of the function, cut at its wait.
+#[test]
+fn test_departing_task_with_two_returns_releases_the_other_object_on_each() {
+    let source = format!(
+        "{LEAF}
+fn pick(x : i32) : Leaf {{
+    let a = new Leaf(x);
+    let b = new Leaf(2);
+    sleep(1);
+    if (x < 0) {{ return a; }}
+    return b;
+}}
+fn main() : i32 {{ let task = spawn pick(1); let leaf = await task; return leaf.v; }}
+"
+    );
+    let program = analyze_code(&source).expect("the fixture compiles");
+    assert_eq!(object_releases(&program, "pick"), 2);
+    assert_eq!(object_releases(&program, "pick$machine"), 2);
+}
+
 /// A binding that leaves inside a returned literal leaves on that path alone:
 /// the other path releases it, whichever kind of literal took it out.
 #[test]

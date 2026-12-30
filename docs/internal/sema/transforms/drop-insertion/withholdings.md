@@ -171,8 +171,23 @@ Left with the body-wide answer:
 - a name a drop flag serves;
 - one dropped by hand;
 - one stored into again;
-- a binding no later statement of its block may hand on (the escape verdict stands);
-- every binding of a machine.
+- a binding no later statement of its block may hand on (the escape verdict stands).
+
+A task's body follows the same rule. Its bindings become fields of the task's frame,
+and the frame's teardown leaves alone a field the body also hands on
+([frame teardown](../../../concurrency/frame-teardown.md#a-field-handed-on-and-a-copy)),
+so the releases filed here are the only ones:
+
+```text
+ fn job(k) {                      a task that ends on this path
+   let a = …; let b = …;
+   sleep(1);                      ┌ frame ────────┐
+   if (k == 0) { return a; } ───► │ a: handed on  │ ─► the awaiter
+                                  │ b: released   │ ─► here, then its slot is null
+   return b; ───────────────────► │ a: released   │ ─► here, then its slot is null
+ }                                │ b: handed on  │ ─► the awaiter
+                                  └───────────────┘
+```
 
 ## See also
 

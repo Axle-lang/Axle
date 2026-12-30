@@ -23,9 +23,13 @@
 //!
 //! Left out, keeping the body-wide answer: an allocation whose constructor
 //! parks its receiver (it left at its declaration), a name a drop flag serves
-//! (the flag already says which path moved it), one dropped by hand, one stored
-//! into again, and any binding of a machine, whose raising paths resume a
-//! coroutine frame this walk does not model.
+//! (the flag already says which path moved it), one dropped by hand and one
+//! stored into again.
+//!
+//! A task's body is read like any other. Its bindings become fields of the task's
+//! frame, whose teardown leaves a field the body also hands on alone
+//! (`machine_lowering::frame::release_nulling`): the releases filed here are then
+//! the only ones that value has.
 //!
 //! Which statement it leaves by is [`BeyondUse`]'s answer.
 //!
@@ -77,9 +81,6 @@ pub(in super::super) struct DepartingLocals {
 impl DepartingLocals {
     /// The candidates of `f`.
     pub(in super::super) fn of(f: &HirFunction, inputs: DepartingInputs<'_>) -> Self {
-        if f.is_machine() {
-            return Self::default();
-        }
         let mut scan = CandidateScan {
             inputs,
             candidates: HashSet::new(),
