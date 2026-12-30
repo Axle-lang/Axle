@@ -43,9 +43,11 @@ use std::mem;
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
-    AccessBytes, ArrayElementCleanup, ElementOwnership, LeakReason, SlotOwnership,
+    AccessBytes, ArrayElementCleanup, BoundsCheckPolicy, ElementOwnership, HirLenSource,
+    IndexSignedness, LeakReason, SlotOwnership,
 };
 
 use axle_hir::build::{refresh_subtree_ids, NodeBuilder};
@@ -57,6 +59,45 @@ use super::walker::Walker;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{
     displaced_leaked_site, displaced_released_site,
 };
+
+/// The slot a store writes, as the store addresses it.
+#[derive(Clone, Copy)]
+struct StoredSlot<'a> {
+    receiver: &'a HirExpr,
+    index: &'a HirExpr,
+    index_signedness: IndexSignedness,
+    check: Stamped<BoundsCheckPolicy>,
+    len_source: HirLenSource,
+}
+
+impl<'a> StoredSlot<'a> {
+    fn of(target: &'a HirLValue) -> Option<Self> {
+        let HirLValue::Index {
+            receiver,
+            idx,
+            idx_signedness,
+            check,
+            len_source,
+            ..
+        } = target
+        else {
+            return None;
+        };
+        Some(Self {
+            receiver,
+            index: idx,
+            index_signedness: *idx_signedness,
+            check: *check,
+            len_source: *len_source,
+        })
+    }
+
+    /// Whether addressing the slot a second time reaches the same one. A computed index
+    /// does as long as reading it is arithmetic over names and literals.
+    fn is_readable_twice(self) -> bool {
+        re_evaluable(self.receiver) && (re_evaluable(self.index) || self.index.is_pure_arith_leaf())
+    }
+}
 
 /// The name a hoisted element value carries. Only an id-derived tag: locals are
 /// addressed by id, the name exists for a diagnostic or a dump.
@@ -75,42 +116,60 @@ impl Walker<'_> {
         let HirExprKind::Assign(assign) = &mut store.kind else {
             return;
         };
-        let HirLValue::Index {
-            receiver,
-            idx,
-            idx_signedness,
-            check,
-            len_source,
-            ..
-        } = &assign.target
-        else {
+        let Some(slot) = StoredSlot::of(&assign.target) else {
             return;
         };
-
-        let value_ty = assign.value.ty.clone();
-
-        // The cleanup follows the **slot's declared element type** where the
-        // receiver names one: the displaced object is whatever the slot held.
-        // A `Trait[]` needs the array's own dispatch; a `Shared<U>[]` slot
-        // owes a decrement, which is the balance of the count its store took.
-        // The stored value's type is the fallback when the receiver spells no
-        // element. The evidence granted here names the shape only: the reclaim
-        // proof below is what licenses the release, for an inner buffer as for
-        // an object.
-        let slot_ty = slot_element_type(&receiver.ty)
+        // The displaced object is whatever the slot was declared to hold; the stored
+        // value's type answers only for a receiver that spells no element.
+        let slot_ty = slot_element_type(&slot.receiver.ty)
             .cloned()
-            .unwrap_or_else(|| value_ty.clone());
-        let cleanup = match self.slot_trait_id(receiver) {
-            Some(trait_id) => ArrayElementCleanup::TraitObject(trait_id),
-            None => self.tables.slots().cleanup_of(
-                &slot_ty,
-                ElementOwnership {
-                    buffers: SlotOwnership::Owned,
-                    ..ElementOwnership::owns_objects()
-                },
-            ),
+            .unwrap_or_else(|| assign.value.ty.clone());
+
+        let cleanup = match self.displaced_element_cleanup(slot, &slot_ty) {
+            Ok(cleanup) => cleanup,
+            Err(reason) => {
+                let left = displaced_leaked_site(reason);
+                return self.file_displaced_store(store_site, &left);
+            }
         };
-        if !matches!(
+        self.file_displaced_store(store_site, &displaced_released_site());
+
+        // The value first: see the module docs.
+        out.push(self.evaluate_ahead(&mut assign.value, span));
+        out.push(self.release_of_slot(slot, slot_ty, cleanup, span));
+    }
+
+    /// The release the object in `slot` is owed, or why the store leaves it.
+    fn displaced_element_cleanup(
+        &self,
+        slot: StoredSlot<'_>,
+        slot_ty: &HirType,
+    ) -> Result<ArrayElementCleanup, LeakReason> {
+        let cleanup = self
+            .slot_cleanup(slot.receiver, slot_ty)
+            .ok_or(LeakReason::DisplacedOwnerUnproven)?;
+        if !self.element_place_owned(slot.receiver) {
+            return Err(LeakReason::DisplacedValueShared);
+        }
+        if !slot.is_readable_twice() {
+            return Err(LeakReason::DisplacedStoreUnplaced);
+        }
+        Ok(cleanup)
+    }
+
+    /// How a slot declared `slot_ty` is released, `None` when the per-slot walk has no
+    /// release for that kind. The evidence granted here names the shape only:
+    /// [`Self::element_place_owned`] is what licenses the release.
+    fn slot_cleanup(&self, receiver: &HirExpr, slot_ty: &HirType) -> Option<ArrayElementCleanup> {
+        if let Some(trait_id) = self.slot_trait_id(receiver) {
+            return Some(ArrayElementCleanup::TraitObject(trait_id));
+        }
+        let owned_slots = ElementOwnership {
+            buffers: SlotOwnership::Owned,
+            ..ElementOwnership::owns_objects()
+        };
+        let cleanup = self.tables.slots().cleanup_of(slot_ty, owned_slots);
+        matches!(
             &cleanup,
             ArrayElementCleanup::DtorThenFree(_)
                 | ArrayElementCleanup::TraitObject(_)
@@ -118,61 +177,55 @@ impl Walker<'_> {
                 | ArrayElementCleanup::WeakDec
                 | ArrayElementCleanup::ValueDtor(_)
                 | ArrayElementCleanup::FreeBuffer
-        ) {
-            // The per-slot walk has no release for this element kind.
-            return self.leave_displaced_element(store_site, LeakReason::DisplacedOwnerUnproven);
-        }
+        )
+        .then_some(cleanup)
+    }
 
-        // A computed index is read twice like a named one, as long as reading
-        // it is arithmetic over names and literals and nothing else.
-        let index_reads_twice = re_evaluable(idx) || idx.is_pure_arith_leaf();
-        if !self.element_place_owned(receiver) {
-            return self.leave_displaced_element(store_site, LeakReason::DisplacedValueShared);
-        }
-        if !re_evaluable(receiver) || !index_reads_twice {
-            return self.leave_displaced_element(store_site, LeakReason::DisplacedStoreUnplaced);
-        }
-        self.file_displaced_store(store_site, &displaced_released_site());
-
-        // The value first — see the module docs.
+    /// Declare a temp holding `value`, and leave a read of it in its place.
+    fn evaluate_ahead(&mut self, value: &mut Box<HirExpr>, span: Span) -> HirStmt {
+        let ty = value.ty.clone();
         let local = self
             .minter
-            .fresh(|_| ELEMENT_TEMP.to_string(), value_ty.clone(), span);
-        let read = self.build_expr(span, value_ty.clone(), HirExprKind::Local(local));
-        let init = mem::replace(&mut assign.value, Box::new(read));
-        out.push(HirStmt::new(
+            .fresh(|_| ELEMENT_TEMP.to_string(), ty.clone(), span);
+        let read = self.build_expr(span, ty.clone(), HirExprKind::Local(local));
+        let evaluated = mem::replace(value, Box::new(read));
+        HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local,
                 name: ELEMENT_TEMP.to_string(),
-                ty: value_ty.clone(),
-                init: Some(*init),
+                ty,
+                init: Some(*evaluated),
                 mutability: Mutability::Immutable,
             }),
             span,
-        ));
+        )
+    }
 
-        // Then the release, addressed at the same slot through a fresh copy of
-        // the store's addressing.
-        let mut slot_receiver = (**receiver).clone();
-        let mut slot_index = (**idx).clone();
-        refresh_subtree_ids(&mut slot_receiver, self.ids);
-        refresh_subtree_ids(&mut slot_index, self.ids);
+    /// The statement releasing what `slot` holds, through a fresh copy of its addressing.
+    fn release_of_slot(
+        &mut self,
+        slot: StoredSlot<'_>,
+        slot_ty: HirType,
+        cleanup: ArrayElementCleanup,
+        span: Span,
+    ) -> HirStmt {
+        let mut receiver = slot.receiver.clone();
+        let mut index = slot.index.clone();
+        refresh_subtree_ids(&mut receiver, self.ids);
+        refresh_subtree_ids(&mut index, self.ids);
         let place = self.build_expr(
             span,
             slot_ty,
             HirExprKind::Index(HirIndexExpr {
-                receiver: Box::new(slot_receiver),
-                idx: Box::new(slot_index),
-                idx_signedness: *idx_signedness,
-                check: *check,
-                len_source: *len_source,
+                receiver: Box::new(receiver),
+                idx: Box::new(index),
+                idx_signedness: slot.index_signedness,
+                check: slot.check,
+                len_source: slot.len_source,
                 bytes: AccessBytes::default(),
             }),
         );
-        out.push(HirStmt::new(
-            HirStmtKind::ReclaimSlot { place, cleanup },
-            span,
-        ));
+        HirStmt::new(HirStmtKind::ReclaimSlot { place, cleanup }, span)
     }
 
     /// The trait a slot's declared element type names, when it names one.
@@ -221,13 +274,5 @@ fn re_evaluable(expr: &HirExpr) -> bool {
         | HirExprKind::Param(_)
         | HirExprKind::Local(_) => true,
         _ => false,
-    }
-}
-
-impl Walker<'_> {
-    /// A store whose displaced element this walk cannot release: the value it
-    /// overwrites is declared leaked, for `reason`.
-    fn leave_displaced_element(&mut self, store: DisplacedStore, reason: LeakReason) {
-        self.file_displaced_store(store, &displaced_leaked_site(reason));
     }
 }

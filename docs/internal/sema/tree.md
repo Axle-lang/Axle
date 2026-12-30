@@ -1302,7 +1302,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              79201  (477 files)
+  hir_passes/                              79440  (478 files)
     config.rs                                295
     mod.rs                                    64
     temp_local.rs                            151
@@ -1482,7 +1482,7 @@ src/
         mod.rs                                73
         rewrite.rs                           284
         transform.rs                         226
-    memory/                                45984  (283 files)
+    memory/                                46223  (284 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                           127
       exception_message.rs                   325
@@ -1501,7 +1501,7 @@ src/
         field_writers.rs                     240
         mod.rs                                18
         reach.rs                             155
-      drop_insertion/                      30053  (184 files)
+      drop_insertion/                      30292  (185 files)
         awaited_tests.rs                     375  [test]
         driver.rs                            149
         exit_paths_tests.rs                  934  [test]
@@ -1595,14 +1595,14 @@ src/
             named_slots.rs                   110
           unique_array_params/                 0  (1 files)
             tests.rs                         118  [test]
-        fields/                             2582  (17 files)
+        fields/                             2612  (17 files)
           accessor_views.rs                  278
           array_view_tests.rs                122  [test]
           decline.rs                          35
           disqualifier.rs                    389
           enum_view_tests.rs                 142  [test]
           field_plan.rs                      434
-          field_store.rs                     360
+          field_store.rs                     390
           mod.rs                              29
           own_param_moves.rs                  56
           snapshot.rs                         63
@@ -1633,7 +1633,7 @@ src/
             lookup.rs                        132
             plan.rs                          126
             vocab.rs                         156
-        program/                            2731  (15 files)
+        program/                            2765  (15 files)
           callee_returns.rs                  288
           closure_env.rs                     325
           collectors.rs                      151
@@ -1643,7 +1643,7 @@ src/
           mod.rs                              21
           owned_object.rs                    105
           path_verdict.rs                    258
-          program_facts.rs                   350
+          program_facts.rs                   384
           program_facts_tests.rs             281
           program_tables.rs                  191
           return_paths.rs                    139
@@ -1676,8 +1676,9 @@ src/
           unwind_reach.rs                    181
           unwind_stamp.rs                     51
           unwind_withheld.rs                  98
-        walk/                               5258  (27 files)
+        walk/                               5433  (28 files)
           block_tail.rs                      167
+          body_facts.rs                      274
           bound_storage.rs                   121
           branch_owner.rs                    183
           callee_results.rs                   80
@@ -1686,16 +1687,16 @@ src/
           cleanup_copy.rs                    113
           decl.rs                            305
           discarded_value.rs                  63
-          element_store.rs                   233
+          element_store.rs                   278
           emit_dec.rs                        308
           exit_chain.rs                      327
           exit_chain_tests.rs                488  [test]
           exit_retention.rs                  305
           exit_value.rs                      239
           first_store.rs                     109
-          for_function.rs                    321
+          for_function.rs                    176
           inline_elements.rs                  89
-          mod.rs                              34
+          mod.rs                              35
           nested_blocks.rs                   132
           return_exit.rs                     168
           rewrite.rs                         187
