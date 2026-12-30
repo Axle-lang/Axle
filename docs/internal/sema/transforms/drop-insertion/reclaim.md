@@ -68,9 +68,17 @@ The decline reasons are `Decline` in `fields/decline.rs`, the constructor and sp
 `field_plan`'s eligibility is whole-program, and it is solved before any body is
 rewritten. A field qualifies when it is a single-owner owned slot, when no value is ever aliased out of it, and when every store moves a unique
 owner in. A unique owner is a fresh allocation, a clean single-owner temp, a call that
-hands its result over, or an `own` parameter the body names exactly once (the caller
-gave it up, and a second mention would be a second holder; `ownership::sole_use_params`).
+hands its result over, or an `own` parameter one run of the body names exactly once (the
+caller gave it up, and a second mention would be a second holder; `ownership::sole_use_params`).
 Any doubt leaks, and nothing is double-freed.
+
+| The body | A run names `c` | The field qualifies |
+|---|---|---|
+| `if (odd) { self.c = c; } else { self.c = c; }` | once: one branch runs | yes |
+| `match k { 0 => { self.c = c; }, _ => { self.c = c; } }` | once: one arm runs | yes |
+| `if (odd) { self.c = c; } read(c);` | twice on the first path | no |
+| a guard reads `c` and a later arm stores it | twice: the guard runs first | no |
+| a store inside a loop | once a turn | no |
 
 A field is known by the class that placed it, whichever class of the hierarchy reads or
 writes it, so the proof of an inherited field sees every access under one key

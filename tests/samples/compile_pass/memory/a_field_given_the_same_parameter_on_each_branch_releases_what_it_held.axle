@@ -1,0 +1,76 @@
+//! `if (odd) { self.c = c; } else { self.c = c; }` gives the field one new owner
+//! whichever branch runs, so each replacement releases the object it displaces.
+// ALLOC_BALANCED
+// EXPECTED_STDOUT: branches: -0 -1 then -2 | chain: -0 -10 -11 then -12 | arms: -0 -20 then -21 | one: -0 -31 then -30
+// EXPECTED_EXIT: 0
+
+class Leaf {
+    pub v : i32;
+    pub items : i32[];
+    Leaf(v : i32) { self.v = v; self.items = new i32[4]; }
+    drop() { Console::print(" -${self.v}"); }
+}
+
+class Holder {
+    pub leaf : Leaf;
+    Holder() { self.leaf = new Leaf(0); }
+
+    pub fn either(mut self, own leaf : Leaf, odd : bool) : void {
+        if (odd) { self.leaf = leaf; } else { self.leaf = leaf; }
+    }
+
+    pub fn chained(mut self, own leaf : Leaf, k : i32) : void {
+        if (k == 0) { self.leaf = leaf; }
+        else if (k == 1) { self.leaf = leaf; }
+        else { self.leaf = leaf; }
+    }
+
+    pub fn matched(mut self, own leaf : Leaf, k : i32) : void {
+        match k {
+            0 => { self.leaf = leaf; },
+            _ => { self.leaf = leaf; }
+        }
+    }
+
+    /// The path that does not store the parameter releases it.
+    pub fn sometimes(mut self, own leaf : Leaf, k : i32) : void {
+        if (k == 0) { self.leaf = leaf; }
+    }
+}
+
+fn onEachBranch() : void {
+    var holder = new Holder();
+    for k of 1..3 { let leaf = new Leaf(k); holder.either(own leaf, k == 1); }
+    Console::print(" then");
+}
+
+fn alongAChain() : void {
+    var holder = new Holder();
+    for k of 0..3 { let leaf = new Leaf(10 + k); holder.chained(own leaf, k); }
+    Console::print(" then");
+}
+
+fn inEachArm() : void {
+    var holder = new Holder();
+    for k of 0..2 { let leaf = new Leaf(20 + k); holder.matched(own leaf, k); }
+    Console::print(" then");
+}
+
+fn onOneBranch() : void {
+    var holder = new Holder();
+    for k of 0..2 { let leaf = new Leaf(30 + k); holder.sometimes(own leaf, k); }
+    Console::print(" then");
+}
+
+fn main() : i32 {
+    Console::print("branches:");
+    onEachBranch();
+    Console::print(" | chain:");
+    alongAChain();
+    Console::print(" | arms:");
+    inEachArm();
+    Console::print(" | one:");
+    onOneBranch();
+    println("");
+    return 0;
+}
