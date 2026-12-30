@@ -8,19 +8,23 @@ owes meet the codegen-owned steps of the exit.
 each release reads. The order is one list, so a site cannot forget a step or
 reorder two of them.
 
-**How to read it.** Sema has already placed the scope releases and the deferred
-bodies as HIR statements ahead of the terminator (`hir_passes::memory::drop_insertion`).
+**How to read it.** Sema places the scope releases and deferred bodies as HIR ahead of the terminator (`drop_insertion`); codegen then runs the steps with no HIR form (unlocks, library-buffer frees, the arena rewind).
 
-Codegen then runs the steps that have no HIR form: unlocks, frees of library
-buffers, the arena rewind. Codegen's single funnel is `ProgramCodegen::emit_function_exit`
-for clean exits, and `cleanup::steps::emit` for both clean and unwind exits.
+## In the code
+
+| Step | File (under `crates/`) | Entry point |
+|---|---|---|
+| Releases placed before a `return` | `2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/walk/return_exit.rs` | the `Return` handler |
+| Clean exit funnel | `3-codegen/axle_codegen_lowering/src/exit/clean.rs` | `ProgramCodegen::emit_function_exit` |
+| Ordered codegen steps | `3-codegen/axle_codegen_lowering/src/ctx/cleanup/steps.rs` | `emit`, `is_empty` |
+| Leaving a `try` | `3-codegen/axle_codegen_lowering/src/exceptions/leave_try.rs` | `LeaveTry` |
 
 Related: [`destructors.md`](destructors.md) (index), [`defer.md`](defer.md),
 [`propagated-exception.md`](propagated-exception.md) (the unwind exit).
 
 ## The chain
 
-```
+```text
 return / tail value / fall-through of the body
         │
         ▼
@@ -73,48 +77,32 @@ the deferred body is HIR ahead of the chain.
 
 ## Freeing a scratch that the returned value reads
 
-The returned expression is evaluated after the scope releases run. An owning local
-the value reads cannot be freed first, or the value would read freed storage.
-`drop_insertion`'s `Return` handler (`walk/return_exit.rs`) resolves this in three
-cases:
+The returned expression is evaluated after the scope releases run, so an owning local it reads cannot be freed first. The `Return` handler (`walk/return_exit.rs`) resolves three cases:
 
 | Case | Example | What is freed | Why |
 |---|---|---|---|
 | a scalar (POD) value reading an owning local | `return buf.length` | the scalar is hoisted into a temp; every owning local is freed; the temp is returned | a scalar cannot alias freed storage |
-| a non-POD value reading a local that does **not** alias it: a scratch passed as a borrowed argument to a callee proven to mint its own buffer (an `OwnedStringProducers` callee such as `bytesToString`, which copies the bytes) | `return bytesToString(buffer, n)` | the result is hoisted into a temp; every owning local the result does not keep is freed (`ExitRetention::locals_kept_by`); the temp is returned | the result reaches no operand's storage, so `buffer` is freeable; without this the scratch leaks on every call |
+| a non-POD value reading a local it does **not** alias (a scratch lent to a callee that mints its own buffer) | `return bytesToString(buffer, n)` | result hoisted; every owning local it does not keep is freed (`ExitRetention::locals_kept_by`) | the result reaches no operand's storage; otherwise the scratch leaks on every call |
 | otherwise: the read may alias the result | `return buffer` | the free is skipped for the locals the value reads; the value is returned directly | freeing could return a dangling pointer |
 
-"Reads a local" includes a read through a net-zero `Shared<T>` alias (`let alias = cur;`,
-read once as a projection receiver). The alias owes no release, but the value it
-projects lives in the object `cur` releases.
+A callee that mints its own buffer is an `OwnedStringProducers` callee (`bytesToString` copies the bytes).
 
-Returning a field of the alias therefore
-hoists the value into a temp ahead of the source's decrement. The block-tail exit
-does the same.
+**"Reads a local" also covers aliases.** Both closures use the same relation, and the block-tail exit asks it the same way.
 
-It also includes a read through a borrow alias of the owner (`bindings::borrow_alias`):
-`let p = bufferPtr(store); return stringFromBytesRaw(p as ptr, n);` reads `store`
-through `p`. The question "does a freeable scratch hide in the value" and the set of
-locals the exit spares close over the same relation, so `store` is seen as read, the
-value is hoisted, and `store` is released after it. The block-tail exit asks it the
-same way.
+| Read through | Example | Effect |
+|---|---|---|
+| a net-zero `Shared<T>` alias | `let alias = cur;` read once as a projection receiver | the alias owes no release, so returning its field hoists the value ahead of the source's decrement |
+| a borrow alias (`bindings::borrow_alias`) | `let p = bufferPtr(store); return stringFromBytesRaw(p as ptr, n);` | `store` is seen as read: the value is hoisted and `store` released after it |
 
 Guard: `tests/samples/compile_pass/memory/net_zero_alias_projection_returned.axle`.
 
 ## Arena objects: a registration, not a walk
 
-A rewind is a bulk free. The arena keeps no record of what lived in its chunks, so
-the memory itself cannot run a destructor. What runs instead is a registration made
-at allocation.
+A rewind is a bulk free: the arena keeps no record of what lived in its chunks. What runs destructors instead is a registration made at allocation.
 
-When `hir_passes::memory::escape::arena` promotes a class whose finalization is not
-`Trivial`, the allocation site pushes `(ptr, destructor)` onto the arena's finalizer
-list (`axle_arena_push_finalizer`).
-
-The rewind drains that list LIFO down to the
-frame's mark before the chunks are reclaimed. The drain collects the list before it
-runs any destructor, so a destructor that allocates in the arena does not re-enter
-the borrow.
+1. `hir_passes::memory::escape::arena` promotes a class whose finalization is not `Trivial`.
+2. The allocation site pushes `(ptr, destructor)` onto the arena's finalizer list (`axle_arena_push_finalizer`).
+3. The rewind drains the list LIFO down to the frame's mark before reclaiming chunks. It collects the list first, so a destructor that allocates in the arena does not re-enter the borrow.
 
 The verdict is the class's `Finalization` (`axle_hir_core::verdict::class`):
 

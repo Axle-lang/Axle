@@ -8,8 +8,16 @@ constant size is at least 2 MiB. It is defined in `axle_runtime/src/mem/heap/mem
 kernel only promotes a region that starts on a 2 MiB boundary, and `malloc` does
 not give one, so the allocator has to be custom.
 
-**How.** Size and tier are stamped by sema. Codegen emits one call per allocation,
-and the release asks a registry which allocator served the block.
+**How to read it.** Sema stamps size and tier, codegen emits one call per allocation, and the release asks a registry which allocator served the block.
+
+## In the code
+
+| Step | File (under `crates/`) | Entry point |
+|---|---|---|
+| Stamp | `2-sema/axle_sema_passes/src/hir_analyses/memory/alloc_routing/` | `HirAllocStrategy` |
+| Huge test on the release side | `2-sema/axle_sema_facts/src/ownership/huge_tier.rs` | `is_huge_tier_alloc` |
+| Emission | `3-codegen/axle_codegen_lowering/src/alloc/tier_resolver.rs` | `resolve_tier`, `emit_buffer_free` |
+| Runtime | `4-runtime/axle_runtime/src/mem/heap/` (`memory.rs`, `mapping_move.rs`, `mmap_registry.rs`) | `__axle_runtime_huge_*` |
 
 **Routes at a glance.** Only constant-size array buffers reach this tier; single
 objects never do. The stamp chooses the tier and the release side reads the same stamp.
@@ -24,7 +32,7 @@ objects never do. The stamp chooses the tier and the release side reads the same
 
 A frame-confined plain-scalar `new T[N]` is decided first: it takes a frame slot or `ArenaBump`, so the huge tier is not reached for it.
 
-```
+```text
  array site, constant total ≥ HUGE_PAGE_MIN_BYTES (2 MiB)
       │ sema: alloc_routing stamps HugeUnzeroed / HugeZeroed
       ▼ codegen: tier_resolver::resolve_tier ──► __axle_runtime_huge_{alloc,calloc}
@@ -44,7 +52,7 @@ A frame-confined plain-scalar `new T[N]` is decided first: it takes a frame slot
 
 ### Linux, at or above the threshold
 
-```
+```text
 1. mmap(MAP_ANONYMOUS, MAP_PRIVATE)    → page-aligned region
 2. hint chain on the 2 MiB-aligned span:
      madvise(MADV_HUGEPAGE)            → huge pages requested
@@ -52,12 +60,9 @@ A frame-confined plain-scalar `new T[N]` is decided first: it takes a frame slot
      manual prefault                   → fallback if the advice is refused
 ```
 
-Each step is best-effort: a refusal degrades to the next one, never to a
-failure of the allocation. The prefault keeps the first touch from paying a
-4 KiB fault per page. If the `mmap` itself fails, the request is served by libc
-instead (zeroed explicitly for a `calloc`-style request), so a huge-sized request
-can return a libc block; the release side tells the two apart through the mapping
-registry (see the section on the mismatch below).
+Each step is best-effort: a refusal degrades to the next one, never to a failure of the allocation. The prefault keeps the first touch from paying a 4 KiB fault per page.
+
+If the `mmap` itself fails, the request is served by libc instead (zeroed explicitly for a `calloc`-style request), so a huge-sized request can return a libc block; the release side tells the two apart through the mapping registry (see the section on the mismatch below).
 
 When the kernel returns a base that is not 2 MiB aligned, the runtime reissues
 the mapping with 2 MiB of slack and trims the front and back. The trim costs
@@ -113,40 +118,23 @@ and the next section covers the ones it misses.
 
 ### The mismatch in the other direction — the mapping registry
 
-The size the caller hands back is not evidence of which allocator served the
-request. A huge *size* reaches `__axle_runtime_huge_free` holding a libc pointer
-in two ordinary situations: a dynamic-count `T[]`, whose tier no stamp could
-carry, is released at whatever total its header records; and an `mmap` that
-failed under memory pressure fell back to `libc::malloc` inside the alloc path
-itself. `munmap`ping such a block hands the kernel a length it never mapped.
+The size the caller hands back is not evidence of which allocator served the request.
 
-The family is not a property of the pointer either: libc can serve a 2 MiB-sized
-block on a 2 MiB-aligned base, which no alignment test separates from a mapping.
-So the allocator records what it mapped — `axle_runtime::mmap_registry`, one
-entry per live block, base → mapped length — and the release asks it. A recorded
-base is `munmap`ped with the length it was mapped with; anything else is
-`libc::free`d. The record is what keeps a second release from `munmap`ping a
-region the kernel already unmapped.
+A huge *size* reaches `__axle_runtime_huge_free` holding a libc pointer in two ordinary situations: a dynamic-count `T[]`, whose tier no stamp could carry, is released at whatever total its header records; and an `mmap` that failed under memory pressure fell back to `libc::malloc` inside the alloc path itself. `munmap`ping such a block hands the kernel a length it never mapped.
 
-**Alignment fast reject.** Every recorded base is on a 2 MiB boundary
-(`HUGE_PAGE_MIN_BYTES`): the allocator keeps only a span it carved onto one. So
-`take` answers `None` for an address off that boundary without locking, which is
-nearly every release — the teardown of any dynamic array reaches the registry,
-and a small libc block is 16-byte aligned. The test is necessary, not
-sufficient: a libc block that happens to sit on a 2 MiB boundary passes it and
-still takes the lock and the scan, which is what tells it from a mapping.
-`record` asserts the boundary in debug builds, so a future caller recording an
-unaligned base fails loudly instead of becoming unfindable.
+The family is not a property of the pointer either: libc can serve a 2 MiB-sized block on a 2 MiB-aligned base, which no alignment test separates from a mapping. So the allocator records what it mapped — `axle_runtime::mmap_registry`, one entry per live block, base → mapped length — and the release asks it.
+
+A recorded base is `munmap`ped with the length it was mapped with; anything else is `libc::free`d. The record is what keeps a second release from `munmap`ping a region the kernel already unmapped.
+
+**Alignment fast reject.** Every recorded base is on a 2 MiB boundary (`HUGE_PAGE_MIN_BYTES`), so `take` answers `None` off that boundary without locking, which is nearly every release.
+
+The test is necessary, not sufficient: a libc block on a 2 MiB boundary still takes the lock and the scan. `record` asserts the boundary in debug builds.
 
 ## Growing a buffer that may be a mapping
 
-The `realloc_idiom` rewrite deletes the explicit copy and free of a hand-grown
-buffer, so the allocation it leaves behind has to carry the old contents. A bare
-`libc::realloc` cannot do it: the buffer may be a mapping of this tier, whose
-base libc never issued, and `realloc` on it aborts (`realloc(): invalid
-pointer`) or corrupts the allocator's bookkeeping. Which tier a buffer holds at
-run time is not a stamp — a `T[]` slot may hold a libc buffer or a mapping
-depending on the size of the value last stored.
+The `realloc_idiom` rewrite deletes the explicit copy and free of a hand-grown buffer, so the allocation it leaves behind has to carry the old contents. A bare `libc::realloc` cannot do it: the buffer may be a mapping of this tier, whose base libc never issued, and `realloc` on it aborts (`realloc(): invalid pointer`) or corrupts the allocator's bookkeeping.
+
+Which tier a buffer holds at run time is not a stamp — a `T[]` slot may hold a libc buffer or a mapping depending on the size of the value last stored.
 
 So the grow is one runtime call, `__axle_runtime_buffer_realloc(base, new_size)`
 (`mem::new_array::emit_buffer_realloc`): `libc::realloc` when the base is

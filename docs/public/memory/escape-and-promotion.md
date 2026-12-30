@@ -197,7 +197,12 @@ allocation sizes, types, or escape state.
 | `HugeUnzeroed` | A constant total of at least 2 MiB whose zero-fill is proven unnecessary. | `__axle_runtime_huge_alloc(size)`: mapping with the huge-page hint, no zero-fill. |
 | `ArenaBump` | A buffer whose value stays inside the function's arena scope. | An inline bump of the thread's `axle_arena_cursor`, calling the slow path only when the active chunk is full. |
 | `SharedAlloc` | `Shared<T>` storage (`share new T(...)`, or `share new T[n]`). | `axle_shared_alloc(size)`: a 16-byte refcount header followed by a 16-byte-aligned payload. |
-| `StdlibFfiHandle` | `new ClassName(args)` on a stdlib handle class such as `ReentrantLock`, `BoundedChannel` or `Semaphore`. | `__axle_stdlib_<module>_<Class>_new(args)`, which returns an `i64` handle. The address of the state the native half allocated; no `malloc` runs on the Axle side. |
+
+`new ClassName(args)` on a stdlib handle class such as `ReentrantLock`,
+`BoundedChannel` or `Semaphore` takes no strategy from this table. The compiler
+recognises the class by its type and calls
+`__axle_stdlib_<module>_<Class>_new(args)`, which returns an `i64` handle to the
+state the native half allocated. No `malloc` runs on the Axle side.
 
 The most conservative strategy (`LibcUnzeroed`) is the default — it's
 always correct, never always fastest. Every other strategy is an

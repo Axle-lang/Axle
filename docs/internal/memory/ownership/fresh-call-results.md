@@ -4,7 +4,29 @@
 
 **Why.** A scope exit that cannot see the callee's body must withhold every operand the call received, which leaks them. A proof that the result reaches no operand's storage lifts that withholding for the shapes the proof covers.
 
-**How.** `returns_fresh::compute` solves one verdict per function over the program, and `CalleeReturns::arguments_named_by` reads that verdict at a call's result. `drop_insertion` reads the verdict rather than resolving callees on its own.
+**How to read it.** `returns_fresh::compute` solves one verdict per function over the program; `CalleeReturns::arguments_named_by` reads it at a call's result. `drop_insertion` reads the verdict rather than resolving callees itself.
+
+| Verdict (`ReturnedStorage`) | Meaning | Caller |
+|---|---|---|
+| `Unproven` | the result may alias storage someone else releases (`return this`, a returned field, a native body) | registers no teardown |
+| `SoleOwner` | every path gives storage the caller solely owns, at least one an `own` parameter handed back | releases it; no `noalias` |
+| `FreshAlloc` | every path gives an allocation made on that path | releases it; `returns_fresh_alloc` licenses `noalias` |
+
+The verdicts are ordered, so a path takes the minimum of its parts and a function climbs round by round.
+
+## In the code
+
+All paths are under `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/`.
+
+| Question | File |
+|---|---|
+| The verdict and its fixpoint | `program/returns_fresh.rs` |
+| What each `return` hands over | `program/return_paths.rs`, `program/path_verdict.rs` |
+| Rewritten locals | `program/fresh_locals.rs` |
+| Names parked elsewhere | `bindings/parked_locals.rs` |
+| Which operands an exit keeps | `walk/exit_retention.rs` |
+
+## The fixpoint
 
 ```text
  once per body                                 every round, until no verdict climbs
@@ -13,17 +35,20 @@
  takes out of a field                          reading its callee's current verdict
 ```
 
-A body whose return type no single owner can hold (`returns_single_owner`) has no
-`ReturnPaths`: no round can prove anything of it.
+A body whose return type no single owner can hold (`returns_single_owner`) has no `ReturnPaths`: no round can prove anything of it. A `string` is not in that set (its ownership is `returns_owned_string`'s), nor is a refcounted `Shared<T>`.
 
 ## What a call's result may be made of
 
-A scope exit has to know which of its locals the returned value may name, and
-the hard case is a **call**: `return f(h)` yields something the callee chose,
-and the caller cannot see the body. `drop_insertion`'s
-`ExitRetention::locals_kept_by` asks the **result**, and withholds every operand
-of the call unless a property of the result proves it reaches no operand's
-storage:
+A scope exit must know which locals the returned value may name. The hard case is a **call**: `return f(h)` yields something the callee chose.
+
+`ExitRetention::locals_kept_by` asks the **result**, and withholds every operand of the call unless a property of the result proves it reaches no operand's storage.
+
+| Result | Operands | Proof |
+|---|---|---|
+| plain data | pruned | it is a copy of bits |
+| a `string` the callee mints | pruned | the buffer is the callee's own, or rodata |
+| a scalar buffer the callee builds | pruned | it holds no pointer and no other name exists |
+| anything else | held | |
 
 `return "x" + words[0];` is no call: the bytes of each part are copied into a new string,
 so the exit releases `words` once the string is built. A part that runs a call is still
@@ -54,14 +79,11 @@ walked, for what that call may have kept.
   `return x` passes. `hir_passes::drop_insertion::elements::fresh_arrays`
   collects the set. A local re-bound, stored, captured, read into a second
   name or passed to a call that may keep it stays outside it.
-- **Everything else holds.** A `string` nothing proved to mint, a
-  `Shared<U>`, a raw pointer, an array not built as above, a struct holding one of
-  those, an owned object. Which way it
-  errs: towards **holding**, so towards leaking — an open leak, described
-  below.
+- **Everything else holds.** A `string` nothing proved to mint, a `Shared<U>`, a raw pointer, an array not built as above, a struct holding one of those, an owned object. The error direction is **holding**, so leaking.
 
-Neither verdict the callee carries answers the question, and reading either as
-an answer released storage the caller had just been handed:
+### Neither callee verdict answers the question
+
+Reading either one as an answer releases storage the caller has just been handed:
 
 - **Freshness** (`returns_fresh_alloc`) says what the result *is* — a freshly minted
   object is not that operand — and nothing about what it was *built from*:
@@ -95,12 +117,9 @@ the path, and a second owner holds it: the receiver's field. The verdict stays
   (`head = new Cell(t, head)`): the old value goes into the object the name
   then holds, so the name stays the only holder of both.
 
-The caller then registers no release for the result, and the receiver's teardown
-is the block's one release.
+The caller then registers no release, and the receiver's teardown is the block's one release.
 
-The rule covers a handed-back `own` parameter and a local re-bound from one as
-well: `fn park(mut self, own b : i8[]) : i8[] { self.buf = b; return b; }`
-is not a transfer. A rename joins both names, so parking either parks both.
+The rule covers a handed-back `own` parameter and a local re-bound from one too: `fn park(mut self, own b : i8[]) : i8[] { self.buf = b; return b; }` is not a transfer. A rename joins both names, so parking either parks both.
 
 - The shapes above are refused upstream: reading a local after a field store or
   an `own` argument took it is E0501, so no accepted source reaches this
@@ -112,24 +131,13 @@ is not a transfer. A rename joins both names, so parking either parks both.
 
 ### A rewritten local is fresh only if every write is
 
-`var a = new Node(1); a = new Node(2); return a;` returns the second
-allocation, which only `a` holds. `returns_fresh` keeps a rewritten local proven
-when each write is a plain `a = <value>` whose value is proven on its own
-(an allocation, a handing-over call, another proven name) and does not read `a`;
-the verdict is the weakest of the initialiser and the stores.
+`var a = new Node(1); a = new Node(2); return a;` returns the second allocation, which only `a` holds.
 
-`out = doc;` reads as `let out = doc;` does: two names reach one storage, and the
-exit that hands `out` out keeps it, whichever name holds the release. `doc` proves
-only while nothing rewrites it. An array literal of pointers is an allocation too:
-it lowers to a block that binds a buffer, fills it and yields it
-(`HirExpr::fills_a_buffer_it_allocated`).
+- `returns_fresh` keeps a rewritten local proven when each write is a plain `a = <value>` that is proven on its own (an allocation, a handing-over call, another proven name) and does not read `a`. The verdict is the weakest of the initialiser and the stores.
+- `out = doc;` reads as `let out = doc;`: two names reach one storage, and the exit handing out `out` keeps it. `doc` proves only while nothing rewrites it.
+- An array literal of pointers is an allocation: it lowers to a block that binds a buffer, fills it and yields it (`HirExpr::fills_a_buffer_it_allocated`).
 
-A value that reads `a` is usually a part of the old value (`a = a.next`), and
-is refused. The one exception is a new object whose every read of `a` is a bare
-argument its constructor consumes: `head = new Cell(t, head)` puts the old list
-inside the new cell, so the store leaves `a` holding one object nothing else
-names (`fresh_locals::moves_itself_into_a_new_object`). That is how a list is
-accumulated, and the caller then releases all of it.
+A value that reads `a` is usually part of the old value (`a = a.next`) and is refused. **The exception** is a new object whose every read of `a` is a bare argument its constructor consumes: `head = new Cell(t, head)` puts the old list inside the new cell (`fresh_locals::moves_itself_into_a_new_object`). That is how a list is accumulated, and the caller releases all of it.
 
 `parked_locals` asks the same question at the same door: a name rebuilt as
 `name = new C(.., name, ..)` is not parked only when the constructor consumes
@@ -137,27 +145,42 @@ that argument (`ConstructorArgument::consumes_local`). A constructor that takes
 it without consuming it leaves the old value named by the new object and by the
 caller, so the name is parked.
 
-A compound write, `++`, an address taken, a store from a borrowed parameter or
-from an unproven local, and any other self-reading value (`a = new Node(a.next)`)
-leave the function `Unproven`: the caller then registers no release, the leak
-side. A transferred name keeps the stricter rule, no rewrite at all. Guards:
-`test_returns_fresh_local_rewritten_*`,
-`test_returns_fresh_list_built_by_consuming_itself_is_fresh` and
-`drop_releases::test_rebind_then_return_is_released_by_the_caller`.
+These leave the function `Unproven` (no release, the leak side): a compound write, `++`, an address taken, a store from a borrowed parameter or an unproven local, any other self-reading value (`a = new Node(a.next)`). A transferred name keeps the stricter rule, no rewrite at all.
+
+Guards: `test_returns_fresh_local_rewritten_*`, `test_returns_fresh_list_built_by_consuming_itself_is_fresh`, `drop_releases::test_rebind_then_return_is_released_by_the_caller`.
 
 ### A returned struct literal that carries a local
 
-`return SB { xs: xs, n: n }` hands the caller a value whose field is the local
-`xs`. The literal's freshness asks of each owning field whether it is storage
-the body obtained; a local qualifies on a return path when it is a buffer of
-scalars declared from a new allocation and every other use only indexes,
-measures or lends it, with this literal's one field the only place it leaves
-(`IndexOnlyLocals::lending_and_carried_out`, read through
-`path_verdict::ReturnSources`). No `let` literal can name such a buffer, so the
-other readers of a literal's freshness are unchanged. Guards:
-`test_returns_fresh_literal_carrying_its_filled_buffer_is_fresh`, and the
-refusals for one buffer in two fields and for a literal bound before it is
-returned.
+`return Pack { node: node, n: n }` hands the caller a value whose field is the local
+`node`. The literal's freshness asks of each owning field whether it is storage the
+body obtained.
+
+```text
+ let node = new Node(4);        proven: the body solely owns it
+ node.v = look(node);           used here: read, written into, lent
+ return Pack { node: node };
+          │              │
+          │              └─ this exit does not release `node`
+          └─ the value is new, so the caller releases it, and `node` with it
+```
+
+The local is judged as `return node;` would judge it (`path_verdict::ReturnSources`):
+
+| Question | Answered by |
+|---|---|
+| is every value it was given the body's alone? | `fresh_locals`, or the `own` parameter it is |
+| does something else hold it too? | `ParkedLocals`: a field store, a callee that keeps it, a second part of the literal, a literal bound to a name first |
+| may a field take it over? | its type: an object, or a buffer of scalars |
+
+A `string` has its own temps (`SoleUseTemps`), and who owns the slots of any other
+array is a proof of its own.
+
+A path that leaves by such a literal hands the local on along that path only, as
+`return node;` does: the other paths still release it (`bindings/beyond_use`).
+
+Guards: `test_returns_fresh_literal_carrying_*`;
+`compile_pass/memory/a_returned_struct_hands_over_the_object_it_names.axle`; refusals
+for one name in two fields and a literal bound before it is returned.
 
 ### A returned enum
 
@@ -185,53 +208,36 @@ Guards: `test_returns_fresh_an_enum_over_*`,
 
 ### A nullable result
 
-A `T | null` over a single-owner `T` is a single-owner return
-(`returns_single_owner` reads through the nullable). A `return null` hands the
-caller nothing to release and nothing another name holds, so it is proven like
-an allocation, and the other paths decide: `null` or `new T(..)` is the
-caller's, `null` or `self.field` is not. The caller's release skips a null.
-Guards: `test_returns_fresh_null_or_new_is_fresh`,
-`test_returns_fresh_nullable_field_view_is_not_the_callers`.
+A `T | null` over a single-owner `T` is a single-owner return. `return null` hands nothing to release and nothing another name holds, so it is proven like an allocation and the other paths decide.
+
+| Paths | Result is the caller's |
+|---|---|
+| `null` or `new T(..)` | yes (the release skips a null) |
+| `null` or `self.field` | no |
+
+Guards: `test_returns_fresh_null_or_new_is_fresh`, `test_returns_fresh_nullable_field_view_is_not_the_callers`.
 
 ### Freshness is not independence
 
-A **method call** gets no special path — the receiver is an operand like any
-other — and the distinction none of the branches above draws is the one the
-remaining leak is made of. `ReturnedStorage` answers *can the result be this
-operand's storage*. It does not answer *does the result outlive this operand's
-release*, and a receiver is exactly where the two come apart:
+A **method call** gets no special path: the receiver is an operand like any other. `ReturnedStorage` answers *can the result be this operand's storage*, not *does the result outlive this operand's release*, and a receiver is where the two come apart:
 
 ```axle
 let inp : SocketInputStream = sock.getInputStream();
 return new Wire(inp.rawHandle(), false);
 ```
 
-`getInputStream` mints a fresh stream, so the verdict is `FreshAlloc` and the
-result provably is not `sock`. Pruning `sock` on that ground releases the
-socket at the exit, and the `Wire` built from its handle then reads a closed
-descriptor — an `IOException` out of a program that had none. Freshness is not
-independence, and nothing computes independence, so the receiver is held and
-the leak stays open.
+`getInputStream` mints a fresh stream, so the verdict is `FreshAlloc` and the result is not `sock`. Pruning `sock` on that ground releases the socket at the exit, and the `Wire` built from its handle reads a closed descriptor: an `IOException` from a program that had none. Nothing computes independence, so the receiver is held and the leak stays open.
 
-The corpus covers the withholding from both sides:
-`tests/samples/compile_pass/ownership/returned_field_of_a_borrowed_arg_outlives_the_call.axle`
-(a field of a borrowed argument, which the freshness premise alone let through)
-and
-`tests/samples/compile_pass/ownership/returned_element_of_a_borrowed_container_outlives_the_call.axle`
-(an element of a container, reached through the receiver and through an
-argument). The rule is stated where it is applied, in
-`ExitEscapeCollector::result_may_name_an_operand`.
+The rule is applied in `ExitEscapeCollector::result_may_name_an_operand`. Guards:
+
+- `tests/samples/compile_pass/ownership/returned_field_of_a_borrowed_arg_outlives_the_call.axle` (a field of a borrowed argument);
+- `tests/samples/compile_pass/ownership/returned_element_of_a_borrowed_container_outlives_the_call.axle` (an element of a container, via the receiver and an argument).
 
 ### A dependence fact reaches a fresh result, never a projection
 
-The fact the branches above lack is **dependence** — what the result is *made
-of*, rather than whether it *is* an operand. It is a real gap, and it would
-decide some shapes. Its one implemented form is the scalar buffer built at the
-return (above); an unproven `string` result and a buffer reached through a local
-still hold their operands.
+The missing fact is **dependence**: what the result is *made of*, rather than whether it *is* an operand. Its one implemented form is the scalar buffer built at the return; an unproven `string` result and a buffer reached through a local still hold their operands.
 
-**The dependence fact does not reach a projection**, and no formulation of it
-does.
+**No dependence fact can reach a projection.**
 
 - When a callee returns a field or an element of what it was handed, the
   result *is* the operand's storage: every reading of "what the result is made
@@ -242,10 +248,9 @@ does.
 - A `get(0)` whose callee body this compilation cannot read
   (`ArrayList::get`) earns the same verdict for the same reason: nothing
   proves the element is not the list's.
-- A projection retains identically through the receiver and through a
-  non-receiver operand, so a dependence fact cannot separate the two.
+- A projection retains identically through the receiver and through a non-receiver operand, so a dependence fact cannot separate the two.
 
-**What a projection leaks.**
+### What a projection leaks
 
 - The **object that held the returned storage**, never the storage itself.
   `tests/samples/compile_pass/ownership/getter_result_relayed_through_a_local.axle`
@@ -258,28 +263,18 @@ does.
 
 ### A local value's escape is one fact, read by every consumer
 
-`place::escape::FrameEscapes` answers, for one body, which locals can outlive
-its frame. A local escapes through a `return`, a `throw`, a body tail, a `spawn`
-argument, a store into storage the call does not own, an argument to a callee
-that retains it, or **a value it feeds a local that escapes** — `let f =
-after.field(1)` hands `f` a struct copied out of `after`, so the two share one
-answer. A freshly produced value (a concat, a non-aggregate call result) is not
-a dependence edge: it owns nothing of its operands. Neither is a value whose
-type **owns no resource, transitively** (`HirProgram::is_inert_value_ty`): a
-struct of scalars a call hands back is a copy, so following the call into its
-operands would pin the receiver over a value that holds no pointer. That
-exemption is what lets `let c = self.kid[0]; return c.measure(ctx);` — where
-`measure` returns a `Size` of two floats — leave `kid` reclaimable. A caller
-with no inert-value table passes `FrameFacts::owns_nothing` as `|_| false` and
-keeps the conservative answer (the owned-string disqualifier does).
+`place::escape::FrameEscapes` (`axle_sema_facts`) answers, for one body, which locals can outlive its frame. A local escapes through:
+
+- a `return`, a `throw`, a body tail, a `spawn` argument;
+- a store into storage the call does not own;
+- an argument to a callee that retains it;
+- **a value it feeds to a local that escapes**: `let f = after.field(1)` hands `f` a struct copied out of `after`, so the two share one answer.
+
+A freshly produced value (a concat, a non-aggregate call result) is not a dependence edge, nor is a value whose type owns no resource transitively (`HirProgram::is_inert_value_ty`): a struct of scalars is a copy. That exemption lets `let c = self.kid[0]; return c.measure(ctx);`, where `measure` returns a `Size` of two floats, leave `kid` reclaimable. A caller with no inert-value table passes `FrameFacts::owns_nothing` as `|_| false`, keeping the conservative answer (the owned-string disqualifier does).
 
 Readers of the fact:
 
-- the owned-string disqualifier — a candidate stored into a trivially finalized
-  struct literal bound to a non-escaping local stays freeable, so
-  `let line = slurp(); let row = Line { src: line };` frees `line`; an enum
-  payload, a heap array or a dtor-bearing struct still disqualifies, because each
-  releases the string itself;
+- the owned-string disqualifier: a candidate stored into a trivially finalized struct literal bound to a non-escaping local stays freeable (`let line = slurp(); let row = Line { src: line };` frees `line`). An enum payload, a heap array or a dtor-bearing struct still disqualifies, because each releases the string itself;
 - `store_away` and the non-retaining parameter table;
 - any later pass that must decide whether a store leaves the frame.
 

@@ -5,11 +5,29 @@
 > parameter passed by address. The sections under *Decided, not built* (the same rule for arrays and class objects,
 > `own` on a field, `share` of a value) are intent: read them for direction, never cite them as shipped behaviour.
 
-**What.** The rule for a value that is an *aggregate*: a `struct`, an array, a class object (and, for the same
-reason, an enum with a payload, a tuple and a static `T[N]`). **Why.** A struct of two `i32` copies, and a struct
-holding a `T[]` copied the same way would share the buffer, so a write through `b` would show through `a`: a line
-whose meaning changes when a field is added cannot be read on the line. **How.** A struct that holds a resource is
-never copied in silence: the author writes `copy` or `own`.
+**What.** The ownership rule for an **aggregate**: a `struct`, an array, a class object, and for the same reason an enum with a payload, a tuple and a static `T[N]`.
+
+**Why.** A struct of two `i32` copies safely. A struct holding a `T[]`, copied the same way, would share the buffer, so a write through `b` would show through `a`.
+
+**How to read it.** A struct that holds a resource is never copied in silence: the author writes `copy` or `own`. Start at the question you have.
+
+| Question | Section |
+|---|---|
+| Does this line copy, or fail? | [What `let b = a;` does](#what-let-b--a-does) |
+| What does `copy` duplicate? | [What a copy duplicates](#what-a-copy-duplicates) |
+| Who releases a struct, and its arrays? | [Who releases the value](#who-releases-the-value), [An array of structs](#an-array-of-structs) |
+| Does `h.f = V` release the old value? | [What a field store releases](#what-a-field-store-releases) |
+| How does a struct parameter cross a call? | [Parameters](#parameters-lent-written-through-or-taken), [the read-only address](#a-struct-only-read-the-read-only-address) |
+
+## In the code
+
+| Step or question | File | Entry point |
+|---|---|---|
+| Is a gesture owed here? | `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/mem/value_gestures/contract.rs` | `note_whole_read` |
+| `mut x` / `own x` at a call | `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/mem/value_gestures/grants.rs` | `ArgumentGrant` |
+| Whose value does a literal own? | `crates/2-sema/axle_sema_facts/src/ownership/provenance.rs` | `Premises::of_field` |
+| Releases, per exit | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/` | `bindings/`, `walk/`, `fields/` |
+| By value or by address | `crates/2-sema/axle_sema_passes/src/hir_passes/dispatch/param_passing/` | `stamp.rs`, `read_only.rs` |
 
 ## What `let b = a;` does
 
@@ -30,7 +48,7 @@ anything but a local or a parameter, and an argument bound to an `own` parameter
 
 `own` takes a local or a parameter, never a field or an element (E0795): only a binding can be dead.
 
-Parameters follow the rule too. The receiver states its contract in the signature and the caller writes the gesture:
+Parameters follow the rule too. **The signature states the contract and the call site grants it.**
 
 | The receiver asks | The caller writes | Result |
 |---|---|---|
@@ -38,14 +56,19 @@ Parameters follow the rule too. The receiver states its contract in the signatur
 | `b : Buf` | `f(copy a)` or `f(own a)` | **E0795**: the function does not keep the struct |
 | `b : own Buf` | `f(a)` | **E0794**: write `copy a` or `own a` |
 | `b : own Buf` | `f(copy a)` or `f(own a)` | accepted |
+| `mut b : Buf` | `f(a)` | **E0798**: write `mut a` |
+| `mut b : Buf` | `f(mut a)` | accepted |
+
+- A `mut` or `own` parameter given a place without its word is **E0798**. A struct holding a resource given to `own` with neither word is E0794.
+- A word the parameter does not claim, or written over a temporary, is E0795.
+- A call through a function value or to a trait method neither requires nor refuses a word.
 
 Changing `Buf` to `own Buf` in a signature therefore fails every call with what to write: no line changes meaning in
 silence.
 
-Neither gesture adds an HIR node. Each lowers to a call to a function synthesised for the struct, so every pass
-after lowering reads an ordinary call, and a missing gesture is found at one step, once the crate's declarations are
-known. That mechanism — the functions, when a copy's body is written, which doors note a read — is on
-[`value-gestures.md`](../../sema/lowering/value-gestures.md).
+Neither `copy` nor `own` of a struct adds an HIR node: each lowers to a call to a function synthesised for the struct, so every later pass reads an ordinary call. A missing gesture is found at one step, once the crate's declarations are known.
+
+The functions, the moment a copy's body is written and the doors that note a read are in [`value-gestures.md`](../../sema/lowering/value-gestures.md).
 
 ### What a copy duplicates
 
@@ -85,25 +108,35 @@ struct Holder { pub cell : Cell; pub buf : i32[]; }
 let g = copy h;      // g.cell is h.cell.clone(), g.buf is a buffer of its own
 ```
 
-The method must take nothing but its receiver and answer an object of the class; any other `clone` is not a copy
-and the field is refused (`tests/samples/compile_pass/structs/copy_of_a_struct_holding_an_object_clones_it.axle`).
-Whether the copy then *owns* what `clone()` returned is the ordinary freshness question: a body that returns a new
-object is proven to hand it over, one that returns `self` proves nothing and the copy's object is left unreleased
-rather than freed under the source.
+The method must take nothing but its receiver and answer an object of the class. Any other `clone` is not a copy, and the field is refused.
+
+Whether the copy then *owns* what `clone()` returned is the ordinary freshness question:
+
+- a body that returns a new object is proven to hand it over;
+- a body that returns `self` proves nothing, so the copy's object is left unreleased rather than freed under the source.
+
+Guard: `tests/samples/compile_pass/structs/copy_of_a_struct_holding_an_object_clones_it.axle`.
 
 ### Who releases the value
 
-A struct local whose fields hold storage is released where it goes out of scope: the struct's synthesised
-destructor runs over the local's address (`StackDtor`), and the value itself dies with the frame. A function that
-takes a struct `own` and does not hand it on releases it the same way: `drop_insertion::bindings::own_params` gives
-the parameter an entry binding, whose `StackDtor` runs at every exit.
+**A struct local whose fields hold storage is released where it goes out of scope.** The struct's synthesised destructor runs over the local's address (`StackDtor`), and the value itself dies with the frame.
 
-What makes a local the owner is where its value was built. A struct literal owns its fields when each one that can
-carry storage is a fresh allocation (an array literal of strings or objects included, which lowers to a block
-filling a buffer it allocates), the unnamed result of a call proven to hand its value over, a choice between `null`
-and one of those, or a value that owns nothing (an enum without a payload, a struct of numbers):
-[`axle_sema_facts::ownership::provenance`](../../sema/ownership-engine.md#whose-a-value-is). A literal handed a buffer from elsewhere states no origin as a whole, and its
-release is refused rather than made twice, unless it took other fields over (below).
+A function that takes a struct `own` and does not hand it on releases it the same way: `drop_insertion::bindings::own_params` gives the parameter an entry binding, whose `StackDtor` runs at every exit.
+
+```text
+ let b = Buf { xs: new i32[4] };   literal over fresh storage: b owns xs
+ ...
+ StackDtor(&b)                     at every exit of b's scope: frees xs
+```
+
+**What makes a local the owner is where its value was built.** A struct literal owns its fields when each field that can carry storage is one of:
+
+- a fresh allocation (an array literal of strings or objects included, which lowers to a block filling a buffer it allocates);
+- the unnamed result of a call proven to hand its value over;
+- a choice between `null` and one of those;
+- a value that owns nothing (an enum without a payload, a struct of numbers).
+
+The proof is in [`axle_sema_facts::ownership::provenance`](../../sema/ownership-engine.md#whose-a-value-is). A literal handed a buffer from elsewhere states no origin as a whole: its release is refused rather than made twice, unless it took other fields over (below).
 
 A field the literal does not take over is a value it only carries, and one answer
 (`Premises::of_field`, split per field by `Premises::takeover_of`) settles which is which for every
@@ -116,23 +149,31 @@ reader:
 | the escape walk (`escape::collector`) | stays on the heap | escapes only when the literal does |
 | a store into the field (`fields::disqualifier`) | releases what it displaces | releases nothing |
 
-So `node` stays with its own name while the struct stays in the frame, and leaves with the struct when the struct is
-returned, stored or kept by a callee (`tests/samples/compile_pass/memory/struct_literal_named_field_released_by_its_owner.axle`).
+So `node` stays with its own name while the struct stays in the frame, and leaves with the struct when the struct is returned, stored or kept by a callee.
 
-A literal that carries a field and **owes a release of its own** is released over what it owes: a field it took
-over, or the reference a `Shared<T>` or `Weak<T>` field counts (`LiteralTakeover::owes_a_release`). Each carried
-field is set to null, then the destructor runs and skips it (`ReleasePlan::StackDtorClearing`). The carried value may live in
-the frame, since nothing but its own name releases it
-(`tests/samples/compile_pass/memory/struct_literal_taking_one_field_and_carrying_another.axle`,
-`tests/samples/compile_pass/memory/a_struct_lending_an_object_still_gives_its_count_back.axle`).
+Guard: `tests/samples/compile_pass/memory/struct_literal_named_field_released_by_its_owner.axle`.
 
-A store into a carried field changes what the field holds (`walk::carried_fields`). A store of an object the struct
-is then the only holder of (`two.b = new Node(3)`, by the reading `Premises::of_field` gives a literal's
-field) **takes the field over**: the destructor releases it, so the exit must not empty the field. Any other store
-gives the field back to a value the struct does not own. The store may run on one path only, so the field gets a
-drop flag:
+#### A literal that carries a field and owes a release
 
-```
+A literal that carries a field for another owner is released over its own fields when it **owes a release of its own** (`LiteralTakeover::owes_a_release`, read by `carried_by_literal` in `walk/carried_fields.rs`):
+
+- it took a value over, or
+- it holds a `Shared<T>` or `Weak<T>` field, so it counts a reference of its own, even when it took no field over.
+
+Each carried field is set to null, then the destructor runs and skips it (`ReleasePlan::StackDtorClearing`), giving back the counts. The carried value may live in the frame, since nothing but its own name releases it. A literal that only carries keeps no release.
+
+Guard: `tests/samples/compile_pass/memory/struct_literal_taking_one_field_and_carrying_another.axle`, `tests/samples/compile_pass/memory/a_struct_lending_an_object_still_gives_its_count_back.axle`.
+
+#### A store into a carried field
+
+A store changes what the field holds (`walk::carried_fields`):
+
+- A store of an object the struct is then the only holder of (`two.b = new Node(3)`, by the reading `Premises::of_field` gives a literal's field) **takes the field over**. The destructor releases it, so the exit must not empty the field.
+- Any other store gives the field back to a value the struct does not own.
+
+The store may run on one path only, so the field gets a drop flag:
+
+```axle
 var two : Two = Two { a: new Node(1), b: named };
 let __moved$two = true;                  // b holds a value it does not own
 if (c) {
@@ -154,7 +195,7 @@ StackDtor(&two);
 A field no store names keeps its unconditional emptying and no flag
 (`tests/samples/compile_pass/memory/store_into_a_field_a_literal_carried_releases_once.axle`).
 
-These cases keep no release, and leak:
+#### Carried fields that keep no release (they leak)
 
 | Case | Why |
 |---|---|
@@ -178,24 +219,33 @@ the flag:
 Where no flag follows the field (a parameter, a literal that owes no release), the store
 releases nothing (`Decline::Carried`).
 
-A struct that leaves takes what it holds along. When it is stored into a field, a slot or an enum payload, or given to
-a callee that keeps it, its new holder releases every field, whoever released it before. So each name the literal carried
-leaves with it (`bindings::moved_out::held_by_literals`), whether the literal is written at the store or was bound to a
-name first (`tests/samples/compile_pass/memory/a_struct_stored_in_a_field_takes_what_it_holds.axle`).
+#### A struct that leaves takes what it holds
 
-When the literal is what a `return` hands back, the carried name leaves with it and its own release is withheld at
-that exit. The caller then releases the struct, buffers included, when the function is proven to hand back a value
-it owns (`returns_fresh`). A buffer of scalars proves it when it was allocated at its declaration, is named by one
-field of the returned literal only, and is otherwise only indexed, measured or lent:
-`fn makeSB(n) : SB { let xs = new i64[n]; …; return SB { xs: xs, n: n }; }`
-(`tests/samples/compile_pass/memory/struct_returned_with_its_filled_buffer_is_released.axle`). Two fields naming one
-buffer, or the literal bound to a name before it is returned, leave the function unproven: a leak, never two
-releases.
+When a struct is stored into a field, a slot or an enum payload, or given to a callee that keeps it, **its new holder releases every field**, whoever released it before. So each name the literal carried leaves with it (`bindings::moved_out::held_by_literals`), whether the literal is written at the store or was bound to a name first.
+
+Guard: `tests/samples/compile_pass/memory/a_struct_stored_in_a_field_takes_what_it_holds.axle`.
+
+#### A returned literal
+
+When the literal is what a `return` hands back, the carried name leaves with it and its own release is withheld at that exit. The caller then releases the struct, buffers included, when the function is proven to hand back a value it owns (`returns_fresh`).
+
+A buffer of scalars proves it when it:
+
+1. was allocated at its declaration;
+2. is named by one field of the returned literal only;
+3. is otherwise only indexed, measured or lent.
+
+```axle
+fn makeSB(n : i32) : SB { let xs = new i64[n]; /* ... */ return SB { xs: xs, n: n }; }
+```
+
+Two fields naming one buffer, or the literal bound to a name before it is returned, leave the function unproven: a leak, never two releases.
+
+Guard: `tests/samples/compile_pass/memory/struct_returned_with_its_filled_buffer_is_released.axle`.
 
 ### An array of structs
 
-A slot of a `Buf[]` is the struct itself, not a pointer to one. Its teardown is therefore the struct's destructor on
-the slot's **address**, with nothing to load, test or free (`ArrayElementCleanup::ValueDtor`):
+**A slot of a `Buf[]` is the struct itself, not a pointer to one.** Its teardown is the struct's destructor on the slot's **address**, with nothing to load, test or free (`ArrayElementCleanup::ValueDtor`).
 
 | Array | Release | Where |
 |---|---|---|
@@ -204,32 +254,27 @@ the slot's **address**, with nothing to load, test or free (`ArrayElementCleanup
 | a `Buf[N]` field of an object or of a struct | the same releases, in the holder's destructor | [`synth_destructors`](../runtime/synthesised-destructors.md#array-fields-and-the-shared-slot-test) |
 | a slot written a second time (`xs[0] = make(5);`, `xs[i % n] = make(i);`) | `ReclaimSlot` runs the destructor on the slot before the store, once the value is evaluated. The index is read twice, so it is a name, a literal or arithmetic over those | `drop_insertion::walk::element_store` |
 
-Each is granted under the proof that the array is the only route to what its slots hold
-([`elements.md`](../../sema/transforms/drop-insertion/elements.md)), and a stored value is a unique owner when it is a
-literal whose fields hold only storage obtained at that literal, or a call proven to hand its result over. An
-unwritten slot is safe to tear down: `new T[n]` is zeroed for such an element, a struct cannot declare `drop()`, and
-its synthesised destructor skips every null field.
+Each release is granted under one proof: **the array is the only route to what its slots hold** ([`elements.md`](../../sema/transforms/drop-insertion/elements.md)).
 
-Four uses leave the array the only route, and are cleared by the proof: a field read or **written** through a slot
-(`xs[0].len`, `xs[0].buf = …`), a scalar read through a buffer an element holds (`xs[0].buf[2]`), an element lent to a
-parameter that keeps nothing, and the **whole array** lent to one. The last holds for struct elements only: a struct
-leaves its slot as a copy the callee wrote out, or as a value nothing proves fresh and which its receiver therefore
-does not release.
+- A stored value is a unique owner when it is a literal whose fields hold only storage obtained at that literal, or a call proven to hand its result over.
+- An unwritten slot is safe to tear down: `new T[n]` is zeroed for such an element, a struct cannot declare `drop()`, and its synthesised destructor skips every null field.
 
-The struct shape is asked **before** the class shape. A struct id read as a class would name `DtorThenFree`, which
-loads the slot's first word as an object pointer — the first field's buffer — and frees it as an object.
+Four uses leave the array the only route, and the proof clears them:
 
-Which way the proof fails: an array the proof refuses frees its buffer and leaves the elements' storage allocated.
-That is a leak, never a second release. The shapes it refuses are in the limits table.
+1. a field read or **written** through a slot (`xs[0].len`, `xs[0].buf = …`);
+2. a scalar read through a buffer an element holds (`xs[0].buf[2]`);
+3. an element lent to a parameter that keeps nothing;
+4. the **whole array** lent to one. This holds for struct elements only: a struct leaves its slot as a copy the callee wrote out, or as a value nothing proves fresh and which its receiver therefore does not release.
+
+The struct shape is asked **before** the class shape. A struct id read as a class would name `DtorThenFree`, which loads the slot's first word as an object pointer (the first field's buffer) and frees it as an object.
+
+An array the proof refuses frees its buffer and leaves the elements' storage allocated: a leak, never a second release. The refused shapes are in [Limits](#limits--uncabled).
 
 ### What a field store releases
 
-`h.f = V` releases the value it displaces when the field is single-owner (`field_plan`). A struct copied by value
-carries the handle of every field, so a field is eligible only while no struct that holds it is named twice.
+**`h.f = V` releases the value it displaces when the field is single-owner** (`field_plan`). A struct copied by value carries the handle of every field, so a field is eligible only while no struct that holds it is named twice.
 
-`fields/whole_values.rs` asks every expression whose type lays a struct out where its value came from, and files the
-answer in the sema kernel's `SharingLedger`, keyed by struct: a struct named once stays `Sole`, one named twice is
-counted. These answers keep the fields eligible:
+`fields/whole_values.rs` asks every expression whose type lays a struct out where its value came from. It files the answer in the sema kernel's `SharingLedger`, keyed by struct: a struct named once stays `Sole`, one named twice is counted. These answers keep the fields eligible:
 
 | The value is | Example |
 |---|---|
@@ -239,34 +284,40 @@ counted. These answers keep the fields eligible:
 | **moved** | a binding passed to a declared `own` parameter, a local returned |
 | **discarded** | the value of a store written as a statement, `xs[i] = make();` |
 
-Any other expression disqualifies the fields that struct carries, program-wide. The default is the disqualification:
-an expression kind the analysis does not know costs a leak, never a release under a live name.
+Any other expression disqualifies the fields that struct carries, program-wide. **The default is the disqualification**: an expression kind the analysis does not know costs a leak, never a release under a live name.
 
-That analysis, not the language rule, is what keeps the release sound. A second name the rule does not ask for —
-the element binding of a `for … of`, a value read inside an instantiated generic body — still disqualifies
-(`tests/samples/compile_pass/structs/copy_then_replace_field_keeps_the_source_readable.axle`).
+That analysis, not the language rule, keeps the release sound. A second name the rule does not ask for (the element binding of a `for … of`, a value read inside an instantiated generic body) still disqualifies.
+
+Guard: `tests/samples/compile_pass/structs/copy_then_replace_field_keeps_the_source_readable.axle`.
 
 ## Parameters: lent, written through, or taken
 
-A plain `struct` parameter is read only; an enum or a scalar is a word and is copied. The passage is an ABI fact
-stamped by sema. Whether a `mut` struct crosses by address is read from the signature alone (type, prefix and the
-kind of function that declares it), so an indirect call and a trait call agree.
+**A plain `struct` parameter is read only; an enum or a scalar is a word and is copied.** How a parameter crosses is an ABI fact stamped by sema, `HirParameter.passing`.
 
-Whether a struct that is only read crosses behind a read-only address is read from its width and its body, and only
-for a function every caller reaches directly (*A struct only read: the read-only address*).
+```text
+ parameter                                 stamp                  what crosses
+ ──────────────────────────────────────────────────────────────────────────────
+ mut p : struct, tuple, T[N]          ──►  ByAddress           ──► &caller_storage
+ p : wide Struct, only read, direct   ──►  ByReadOnlyAddress   ──► &copy_for_this_call
+ everything else                      ──►  ByValue             ──► the value
+```
+
+- `ByAddress` is read from the signature alone (type, prefix, kind of function), so an indirect call and a trait call agree.
+- `ByReadOnlyAddress` is read from the parameter's width and the body, and only for a function every caller reaches directly ([the read-only address](#a-struct-only-read-the-read-only-address)).
 
 | Declaration | Meaning | Passage | State |
 |---|---|---|---|
 | `p : S` | read only by contract, does not outlive the call | by value, as an aggregate; a wide struct its body only reads, behind a read-only address | a write, a `mut self` call or a lend to a `mut` parameter is refused (E0283) |
 | `mut p : S` (struct, tuple, `T[N]`) | writes through to the caller, `p = S { … }` included | a pointer to the caller's storage | implemented |
-| `mut p : S` (enum, scalar) | nothing: the value is a word, copied | by value | `mut` is accepted and changes nothing |
+| `mut p : S` (enum, scalar, `string`) | nothing: no write would reach the caller | none | refused (**E0797**) |
 | `own p : S` | the caller loses it, and writes `copy` or `own` when the struct holds a resource | by value | implemented; the function releases the struct unless it hands it on |
 
 ```axle
 fn shift(mut p : Point) { p.x = p.x + 10; }
-shift(a);            // a `let` or `var` variable: accepted, the signature carries the permission
-shift(h.pos);        // a field: the field's address
-shift(a[i]);         // an element: the element's address, bounds checked at the call
+shift(mut a);        // a variable: the grant is written at the call
+shift(mut h.pos);    // a field: the field's address
+shift(mut a[i]);     // an element: the element's address, bounds checked at the call
+shift(a);            // error E0798: write `mut`
 shift(make());       // a temporary: a hidden copy, the write is lost, no error
 fn w(p : P) { p.x = 1; }     // error E0283: a read-only parameter; declare it `mut`
 ```
@@ -274,44 +325,65 @@ fn w(p : P) { p.x = 1; }     // error E0283: a read-only parameter; declare it `
 Two `mut` arguments may name one place (`f(a, a)`); the compiler grants no `noalias` on such parameters, because
 `mut` means *may write*, not *exclusive*.
 
-**The fact** is `HirParameter.passing`, a three-variant enum (`ByValue`, `ByAddress`, `ByReadOnlyAddress`) written
-through one named setter (CONV-040) by `hir_passes::param_passing`. The field is not persisted: it is a verdict over
-one program's type table, recomputed for every function, a precompiled one included. A parameter is `ByAddress` when it
-is `mut`, its type is a struct, `HirFunction::admits_by_address_params` holds for its function, and the function is not a `spawn` target; that half is a fact
-of the signature. `ByReadOnlyAddress` is the second half (below) and a fact of the body. Trait contract
-parameters are stamped by the same rule, since a trait call is emitted from the contract and the body it reaches binds
-its parameter from its own signature; trait conformance compares the two (`signature_matches` refuses a body that takes
-by address what the contract passes by value, or the reverse).
+### The stamp: `HirParameter.passing`
 
-**The lending** is the same pass: every argument bound to a `ByAddress` parameter of a resolved callee (a direct call,
-a method call, a trait call through its contract, the dispatcher `shared_trait_call` synthesises) becomes `&argument`,
-typed as the pointer the callee's slot is. That is the shape a struct `mut self` receiver already has (`&receiver`,
-`calls/method/struct_receiver.rs`), so every analysis that models an address taken reads it as a write channel, and
-nothing downstream asks the callee. The pass runs once, after `bound_dispatch` has settled which body a trait call
-reaches and before the safety walkers.
+A three-variant enum (`ByValue`, `ByAddress`, `ByReadOnlyAddress`) written through one named setter (CONV-040) by `hir_passes::param_passing`. It is not persisted: it is a verdict over one program's type table, recomputed for every function, a precompiled one included.
 
-**The body** keeps the parameter typed as the struct. Codegen reads the stamp in `param_abi_type` (the LLVM slot is
-`ptr`) and in `bind_params`, which binds the parameter to the `Alloca` slot over the *incoming pointer* instead of a
-spill of the value: a read, a field write and a whole-value store all reach the caller's storage, and a parameter handed
-on to another `mut` parameter passes the same address down. `slot_class` stamps such a parameter `Alloca`, since there
-is no register value to keep. An argument with no place (a call result, a literal) is addressed through the entry-block
-temporary the `&` of a non-place already gets.
+A parameter is `ByAddress` when all four hold:
 
-Always by value, whatever the declaration: an `extern "C"` function (the C convention classifies a record into
-registers) and a C export, a machine (the coroutine frame owns its arguments), the function a `spawn` launches (the
-task owns the copy it runs from, and the launching frame may be gone), a constructor and a destructor (their callers are
-the allocation sites), the code of a lambda, and an `own` parameter. A `mut` struct parameter on one of them would
-write a copy, so it is refused where it is declared, and at the launch for a `spawn` target (**E0793**). A function
-with a by-address parameter cannot be named as a function value: an indirect call knows a signature of types and
-would hand it a copy (**E0792**).
+1. it is `mut`;
+2. its type is a struct;
+3. `HirFunction::admits_by_address_params` holds for its function;
+4. the function is not a `spawn` target.
+
+Trait contract parameters are stamped by the same rule, since a trait call is emitted from the contract while the body binds its parameter from its own signature. Trait conformance compares the two: `signature_matches` refuses a body that takes by address what the contract passes by value, or the reverse.
+
+### The lending: the call site takes the address
+
+The same pass turns every argument bound to a `ByAddress` parameter of a resolved callee into `&argument`, typed as the pointer the callee's slot is. Resolved callees are a direct call, a method call, a trait call through its contract, and the dispatcher `shared_trait_call` synthesises.
+
+That is the shape a struct `mut self` receiver already has (`&receiver`, `calls/method/struct_receiver.rs`), so every analysis that models an address taken reads it as a write channel, and nothing downstream asks the callee. The pass runs once, after `bound_dispatch` has settled which body a trait call reaches and before the safety walkers.
+
+### The body: the incoming pointer is the slot
+
+The parameter stays typed as the value.
+
+- `param_abi_type` reads the stamp: the LLVM slot is `ptr`.
+- `bind_params` binds the parameter to the `Alloca` slot over the **incoming pointer** instead of a spill, so a read, a field write and a whole-value store all reach the caller's storage.
+- A parameter handed on to another `mut` parameter passes the same address down.
+- `slot_class` stamps it `Alloca`: there is no register value to keep.
+- A `T[N]` crosses as a pointer under every convention, so its slot is that storage even when it is only read (`AbiParam::crosses_as_address`).
+- An argument with no place (a call result, a literal) is addressed through the entry-block temporary the `&` of a non-place already gets.
+
+```text
+ set(mut row.xs)      ──►  set(&row.xs)      GEP into `row`            a[0] = 9 writes row.xs[0]
+ set(mut rows[1])     ──►  set(&rows[1])     GEP into `rows`
+ set(mut pair.0)      ──►  set(&pair.0)      GEP into the tuple        (mem::tuple_element_place)
+ relay: set(mut a)    ──►  set(&a)           the pointer `a` came with
+ new Holder(mut a)    ──►  Holder(&a)        an allocation lends like a call,
+ super(mut a)         ──►  Base(&a)          and so does the call to a base constructor
+```
+
+### What is always by value
+
+| Function or parameter | Why |
+|---|---|
+| `extern "C"` function, C export (struct, tuple) | the C convention classifies a record into registers |
+| machine | the coroutine frame owns its arguments |
+| a `spawn` target | the task owns the copy it runs from; the launching frame may be gone |
+| constructor, destructor (struct, tuple) | their callers are the allocation sites |
+| the code of a lambda | indirect callers know a signature of types |
+| `own` parameter | the callee takes the value |
+
+- A `mut T[N]` is the exception on the two rows that name a struct and a tuple: it is a pointer there already, so it is the caller's array.
+- A `mut` value on any other would write a copy, so it is refused where it is declared, and at the launch for a `spawn` target (**E0793**).
+- A function with a by-address parameter cannot be named as a function value: an indirect call would hand it a copy (**E0792**).
 
 ## A struct only read: the read-only address
 
-A struct parameter a body only reads crosses the call behind a pointer to **a copy the caller makes for that call** (or, below, the caller's own incoming copy),
-where the by-value form hands the callee the aggregate spread over scalar arguments (every field costs an
-`insertvalue` and `extractvalue` and an outgoing stack store, at every call). Nothing reaches the caller's storage or the copy
-while the call runs, so the callee reads the value the argument had at the call whatever it, or another path to the
-original, does meanwhile — the copy is the soundness argument, and why no alias question is asked of the caller.
+**A struct parameter a body only reads crosses behind a pointer to a copy the caller makes for that call** (or, below, the caller's own incoming copy). The by-value form spreads the aggregate over scalar arguments: every field costs an `insertvalue`, an `extractvalue` and an outgoing stack store, at every call.
+
+The copy is the soundness argument. Nothing reaches the caller's storage or the copy while the call runs, so no alias question is asked of the caller.
 
 One argument needs no new copy: the caller's own read-only parameter, read whole, is passed on as the storage it was
 given (`ReadOnlyArgSource::CallersIncomingCopy`). The mechanism and its freshness check are in
@@ -339,13 +411,9 @@ abi*, pass `param_passing`):
 | the parameter | narrow enough for the argument registers (fewer than six scalar leaves, nested structs flattened, a static array counting as wide) |
 | the parameter | the body stores to it or to a part of it, takes its address (`&p`, a part of it, or a lend to a `mut` callee) or lets a closure capture it |
 
-A whole-value read (`return p`, `let q = p`, handing `p` on to a by-value parameter) is not an offence: it loads the
-aggregate from the copy, and the next callee gets a copy of its own. A write through a pointer held in a field
-(`p.node.count = 1`) is refused with a write to the struct, because the walk roots both at `p`.
-
-Calls are not rewritten: the HIR argument stays the plain value, so no analysis sees an address taken. A caller that
-reaches the callee by anything but a direct call would pass a value into a pointer slot, which is why the function
-gates exist rather than a check at the call.
+- A whole-value read (`return p`, `let q = p`, handing `p` on by value) is not an offence: it loads the aggregate from the copy, and the next callee gets its own.
+- A write through a pointer held in a field (`p.node.count = 1`) is refused like a write to the struct: the walk roots both at `p`.
+- Calls are not rewritten: the HIR argument stays the plain value, so no analysis sees an address taken. A caller that reaches the callee by anything but a direct call would pass a value into a pointer slot, which is why the gates are on the function rather than at the call.
 
 ## What a by-address argument must reach
 
@@ -414,12 +482,13 @@ cannot be mistaken for the field, and a `var` read out of a place and then writt
 
 ### Sharing a value
 
-`share a` on a struct would move it into a shared block, the refcount header followed by the struct's bytes, with
-no copy. `s.x` would read and write through the handle, and the last release would run the struct's synthesised
-destructor over the payload's address (the `StackDtor` shape a struct local already gets) and then free the block.
-As for a class, the payload would not be synchronised; `synchronized` is what protects it. Open: `unshare` returns
-`S | null`, and a struct that owns a resource cannot be nullable (the tagged form carries no teardown), so its return
-shape is undecided.
+`share a` on a struct would move it into a shared block (the refcount header followed by the struct's bytes), with no copy:
+
+- `s.x` would read and write through the handle;
+- the last release would run the struct's synthesised destructor over the payload's address (the `StackDtor` shape), then free the block;
+- as for a class, the payload would not be synchronised: `synchronized` protects it.
+
+Open question: `unshare` returns `S | null`, and a struct that owns a resource cannot be nullable (the tagged form carries no teardown), so its return shape is undecided.
 
 The sharing the compiler builds is the class case, described in [`transitions.md`](transitions.md):
 `share` consumes an owned class object into a `Shared<T>` block.
@@ -435,8 +504,8 @@ The sharing the compiler builds is the class case, described in [`transitions.md
 | An array of **objects** passed whole to a function | The buffer is freed and the objects are left allocated: an object slot is a pointer the callee can park, where a struct leaves its slot only as a copy | the retention verdict, extended to what a callee does with an element of its parameter |
 | A struct slot overwritten at an index that calls or reads the array (`xs[next()] = …`) | The displaced element's storage is left allocated | the index hoisted into a binding ahead of the store |
 | A `for … of` over an array of structs | The element binding is a second name for the struct, so a store into a field of any struct of that type does not release what it displaces | a binding read through the slot's address instead of a copy |
+| A struct lending a field that is rebound to another literal, returned by a call (`let b = build(ground, player)`), nested in another struct literal, or placed in an array literal | No release for the literal: it leaks | the release planned for those shapes in `walk/carried_fields.rs` |
 | A nullable struct slot (`Buf?[]`) | Never torn down: the walk does not read the presence tag | a tagged slot shape in `ArrayElementCleanup` |
-| `mut` on an enum or a scalar parameter | By design a copy: the value crosses in a register. `mut` is accepted and changes nothing, which the signature does not say | a refusal of the prefix on such a parameter |
 | Lent argument with no place | A hidden copy: `shift(make())` writes a temporary and no error says so | the argument classification of the lending |
 | Struct or tuple `mut` parameter of a constructor, a spawn target, a machine, an `extern "C"` function | Refused where it is declared (E0793), so no write to a copy compiles | their callers, which would have to lend an address |
 | `share` of a value type | Refused until the shared block holds the bytes inline | the shared allocation and the field access through a handle |

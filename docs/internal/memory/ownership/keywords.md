@@ -1,29 +1,18 @@
 # Ownership keywords
 
-**What.** A function parameter may carry one of two prefix keywords, `mut` or
-`own`. With no keyword, the parameter is a borrow that is read-only by
-contract: enforced for the receiver and for every parameter whatever its type
-(**E0283**), a write through a local that names the parameter's storage, or
-through the result of a getter that hands it back, included.
+**What.** A parameter may carry one of two prefix keywords, `mut` or `own`. With no keyword it is a borrow, read-only by contract.
 
-The keyword records the contract the caller and callee agree on. For a class, an
-exception or a trait it does not change the runtime representation.
+**Why.** Three contracts cover read, mutate and consume. For a class they all compile to one pointer and only the checks differ, so the contract is a prefix, not a type. `Shared<T>` has a distinct layout, so it is a type.
 
-**Why.** Three contracts cover read, mutate and consume. For a class they all
-compile to one pointer and only the checks differ, so the contract is spelled as
-a prefix, not as a type.
+**How to read it.** Syntax is `[mut|own] name : T`. The signature states the contract and the call site grants it.
 
-A `mut` struct is lent like a class ([`aggregates.md`](aggregates.md)). A struct
-under another prefix, an enum and a scalar cross as values.
-
-`Shared<T>` is different, because its layout is distinct, so it is a type (see
-the last section).
-
-**How.**
-
-```
-[mut|own] name : T
-```
+| Question | Section |
+|---|---|
+| What may each form do, and which error enforces it? | [Table](#table) |
+| What must the caller write? | [The call site grants the right](#the-call-site-grants-the-right) |
+| `self`, `mut self`, `own self`, constructors | [The method receiver](#the-method-receiver--self--mut-self--own-self) |
+| `Shared<T>` | [Shared is a type](#shared-is-a-type-not-a-qualifier) |
+| What `copy`/`own` mean for a struct | [`aggregates.md`](aggregates.md) |
 
 ## Table
 
@@ -33,15 +22,34 @@ the last section).
 | `mut x : T` | Borrow with mutation. The caller keeps ownership. | **E0281**: a `mut` parameter never mutated in the body, a hand-over to another by-address parameter, or a lend to a callee that takes it `mut`, counting as a mutation (`hir_checks/ownership/mutate.rs`). |
 | `own x : T` | Move or consume. The callee takes ownership. | **E0501** to **E0506**: branch-aware use-after-move and double move, from the ownership-flow walker (`hir_checks/ownership/flow/`). |
 
-For a class, an exception or a trait the three forms share one runtime
-representation, a single pointer, and the contract is the only difference. A
-`mut` parameter of a **struct** type is the caller's own storage, passed as its
-address ([`aggregates.md`](aggregates.md)); a struct under any other prefix, an
-enum and a scalar are passed as values, so `mut` on an enum or a scalar writes a
-copy (see the limits below).
+For a class, an exception or a trait the three forms share one runtime representation, a single pointer: the contract is the only difference.
 
-The compiler's enum for these contracts is `axle_common::OwnershipKind`, with
-three variants: `Borrowed`, `Mutable` and `Owned`.
+| Parameter type | Under `mut` | Under no prefix or `own` |
+|---|---|---|
+| class, exception, trait | the pointer, writes visible | the pointer |
+| struct | the address of the caller's storage ([`aggregates.md`](aggregates.md)) | a value |
+| enum, scalar, `string` | **refused, E0797**: nothing would reach the caller | a value |
+
+The compiler's enum is `axle_common::OwnershipKind`: `Borrowed`, `Mutable` and `Owned`.
+
+**E0283** enforces "read-only" for the receiver and for every parameter whatever its type, a write through a local naming the parameter's storage, or through the result of a getter handing it back, included.
+
+## The call site grants the right
+
+A `mut` or `own` parameter given a place needs the same word in front of the argument.
+
+```axle
+bump(mut a);        // `fn bump(mut p : P)`
+consume(own node);  // `fn consume(own x : Node)`
+bump(a);            // E0798: write `mut`
+```
+
+| Written | Refusal |
+|---|---|
+| no word for a `mut` / `own` parameter, over a place | **E0798** (a struct holding a resource given to `own` with neither `copy` nor `own` is E0794) |
+| a word the parameter does not claim, or over a temporary | **E0795** |
+
+A call through a function value or to a trait method neither requires nor refuses a word. The rules are in `hir_builder/expr/mem/value_gestures/grants.rs`; see [`value-gestures.md`](../../sema/lowering/value-gestures.md).
 
 ## Examples
 
@@ -52,9 +60,9 @@ fn consume(own x : MyClass)           { /* x moved here */ }   // E0501 if reuse
 fn share(x : Shared<MyClass>)         { /* x is a refcounted handle */ }
 ```
 
-A **struct** argument adds one thing the keyword alone does not say. When the
-struct holds an array, an object or a `Shared<T>`, the caller of an `own`
-parameter writes which it means:
+### A struct argument: `copy` or `own`
+
+When the struct holds an array, an object or a `Shared<T>`, the caller of an `own` parameter writes which it means:
 
 | Call | Effect on `a` |
 |---|---|
@@ -62,9 +70,7 @@ parameter writes which it means:
 | `keep(own a)` | `a` ends |
 | `keep(a)` | refused, **E0794** |
 
-A plain parameter is lent the struct and takes neither form (**E0795**). The
-function that took it `own` and did not hand it on releases it at every exit
-([`aggregates.md`](aggregates.md#what-let-b--a-does)).
+A plain parameter is lent the struct and takes neither form (**E0795**). A function that took it `own` and did not hand it on releases it at every exit ([`aggregates.md`](aggregates.md#what-let-b--a-does)).
 
 ## The method receiver — `self` / `mut self` / `own self`
 
@@ -99,13 +105,8 @@ class Counter {
 
 ## Subtleties
 
-- Passing a borrow of a caller's local into `spawn` (`spawn f(&local)`) is
-  rejected with **E0509**, and so is handing a borrowed object (a parameter that
-  is not `own`, `self`, a field of either) to `spawn`, `Thread::run` or
-  `Thread::create`. The task can outlive the caller's frame: hold the object as a
-  `Shared<T>` or take it `own`.
-- A lambda captures only numbers, `bool`, `char` and `Shared<T>` handles: **E0731**,
-  an unsupported-feature refusal. Only by-value scalars and `Shared<T>` handles are captured today.
+- **E0509**: passing a borrow of a caller's local into `spawn` (`spawn f(&local)`), or handing a borrowed object (a parameter that is not `own`, `self`, a field of either) to `spawn`, `Thread::run` or `Thread::create`. The task can outlive the caller's frame: hold the object as a `Shared<T>` or take it `own`.
+- **E0731**: a lambda captures only by-value scalars (numbers, `bool`, `char`) and `Shared<T>` handles.
 - **E0280** was the counter-based check that predates the flow walker. It is
   retired and its slot is not reused. **E0501** covers the same family with
   branch awareness.
@@ -119,12 +120,7 @@ class Counter {
 
 ## Shared is a type, not a qualifier
 
-`Shared<T>` has a distinct runtime representation. It is a 16-byte header,
-`[strong: AtomicU32 | weak: AtomicU32 | size: u64]`, in front of the payload.
-
-`mut`, `own` and borrow all compile to the same pointer with different
-contracts. So `Shared<T>` is a real type constructor, written with a capital S
-and angle brackets, and it is not a prefix keyword.
+`Shared<T>` is a real type constructor, written with a capital S and angle brackets, not a prefix keyword: its runtime representation is a 16-byte header, `[strong: AtomicU32 | weak: AtomicU32 | size: u64]`, in front of the payload.
 
 It composes with containers:
 
@@ -151,14 +147,9 @@ limits.
 
 ## Why 2 keywords and not more
 
-Two prefix keywords plus the default borrow cover read, mutate and consume.
-`Shared<T>` covers the cross-thread and aliased case as a real type. There are
-no lifetime annotations.
+Two prefix keywords plus the default borrow cover read, mutate and consume. `Shared<T>` covers the cross-thread and aliased case as a real type. There are no lifetime annotations.
 
-Raw-pointer work is confined to `unsafe { ... }`. Dereferencing a `ptr<T>`, and
-casting between `i64` and `ptr<T>`, outside it is rejected with **E0707**. See
-[`../philosophy.md`](../philosophy.md), section "Raw pointers are confined,
-not blessed".
+Raw-pointer work is confined to `unsafe { ... }`: dereferencing a `ptr<T>`, or casting between `i64` and `ptr<T>`, outside it is **E0707** ([`../philosophy.md`](../philosophy.md), "Raw pointers are confined, not blessed").
 
 ## See also
 
@@ -171,6 +162,5 @@ not blessed".
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `mut` on an enum or a scalar parameter | Accepted and meaningless: the value is a word, copied, so the caller's value does not change and nothing says so | a refusal in `hir_checks/ownership/mutate.rs`, or the `mut` removed from the signature |
 | Closure over an `own` parameter returned from the callee | The escape path is not traced here. | Escape analysis in `hir_passes/memory/escape/`. |
 | `Borrowed` as a read-only proof | Not one. The keyword says who keeps ownership, and the LLVM `readonly` bit is decided from the body by `param_ref_attrs`, not from the keyword. | The `param_ref_attrs` walk in `hir_analyses/abi/`. |

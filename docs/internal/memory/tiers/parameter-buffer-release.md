@@ -4,7 +4,22 @@
 
 **Why.** A borrowed buffer belongs to the caller, which releases it at its own scope exit. A callee that released it too would double-free it, and the crash would land in the caller, on a line that did nothing wrong.
 
-**How.** Each non-`own` parameter is withheld before any release claim exists. The parameter is a named backing (`Backed::Param`), and every local that aliases it collapses onto that name, so each one inherits the withholding.
+**How to read it.** Each non-`own` parameter is withheld before any release claim exists: the parameter is a named backing (`Backed::Param`), and every local aliasing it collapses onto that name.
+
+| Question | Section |
+|---|---|
+| Who releases, by convention? | [The caller's buffer](#the-callers-buffer-named-inside-the-callee) |
+| `own`, written or not | [The `own` half](#the-own-half), [a written `own` parameter](#a-written-own-parameter) |
+| A borrowed parameter a body evolves | [A written borrowed parameter](#a-written-borrowed-parameter) |
+| What does the caller see? | [The caller's side](#the-callers-side-of-a-hand-off), [a body this program cannot see](#a-function-whose-body-this-program-cannot-see) |
+
+## In the code
+
+| Step | File (under `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/`) |
+|---|---|
+| `own` parameters | `bindings/own_params.rs`, `bindings/own_param_binding.rs` |
+| Written borrowed parameters | `bindings/caller_owned_params.rs` |
+| Exit keep set | `walk/exit_retention.rs` (`ExitRetention::locals_kept_by`) |
 
 ## The caller's buffer, named inside the callee
 
@@ -35,12 +50,9 @@ A local that aliases a borrowed parameter collapses onto the parameter's backing
 
 ### The `own` half
 
-The `own` half of the same question is the mirror. There the callee *is* the
-owner — the caller drops its release at the argument — but it owed that release
-only through a **local**, since the ledger is filed at declarations and the
-scope stack is keyed by `LocalId`. A parameter the body never binds was released
-by nobody: `fn take(own xs : i64[]) : i64 { return xs[0]; }` allocated its
-backing buffer and freed it never, and the same held for an owned object.
+The `own` half of the same question is the mirror. There the callee *is* the owner — the caller drops its release at the argument — but it owed that release only through a **local**, since the ledger is filed at declarations and the scope stack is keyed by `LocalId`.
+
+A parameter the body never binds was released by nobody: `fn take(own xs : i64[]) : i64 { return xs[0]; }` allocated its backing buffer and freed it never, and the same held for an owned object.
 
 So a parameter this scope *solely* owns is given the binding its ownership
 already means, at function entry:
@@ -114,20 +126,13 @@ reads.
 
 ### An `own` parameter an exit does not name
 
-Every claimed `own` parameter is read through its entry binding, written or not, so what an
-exit hands out names a *local* and the exit's local-keyed tests answer for it like for any
-other: `ExitRetention::locals_kept_by` keeps the binding a value names, and
-`bindings::borrow_alias` carries `let s = xs[0]; return s;` back to it. A grow helper that
-copies `b[i]` into a fresh buffer and returns that buffer therefore releases `b`; one that
-returns `b`, an element of it, or a call that may name it, still withholds it. A scalar result
-is hoisted before the release.
+Every claimed `own` parameter is read through its entry binding, written or not, so what an exit hands out names a *local* and the exit's local-keyed tests answer for it like for any other: `ExitRetention::locals_kept_by` keeps the binding a value names, and `bindings::borrow_alias` carries `let s = xs[0]; return s;` back to it.
 
-An element or field address taken under `unsafe` (`&b[0] as ptr`) is not a hand-off of the
-parameter. The capture walk reads it as its place for this pass alone
-(`InteriorAddress::FollowedByTheLedger`, in
-[`abi.md`](../../sema/analyses/lowering-stamps/abi.md#param_ref_attrs)), and the pointer is then
-an alias of the entry binding, as for a local: read before the exit, the parameter is released
-after the read; handed out, it is kept. `&b` itself still hands the parameter on.
+A grow helper that copies `b[i]` into a fresh buffer and returns that buffer therefore releases `b`; one that returns `b`, an element of it, or a call that may name it, still withholds it. A scalar result is hoisted before the release.
+
+An element or field address taken under `unsafe` (`&b[0] as ptr`) is not a hand-off of the parameter.
+
+The capture walk reads it as its place for this pass alone (`InteriorAddress::FollowedByTheLedger`, in [`abi.md`](../../sema/analyses/lowering-stamps/abi.md#param_ref_attrs)), and the pointer is then an alias of the entry binding, as for a local: read before the exit, the parameter is released after the read; handed out, it is kept. `&b` itself still hands the parameter on.
 
 An unwritten parameter keeps an immutable binding and no reclaim; a written one keeps the
 mutable binding and the slot reclaim of [Element cleanup walk](element-cleanup-walk.md). Guards:
@@ -152,12 +157,9 @@ fn f(a : i32[]) : i32 {
 }
 ```
 
-`bindings/caller_owned_params` treats such a copy as the parameter's entry
-binding: it starts on the **caller-owned backing** and releases nothing. The
-author's `var` is adopted as that binding (`HirBlock::param_copies`); a
-parameter a pass writes in the HIR gets a synthesised one, as a written `own`
-parameter does. A store moves it onto a backing of its own
-(`rebind`, then the ordinary filing door) only when all three hold:
+`bindings/caller_owned_params` treats such a copy as the parameter's entry binding: it starts on the **caller-owned backing** and releases nothing. The author's `var` is adopted as that binding (`HirBlock::param_copies`); a parameter a pass writes in the HIR gets a synthesised one, as a written `own` parameter does.
+
+A store moves it onto a backing of its own (`rebind`, then the ordinary filing door) only when all three hold:
 
 | Condition | Otherwise |
 |---|---|
@@ -233,20 +235,13 @@ the callee sees a parameter it gave away.
 The `T[]` shape does not share the problem, because the array declaration path
 claims unconditionally rather than on a provenance.
 
-The refusal the widening leaves standing is `return self`. A returned
-*borrowed* parameter and a returned field are both
-[E0513](../../errors/codes/ownership-and-bounds.md), so the alias shapes have
-largely stopped being expressible — but builder chaining has not, the receiver
-is the caller's object, and a release at the binding of the result would be its
-second. The receiver is therefore excluded from the transfer whatever its
-declared ownership says.
+The refusal the widening leaves standing is `return self`. A returned *borrowed* parameter and a returned field are both [E0513](../../errors/codes/ownership-and-bounds.md), so the alias shapes have largely stopped being expressible — but builder chaining has not, the receiver is the caller's object, and a release at the binding of the result would be its second.
 
-A returned local that is **rewritten** keeps its verdict only when every write
-is a plain `a = <value>` and every value is itself proven (an allocation, or a
-call that hands its result over). The weakest of the initialiser and the stores
-is the verdict. Anything else leaves it `Unproven`, the leak side: a compound
-write, `++`, an address taken, a store from a parameter or another name, a
-`match`, or a value that reads the local it overwrites (`a = new Node(a)`).
+The receiver is therefore excluded from the transfer whatever its declared ownership says.
+
+A returned local that is **rewritten** keeps its verdict only when every write is a plain `a = <value>` and every value is itself proven (an allocation, or a call that hands its result over). The weakest of the initialiser and the stores is the verdict.
+
+Anything else leaves it `Unproven`, the leak side: a compound write, `++`, an address taken, a store from a parameter or another name, a `match`, or a value that reads the local it overwrites (`a = new Node(a)`).
 
 ### Why a re-bind is an alias
 
@@ -257,11 +252,6 @@ and a backing carries at most one release, so a re-bind cannot *become* a second
 releaser. Counting it as a hand-off protected nothing and hid the parameter from
 the only producer that could have filed for it — which is why `let c = b;` on an
 `own` object leaked while the same shape on an `own i64[]` did not.
-
-```axle
-let buf : i64[] = new i64[16]
-buf = new i64[32]    // old 16-elem buffer leaks; no double-free at exit
-```
 
 ## See also
 

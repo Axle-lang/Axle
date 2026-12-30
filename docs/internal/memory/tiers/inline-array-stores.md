@@ -4,7 +4,16 @@
 
 **Why.** A dynamic slot's free and bounds check read a `[ capacity | length ]` header, which an inline buffer does not carry. Freeing a headerless buffer as if it had one corrupts the heap.
 
-**How.** The slot decides once, when the constructor is lowered. `repeat_slot` picks `ArrayRepeatSlot::Header` for a dynamic slot, `array_repeat_impl` stamps `headered` on the node, and `alloc_routing` and codegen read that stamp.
+**How to read it.** The slot decides once, when the constructor is lowered: `repeat_slot` picks `ArrayRepeatSlot::Header` for a dynamic slot, `array_repeat_impl` stamps `headered`, and `alloc_routing` and codegen read it.
+
+## In the code
+
+| Step | File (under `crates/`) |
+|---|---|
+| Slot decision | `2-sema/axle_sema_lowering/src/hir_builder/expr/coerce/into_slot.rs` (`repeat_slot`) |
+| Lowering | `2-sema/axle_sema_lowering/src/hir_builder/expr/mem/array_repeat.rs` (`array_repeat_impl`) |
+| Re-bind question | `2-sema/axle_sema_lowering/src/hir_builder/rebound.rs` |
+| Tier | `2-sema/axle_sema_passes/src/hir_analyses/memory/alloc_routing/` |
 
 ## Inline `T[N]` stored into a `T[]` slot — the header routing
 
@@ -77,14 +86,11 @@ index loop that says what the author meant. Held end-to-end by:
 
 ### The fill is typed by the slot's element
 
-`T[N](v)` names no element type of its own in the HIR: the buffer's stride is
-the fill's type. When the declaration states an element, `array_repeat_impl`
-types the fill through `into_slot::lower_scalar_constant` — the function a bare
-`let x : i64 = -5` goes through — so `-5`, `-1.5` and `0 - 5` become an `i64`,
-an `f64` and an `i64` constant in an `i64[N]` / `f64[N]` slot, and a small
-constant fill still lowers to `ArrayInit`. Left untyped, the prefix operator hides
-the literal from the slot: the fill stays an `i32`, the heap form does not
-match the declared `i64[N]`, and an inline slot receives a pointer.
+`T[N](v)` names no element type of its own in the HIR: the buffer's stride is the fill's type.
+
+When the declaration states an element, `array_repeat_impl` types the fill through `into_slot::lower_scalar_constant` — the function a bare `let x : i64 = -5` goes through — so `-5`, `-1.5` and `0 - 5` become an `i64`, an `f64` and an `i64` constant in an `i64[N]` / `f64[N]` slot, and a small constant fill still lowers to `ArrayInit`.
+
+Left untyped, the prefix operator hides the literal from the slot: the fill stays an `i32`, the heap form does not match the declared `i64[N]`, and an inline slot receives a pointer.
 
 A fill whose value is not a constant keeps its own type, and a heap buffer built
 from a different numeric element is refused at the binding (E0001):
@@ -117,14 +123,9 @@ The widening arm (a declared `T[N]` adopting a dynamic initialiser) is *not*
 gated — refusing it would leave an inline slot holding a heap pointer, which is
 the same fault with the two sides swapped.
 
-The question is asked by
-[`hir_builder::rebound`](/crates/2-sema/axle_sema_lowering/src/hir_builder/rebound.rs)
-off the AST, before the body is lowered, because the reader decides a slot and a
-slot is emitted rather than revised. Its answer is by name, so two bindings
-sharing a name in sibling scopes share it — a false *yes* costs a promotion, a
-false *no* costs the fault above. Held end-to-end by
-`compile_pass/optimize/rebound_array_writes_the_new_buffer.axle`, which asserts
-the *value* read back through the other name.
+The question is asked by [`hir_builder::rebound`](/crates/2-sema/axle_sema_lowering/src/hir_builder/rebound.rs) off the AST, before the body is lowered, because the reader decides a slot and a slot is emitted rather than revised. Its answer is by name, so two bindings sharing a name in sibling scopes share it — a false *yes* costs a promotion, a false *no* costs the fault above.
+
+Held end-to-end by `compile_pass/optimize/rebound_array_writes_the_new_buffer.axle`, which asserts the *value* read back through the other name.
 
 ### The `headered` flag
 
