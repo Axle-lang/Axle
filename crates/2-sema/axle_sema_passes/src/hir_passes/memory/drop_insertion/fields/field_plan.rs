@@ -76,6 +76,7 @@ use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
     CalleeReturns, TraitDispatch,
 };
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
+use crate::hir_passes::memory::slot_tables::SlotTables;
 use crate::hir_passes::synth_destructors::field_cleanup::{owned_field_cleanup, FieldCleanup};
 
 use super::accessor_views::AccessorViews;
@@ -363,6 +364,16 @@ impl<'a> FieldReleases<'a> {
         }
     }
 
+    /// What the slots of a field's array hold, under these tables.
+    fn slots(&self) -> SlotTables<'_> {
+        SlotTables {
+            destructors: &self.destructor_classes,
+            traits: &self.traits,
+            types: &self.program.types,
+            handle_classes: &self.program.stdlib_handle_classes,
+        }
+    }
+
     /// The release of a value `field` alone holds, `None` when its type owns no
     /// allocation one owner frees.
     ///
@@ -383,15 +394,8 @@ impl<'a> FieldReleases<'a> {
             // No field proof reaches a `T[][]`'s inner buffers.
             buffers: SlotOwnership::Borrowed,
         };
-        let cleanup = owned_field_cleanup(
-            &ty,
-            &self.destructor_classes,
-            &self.traits,
-            &program.types,
-            &program.stdlib_handle_classes,
-            elements,
-            proofs.owns_string_field(field),
-        )?;
+        let cleanup =
+            owned_field_cleanup(&ty, self.slots(), elements, proofs.owns_string_field(field))?;
         is_field_single_owner_free(&cleanup).then_some(FieldRelease { ty, cleanup })
     }
 }

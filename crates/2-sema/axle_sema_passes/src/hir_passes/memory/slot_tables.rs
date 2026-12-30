@@ -1,0 +1,50 @@
+//! What a slot of an array is owed, asked of the program's type tables.
+//!
+//! One door for every pass that writes or proves a release of array slots: the
+//! exits of a local, the destructor of a field, the proof that a field owns what
+//! its slots hold. Two of them reading the tables apart would let a destructor
+//! release a slot the proof never covered.
+//!
+//! Entry: the type table is complete and the destructor set is the one the asking
+//! pass will act on. Exit: a verdict on the slot, nothing written.
+
+use std::collections::HashSet;
+
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::{ElementClassFacts, HirType};
+use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership};
+
+use axle_hir::program::{self, HirTypeDef};
+
+/// The program's type tables, asked what the slots of a declared array hold.
+#[derive(Clone, Copy)]
+pub(crate) struct SlotTables<'a> {
+    /// The classes and structs that carry a destructor, or are about to.
+    pub(crate) destructors: &'a HashSet<TypeId>,
+    /// Every type that names a trait: such an element owes a teardown too,
+    /// dispatched on the slot's runtime tag.
+    pub(crate) traits: &'a HashSet<TypeId>,
+    /// The program's type table, to tell a heap class from a value type.
+    pub(crate) types: &'a [(TypeId, HirTypeDef)],
+    /// Every stdlib class whose value is a registry index rather than an
+    /// address ([`axle_hir::program::HirProgram::stdlib_handle_classes`]): a slot
+    /// of one is not a heap object and must not be freed.
+    pub(crate) handle_classes: &'a HashSet<TypeId>,
+}
+
+impl SlotTables<'_> {
+    /// The release each slot holding an `elem` is owed, under what `owns` says
+    /// the array may release.
+    pub(crate) fn cleanup_of(&self, elem: &HirType, owns: ElementOwnership) -> ArrayElementCleanup {
+        ArrayElementCleanup::classify_with_facts(
+            elem,
+            ElementClassFacts {
+                has_dtor: |class| self.destructors.contains(&class),
+                is_trait: |id| self.traits.contains(&id),
+                is_heap_class: |id| program::is_heap_class(self.types, self.handle_classes, id),
+                is_struct_value: |id| program::is_struct_value(self.types, id),
+            },
+            owns,
+        )
+    }
+}

@@ -7,7 +7,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
-use axle_hir_core::ty::{ArraySize, ElementClassFacts, HirType};
+use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, LastDrop};
 
 use axle_hir::build::NodeBuilder;
@@ -210,16 +210,10 @@ impl Walker<'_> {
                 elem,
             } = &local_ty
             {
-                let element_cleanup = ArrayElementCleanup::classify_with_facts(
-                    elem,
-                    ElementClassFacts {
-                        has_dtor: |class| self.tables.destructors.contains(&class),
-                        is_trait: |id| self.tables.trait_ids.contains(&id),
-                        is_heap_class: |id| self.is_heap_class(id),
-                        is_struct_value: |id| self.tables.struct_values.contains(&id),
-                    },
-                    ElementOwnership::owns_objects(),
-                );
+                let element_cleanup = self
+                    .tables
+                    .slots()
+                    .cleanup_of(elem, ElementOwnership::owns_objects());
                 let stmt = HirStmtKind::FreeArray {
                     ptr: inner,
                     element_cleanup,

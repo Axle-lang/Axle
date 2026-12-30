@@ -16,7 +16,7 @@
 //! owed here — never "one is owed but unclassified".
 
 use axle_hir_core::ids::{LocalId, TypeId};
-use axle_hir_core::ty::{ElementClassFacts, HirType};
+use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, SlotOwnership};
 
 use axle_hir::expr::HirExprKind;
@@ -105,9 +105,7 @@ impl Walker<'_> {
             .then_some(*tid)
     }
 
-    /// Per-slot cleanup for a local `T[]`'s element type, resolved
-    /// against this walker's destructor registry via the shared
-    /// [`axle_hir_core::verdict::ArrayElementCleanup::classify`].
+    /// Per-slot cleanup for a local `T[]`'s element type (`SlotTables::cleanup_of`).
     ///
     /// Both faces of the evidence are answered here, and neither is answered
     /// by the element type.
@@ -133,25 +131,14 @@ impl Walker<'_> {
         &self,
         elem: &HirType,
         local: LocalId,
-    ) -> axle_hir_core::verdict::ArrayElementCleanup {
+    ) -> ArrayElementCleanup {
         let slots = if self.sole_object_owners.contains(&local) {
             SlotOwnership::Owned
         } else {
             SlotOwnership::Borrowed
         };
-        ArrayElementCleanup::classify_with_facts(
-            elem,
-            ElementClassFacts {
-                has_dtor: |class| self.tables.destructors.contains(&class),
-                is_trait: |id| self.tables.trait_ids.contains(&id),
-                is_heap_class: |id| self.is_heap_class(id),
-                is_struct_value: |id| self.tables.struct_values.contains(&id),
-            },
-            ElementOwnership {
-                strings: slots,
-                objects: slots,
-                buffers: slots,
-            },
-        )
+        self.tables
+            .slots()
+            .cleanup_of(elem, ElementOwnership::of_every_slot(slots))
     }
 }

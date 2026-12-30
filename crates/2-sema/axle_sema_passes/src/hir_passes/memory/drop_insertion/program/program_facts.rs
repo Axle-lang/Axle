@@ -36,11 +36,11 @@ use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
 };
 use crate::hir_passes::memory::drop_insertion::elements::fresh_arrays::FreshArrayProducers;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
-use crate::hir_passes::memory::drop_insertion::elements::slot_shapes::SlotTables;
 use crate::hir_passes::memory::drop_insertion::elements::unique_array_params::UniqueArrayParams;
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::{FieldPlan, FieldPlanInputs};
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
 use crate::hir_passes::memory::drop_insertion::walk::exit_retention::ExitRetention;
+use crate::hir_passes::memory::slot_tables::SlotTables;
 
 /// Every table [`ProgramTables`] lends out, and the owner of what they borrow.
 pub(in super::super) struct ProgramFacts {

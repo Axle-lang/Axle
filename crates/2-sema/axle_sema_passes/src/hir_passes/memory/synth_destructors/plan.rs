@@ -21,6 +21,8 @@ use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirField, HirTypeDef, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
+use crate::hir_passes::memory::slot_tables::SlotTables;
+
 use super::field_cleanup::{field_cleanup_stmts, owned_field_cleanup, OwnedField};
 use crate::hir_passes::LocalMinter;
 
@@ -52,26 +54,18 @@ pub(super) struct DtorPlan {
 pub(super) struct DtorFacts<'a> {
     /// Classes that declare their own destructor.
     pub(super) explicit: &'a HashSet<TypeId>,
-    /// Classes that declare or will receive one; drives per-element cleanup
-    /// classification, so a `T[]` of a class getting a synthesised dtor this run
-    /// routes through `DtorThenFree`.
-    pub(super) all_dtors: &'a HashSet<TypeId>,
+    /// What the slots of an array field hold. Its destructor set counts the classes
+    /// that will receive one this run, so their `T[]` routes through
+    /// `DtorThenFree`.
+    pub(super) slots: SlotTables<'a>,
     /// `(class, field)` of every collection backing array whose elements it owns.
     pub(super) owned_string: &'a HashSet<FieldSlot>,
     /// `(class, field)` of every `string` field whose allocation it owns.
     pub(super) owned_strings: &'a HashSet<FieldSlot>,
-    /// Every type that names a trait: a `Trait[]` field releases its slots
-    /// through the trait's run-time dispatch, so its element type must be read
-    /// as a trait and not as an opaque `User`.
-    pub(super) trait_ids: &'a HashSet<TypeId>,
     /// `(class, field)` of every `T[]` field some store fills with a value that
     /// is not a unique owner: its objects may also sit in another owner's slot,
     /// so the destructor must not release them.
     pub(super) shared_slots: &'a HashSet<FieldSlot>,
-    /// The program's type table and stdlib handle set, so an element cleanup
-    /// tells a heap class from an inline struct/enum or a handle.
-    pub(super) types: &'a [(TypeId, HirTypeDef)],
-    pub(super) handle_classes: &'a HashSet<TypeId>,
 }
 
 impl DtorFacts<'_> {
@@ -109,10 +103,7 @@ impl DtorFacts<'_> {
                 };
                 owned_field_cleanup(
                     &f.ty,
-                    self.all_dtors,
-                    self.trait_ids,
-                    self.types,
-                    self.handle_classes,
+                    self.slots,
                     ElementOwnership {
                         strings,
                         objects,

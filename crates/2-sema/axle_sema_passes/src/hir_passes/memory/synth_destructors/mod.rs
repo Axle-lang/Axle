@@ -43,6 +43,7 @@ use axle_hir_core::verdict::HirFunctionKind;
 use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTypeDef};
 
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
+use crate::hir_passes::memory::slot_tables::SlotTables;
 use crate::hir_passes::LocalMinter;
 
 pub(crate) mod enum_teardown;
@@ -97,13 +98,15 @@ pub(crate) fn run(program: &mut HirProgram) {
         let trait_ids = program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. }));
         let facts = DtorFacts {
             explicit: teardowns.explicit(),
-            all_dtors: teardowns.all(),
+            slots: SlotTables {
+                destructors: teardowns.all(),
+                traits: &trait_ids,
+                types: &program.types,
+                handle_classes: &program.stdlib_handle_classes,
+            },
             owned_string: &program.owned_string_array_fields,
             owned_strings: &payloads.owned_strings,
-            trait_ids: &trait_ids,
             shared_slots: &payloads.shared_slots,
-            types: &program.types,
-            handle_classes: &program.stdlib_handle_classes,
         };
         let plans = synthesis_plans(program, &teardowns, &facts);
         let tails = ExplicitTail::of_program(program, &teardowns, &facts, string_facts.ownership());

@@ -314,7 +314,7 @@ fn skips_pod_only_class() {
 /// An owner whose `Inner[]` element type *also* gets a synthesised
 /// dtor this same run must free each element through that dtor
 /// (`DtorThenFree`), not as a bare buffer (`None`). Locks the
-/// `all_dtors` augmentation: the element classifier sees `Inner` as
+/// destructor-set augmentation: the element classifier sees `Inner` as
 /// having a destructor even though its function isn't pushed yet.
 #[test]
 fn owner_of_dtor_owning_array_uses_dtor_then_free() {
@@ -863,13 +863,15 @@ fn test_plan_for_class_writes_every_owning_enum_field_as_a_candidate() {
     let no_fields = HashSet::new();
     let facts = DtorFacts {
         explicit: &no_types,
-        all_dtors: &no_types,
+        slots: SlotTables {
+            destructors: &no_types,
+            traits: &no_types,
+            types: &types,
+            handle_classes: &no_types,
+        },
         owned_string: &no_fields,
         owned_strings: &no_fields,
-        trait_ids: &no_types,
         shared_slots: &no_fields,
-        types: &types,
-        handle_classes: &no_types,
     };
     let plan = plan_for_class(&facts, holder, &types[1].1, 0, None)
         .expect("a candidate enum field keeps the plan");

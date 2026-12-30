@@ -51,13 +51,14 @@ use axle_sema_facts::ownership::reclaim::{is_fresh_owned_alloc_with, CleanMoveIn
 
 use crate::hir_analyses::memory::launch_result::{AwaitedValues, ResultProofs};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
+use crate::hir_passes::memory::slot_tables::SlotTables;
 
 use super::appearance_modes::{OwnArgs, Returns};
 use super::array_aliases::ArrayAliases;
 use super::deferred_buffer::deferred_acquired;
 use super::elem_disqualifier::DisqualifyInputs;
 use super::owned_array_producers::OwnedArrayProducers;
-use super::slot_shapes::{AskedOf, SlotTables};
+use super::slot_shapes::AskedOf;
 
 /// The program's tables every element-ownership proof reads, whichever body it
 /// is asked about.

@@ -12,7 +12,9 @@ use std::collections::HashSet;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{ArraySize, HirType};
 
-use axle_hir::program::HirTypeDef;
+use axle_hir::program::{self, HirTypeDef};
+
+use crate::hir_passes::memory::slot_tables::SlotTables;
 
 /// What `T[]` bindings an element-ownership proof is asked about.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -25,22 +27,6 @@ pub(in super::super) enum AskedOf {
     /// over fresh objects names no operand's storage whether or not the element
     /// class has a destructor.
     ObjectArrays,
-}
-
-/// The program's type tables, asked what the slots of a declared array hold.
-#[derive(Clone, Copy)]
-pub(in super::super) struct SlotTables<'a> {
-    /// The classes and structs that carry a destructor.
-    pub(in super::super) destructors: &'a HashSet<TypeId>,
-    /// Every type that names a trait: such an element owes a teardown too,
-    /// dispatched on the slot's runtime tag.
-    pub(in super::super) traits: &'a HashSet<TypeId>,
-    /// The program's type table, to tell a heap class from a value type.
-    pub(in super::super) types: &'a [(TypeId, HirTypeDef)],
-    /// Every stdlib class whose value is a registry index rather than an
-    /// address ([`axle_hir::program::HirProgram::stdlib_handle_classes`]): a slot
-    /// of one is not a heap object and must not be freed.
-    pub(in super::super) handle_classes: &'a HashSet<TypeId>,
 }
 
 impl SlotTables<'_> {
@@ -77,9 +63,8 @@ impl SlotTables<'_> {
     /// is stored inline and is not one, and a stdlib handle holds a registry index
     /// rather than an address.
     fn holds_heap_class(&self, ty: &HirType) -> bool {
-        released_slot_class(ty).is_some_and(|class| {
-            axle_hir::program::is_heap_class(self.types, self.handle_classes, class)
-        })
+        released_slot_class(ty)
+            .is_some_and(|class| program::is_heap_class(self.types, self.handle_classes, class))
     }
 }
 

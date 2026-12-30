@@ -33,10 +33,10 @@ use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::SoleUse
 use crate::hir_passes::memory::drop_insertion::bindings::value_positions::PositionFacts;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::FieldElementOwners;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
-use crate::hir_passes::memory::drop_insertion::elements::slot_shapes::SlotTables;
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
 use crate::hir_passes::memory::drop_insertion::walk::exit_retention::ExitRetention;
+use crate::hir_passes::memory::slot_tables::SlotTables;
 
 /// The tables every per-function rewrite reads: the destructor registry,
 /// per-callee parameter ownership and method dispatch (the move/borrow-aware

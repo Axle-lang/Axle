@@ -33,7 +33,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{LocalId, ParamId, TypeId};
-use axle_hir_core::ty::{ArraySize, ElementClassFacts, HirType};
+use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, FieldSlot, HirFunctionKind};
 
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
@@ -53,6 +53,7 @@ use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
     CalleeReturns, TraitDispatch,
 };
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
+use crate::hir_passes::memory::slot_tables::SlotTables;
 
 /// What a field's element proof reads about the program, every table derived
 /// by its caller.
@@ -273,6 +274,13 @@ fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> Hash
         .iter()
         .filter_map(|(tid, _)| program.class_base(*tid))
         .collect();
+    let traits = program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. }));
+    let slots = SlotTables {
+        destructors,
+        traits: &traits,
+        types: &program.types,
+        handle_classes: &program.stdlib_handle_classes,
+    };
     let flattened_len = |id: TypeId| program.type_def(id).declared_fields().len();
     let mut out = HashSet::new();
     for (tid, def) in &program.types {
@@ -297,24 +305,7 @@ fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> Hash
             else {
                 continue;
             };
-            let cleanup = ArrayElementCleanup::classify_with_facts(
-                elem,
-                ElementClassFacts {
-                    has_dtor: |class| destructors.contains(&class),
-                    is_trait: |id| program.is_trait(id),
-                    is_heap_class: |id| {
-                        axle_hir::program::is_heap_class(
-                            program.types.as_slice(),
-                            &program.stdlib_handle_classes,
-                            id,
-                        )
-                    },
-                    is_struct_value: |id| {
-                        axle_hir::program::is_struct_value(program.types.as_slice(), id)
-                    },
-                },
-                ElementOwnership::owns_objects(),
-            );
+            let cleanup = slots.cleanup_of(elem, ElementOwnership::owns_objects());
             if matches!(
                 cleanup,
                 ArrayElementCleanup::DtorThenFree(_) | ArrayElementCleanup::TraitObject(_)

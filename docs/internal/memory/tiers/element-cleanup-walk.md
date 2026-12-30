@@ -15,7 +15,9 @@ For element types that carry ownership, cleanup is
 `synth_destructors`) decides the cleanup shape. A caller holding the program's type
 table answers the fuller question through `classify_with_facts`, whose
 `is_heap_class` tells a heap class from an inline struct, an enum and a stdlib
-handle:
+handle. Every sema pass asks it through one door, `SlotTables::cleanup_of`
+(`hir_passes/memory/slot_tables.rs`), so a destructor, a scope exit and the proof
+behind both read the same tables:
 
 | Element type | Evidence | `ArrayElementCleanup` | Emitted walk |
 |---|---|---|---|

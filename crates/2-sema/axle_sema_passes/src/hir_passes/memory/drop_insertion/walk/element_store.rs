@@ -43,7 +43,7 @@ use std::mem;
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
-use axle_hir_core::ty::{ElementClassFacts, HirType};
+use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
     AccessBytes, ArrayElementCleanup, ElementOwnership, LeakReason, SlotOwnership,
 };
@@ -102,14 +102,8 @@ impl Walker<'_> {
             .unwrap_or_else(|| value_ty.clone());
         let cleanup = match self.slot_trait_id(receiver) {
             Some(trait_id) => ArrayElementCleanup::TraitObject(trait_id),
-            None => ArrayElementCleanup::classify_with_facts(
+            None => self.tables.slots().cleanup_of(
                 &slot_ty,
-                ElementClassFacts {
-                    has_dtor: |class| self.tables.destructors.contains(&class),
-                    is_trait: |id| self.tables.trait_ids.contains(&id),
-                    is_heap_class: |id| self.is_heap_class(id),
-                    is_struct_value: |id| self.tables.struct_values.contains(&id),
-                },
                 ElementOwnership {
                     buffers: SlotOwnership::Owned,
                     ..ElementOwnership::owns_objects()
