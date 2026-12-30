@@ -67,7 +67,7 @@ repair the stack. The token lives in an entry-block `alloca` so `mem2reg` sinks 
 to a register.
 
 **The catch.** A handler takes control with the thrower's frame still on the shadow
-stack, since its exit hook never ran. The start of every `try`'s dispatch chain
+stack, since its exit hook never ran. The start of every `try`'s catch dispatch
 calls `__axle_prof_catch(depth)`, which pops what the exception abandoned and keeps
 the catching function's own frame: what the function calls from there on is recorded
 under it, and the thrower keeps the time it spent. The repair is not left to the

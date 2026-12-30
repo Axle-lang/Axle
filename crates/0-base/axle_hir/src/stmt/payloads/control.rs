@@ -14,7 +14,7 @@ use crate::stmt::{HirBlock, HirStmt};
 /// `throw expr;` payload. `thrown_class` is the resolved class id
 /// after sema peels pointer/nullable wrappers off `value.ty` — the
 /// id codegen passes to `__axle_throw`. `None` for non-class throws
-/// (the abort path doesn't need a class id, and the dispatch chain
+/// (the abort path doesn't need a class id, and the catch dispatch
 /// treats it as "doesn't match any catch"). Sema's `stmt::exceptions`
 /// is the sole writer.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -159,7 +159,7 @@ pub struct HirTryCatchStmt {
     ///
     /// [`HirStmtKind::LeaveTry`]: crate::stmt::HirStmtKind::LeaveTry
     pub finally_block: Option<HirBlock>,
-    /// Whether the dispatch chain can fall through every clause — written
+    /// Whether the catch dispatch can fall through every clause — written
     /// through [`Self::set_rethrow`] by `hir_analyses::call_effects` alone.
     /// Not persisted: it is derived from the classes the program numbered.
     #[serde(skip)]

@@ -72,17 +72,3 @@ pub fn ll_try_exit_release_site(selector: u32) -> String {
 pub fn ll_try_handler(i: usize) -> String {
     format!("try.handler.{}", i)
 }
-pub fn ll_try_dispatch_next(i: usize) -> String {
-    format!("try.dispatch.next.{}", i)
-}
-/// Sub-indexed compare for the `j`-th id in catch `i`'s id set
-/// (subclasses of the declared catch type). Both indices are in the name so a
-/// chain of `icmp eq` + `or` does not share a base SSA name across
-/// instructions in the same block.
-pub fn ll_try_dispatch_cmp_sub(i: usize, j: usize) -> String {
-    format!("try.dispatch.cmp.{}.{}", i, j)
-}
-/// Reduction node for the `j`-th `or` in catch `i`'s id chain.
-pub fn ll_try_dispatch_or(i: usize, j: usize) -> String {
-    format!("try.dispatch.or.{}.{}", i, j)
-}

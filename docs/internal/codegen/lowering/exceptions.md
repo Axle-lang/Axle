@@ -49,15 +49,15 @@ them as string literals.
 | `symbol::NATIVE_THROW` | `axle_native_throw` | Pure `(class_name_ptr, message_ptr)` shape — called from `#[axle_native]` Rust code; the runtime resolves `class_name → class_id` and hands off to `__axle_throw`. |
 | `symbol::HAS_EXCEPTION` | `axle_has_exception` | `i1` probe of the runtime slot — the question a site whose callee raises through the slot asks after a call, and the one a spawn thunk asks before it reads a result. |
 | `symbol::TAKE_EXCEPTION` | `axle_take_exception` | Consume the thread-local exception slot; returns the `ptr` payload (clears both `ptr` and `class_id`). |
-| `symbol::CURRENT_EXCEPTION_CLASS_ID` | `axle_current_exception_class_id` | Read the stashed `class_id` without clearing the slot — feeds the dispatch chain's `i32 == expected_id` compare. |
+| `symbol::CURRENT_EXCEPTION_CLASS_ID` | `axle_current_exception_class_id` | Read the stashed `class_id` without clearing the slot — feeds the `switch` of the catch dispatch. |
 | `symbol::UNHANDLED_EXCEPTION` | `axle_unhandled_exception` | Terminal abort: print the class and its `message`, free the arena, `exit(1)`. Emitted by `emit_unwind_terminator` in `main`. The class comes from the registry by id, or — for a native raise the registry could not place — from the name kept at the throw. |
 | `symbol::REGISTER_EXCEPTION_CLASSES` | `axle_register_exception_classes` | `(table_ptr, count) → void` — emitted once at `main`'s prologue, over a `.rodata` array of `(class_name_ptr, class_id)` rows covering every user-visible exception class, and only for a program `uses_exceptions` marks as handling them. `symbol::REGISTER_EXCEPTION_CLASS` is the same registration for one class, kept for the runtime's own tests. |
 | `symbol::EXCEPTION_FREE` | `axle_exception_free` | `(ptr) → void` — free a consumed exception object. Emitted on every exit that abandons the catch binding (normal completion, `return` / `break` / `continue`, or a `throw` that leaves the handler) — the catch binding is the caught object's single owner. Null- and native-placeholder-safe: a non-class throw or a cross-call stdlib (placeholder) catch is a no-op. libc-frees by pointer alone, so a subclass instance larger than the base it was caught as is fully reclaimed. It first releases the `message` buffer at field 0 (`axle_string_free`: null- and literal-safe), which the object owns — see [Who owns the message](catch-and-finally.md#who-owns-the-message). |
 
 There is **no** `axle_is_subclass` or `axle_get_exception_class_id`
 runtime helper. The static class id of the thrown value is known to
-sema and stamped on the throw stmt itself; the dispatch chain is a
-plain `i32 == expected_id` compare (see below).
+sema and stamped on the throw stmt itself; the catch dispatch is one
+`switch` on it ([catch and finally](catch-and-finally.md)).
 
 ## HIR shape
 
@@ -66,7 +66,7 @@ both the operand and the resolved class id. Sema's
 `stmt::exceptions::throw` peels the value's `HirType` through
 `peel_class_id` at lowering time so codegen reads `throw.thrown_class.map(|t| t.0)`
 without re-walking the type. `None` means a non-class throw — the
-abort path doesn't need a class id, and the dispatch chain treats
+abort path doesn't need a class id, and the catch dispatch treats
 the absence as "doesn't match any catch".
 
 `program.subclass_closure: HashMap<TypeId, Vec<TypeId>>` (populated
@@ -274,9 +274,9 @@ throwing-ness: `may_throw` (per callee, drives the poll; `nounwind` is on every
 function, since no Axle function unwinds) and `uses_exceptions` (per program, gates the class-registry
 prologue) are both stamped by sema and read off the field. The
 `subclass_closure` is the same idiom — computed once in sema, read by
-the dispatch chain, never re-walked in the backend.
+the catch dispatch, never re-walked in the backend.
 
-The catch side is in [`catch-and-finally.md`](catch-and-finally.md): the dispatch chain that matches a pending exception to a clause, the release of the caught object, and the `finally` bodies. The branch a failing poll takes is in [`unwind-edges.md`](unwind-edges.md).
+The catch side is in [`catch-and-finally.md`](catch-and-finally.md): the catch dispatch that matches a pending exception to a clause, the release of the caught object, and the `finally` bodies. The branch a failing poll takes is in [`unwind-edges.md`](unwind-edges.md).
 
 ## Class registration
 

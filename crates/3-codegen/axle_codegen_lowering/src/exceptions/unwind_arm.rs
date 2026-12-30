@@ -52,7 +52,7 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
     ///
     /// One conjunct per thing that edge can emit:
     ///
-    /// * a try-scope routes into its dispatch chain, which consumes the
+    /// * a try-scope routes into its catch dispatch, which consumes the
     ///   `(value, class_id)` pair as SSA and so needs the take;
     /// * a non-empty [`steps`] chain runs `synchronized` unlocks, FFI-string
     ///   frees, caught-object frees or the arena rewind;

@@ -34,13 +34,13 @@ pub(crate) struct TryScope<'ctx> {
     /// The thrown exception's pointer, loaded by the handler to bind the catch
     /// variable.
     pub(crate) value_slot: Addr<'ctx>,
-    /// The thrown exception's static `TypeId.0`, read by the dispatch chain.
+    /// The thrown exception's static `TypeId`, read by the catch dispatch.
     pub(crate) class_slot: Addr<'ctx>,
     /// The raising site's exit release the exception owes if it leaves the frame,
     /// `0` for none. Written by every route into this scope, read by the
     /// rethrow tail.
     pub(crate) exit_release_slot: Addr<'ctx>,
-    /// First block of the dispatch chain; a `throw` in the body branches here
+    /// First block of the catch dispatch; a `throw` in the body branches here
     /// after writing the slots.
     pub(crate) dispatch_bb: Block<'ctx>,
     /// Floor for `emit_cleanups_above_depth`: an enclosing `synchronized` unlocks

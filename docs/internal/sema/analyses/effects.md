@@ -10,7 +10,7 @@ Effects are the facts sema proves about a function body before codegen emits an 
 
 | Page | Fact it stamps | Who reads it |
 |---|---|---|
-| [`effects/may-throw.md`](effects/may-throw.md) | `HirFunction::escapes` (an `ErrorMask`), asked through `HirFunction::may_throw()` and `HirProgram::may_throw_for`; `HirTryCatchStmt::rethrow` | codegen post-call poll and dispatch chain; `ctor_init`, `branch_outline`, `licm`; `stable-callees` |
+| [`effects/may-throw.md`](effects/may-throw.md) | `HirFunction::escapes` (an `ErrorMask`), asked through `HirFunction::may_throw()` and `HirProgram::may_throw_for`; `HirTryCatchStmt::rethrow` | codegen post-call poll and catch dispatch; `ctor_init`, `branch_outline`, `licm`; `stable-callees` |
 | [`effects/purity.md`](effects/purity.md) | `HirProgram::purity` (`PurityInfo`: `MemoryEffect`, `no_free`, `no_sync`) | codegen `memory(...)` attribute; `inline_decision` |
 | [`effects/callee-writes.md`](effects/callee-writes.md) | `HirFunction::writes_when_called` (a `CalleeWrites`), from `axle_sema_facts::call::writes::summarise` | the readers of what a call writes in its caller's memory |
 | [`effects/stable-callees.md`](effects/stable-callees.md) | none: read inside `loop_bounds_hoist` off `HirFunction::writes_when_called` | the `loop_bounds_hoist` call gate only |

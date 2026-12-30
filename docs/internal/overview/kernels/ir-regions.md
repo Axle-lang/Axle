@@ -226,6 +226,14 @@ knows whether a case is a discriminant, a class id or an exception tag — and s
 does the default arm: what an unmatched tag *means* is the dispatch's decision,
 not the kernel's.
 
+### `tag_routes` — the same branch, to blocks that already exist
+
+`TagSwitch` appends one block per tag. A `try` holds its handlers already, and
+many classes lead to one of them: `TagRoutes::on(tag)` files `(value, target)`
+pairs and `close(otherwise)` emits the `switch` where the builder sits. A value
+filed twice keeps its first target, so filing the clauses in source order is
+what makes the first `catch` win; two cases of one value would not verify.
+
 ## `synth_fn` — a function the compiler invents, mid-lowering
 
 A spawn thunk, a function-value adapter, a join-resume state machine: none of

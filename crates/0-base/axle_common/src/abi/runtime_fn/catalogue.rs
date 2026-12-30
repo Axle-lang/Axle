@@ -206,7 +206,7 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         ret: ReturnTy::Ptr,
     },
     // `axle_current_exception_class_id() -> i32` — non-clearing
-    // read used by the dispatch chain before binding.
+    // read used by the catch dispatch before binding.
     RuntimeFnDef {
         axle_name: Some(fn_name::CURRENT_EXCEPTION_CLASS_ID),
         llvm_symbol: symbol::CURRENT_EXCEPTION_CLASS_ID,

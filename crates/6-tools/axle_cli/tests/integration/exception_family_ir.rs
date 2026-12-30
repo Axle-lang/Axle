@@ -9,7 +9,7 @@
 //! is a cleanup that silently does not run — the nominal program still answers
 //! right, because the edge is the one a well-behaved run does not take.
 //!
-//! The dispatch chain tests the thrown class id against the union of every member
+//! The catch dispatch tests the thrown class id against the union of every member
 //! of a `catch e : A | B` clause. A union that dropped a member is a handler that
 //! silently does not catch — again invisible until that class is thrown.
 //!
@@ -158,25 +158,21 @@ fn test_finally_runs_on_the_return_and_the_unmatched_throw_exit() {
     );
 }
 
-/// `catch e : ErrA | ErrB` compiles the dispatch chain to a test of *both* class
-/// ids, OR'd — not to a single id that would let one member through unmatched.
-///
-/// The chain names each operand by its clause and position, so a dropped member
-/// shows as the missing `try.dispatch.cmp.0.1` and `try.dispatch.or.0.1`.
+/// `catch e : ErrA | ErrB` sends *both* class ids to its handler: a dropped member
+/// would go through unmatched.
 #[test]
-fn test_a_multi_catch_clause_tests_every_member_id() {
+fn test_a_multi_catch_clause_takes_every_member_id() {
     let path = workspace_root().join(MULTI_CATCH);
     let ir = emit_ir_raw(&path, OptLevel::O0).expect("the sample must compile");
     let main = function_body(&ir, "main");
 
-    let first = labels::ll_try_dispatch_cmp_sub(0, 0);
-    let second = labels::ll_try_dispatch_cmp_sub(0, 1);
-    let union = labels::ll_try_dispatch_or(0, 1);
-    assert!(
-        main.contains(&first) && main.contains(&second) && main.contains(&union),
-        "`ErrA | ErrB` must test both class ids and OR them — one member at \
-         least is missing (want `{first}`, `{second}`, `{union}`):\n{main}"
-    );
+    // LLVM may suffix the name when the function holds another `try`.
+    let taken = format!(", label %{}", labels::ll_try_handler(0));
+    let cases = main
+        .lines()
+        .filter(|line| line.trim().starts_with("i32 ") && line.contains(&taken))
+        .count();
+    assert_eq!(cases, 2, "one case per member:\n{main}");
 }
 
 /// A clause that covers every class that can arrive is entered without a test:
@@ -188,7 +184,7 @@ fn test_a_clause_covering_everything_that_arrives_is_entered_untested() {
     let main = function_body(&ir, "main");
 
     assert!(
-        !main.contains(&labels::ll_try_dispatch_cmp_sub(0, 0)),
+        !main.contains("switch i32"),
         "no class id is compared when the one clause takes them all:
 {main}"
     );

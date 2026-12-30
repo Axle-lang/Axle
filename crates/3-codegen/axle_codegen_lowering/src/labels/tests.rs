@@ -35,21 +35,6 @@ fn test_ll_try_handler_formats_index() {
 }
 
 #[test]
-fn test_ll_try_dispatch_next_formats_index() {
-    assert_eq!(ll_try_dispatch_next(1), "try.dispatch.next.1");
-}
-
-#[test]
-fn test_ll_try_dispatch_cmp_sub_formats_both_indices() {
-    assert_eq!(ll_try_dispatch_cmp_sub(1, 2), "try.dispatch.cmp.1.2");
-}
-
-#[test]
-fn test_ll_try_dispatch_or_formats_both_indices() {
-    assert_eq!(ll_try_dispatch_or(0, 3), "try.dispatch.or.0.3");
-}
-
-#[test]
 fn test_ll_match_arm_formats_index() {
     assert_eq!(ll_match_arm(4), "match.arm4");
 }

@@ -19,13 +19,13 @@ pub(super) struct TryCatchLayout<'ctx> {
     /// tail. An [`Addr`] like its siblings, so the held type travels to readers
     /// several files away.
     pub(super) value_slot: Addr<'ctx>,
-    /// The thrown exception's static `TypeId.0`, read by the dispatch chain to
+    /// The thrown exception's static `TypeId`, read by the catch dispatch to
     /// pick a handler.
     pub(super) class_slot: Addr<'ctx>,
     /// The selector of the raising site whose exit release the in-flight
     /// exception owes if it leaves the frame; see [`super::exit_release`].
     pub(super) exit_release_slot: Addr<'ctx>,
-    /// First block of the dispatch chain, where a `throw` in the try body
+    /// First block of the catch dispatch, where a `throw` in the try body
     /// branches after writing the slots.
     pub(super) dispatch_bb: Block<'ctx>,
     /// Merge point of the try-body fall-through and the tail of every handler.
@@ -33,7 +33,7 @@ pub(super) struct TryCatchLayout<'ctx> {
     /// One block per catch clause.
     pub(super) handler_bbs: Vec<Block<'ctx>>,
     /// Tail reached when no catch clause matched; owned by the layout because
-    /// the dispatch chain branches to it and `emit_rethrow_tail` fills it.
+    /// the catch dispatch branches to it and `emit_rethrow_tail` fills it.
     ///
     /// `None` when sema proved ([`Rethrow::Never`]) a clause covers every class
     /// that can arrive: there is no tail to fill, and the last clause is entered

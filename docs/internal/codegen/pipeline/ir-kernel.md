@@ -93,6 +93,7 @@ without a terminator.
 | `CountedLoop` | header / body / latch / exit around an induction variable, over a caller-supplied entry slot | `aggregates/array/{concat,fill}.rs`, `alloc/array_free.rs`, `concurrency/join/narrow.rs` |
 | `LoopSkeleton` | the header / body / optional update / exit blocks of a source loop, appended in source order with no edge wired | `loops/emit.rs` (`open_blocks`), `loops/range/blocks.rs` (`open_range_blocks`) |
 | `TagSwitch` | the n-way branch on a tag | `expr/trait_dispatch.rs` (the vtable dispatch), `stmt/drop_enum.rs` (the per-variant teardown), `alloc/trait_drop.rs`, `exceptions/exit_release.rs` |
+| `TagRoutes` | the n-way branch on a tag to blocks the caller already holds, the first route filed for a tag winning | `exceptions/dispatch.rs` (the class a `catch` clause accepts) |
 | `FastPath` | a hot arm with one named fallback every guard routes to | `builtins/string_clone.rs` — three preconditions, one shared slow call |
 | `SynthFn` | a function the compiler invents, with a region to open inside it | `concurrency/launch/thunk.rs` (the spawn thunk), `concurrency/join/resume.rs` (the join state machine), `expr/fn_value.rs` (a closure's code pointer), `alloc/arena_ops.rs` (the arena-handoff operations), `concurrency/frame/array_drop.rs`, `concurrency/launch/handed_release.rs`, `concurrency/launch/refused_launch.rs`; each opens under `emit_under_fresh_state` |
 

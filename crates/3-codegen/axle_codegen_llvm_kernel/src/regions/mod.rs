@@ -10,6 +10,7 @@ pub(crate) mod diamond;
 pub(crate) mod fast_path;
 pub(crate) mod loop_skeleton;
 pub(crate) mod synth_fn;
+pub(crate) mod tag_routes;
 pub(crate) mod tag_switch;
 
 pub use cond_branch::{
@@ -20,4 +21,5 @@ pub use counted_loop::{CountedLoop, CountedLoopLabels};
 pub use fast_path::{FastPath, FastPathLabels};
 pub use loop_skeleton::{LoopSkeleton, LoopSkeletonLabels};
 pub use synth_fn::{SynthFn, SynthFnPlan};
+pub use tag_routes::TagRoutes;
 pub use tag_switch::{TagSwitch, TagSwitchLabels};

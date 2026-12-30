@@ -103,7 +103,7 @@ pub const STATS_EXIT: &str = "__axle_stats_exit";
 /// [`PROF_ENTER`] takes the function's id and answers the shadow-stack depth to
 /// return to; [`PROF_EXIT`] takes that depth back. A **depth** and not a plain
 /// pop, because an exception leaves a function without running its exit hook.
-/// [`PROF_CATCH`] takes the same depth at the entry of a `try`'s dispatch chain
+/// [`PROF_CATCH`] takes the same depth at the entry of a `try`'s catch dispatch
 /// and drops the frames the exception abandoned, keeping the catching
 /// function's own: from there to its exit every call belongs under it, not
 /// under the callee that threw.
@@ -374,7 +374,7 @@ pub const MUTEX_DESTROY: &str = "axle_mutex_destroy";
 // stashes (ptr, class_id) into thread-locals and returns
 // normally; codegen emits a `axle_has_exception` check after
 // every call inside a may-throw function. `axle_take_exception`
-// /`axle_current_exception_class_id` feed the dispatch chain;
+// /`axle_current_exception_class_id` feed the catch dispatch;
 // `axle_unhandled_exception` is the terminal abort path called
 // by the codegen epilogue when an exception escapes `main`.
 pub const HAS_EXCEPTION: &str = "axle_has_exception";

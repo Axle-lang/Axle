@@ -123,7 +123,7 @@ raising node returns with the exception flag armed
         │        the stamped releases the try body declared
         │        synchronized unlocks above the try's depth
         │        caught-exception objects above the try's depth
-        │        receive: the try's dispatch chain
+        │        receive: the try's catch dispatch
         │
         └── no try in this frame ────────► propagate_out_of_frame     (unwind_route.rs)
                  every active finally, floor 0
@@ -139,7 +139,7 @@ on it. The two cannot double-release.
 ## A `finally` holds back what the `try` was entered with
 
 The releases below a `try` with a `finally` are not released on the edge into the
-dispatch chain. A `finally` runs in the rethrow block that chain ends in, and it may
+catch dispatch. A `finally` runs in the rethrow block that chain ends in, and it may
 read below the floor. Releasing first would hand it freed storage. On a buffer
 allocated through the huge tier, the freed pages fault on that read instead of
 returning stale data.
@@ -214,4 +214,4 @@ use after free). See
 - [`exit-chain.md`](exit-chain.md): the normal exit, which runs the same
   `cleanup::steps` list.
 - [`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md): the
-  dispatch chain, the failure transport and the `finally` lowering.
+  catch dispatch, the failure transport and the `finally` lowering.

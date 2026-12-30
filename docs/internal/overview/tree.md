@@ -1176,20 +1176,21 @@ src/
       link_needed.rs                         234
       mod.rs                                   9
       native_ir.rs                           164
-  regions/                                  1273  (11 files)
+  regions/                                  1325  (12 files)
     counted_loop.rs                          160
     diamond.rs                               129
     fast_path.rs                             124
     loop_skeleton.rs                          64
-    mod.rs                                    23
+    mod.rs                                    25
     synth_fn.rs                              105
+    tag_routes.rs                             50
     tag_switch.rs                            155
     cond_branch/                             513  (4 files)
       guard.rs                               247
       guard_chain.rs                         104
       mod.rs                                  19
       two_way.rs                             143
-  tests/                                   21013  (102 files)  [test]
+  tests/                                   21072  (103 files)  [test]
     mod.rs                                    98
     annotate/                               3145  (15 files)
       attr_and_metadata_edges.rs             160
@@ -1295,7 +1296,7 @@ src/
       link.rs                                300
       link_needed.rs                         218
       mod.rs                                   7
-    regions/                                2878  (13 files)
+    regions/                                2937  (14 files)
       cond_branch.rs                         264
       cond_guard.rs                          209
       counted_loop.rs                        184
@@ -1303,10 +1304,11 @@ src/
       fast_path.rs                           364
       guard_chain.rs                          86
       loop_skeleton.rs                        88
-      mod.rs                                  14
+      mod.rs                                  15
       null_guard.rs                          263
       refusal_changes_nothing.rs             186
       region_edges.rs                        387
       synth_fn.rs                            262
+      tag_routes.rs                           58
       tag_switch.rs                          262
 ```

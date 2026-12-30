@@ -131,8 +131,8 @@ memory-effect annotation.
 ## Catch dispatch
 
 `try { stmts } catch e : X { handler } catch e : Y { handler }`
-lowers to a value slot, a class slot, and a chain of `i32`
-compares :
+lowers to a value slot, a class slot, and one `switch` on the
+class id:
 
 ```text
 try.body:
@@ -141,20 +141,17 @@ try.body:
 
 try.dispatch:                        ; reached via in-scope throw or post-call poll
   %cls = load i32, ptr %class_slot
-  %eq0 = icmp eq i32 %cls, <id in X's closure>
-  ; … OR-chained against every id in X's subclass closure …
-  br i1 %match0, label %catch.0, label %try.dispatch.next.0
-
-try.dispatch.next.0:
-  ; same shape for Y's closure
-  br i1 %match1, label %catch.1, label %try.rethrow
+  switch i32 %cls, label %try.rethrow [
+    i32 <each id in X's subclass closure>, label %catch.0
+    i32 <each id in Y's subclass closure>, label %catch.1
+  ]
 ```
 
 The expected class ids for each catch arm come from a precomputed
 **subclass-closure table** — the transitive subclass set of every
 exception, built once by the compiler after type resolution. The dispatch
-reads that closure for each catch's declared type and OR-chains an
-`icmp eq` against every id in it, so:
+reads that closure for each catch's declared type and gives every id
+in it a case, so:
 
 - `catch e : Exception` matches `Exception` **plus every transitive
   subclass**.
@@ -165,9 +162,9 @@ reads that closure for each catch's declared type and OR-chains an
   enclosing `try`, where the same class-id matching runs.
 
 A multi-catch clause (`catch e : X | Y`) carries several types; the
-dispatch **unions** the subclass closure of every member into one
-id-set before building the compare chain, so the arm fires on any
-id in either closure.
+dispatch **unions** the subclass closure of every member, so the arm
+fires on any id in either closure. A class two clauses accept goes to
+the one declared first.
 
 Dispatch is entirely **compile-time class-id comparison**: there is
 no RTTI global, no `landingpad`, and no stack unwinding. Each id in
@@ -211,15 +208,14 @@ compiler never types them as inline string literals.
 | `__axle_throw` | `(value_ptr, class_id)` — stashes the payload + class id into the thread-local exception slots and **returns normally**. No abort, no print. |
 | `axle_native_throw` | `(class_name_ptr, message_ptr)` — called from Rust-side native code and from the stdlib-exception abort path. The runtime resolves `class_name → class_id` and hands off to `__axle_throw`. |
 | `axle_has_exception` | `i1` probe of the runtime slot, emitted after a call whose callee raises through that slot rather than in its return. |
-| `axle_current_exception_class_id` | `i32` — reads the pending exception's class id **without clearing** the slot. The dispatch chain compares against it before committing to a handler. |
+| `axle_current_exception_class_id` | `i32` — reads the pending exception's class id **without clearing** the slot. The dispatch matches it before committing to a handler. |
 | `axle_take_exception` | Consumes the thread-local slot ; returns the `ptr` payload and clears both slots so a call inside the handler (or a `finally`) doesn't re-observe the same exception. |
 | `axle_unhandled_exception` | diverging — prints `axle: unhandled exception {class}: {message}` to stderr (`axle: unhandled exception (class_id=N): …` when the class is unknown), frees the pending exception and the arena, and exits non-zero. Emitted on the no-catch path of `main`. |
 | `axle_register_exception_classes` | `(table_ptr, count)` — emitted **once** at `main`'s prologue, and only when the program holds at least one exception class. The table holds a `(class_name_ptr, class_id)` row per user-visible exception class and fills the name → id registry every native raise consults. |
 
 There is no `axle_is_subclass` runtime helper. Every class id is
-known at compile time and stamped into the IR directly ; the
-dispatch chain is a plain `i32 == expected_id` compare OR-chained
-over the subclass closure.
+known at compile time and stamped into the IR directly: each one the
+subclass closure holds is a case of the `switch`.
 
 ---
 
@@ -230,7 +226,6 @@ over the subclass closure.
 | Exception cause chain | Not supported | An exception carries its `message` and nothing else, so a wrapper cannot point at the failure it wrapped. Copy the message into the wrapper. |
 | Stack trace and unwinding | Not supported | `throw` stores a slot (or a failure record) and returns; there are no frames to walk. |
 | Catch outside `main` | Not possible | An uncaught exception ends the process at `main` with a diagnostic and a non-zero exit. |
-| Jump-table dispatch | Not built | Each catch arm is a linear chain of `icmp eq` over its subclass closure. |
 | Exceptions across a C frame | Not supported | Keep `throw` and `catch` on the Axle side of every foreign call. |
 
 ## See also

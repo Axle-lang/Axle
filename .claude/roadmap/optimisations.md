@@ -694,22 +694,6 @@ to be distinguished from `ExceptionUnwind`.
 
 ---
 
-### 3.6 (§393) — The catch chain builds an `icmp eq`/`or` cascade of O(subclasses) per clause
-
-Each `catch` clause compares the exception's type id against each catchable subclass through a chain of
-`icmp`/`or` — O(classes) per clause, O(clauses × classes) per site. The same file knows another way: trait
-dispatch already builds a `TagSwitch` in O(1) per arm.
-
-**Where**: `crates/3-codegen/axle_codegen_lowering/src/exceptions/dispatch.rs` (the catch chain, `match_any_id`);
-`expr/trait_dispatch.rs` holds the `TagSwitch` form to follow.
-
-**Docs**: `docs/internal/codegen/lowering/exceptions.md`.
-
-**What is missing**: the switch on the ids for the catch chain — the form exists in the file, the catch clause
-does not use it.
-
-**Guard**: an IR-text test on a multi-class catch: the arm is a `switch`, not a cascade of `icmp`.
-
 ## 4. Strings
 
 Four levers, one fact: the **length of a string** is not a fact that sema carries.
