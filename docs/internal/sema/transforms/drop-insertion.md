@@ -148,7 +148,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
   | Table | Derived once, read by |
   |---|---|
   | `OwnedStringFacts`, which holds the callee `OwnershipFacts` | every table of the pass |
-  | `CleanMoveIns` (`axle_sema_facts::ownership::clean_move_ins`), the clean move-in temps of every body | the element proofs below, `FieldPlan::build`, both `FieldElementOwners` proofs |
+  | `CleanMoveIns` (`axle_sema_facts::ownership::clean_move_ins`), the clean move-in temps of every body, solved after the callee verdicts it reads | the element proofs below, `FieldPlan::build`, both `FieldElementOwners` proofs |
   | `ElementTables` (`elements/elem_ownership.rs`): the callee verdicts, the slot tables, the clean temps | `OwnedArrayProducers`, `UniqueArrayParams` |
   | `value_destructors`, the structs that carry a teardown | every body's reclaim and its `own` parameters |
 

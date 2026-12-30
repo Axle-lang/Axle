@@ -1,15 +1,29 @@
 //! The locals of a body that are clean single-owner move-in temps: the value
-//! each holds is allocated once, taken over by exactly one slot, and named
-//! nowhere once that slot owns it.
+//! each holds is new when the temp is given it, taken over by exactly one slot,
+//! and named nowhere once that slot owns it.
 //!
 //! Pipeline role: the proof the element and field reclaim of `drop_insertion`,
 //! the object-sharing verdict and the owned-array producers read to treat a
 //! `let t = new C(); slot = t;` as a transfer of sole ownership rather than a
 //! second holder.
 //!
-//! Entry: a function body and the retention facts. Exit: the set of local ids
-//! that qualify ([`clean_move_in_locals`]), or the same set for every body of a
-//! program ([`CleanMoveIns`]).
+//! Entry: a function body, the retention facts, and what the reader knows of a
+//! value ([`Premises`]). Exit: the set of local ids that qualify
+//! ([`clean_move_in_locals`]), or the same set for every body of a program
+//! ([`CleanMoveIns`]).
+//!
+//! # New is asked of the one walk
+//!
+//! `let t = make();` holds a value nothing else names, as `let t = new C();` does,
+//! when `make` hands its result over. The body alone does not say so: the reader
+//! brings the verdict, and one that knows no callee refuses the temp.
+//!
+//! ```text
+//!  let it = make();        clean: `make` gives its object up
+//!  self.items[i] = it;     the slot is the only holder
+//!
+//!  let it = first(row);    not clean: `row` still holds what `first` answers
+//! ```
 //!
 //! # Per execution, not per mention
 //!
@@ -37,19 +51,24 @@ use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
 
-use crate::ownership::provenance::{NoPremises, Premises};
+use crate::ownership::provenance::Premises;
 use crate::ownership::retention::OwnershipFacts;
 
-/// Locals that are clean single-owner move-in temps: a single fresh
-/// allocation definition, never reassigned, and read only as call arguments
+/// Locals that are clean single-owner move-in temps: a single definition by a
+/// value `known` says is new, never reassigned, and read only as call arguments
 /// or moved (once per execution) into a field / index / deref, with no read
 /// after that move. Anything else — a `let a = b` alias, a return, an
 /// aggregate operand, an `own`-arg move-out — disqualifies the local (it is
 /// not the sole owner of its value).
-pub fn clean_move_in_locals(f: &HirFunction, ownership: &OwnershipFacts) -> HashSet<LocalId> {
+pub fn clean_move_in_locals(
+    f: &HirFunction,
+    ownership: &OwnershipFacts,
+    known: &impl Premises,
+) -> HashSet<LocalId> {
     let mut c = CleanCollect {
         ownership,
-        def_alloc: HashMap::new(),
+        known,
+        given_new: HashMap::new(),
         def_depth: HashMap::new(),
         repeats_open: 0,
         multi_def: HashSet::new(),
@@ -59,10 +78,10 @@ pub fn clean_move_in_locals(f: &HirFunction, ownership: &OwnershipFacts) -> Hash
         stored_payloads: HashSet::new(),
     };
     walk_hir_function(&mut c, f);
-    c.def_alloc
+    c.given_new
         .iter()
-        .filter(|(id, is_alloc)| {
-            **is_alloc
+        .filter(|(id, is_new)| {
+            **is_new
                 && !c.multi_def.contains(id)
                 && !c.bad.contains(id)
                 && c.moved_in.get(id).copied().unwrap_or(0) <= 1
@@ -84,12 +103,12 @@ pub struct CleanMoveIns {
 
 impl CleanMoveIns {
     /// The clean temps of every function of `program`.
-    pub fn of(program: &HirProgram, ownership: &OwnershipFacts) -> Self {
+    pub fn of(program: &HirProgram, ownership: &OwnershipFacts, known: &impl Premises) -> Self {
         CleanMoveIns {
             by_function: program
                 .functions
                 .iter()
-                .map(|f| (f.id, clean_move_in_locals(f, ownership)))
+                .map(|f| (f.id, clean_move_in_locals(f, ownership, known)))
                 .collect(),
             unknown: HashSet::new(),
         }
@@ -111,10 +130,12 @@ fn enum_payload(value: &HirExpr) -> &[HirExpr] {
 }
 
 /// Per-local bookkeeping for [`clean_move_in_locals`].
-struct CleanCollect<'a> {
+struct CleanCollect<'a, Known> {
     ownership: &'a OwnershipFacts,
-    /// `local -> its (single) definition is a fresh alloc`.
-    def_alloc: HashMap<LocalId, bool>,
+    /// What the reader knows of the values the temps are given.
+    known: &'a Known,
+    /// `local -> its (single) definition gives it a value nothing else names`.
+    given_new: HashMap<LocalId, bool>,
     /// How many repeating scopes (loops, closures) enclosed each
     /// local's first definition.
     def_depth: HashMap<LocalId, u32>,
@@ -139,17 +160,15 @@ struct CleanCollect<'a> {
     stored_payloads: HashSet<*const HirExpr>,
 }
 
-impl CleanCollect<'_> {
+impl<Known: Premises> CleanCollect<'_, Known> {
     fn note_def(&mut self, local: LocalId, init: Option<&HirExpr>) {
-        if self.def_alloc.contains_key(&local) {
+        if self.given_new.contains_key(&local) {
             self.multi_def.insert(local);
         } else {
             self.def_depth.insert(local, self.repeats_open);
         }
-        self.def_alloc.insert(
-            local,
-            init.is_some_and(|init| NoPremises.provenance_of(init).made_here()),
-        );
+        let is_new = init.is_some_and(|init| self.known.provenance_of(init).owes_a_release());
+        self.given_new.insert(local, is_new);
     }
 
     /// A bare read of a local in a position that aliases the value or hands it
@@ -223,7 +242,7 @@ impl CleanCollect<'_> {
     }
 }
 
-impl HirVisit for CleanCollect<'_> {
+impl<Known: Premises> HirVisit for CleanCollect<'_, Known> {
     fn visit_block(&mut self, block: &HirBlock) {
         if let Some(tail) = &block.result {
             self.disqualify_read(tail);

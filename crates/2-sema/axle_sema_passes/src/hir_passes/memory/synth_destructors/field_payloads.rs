@@ -23,10 +23,11 @@ use crate::hir_passes::drop_insertion::ProgramCallees;
 /// Decide both facts over `program`.
 pub(crate) fn decide(program: &HirProgram, strings: &OwnedStringFacts) -> FieldPayloadOwnership {
     let owned_strings = owned_string_fields::owned_string_fields(program, strings);
-    let clean_move_ins = CleanMoveIns::of(program, strings.ownership());
-    let program_callees = ProgramCallees::solved_returns(program, strings.ownership());
-    let shared_slots =
-        shared_slots::fields_with_shared_slots(program, &clean_move_ins, program_callees.returns());
+    let ownership = strings.ownership();
+    let program_callees = ProgramCallees::solved_returns(program, ownership);
+    let callees = program_callees.returns();
+    let clean_move_ins = CleanMoveIns::of(program, ownership, &callees);
+    let shared_slots = shared_slots::fields_with_shared_slots(program, &clean_move_ins, callees);
     FieldPayloadOwnership {
         owned_strings,
         shared_slots,

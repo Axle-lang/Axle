@@ -217,7 +217,7 @@ impl ProgramFacts {
         };
         // Before any body is rewritten: what a store takes over is asked of the
         // stores the author wrote.
-        let clean_move_ins = CleanMoveIns::of(program, ownership);
+        let clean_move_ins = CleanMoveIns::of(program, ownership, &callees);
 
         let elements = ElementVerdicts::of(
             program,

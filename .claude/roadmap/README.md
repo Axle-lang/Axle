@@ -681,7 +681,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1175` | An `own` parameter is not dropped when a callee's error leaves the function | [`bugs.md`](bugs.md) |
 | `§1177` | A function that assigns a field from its `own` parameter in two places stops the field freeing what it replaces | [`bugs.md`](bugs.md) |
 | `§1180` | A string built from a field of a factory-made object leaks the object | [`bugs.md`](bugs.md) |
-| `§1181` | Whether an array frees its class elements depends on how each value reached it | [`bugs.md`](bugs.md) |
 | `§1182` | `getMessage()` leaks one block per catch below `-O3` | [`bugs.md`](bugs.md) |
 | `§1183` | `ArrayList<Shared<T>>` as a field type is refused | [`bugs.md`](bugs.md) |
 | `§1185` | `fmt` refuses `exception X extends Exception`, which `check` accepts | [`bugs.md`](bugs.md) |

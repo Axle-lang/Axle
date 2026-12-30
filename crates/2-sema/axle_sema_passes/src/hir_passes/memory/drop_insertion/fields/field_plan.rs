@@ -559,12 +559,17 @@ mod tests {
         let ownership = string_facts.ownership();
         let dispatch = TraitDispatch::of(p);
         let fresh = returns_fresh::compute(p, ownership, &dispatch);
+        let callees = CalleeReturns {
+            facts: ownership,
+            proven: &fresh,
+            dispatch: &dispatch,
+        };
         FieldPlan::build(FieldPlanInputs {
             program: p,
             ownership,
             returns_owned_fresh: &fresh,
             dispatch: &dispatch,
-            clean_move_ins: &CleanMoveIns::of(p, ownership),
+            clean_move_ins: &CleanMoveIns::of(p, ownership, &callees),
             strings: &OwnedStringProducers::build(p),
         })
     }

@@ -102,7 +102,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1175` | An `own` parameter is not dropped when a callee's error leaves the function | 🟠 | Requested by a server program |
 | `§1177` | A function that assigns a field from its `own` parameter in two places stops the field freeing what it replaces | 🟠 | Requested by a server program |
 | `§1180` | A string built from a field of a factory-made object leaks the object | 🟠 | Requested by a server program |
-| `§1181` | Whether an array frees its class elements depends on how each value reached it | 🟠 | Requested by a server program |
 | `§1182` | `getMessage()` leaks one block per catch below `-O3` | 🟡 | Requested by a server program |
 | `§1183` | `ArrayList<Shared<T>>` as a field type is refused | 🟡 | Requested by a server program |
 | `§1185` | `fmt` refuses `exception X extends Exception`, which `check` accepts | 🟡 | Requested by a server program |
@@ -2470,33 +2469,6 @@ fn main() : void {
 clean at `-O3` when the factory is inlined; with several callers it leaks at `-O3` too.
 **Workaround**: give the object (or the field) to a helper function that does the concatenation.
 **Guard**: the program above, frees equal to allocations at `-O1`.
-**Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
-
-### §1181 — Whether an array frees its class elements depends on how each value reached it 🟠
-
-An element stored from a `new` (bound or not) or straight from a call is freed with the array. An element
-stored from a call result bound with `let` first is not. One such store changes it for the whole field.
-Nothing at the site says which: a `drop()` loop that is needed in one case is a double free in the other.
-
-**Repro**:
-
-```axle
-class Item { pub d : i32[]; Item() { self.d = new i32[8]; } }
-fn make() : Item { let it : Item = new Item(); return it; }
-class H {
-    items : Item[];
-    H() { self.items = new Item[4]; for (i of 0..4) { let it : Item = make(); self.items[i] = it; } }
-}
-fn main() : void { for (r of 0..100) { var h : H = new H(); } }
-```
-
-`--alloc-stats`: 8 blocks per round unfreed. With `self.items[i] = make();`: all freed. Adding
-`drop() { for (i of 0..4) { drop self.items[i]; } }` cures the bound form and turns the direct form into heap
-corruption (0xC0000374). The same at `-O1` and `-O3`. Elements stored from an `own` parameter were freed by
-the array in a small program, not in a larger one (an array of objects whose loop is needed): measure each.
-**Workaround**: pick one store form per field, and keep or remove the `drop()` loop by `--alloc-stats`.
-**Guard**: both store forms freed by the array, and `drop arr[i]` on an array-owned element refused or harmless.
 **Size**: to be measured.
 **Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 

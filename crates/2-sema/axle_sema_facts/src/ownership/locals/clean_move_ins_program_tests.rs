@@ -9,11 +9,15 @@ use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, HirAllocStrategy};
 
-use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirNewArray};
+use axle_hir::expr::{
+    CallEffect, HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,
+    HirNewArray,
+};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl, HirWhileStmt};
 
 use super::{clean_move_in_locals, CleanMoveIns};
+use crate::ownership::provenance::{NoPremises, Premises};
 use crate::ownership::retention::OwnershipFacts;
 
 fn expr(kind: HirExprKind) -> HirExpr {
@@ -86,11 +90,11 @@ fn two_body_program() -> HirProgram {
 fn test_clean_move_ins_answers_each_body_as_the_per_body_walk_does() {
     let program = two_body_program();
     let ownership = OwnershipFacts::build(&program);
-    let table = CleanMoveIns::of(&program, &ownership);
+    let table = CleanMoveIns::of(&program, &ownership, &NoPremises);
     for f in &program.functions {
         assert_eq!(
             table.in_body(f),
-            &clean_move_in_locals(f, &ownership),
+            &clean_move_in_locals(f, &ownership, &NoPremises),
             "function {}",
             u32::from(f.id)
         );
@@ -103,7 +107,7 @@ fn test_clean_move_ins_keeps_two_bodies_apart() {
     // clean one from the aliased one.
     let program = two_body_program();
     let ownership = OwnershipFacts::build(&program);
-    let table = CleanMoveIns::of(&program, &ownership);
+    let table = CleanMoveIns::of(&program, &ownership, &NoPremises);
     assert!(table.in_body(&program.functions[0]).contains(&FRESH));
     assert!(!table.in_body(&program.functions[1]).contains(&FRESH));
 }
@@ -112,7 +116,7 @@ fn test_clean_move_ins_keeps_two_bodies_apart() {
 fn test_clean_move_ins_of_a_function_outside_the_program_is_empty() {
     let program = two_body_program();
     let ownership = OwnershipFacts::build(&program);
-    let table = CleanMoveIns::of(&program, &ownership);
+    let table = CleanMoveIns::of(&program, &ownership, &NoPremises);
     let stranger = HirFunction {
         id: FunctionId::new(99),
         ..lone_fresh_temp()
@@ -124,7 +128,7 @@ fn test_clean_move_ins_of_a_function_outside_the_program_is_empty() {
 fn test_clean_move_ins_of_an_empty_program_knows_no_body() {
     let program = HirProgram::new();
     let ownership = OwnershipFacts::build(&program);
-    let table = CleanMoveIns::of(&program, &ownership);
+    let table = CleanMoveIns::of(&program, &ownership, &NoPremises);
     assert!(table.in_body(&lone_fresh_temp()).is_empty());
 }
 
@@ -146,7 +150,7 @@ fn test_clean_move_ins_keeps_a_local_one_heap_literal_takes() {
         declare(ALIAS, heap_literal_over(FRESH)),
     ]);
     let ownership = OwnershipFacts::build(&HirProgram::new());
-    assert!(clean_move_in_locals(&f, &ownership).contains(&FRESH));
+    assert!(clean_move_in_locals(&f, &ownership, &NoPremises).contains(&FRESH));
 }
 
 #[test]
@@ -157,7 +161,7 @@ fn test_clean_move_ins_refuses_a_local_two_heap_literals_take() {
         declare(SECOND_LITERAL, heap_literal_over(FRESH)),
     ]);
     let ownership = OwnershipFacts::build(&HirProgram::new());
-    assert!(!clean_move_in_locals(&f, &ownership).contains(&FRESH));
+    assert!(!clean_move_in_locals(&f, &ownership, &NoPremises).contains(&FRESH));
 }
 
 // -- A move is counted per execution, not per mention --------------
@@ -199,7 +203,7 @@ fn while_running(body: Vec<HirStmt>) -> HirStmt {
 
 fn clean_temps_of(stmts: Vec<HirStmt>) -> HashSet<LocalId> {
     let ownership = OwnershipFacts::build(&HirProgram::new());
-    clean_move_in_locals(&body_of(stmts), &ownership)
+    clean_move_in_locals(&body_of(stmts), &ownership, &NoPremises)
 }
 
 #[test]
@@ -263,4 +267,60 @@ fn test_clean_move_ins_refuses_a_read_after_a_heap_literal_took_it() {
         read(FRESH),
     ]);
     assert!(!clean.contains(&FRESH));
+}
+
+// -- A call that hands its result over gives a new value ------------
+
+/// A reader that proved the one callee of these bodies hands its result over.
+struct EveryCallHandsOver;
+
+impl Premises for EveryCallHandsOver {
+    fn call_hands_over(&self, _target: &HirCallTarget) -> bool {
+        true
+    }
+}
+
+fn made_by_a_call() -> HirExpr {
+    expr(HirExprKind::Call(HirCallExpr {
+        target: HirCallTarget::Function(FunctionId::new(0)),
+        args: Vec::new(),
+        callee_span: Span::dummy(),
+        effect: CallEffect::default(),
+    }))
+}
+
+fn is_clean(stmts: Vec<HirStmt>, known: &impl Premises) -> bool {
+    let ownership = OwnershipFacts::build(&HirProgram::new());
+    clean_move_in_locals(&body_of(stmts), &ownership, known).contains(&FRESH)
+}
+
+/// `let t = make(); slot = t;`: the reader's verdict on `make` decides.
+#[test]
+fn test_clean_move_ins_keeps_a_call_result_the_reader_knows_is_handed_over() {
+    let stored = || vec![declare(FRESH, made_by_a_call()), park(FRESH)];
+    assert!(is_clean(stored(), &EveryCallHandsOver));
+    assert!(!is_clean(stored(), &NoPremises));
+}
+
+#[test]
+fn test_clean_move_ins_refuses_a_handed_over_result_two_slots_take() {
+    let twice = vec![declare(FRESH, made_by_a_call()), park(FRESH), park(FRESH)];
+    assert!(!is_clean(twice, &EveryCallHandsOver));
+    let each_turn = vec![
+        declare(FRESH, made_by_a_call()),
+        while_running(vec![park(FRESH)]),
+    ];
+    assert!(!is_clean(each_turn, &EveryCallHandsOver));
+}
+
+#[test]
+fn test_clean_move_ins_refuses_a_handed_over_result_read_after_its_move() {
+    let read_later = vec![declare(FRESH, made_by_a_call()), park(FRESH), read(FRESH)];
+    assert!(!is_clean(read_later, &EveryCallHandsOver));
+    let second_name = vec![
+        declare(FRESH, made_by_a_call()),
+        declare(ALIAS, expr(HirExprKind::Local(FRESH))),
+        park(FRESH),
+    ];
+    assert!(!is_clean(second_name, &EveryCallHandsOver));
 }

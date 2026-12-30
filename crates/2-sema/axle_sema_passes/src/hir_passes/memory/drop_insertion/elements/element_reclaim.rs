@@ -320,6 +320,7 @@ mod tests {
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use axle_sema_facts::ownership::clean_move_ins::clean_move_in_locals;
+    use axle_sema_facts::ownership::provenance::NoPremises;
 
     use super::*;
 
@@ -429,7 +430,8 @@ mod tests {
             proven: &[],
             dispatch: &TraitDispatch::default(),
         };
-        LocalElementOwners::of(f, seeds, callees, &clean_move_in_locals(f, ownership))
+        let clean = clean_move_in_locals(f, ownership, &callees);
+        LocalElementOwners::of(f, seeds, callees, &clean)
     }
 
     fn destinations(f: &HirFunction) -> HashSet<LocalId> {
@@ -612,7 +614,7 @@ mod tests {
                 ownership: &ownership,
                 returns_fresh: &[],
                 dispatch: &TraitDispatch::default(),
-                clean_move_ins: &CleanMoveIns::of(program, &ownership),
+                clean_move_ins: &CleanMoveIns::of(program, &ownership, &NoPremises),
             },
             &destructors,
         )

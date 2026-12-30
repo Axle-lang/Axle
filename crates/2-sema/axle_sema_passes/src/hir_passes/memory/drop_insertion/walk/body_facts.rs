@@ -74,7 +74,7 @@ impl<'a> ElementOwners<'a> {
         let awaited = AwaitedValues::of(f, tables.results);
         // Asked of this body as folded: the program's table read the one the
         // author wrote.
-        let clean_temps = clean_move_in_locals(f, callees.facts);
+        let clean_temps = clean_move_in_locals(f, callees.facts, &callees);
         let element = ElementFacts {
             callees,
             slots: tables.slots(),
