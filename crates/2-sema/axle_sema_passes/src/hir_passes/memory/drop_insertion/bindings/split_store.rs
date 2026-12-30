@@ -421,11 +421,11 @@ impl Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_hir::expr::HirLValue;
-    use axle_hir::program::HirFunction;
     use axle_hir::stmt::HirStmtKind;
     use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 
     use super::*;
+    use crate::hir_passes::memory::drop_insertion::test_support::local_named;
     use crate::tests;
 
     /// What a split leaves in a body: the flags in declaration order, those
@@ -491,14 +491,6 @@ mod tests {
             }
             walk_hir_stmt(self, stmt);
         }
-    }
-
-    fn local_named(f: &HirFunction, name: &str) -> LocalId {
-        f.locals
-            .iter()
-            .find(|local| local.name == name)
-            .map(|local| local.id)
-            .expect("the fixture declares the local")
     }
 
     /// `let b = a; … a = new ..;`: the move of `b` sets the flag the old value

@@ -442,7 +442,9 @@ mod tests {
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;
-    use crate::hir_passes::memory::drop_insertion::test_support::{local_operand, Fixture};
+    use crate::hir_passes::memory::drop_insertion::test_support::{
+        local_named, local_operand, Fixture,
+    };
 
     /// The class a stack-promoted value in these tests is an instance of.
     const STACK_CLASS: TypeId = TypeId::new(3);
@@ -504,14 +506,6 @@ mod tests {
             .iter()
             .find(|f| f.name == name)
             .expect("the fixture declares the function")
-    }
-
-    fn local_named(f: &HirFunction, name: &str) -> LocalId {
-        f.locals
-            .iter()
-            .find(|l| l.name == name)
-            .map(|l| l.id)
-            .expect("the fixture declares the local")
     }
 
     /// A binding filed through the acquired door holds the plan it was filed

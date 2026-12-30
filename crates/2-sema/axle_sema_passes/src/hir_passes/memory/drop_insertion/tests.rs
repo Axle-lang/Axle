@@ -37,6 +37,7 @@ use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_sema_ownership::decide::Refusal;
 
 use super::driver::run;
+use super::test_support::local_named;
 use super::unwind::unwind_stamp::stamp_node_unwind_cleanups;
 use crate::error::SemanticError;
 
@@ -1661,14 +1662,6 @@ fn release_sites(f: &HirFunction) -> ReleaseSites {
     let mut sites = ReleaseSites::default();
     sites.visit_block(&f.body);
     sites
-}
-
-fn local_named(f: &HirFunction, name: &str) -> LocalId {
-    f.locals
-        .iter()
-        .find(|l| l.name == name)
-        .map(|l| l.id)
-        .unwrap_or_else(|| panic!("`{name}` is a local of `{}`", f.name))
 }
 
 fn function_named<'a>(program: &'a HirProgram, name: &str) -> &'a HirFunction {

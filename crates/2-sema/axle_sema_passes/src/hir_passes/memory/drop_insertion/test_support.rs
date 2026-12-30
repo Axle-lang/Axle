@@ -184,6 +184,15 @@ pub(super) fn flagged_names(f: &HirFunction) -> Vec<String> {
         .collect()
 }
 
+/// The local of `f` the author wrote as `name`.
+pub(super) fn local_named(f: &HirFunction, name: &str) -> LocalId {
+    f.locals
+        .iter()
+        .find(|local| local.name == name)
+        .map(|local| local.id)
+        .expect("the body declares a local of this name")
+}
+
 /// Hand `body` a bare walker and return the diagnostics it recorded.
 pub(super) fn with_walker(body: impl FnOnce(&mut Walker<'_>)) -> Vec<SemanticError> {
     with_field_plan(FieldPlan::default(), body)

@@ -337,6 +337,7 @@ mod tests {
     use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
     use super::HandleStoreScan;
+    use crate::hir_passes::memory::drop_insertion::test_support::local_named;
     use crate::tests;
 
     const PRELUDE: &str = "fn work() : i32 { return 41; }
@@ -587,15 +588,6 @@ fn main() : i32 {{ return 0; }}
             "an array buffer is not a handle: the release must not name it. got {:?}",
             report.cancelled()
         );
-    }
-
-    /// The local id `f` gave the binding named `name`.
-    fn local_named(f: &HirFunction, name: &str) -> LocalId {
-        f.locals
-            .iter()
-            .find(|l| l.name == name)
-            .map(|l| l.id)
-            .expect("the fixture declares the binding")
     }
 
     /// The declared mutability of `local`, read off the body.
