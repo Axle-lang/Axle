@@ -47,6 +47,8 @@
 │      borrows; stamps only)                                 │
 │    → site_constructor (the ctor each compiler-built        │
 │      allocation site runs)                                 │
+│    → returned_choice (one `return` per arm of a returned   │
+│      `?:` or `match`, so each path is an exit)             │
 │    → synth_destructors (field-freeing destructors:         │
 │      fresh ids, after the freeze, before any check)        │
 │    → bound_dispatch (a trait call with one body to run     │

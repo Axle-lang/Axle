@@ -49,6 +49,7 @@ pub(crate) use memory::payload_binder_move;
 pub(crate) use memory::rebound_shared_params;
 pub(crate) use memory::result_alias;
 pub(crate) use memory::retention;
+pub(crate) use memory::returned_choice;
 pub(crate) use memory::string_array_release;
 pub(crate) use memory::synth_destructors;
 pub use memory::{

@@ -22,6 +22,7 @@ use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::CallerElements;
 
+use axle_hir::expr::HirExpr;
 use axle_hir::program::HirFunction;
 
 use axle_sema_facts::ownership::clean_move_ins::clean_move_in_locals;
@@ -270,15 +271,17 @@ pub(super) struct SharedNames {
 impl SharedNames {
     pub(super) fn of(
         f: &HirFunction,
+        tables: &ProgramTables,
         local_tys: &HashMap<LocalId, HirType>,
         rebound: &HashSet<LocalId>,
     ) -> Self {
+        let named_by = |value: &HirExpr| tables.locals_named_by(value);
         let net_zero_pairs = f.locals_stamped(|local| local.refcount_pair_is_net_zero);
         let owning_binders = f.binders_owning_their_payload();
         Self {
             net_zero_sources: net_zero_alias::sources_of(f, &net_zero_pairs),
             shared_roots: shared_alias_roots(f, local_tys, &net_zero_pairs, rebound),
-            borrow_aliases: borrow_alias::of_pattern_binders(&f.body, &owning_binders),
+            borrow_aliases: borrow_alias::of_pattern_binders(&f.body, &owning_binders, &named_by),
             net_zero_pairs,
             owning_binders,
         }

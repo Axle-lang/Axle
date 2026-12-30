@@ -20,6 +20,7 @@ use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, SlotOwnership};
 
+use axle_hir::expr::HirExpr;
 use axle_hir::program::{HirFunction, HirTypeDef};
 
 use super::callee_returns::{CalleeReturns, TraitDispatch};
@@ -201,6 +202,19 @@ impl<'a> ProgramTables<'a> {
     /// `true` for an enum with a payload the value itself owns.
     pub(in super::super) fn is_owning_enum(&self, ty: &HirType) -> bool {
         matches!(ty, HirType::User(id) if self.owning_enums.contains(id))
+    }
+
+    /// The locals whose storage `value` may name, for a name that is given it.
+    ///
+    /// Plain data names none: its copy cannot alias what is released. Neither does what a
+    /// call hands its caller alone, which would keep a receiver alive for storage it
+    /// never owned.
+    pub(in super::super) fn locals_named_by(&self, value: &HirExpr) -> HashSet<LocalId> {
+        let is_plain_data = self.exit_retention.leaves_as_plain_data(value);
+        match is_plain_data || self.callee_returns().hands_over_value(value) {
+            true => HashSet::new(),
+            false => self.exit_retention.locals_kept_by(value),
+        }
     }
 
     /// What a callee's result hands its caller, under these tables.

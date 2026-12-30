@@ -250,21 +250,10 @@ impl Walker<'_> {
     /// nothing, so the walk over every declaration costs only the shapes that
     /// do reach one.
     ///
-    /// Two refusals. **Plain data** is excluded for the reason the exit
-    /// excludes it: its copy cannot alias freed storage. A call **proven**
-    /// to hand the caller sole ownership is excluded because its result aliases
-    /// nothing that existed before it, and recording against it would keep a
-    /// receiver alive for a buffer it never owned.
+    /// `ProgramTables::locals_named_by` says which, for a pattern binder too.
     fn record_borrow_alias(&mut self, local: LocalId, init: &HirExpr) {
-        let is_plain_data = self.tables.exit_retention.leaves_as_plain_data(init);
-        if is_plain_data || self.callee_returns().hands_over_value(init) {
-            return;
-        }
-        let sources: Vec<LocalId> = self
-            .tables
-            .exit_retention
-            .locals_kept_by(init)
-            .into_iter()
+        let named = self.tables.locals_named_by(init).into_iter();
+        let sources: Vec<LocalId> = named
             .filter(|source| !self.release_is_a_count(*source))
             .collect();
         self.borrow_aliases.record(local, sources);

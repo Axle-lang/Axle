@@ -24,10 +24,10 @@
 //! coroutine only borrows. The first two rewrite launches for the code that is
 //! emitted and leave the editor's source shapes alone.
 //!
-//! The five rows after them settle what the lowered program is made of: the
-//! constructor each site runs, the destructors nobody wrote, the body a bound
-//! trait call reaches, which classes are shared, and the symbol each function
-//! links under.
+//! The six rows after them settle what the lowered program is made of: the
+//! constructor each site runs, the exits a returned choice leaves by, the
+//! destructors nobody wrote, the body a bound trait call reaches, which classes
+//! are shared, and the symbol each function links under.
 //!
 //! The four rows that close the table settle who owns each `string` buffer
 //! before the cleanup rows of the blocking table read the bodies. No toggle
@@ -103,6 +103,19 @@ pub(super) fn pre_check_schedule(
             requires: &[],
             gate: |_, _| true,
             body: RowBody::Stamp(site_constructor::run),
+        }
+        .into_entry(),
+        // One `return` per arm of a returned choice, so each path is an exit of
+        // its own. Ahead of every row that reads a function's return paths,
+        // `synth_destructors` being the first. `Lower`: an exit that hands out one
+        // of two objects releases neither.
+        Row {
+            label: "returned_choice",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &[],
+            gate: |_, _| true,
+            body: RowBody::Rewrite(returned_choice::run),
         }
         .into_entry(),
         // A destructor for every class that owns fields and wrote none. The

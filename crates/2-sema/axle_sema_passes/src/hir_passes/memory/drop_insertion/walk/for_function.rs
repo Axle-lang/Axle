@@ -86,7 +86,7 @@ impl<'a> Walker<'a> {
         let leaving = LeavingNames::of(f, &tables);
         let stores = StoreReleases::of(f, &tables, &leaving.moved.all);
         let exits = ExitReleases::of(f, &tables, &leaving, &stores.null_starts);
-        let shared = SharedNames::of(f, &local_tys, leaving.index_only.rebound());
+        let shared = SharedNames::of(f, &tables, &local_tys, leaving.index_only.rebound());
 
         let handle_stores = HandleStores::of(f);
         let mut abandoned_futures = abandoned_future_handles(f);

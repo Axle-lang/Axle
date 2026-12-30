@@ -20,6 +20,7 @@ pub(crate) mod rebound_shared_params;
 pub mod refcount_balance;
 pub(crate) mod result_alias;
 pub(crate) mod retention;
+pub(crate) mod returned_choice;
 pub(crate) mod slot_tables;
 pub mod string_acquire;
 pub(crate) mod string_array_release;
