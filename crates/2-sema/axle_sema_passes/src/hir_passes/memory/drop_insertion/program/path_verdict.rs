@@ -10,7 +10,9 @@ use axle_hir_core::verdict::ResultAlias;
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirMatch, HirSpawn};
 
-use axle_sema_facts::ownership::reclaim::{is_fresh_owned_alloc_with, FreshTemps};
+use axle_sema_facts::ownership::reclaim::{
+    enum_payload_operand_is_fresh, is_fresh_owned_alloc_with, FreshTemps,
+};
 
 use crate::hir_passes::memory::drop_insertion::bindings::parked_locals::ParkedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::{
@@ -106,9 +108,10 @@ impl PathCtx<'_> {
             return ReturnedStorage::FreshAlloc;
         }
         match &leaf.kind {
-            HirExprKind::EnumCtor { .. }
-            | HirExprKind::Downgrade(_)
-            | HirExprKind::TryUnwrapShared(_) => ReturnedStorage::FreshAlloc,
+            HirExprKind::EnumCtor { payload, .. } => self.payload_storage(payload),
+            HirExprKind::Downgrade(_) | HirExprKind::TryUnwrapShared(_) => {
+                ReturnedStorage::FreshAlloc
+            }
             // Nothing to release: the other paths decide the verdict.
             HirExprKind::NullLiteral => ReturnedStorage::FreshAlloc,
             HirExprKind::Local(local) => self.local_storage(*local),
@@ -126,6 +129,18 @@ impl PathCtx<'_> {
             }
             _ => ReturnedStorage::Unproven,
         }
+    }
+
+    /// The weakest of what an enum value takes over. Releasing the enum releases
+    /// every payload, so one operand somebody else releases leaves the whole value
+    /// unproven (`return E::V(h.part)`).
+    fn payload_storage(&self, payload: &[HirExpr]) -> ReturnedStorage {
+        payload
+            .iter()
+            .filter(|operand| operand.ty.enum_payload_owns_resource())
+            .filter(|operand| !enum_payload_operand_is_fresh(operand, &self.return_sources()))
+            .map(|operand| self.storage_of(operand))
+            .fold(ReturnedStorage::FreshAlloc, ReturnedStorage::meet)
     }
 
     /// A local yields what it was filled with, or what the caller transferred in.

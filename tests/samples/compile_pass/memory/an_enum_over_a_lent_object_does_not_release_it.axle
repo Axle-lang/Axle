@@ -1,0 +1,72 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: lent 6
+// EXPECTED_STDOUT: field 6
+// EXPECTED_STDOUT: branch 6
+// EXPECTED_STDOUT: named 6
+// EXPECTED_STDOUT: buffer 6
+// EXPECTED_STDOUT: loop 50
+// ALLOC_BALANCED
+// A function that returns an enum built over an object it was lent hands back a
+// value whose payload still has an owner. Releasing the enum in the caller would
+// free that object twice.
+
+enum Slot {
+    Empty,
+    Full(Item),
+    Cells(i32[])
+}
+
+class Item {
+    pub v : i32;
+    Item(v : i32) { self.v = v; }
+}
+
+class Keeper {
+    pub kept : Item;
+    pub cells : i32[];
+
+    Keeper(v : i32) {
+        self.kept = new Item(v);
+        self.cells = new i32[4];
+        self.cells[0] = v;
+    }
+}
+
+fn total(s : Slot) : i32 {
+    return match (s) {
+        Slot::Full(a) => a.v,
+        Slot::Cells(c) => c[0],
+        Slot::Empty => 0,
+    };
+}
+
+fn lent(i : Item) : Slot { return Slot::Full(i); }
+fn field(k : Keeper) : Slot { return Slot::Full(k.kept); }
+fn branch(k : Keeper, c : bool) : Slot { return Slot::Full(c ? k.kept : new Item(3)); }
+fn named(k : Keeper) : Slot { let s = Slot::Full(k.kept); return s; }
+fn buffer(k : Keeper) : Slot { return Slot::Cells(k.cells); }
+
+fn main() : i32 {
+    let item = new Item(3);
+    let a = lent(item);
+    println("lent ${total(a) + item.v}");
+
+    let k = new Keeper(3);
+    let b = field(k);
+    println("field ${total(b) + k.kept.v}");
+    let d = branch(k, true);
+    println("branch ${total(d) + k.kept.v}");
+    let e = named(k);
+    println("named ${total(e) + k.kept.v}");
+    let f = buffer(k);
+    println("buffer ${total(f) + k.cells[0]}");
+
+    var sum = 0;
+    let one = new Item(1);
+    for (var i = 0; i < 50; i = i + 1) {
+        let again = lent(one);
+        sum = sum + total(again);
+    }
+    println("loop ${sum}");
+    return 0;
+}

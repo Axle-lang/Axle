@@ -1249,6 +1249,75 @@ fn main() : i32 { return 0; }
         assert!(!verdict_of(NULLABLE, "Keeper.kept").caller_solely_owns());
     }
 
+    /// The enum values the next tests ask about.
+    const ENUMS: &str = r#"
+enum Slot { Empty, Full(Box), Pair(Box, Box), Tagged(Box, string), Counted(Shared<Box>) }
+class Box { pub v : i64; Box(v : i64) { self.v = v; } }
+class Keeper { pub kept : Box; Keeper() { self.kept = new Box(0); } }
+
+fn empty() : Slot { return Slot::Empty; }
+fn made() : Slot { return Slot::Full(new Box(1)); }
+fn madeByName() : Slot { let b = new Box(1); return Slot::Full(b); }
+fn counted(s : Shared<Box>) : Slot { return Slot::Counted(s); }
+
+fn given(own b : Box) : Slot { return Slot::Full(b); }
+fn givenBesideANewOne(own b : Box) : Slot { return Slot::Pair(new Box(1), b); }
+fn givenBesideALiteral(own b : Box) : Slot { return Slot::Tagged(b, "tag"); }
+
+fn lent(b : Box) : Slot { return Slot::Full(b); }
+fn field(k : Keeper) : Slot { return Slot::Full(k.kept); }
+fn fieldBesideANewOne(k : Keeper) : Slot { return Slot::Pair(new Box(1), k.kept); }
+fn fieldOnOneBranch(k : Keeper, c : bool) : Slot { return Slot::Full(c ? k.kept : new Box(1)); }
+fn fieldByName(k : Keeper) : Slot { let s = Slot::Full(k.kept); return s; }
+fn oneObjectTwice() : Slot { let b = new Box(1); return Slot::Pair(b, b); }
+fn oneObjectUnderTwoNames() : Slot { let b = new Box(1); let c = b; return Slot::Pair(b, c); }
+fn twoObjectsByName() : Slot { let b = new Box(1); let c = new Box(2); return Slot::Pair(b, c); }
+
+fn main() : i32 { return 0; }
+"#;
+
+    /// The enum is as fresh as its payloads: storage made on the path, or none.
+    #[test]
+    fn test_returns_fresh_an_enum_over_what_the_body_made_is_fresh() {
+        for name in ["empty", "made", "madeByName", "twoObjectsByName", "counted"] {
+            assert_eq!(
+                verdict_of(ENUMS, name),
+                ReturnedStorage::FreshAlloc,
+                "{name}"
+            );
+        }
+    }
+
+    /// A payload the caller transferred in is the caller's again, and no new
+    /// pointer.
+    #[test]
+    fn test_returns_fresh_an_enum_over_a_given_object_is_solely_owned() {
+        for name in ["given", "givenBesideANewOne", "givenBesideALiteral"] {
+            assert_eq!(
+                verdict_of(ENUMS, name),
+                ReturnedStorage::SoleOwner,
+                "{name}"
+            );
+        }
+    }
+
+    /// Releasing the enum would free an object its real owner frees too, or one
+    /// object through two payloads.
+    #[test]
+    fn test_returns_fresh_an_enum_over_somebody_elses_object_is_unproven() {
+        for name in [
+            "lent",
+            "field",
+            "fieldBesideANewOne",
+            "fieldOnOneBranch",
+            "fieldByName",
+            "oneObjectTwice",
+            "oneObjectUnderTwoNames",
+        ] {
+            assert_eq!(verdict_of(ENUMS, name), ReturnedStorage::Unproven, "{name}");
+        }
+    }
+
     /// The accumulation shapes the next tests ask about.
     const LISTS: &str = r#"
 class Cell {

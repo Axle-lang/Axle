@@ -146,6 +146,20 @@ other readers of a literal's freshness are unchanged. Guards:
 refusals for one buffer in two fields and for a literal bound before it is
 returned.
 
+### A returned enum
+
+Releasing an enum releases every payload it holds, so the value is worth what its
+weakest owning payload is worth (`PathCtx::payload_storage`):
+
+| Payload | The enum is |
+|---|---|
+| `new T(..)`, a fresh local, a string literal, a counted `Shared<T>` | a fresh allocation |
+| an `own` parameter | solely owned |
+| a borrowed parameter, a field, an element, one name in two payloads | unproven: the caller releases nothing |
+
+Guards: `test_returns_fresh_an_enum_over_*`,
+`compile_pass/memory/an_enum_over_a_lent_object_does_not_release_it.axle`.
+
 ### A nullable result
 
 A `T | null` over a single-owner `T` is a single-owner return

@@ -9,7 +9,8 @@
 //!
 //! Entry: a function body and the callee fact "keeps its argument". Exit: the
 //! locals and parameters named anywhere but as the plain operand of a `return`
-//! (seen through the casts that keep the object, a nullable widening among them),
+//! (seen through the casts that keep the object, a nullable widening among them)
+//! or a payload of the enum it hands back,
 //! the base of an index, a field access or a `.length`, a base of a bulk array
 //! statement (the loop it replaced indexed it), a `let` that only renames
 //! them, the operand of a `drop` (which ends the block rather than handing it
@@ -56,7 +57,7 @@ impl ParkedLocals {
             retains,
             parked: HashSet::new(),
             renames: Vec::new(),
-            dropped: Vec::new(),
+            sole_names: Vec::new(),
         };
         // The body's own tail is returned like a `return` operand; a nested
         // block's tail is an intermediate value and is read as a name.
@@ -92,8 +93,9 @@ struct Scan<'a> {
     retains: RetainsArgument<'a>,
     parked: HashSet<Binding>,
     renames: Vec<Rename>,
-    /// The names a `drop` releases directly.
-    dropped: Vec<Binding>,
+    /// The names whose block must have no other name: a `drop` releases it, or a
+    /// returned enum holds it beside another payload.
+    sole_names: Vec<Binding>,
 }
 
 impl Scan<'_> {
@@ -115,8 +117,30 @@ impl Scan<'_> {
                     self.visit_stmt(stmt);
                 }
             }
+            HirExprKind::EnumCtor { payload, .. } => self.visit_returned_payload(payload),
             _ if returned_name(value).is_some() => {}
             _ => self.visit_expr(value),
+        }
+    }
+
+    /// A returned enum takes its payloads out with it, so a name written in one is
+    /// handed to the caller like a returned name.
+    ///
+    /// An object written in two payloads has two owners inside the enum: a name
+    /// repeated is parked, and so is one of several that has a second name.
+    fn visit_returned_payload(&mut self, payload: &[HirExpr]) {
+        let mut handed = Vec::new();
+        for operand in payload {
+            match Binding::named_by(operand.peel_object_casts()) {
+                Some(name) if handed.contains(&name) => {
+                    self.parked.insert(name);
+                }
+                Some(name) => handed.push(name),
+                None => self.visit_expr(operand),
+            }
+        }
+        if handed.len() > 1 {
+            self.sole_names.extend(handed);
         }
     }
 
@@ -161,9 +185,10 @@ impl Scan<'_> {
     /// A `drop` of a name ends the block it held and parks nothing: the place is
     /// dead until a store refills it, and reading it first is refused upstream.
     /// A dropped name that shares its block with another through a rename is the
-    /// exception, since the other name still reads the released block.
-    fn park_dropped_renames(&mut self) {
-        for name in &self.dropped {
+    /// exception, since the other name still reads the released block. Two payloads
+    /// of one enum meet the same rule: their names must not be one block.
+    fn park_renamed_sole_names(&mut self) {
+        for name in &self.sole_names {
             let renamed = self
                 .renames
                 .iter()
@@ -177,7 +202,7 @@ impl Scan<'_> {
     /// A rename joins its two names: they hold one block, so parking either parks
     /// both. Repeated until nothing joins, so a chain of renames settles.
     fn settle_renames(&mut self) {
-        self.park_dropped_renames();
+        self.park_renamed_sole_names();
         loop {
             let before = self.parked.len();
             for rename in &self.renames {
@@ -208,7 +233,7 @@ impl HirVisit for Scan<'_> {
                 None => walk_hir_stmt(self, stmt),
             },
             HirStmtKind::Free(operand) if Binding::named_by(operand).is_some() => {
-                self.dropped.extend(Binding::named_by(operand));
+                self.sole_names.extend(Binding::named_by(operand));
             }
             HirStmtKind::ArrayFill(_) | HirStmtKind::ArrayCopy(_) | HirStmtKind::ArrayMove(_) => {
                 self.visit_bulk_array(stmt)
