@@ -1,11 +1,14 @@
 # `unsupported_features` — E0705, E0792 and `spawn` E0710–E0713
 
-**What this page covers.** The rule in `hir_checks/unsupported_features.rs`
-that rejects, with a span, the HIR shapes codegen cannot lower yet. The parser
-accepts these shapes and type checking passes them, so without this check the
-first refusal would come from codegen as a spanless `CodegenError::Unsupported`.
-The rule is a compile-time gate: a program that uses one of these shapes stops
-at sema and never reaches LLVM.
+**What.** `hir_checks/unsupported_features.rs` rejects, with a span, the HIR
+shapes codegen cannot lower yet.
+
+**Why.** The parser accepts them and type checking passes them, so codegen would
+otherwise refuse with a spanless `CodegenError::Unsupported`.
+
+**How to read it.** A program using one of these shapes stops at sema and never
+reaches LLVM. It runs as the `unsupported_features` row of the check schedule
+(`pipeline/checks_schedule.rs`).
 
 ## Codes emitted by sema
 

@@ -1,64 +1,93 @@
 # `drop_insertion`: off-ledger releases
 
-Part of [`drop_insertion`](../drop-insertion.md). This page answers one question: which
-releases are decided outside the one-release [ledger](ledger.md), and what decides
-them. Two producers are off the ledger: `HeapShared<T>` (balanced, not once) and the
-`Future<T>` launch handle (a must-analysis on the handle's reads).
+Part of [`drop_insertion`](../drop-insertion.md).
+
+**What.** The releases decided outside the one-release [ledger](ledger.md):
+`HeapShared<T>` and the `Future<T>` launch handle.
+
+**Why.** A `Shared<T>` is *balanced*, not released once. A handle's release rests on
+what **no** path reads, a must-analysis.
+
+**How to read it.** Which handles are selected, what stores and overwrites add, then
+the unwind edge.
+
+| Producer | Rule | Refusal costs |
+|---|---|---|
+| `HeapShared<T>` | every alias keeps its `RefcountDec`, matched by a `RefcountInc` of `refcount_balance` | n/a |
+| `Future<T>` handle | a `CancelFutureHandle` on every exit of its owner | a leak of the task's result, never a cancel under another owner |
 
 ## Off-ledger releases
 
-`HeapShared<T>` is the first off-ledger release. A `Future<T>` handle is the second:
+`HeapShared<T>` is the first off-ledger release. A `Future<T>` handle is the second.
 
-- **Selected:** a handle that a launch (`spawn` or an await of a machine) minted,
-  and that **no path leaving the body reads**, plus the handles only a store reads
-  (below). `handles::abandoned::abandoned_future_handles` computes the first set.
-  A local **copy** (`let h = g;`) names the same one-shot handle and does not read
-  it away: the reservation follows the handle's owner, one cancel is emitted on
-  that owner, and a reading through either name settles the whole alias set. Only
-  a **declared** copy is released — its target dies no later than the source.
-  An assignment copy (`h = g;`) is left alone, because the two names' lifetimes
-  are unordered there and a cancel under a surviving name is a double release.
-- **Why the must-polarity:** this set is the *must* dual of the set E0769 reads. A
-  refusal may rest on one path that abandons a borrow. A release may not, because it
-  is emitted at every exit.
-- **Emitted:** `emit_dec` builds a scope-exit `CancelFutureHandle` for the handle.
-  Codegen lowers it to `axle_coro_cancel`, which abandons a live task so that its
-  settled result is released, or releases a settled one outright.
-- **What mints a handle:** `HirExpr::is_launch`: a `spawn`, a direct call to a
-  machine, or a `Future::all`, whose row owns its children and gives them up with it.
-- **Handed over by a store:** a launch-minted handle whose only reads are
-  statement-position stores into a place joins the set
-  (`handles::abandoned::HandleStoreScan::handed_over_once`).
-  - Each store is followed by `x = NO_TASK_HANDLE` (`axle_common::abi`, the value the
-    runtime never mints), so the exit cancel reaches only a handle still owned here.
-  - The scan names the handles stored once and the walk counts the clearings (`HandleStores`).
-    A mismatch is one reported invariant break per handle, naming it, never a silent
-    cancel under a surviving owner.
-  - A store parked in a block's tail (`if (c) { g = h; }`) is lifted into the
-    statements first — by `settle_tail_stores`, which does the same for a string
-    accumulator and a `Shared<T>` store — but only where nobody reads the block's
-    value: an assignment is typed by its target, so a block in value position (and
-    the body of a function that returns a value) keeps its tail, and the scan refuses
-    a handle stored there.
-  - Not eligible: a handle stored more than once, a store deeper in a loop than the
-    declaration, a store in a `defer` or a value-position block, a
-    store into another local.
-- **Overwritten by a launch** (`x = spawn …`): the task `x` held loses its only name,
-  so the displaced handle is cancelled once the new launch has been evaluated.
-  - Eligible: a handle handed over by a store, as above, and one whose every write is
-    a launch and every read the operand of an `await`
-    (`handles::relaunched::RelaunchScan`). An `await` consumes the handle, so a cancel
-    after one finds no row.
-  - A copy, an argument, a capture or any other read may be a second owner: the
-    displaced task is left alone, which leaks its result and never cancels a task
-    another name awaits.
-- **Left alone:** a handle that any other path reads (awaited, returned, passed,
-  stored) is absent from the set and left to that owner. It leaks where a path
-  abandons it, instead of being cancelled under a surviving owner.
-- **Outside the set:** a handle held in a `Future<T>[]` element. The release is
-  registered per scalar local and the walk cannot name one element of a buffer,
-  so a partly-drained array leaks its unread elements rather than cancelling a
-  handle an index may still read.
+```axle
+let g : Future<i32> = spawn work();   // no path reads g
+return 0;                             // cancel(g) is emitted here
+```
+
+```text
+ launch-minted scalar Future local
+   │
+   ├── no path leaving the body reads it ─────────────► cancel at every exit
+   ├── only reads: one statement-position store ──────► store clears it, cancel at every exit
+   ├── any other read (await, return, argument) ──────► left to that owner (leak if abandoned)
+   └── overwritten by `x = spawn …`, no second name ──► cancel the displaced task after the launch
+```
+
+### Which handles are selected
+
+| Point | Rule |
+|---|---|
+| What mints a handle | `HirExpr::is_launch`: a `spawn`, a direct call to a machine, or a `Future::all` (whose row owns its children and gives them up with it) |
+| Selected | a handle a launch minted that **no path leaving the body reads**, plus the handles only a store reads (below). `handles::abandoned::abandoned_future_handles` computes the first set |
+| A declared copy (`let h = g;`) | names the same one-shot handle and does not read it away. The reservation follows the owner: one cancel, and a reading through either name settles the whole alias set |
+| An assignment copy (`h = g;`) | left alone: the two lifetimes are unordered, and a cancel under a surviving name is a double release |
+| Why the must-polarity | it is the *must* dual of the set E0769 reads. A refusal may rest on one path that abandons a borrow; a release may not, since it is emitted at every exit |
+| Emitted | `emit_dec` builds a scope-exit `CancelFutureHandle`; codegen lowers it to `axle_coro_cancel`, which abandons a live task (its settled result is released) or releases a settled one outright |
+
+### Handed over by a store
+
+A launch-minted handle whose only reads are statement-position stores into a place
+joins the set (`handles::abandoned::HandleStoreScan::handed_over_once`).
+
+- Each store is followed by `x = NO_TASK_HANDLE` (`axle_common::abi`, a value the
+  runtime never mints), so the exit cancel reaches only a handle still owned here.
+- The scan names the handles stored once and the walk counts the clearings
+  (`HandleStores`). A mismatch is one reported invariant break per handle, naming
+  it, never a silent cancel under a surviving owner.
+- A store parked in a block's tail (`if (c) { g = h; }`) is lifted into the
+  statements first, by `settle_tail_stores` (which does the same for a string
+  accumulator and a `Shared<T>` store), but only where nobody reads the block's
+  value. An assignment is typed by its target, so a block in value position (and
+  the body of a function that returns a value) keeps its tail, and the scan refuses
+  a handle stored there.
+- **Not eligible:** a handle stored more than once, a store deeper in a loop than
+  the declaration, a store in a `defer` or a value-position block, a store into
+  another local.
+
+### Overwritten by a launch
+
+On `x = spawn …` the task `x` held loses its only name, so the displaced handle is
+cancelled **after** the new launch has been evaluated: a right-hand side that raises
+leaves `x` naming the old task.
+
+- Eligible: a handle handed over by a store (above), and one whose every write is a
+  launch and every read the operand of an `await`
+  (`handles::relaunched::RelaunchScan`). An `await` consumes the handle, so a cancel
+  after one finds no row.
+- A copy, an argument, a capture or any other read may be a second owner: the
+  displaced task is left alone, which leaks its result and never cancels a task
+  another name awaits.
+
+### Left alone
+
+- A handle that any other path reads (awaited, returned, passed, stored) is absent
+  from the set and left to that owner. It leaks where a path abandons it, instead
+  of being cancelled under a surviving owner.
+- A handle held in a `Future<T>[]` element is outside the set. The release is
+  registered per scalar local and the walk cannot name one element of a buffer, so
+  a partly-drained array leaks its unread elements rather than cancelling a handle
+  an index may still read.
 
 ## On the unwind edge
 
@@ -88,6 +117,11 @@ statement lowering covers (`axle_codegen_lowering/src/stmt/cleanup.rs`). A handl
 path reads is therefore cancelled at each raising site inside its scope as well as
 at the normal exit. A handle that some path reads is absent from the set, as above, and is not
 cancelled on either edge.
+
+## Guards
+
+Guard: the unit tests of `handles/stores.rs` and `handles/relaunched.rs`, and
+`test_mk_dec_stmt_future_handle_emits_cancel_handle` (`walk/emit_dec.rs`).
 
 ## See also
 

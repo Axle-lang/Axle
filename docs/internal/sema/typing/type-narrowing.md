@@ -1,11 +1,30 @@
 # Type narrowing — `is` smart-cast (flow-sensitive)
 
-An `is` test proves that a class binding holds a subclass. The page answers what
-the test proves, in which lexical scope, and what ends the proof. The proof narrows
-the binding's type, for the lexical scope where the proof holds, so member
-calls resolve against the subclass. The mechanism lives in
-`hir_builder/narrowing/`: `type_propagate.rs` reads the condition and
-`type_scope.rs` holds the frame stack.
+**What.** When an `is` test lets a base-typed binding be used as the subclass.
+
+**Why.** Member calls resolve statically, so the narrowed type decides which body runs.
+
+**How to read.** [Narrowing triggers](#narrowing-triggers) says what proves it,
+[What a proof does and when it ends](#what-a-proof-does-and-when-it-ends) how long it lasts.
+
+## In the code
+
+| Step | File (under `hir_builder/`) | Entry point |
+|---|---|---|
+| Read the condition | `narrowing/type_propagate.rs` | `propagate_from_condition`, `propagate_from_negated_condition` |
+| Hold the proofs | `narrowing/type_scope.rs` | `TypeScope` |
+| Open a narrowed frame | `ctx/scope_doors.rs` | `LowerCtx::with_narrowed_guard` |
+| Apply at a read | `expr/leaves/identifier.rs` | `narrowed_read_type` |
+| Drop on a write | `expr/assignment/narrowing.rs` | `invalidate_type_narrowing` |
+| Judge an `as` | `expr/coerce/cast_classify.rs` | `classify_user_cast` |
+
+It all runs during lowering. Nothing is stamped for codegen beyond the narrowed type on the read node.
+
+```
+  condition ─▶ type_propagate ─▶ TypeScope frame ─▶ identifier read takes the narrowed type
+                                       ▲
+                       assignment ─────┘ clears the proof in every frame
+```
 
 ## The need
 
@@ -40,20 +59,27 @@ proof would need a purity analysis on `f`). Inner frames shadow outer
 ones, so a nested `if (b is Animal) { if (b is Dog) … }` reads `b` as the
 most specific proof in scope.
 
-Push on `if` / `while` / block-scope entry, pop on exit — popping a frame
-discards every narrowing it established, so a fact proven in a then-branch
-never leaks into siblings or the enclosing scope.
+Frames are pushed by `with_scope` (block, `if`, loops, lambda, match arm, catch) and `with_narrowed_guard`.
+Popping one discards what it proved, so a fact never leaks into a sibling or the enclosing scope.
 
 ## Narrowing triggers
 
-Driven from `if` / loop conditions by `type_propagate.rs`:
+| Where the condition applies | What is propagated |
+|---|---|
+| then-branch of `if`, ternary-like guard, `while` and `for` bodies | the condition |
+| `else` branch | its negation |
+| right side of `a && b` | `a` |
+| right side of `a \|\| b` | the negation of `a` |
+| **after** `if (cond) { return / throw / break / continue }` with no `else` | the negation of `cond`, for the following statements |
 
-- Then-branch (`propagate_from_condition`): `x is T` narrows `x` to `T`;
-  `a && b` propagates both halves; `!cond` re-enters the negated path.
-- Else-branch (`propagate_from_negated_condition`): `!(a || b)` ≡
-  `!a && !b`; `!(!cond)` ≡ `cond`, so the else of `if (x !is T)` proves
-  `x is T`. A bare `x is T` known *false* gives no positive type, so it
-  narrows nothing.
+| Condition shape | True | False |
+|---|---|---|
+| `x is T` | narrows `x` to `T` | narrows nothing: no positive type |
+| `a && b` | both halves | — |
+| `a \|\| b` | — | both halves negated |
+| `!cond` | the falsity of `cond` | `cond` (so the `else` of `x !is T` proves `x is T`) |
+
+Only a `Local` or `Param` operand is recorded (`binding_key`).
 
 ## What a proof does and when it ends
 
@@ -75,14 +101,16 @@ Driven from `if` / loop conditions by `type_propagate.rs`:
 
 ## Consumption
 
-The narrowing is consumed at the **rvalue read** in
-`expr::leaves::identifier`: a read of a tracked binding carries the
-narrowed type instead of its declared type, so member resolution and a
-`x as Sub` downcast both see the subclass. A *downward-only* guard
-applies the proof only when the proven class is a **strict subclass** of
-the declared one — never widening to a superclass nor crossing to an
-unrelated class — so a redundant `if (dog is Animal)` cannot downgrade
-`dog`'s view to `Animal`.
+The narrowing is consumed at the **rvalue read** in `expr::leaves::identifier`:
+a read of a tracked binding carries the narrowed type instead of its declared
+type, so member resolution and a `x as Sub` downcast both see the subclass.
+
+A *downward-only* guard applies the proof only when the proven class is a
+**strict subclass** of the declared one — never widening to a superclass nor
+crossing to an unrelated class — so a redundant `if (dog is Animal)` cannot
+downgrade `dog`'s view to `Animal`.
+
+A trait proof follows the same rule: it applies only when the declared type does not already satisfy the trait.
 
 The lvalue (write) path is **not** narrowed: an assignment type-checks
 against the declared type, and reassigning the binding clears its proof
@@ -113,12 +141,14 @@ for (i of 0..n) {
 }
 ```
 
-- `x is TraitB` is a runtime membership test: is `x`'s concrete
-  `__type_id` in the set of types that declare `TraitB`? Accepted for
-  any trait-object or class scrutinee (the concrete type is a runtime
-  fact). `expr::coerce::type_ops::type_check` lowers it to the same `HirTypeCheck`
-  node as the class `is`; codegen reads the trait's declarer set (see the
-  RTTI notes in [`../../codegen/pipeline/dispatch.md`](../../codegen/pipeline/dispatch.md)).
+- `x is TraitB` is a runtime membership test: is `x`'s concrete `__type_id` in
+  the set of types that declare `TraitB`? Accepted for any trait-object or class
+  scrutinee (the concrete type is a runtime fact).
+
+  `expr::coerce::type_ops::type_check` lowers it to the same `HirTypeCheck` node
+  as the class `is`; codegen reads the trait's declarer set (see the RTTI notes
+  in
+  [`../../codegen/pipeline/dispatch.md`](../../codegen/pipeline/dispatch.md)).
 - Inside `if (x is TraitB)` the binding reads as `TraitB`
   (`type_propagate` marks it via `with_class_id(TraitB)`), so
   `x.traitBMethod()` resolves against the `TraitB` contract and
@@ -127,41 +157,33 @@ for (i of 0..n) {
   type does **not** already statically satisfy it — a redundant
   `if (flyer is Mob)` on a `Flies` binding cannot downgrade its view.
 - `x as TraitB` is a capability downcast: accepted only where a covering
-  `is TraitB` has proven it (the proof makes the source read as
-  `TraitB`, so the cast classifies as the identity `Reinterpret`).
-  Without the proof, `classify_user_cast` rejects it as a `Downcast`
-  (E0001) — the same rule and E-code as an unproven class downcast. A
-  statically-known capability (a class to a trait it declares, a
-  sub-trait to a super-trait it extends) is always a safe reinterpret.
+  `is TraitB` has proven it (the proof makes the source read as `TraitB`, so the
+  cast classifies as the identity `Reinterpret`). Without the proof,
+  `classify_user_cast` rejects it as a `Downcast` (E0001) — the same rule and
+  E-code as an unproven class downcast.
+
+  A statically-known capability (a class to a trait it declares, a sub-trait to
+  a super-trait it extends) is always a safe reinterpret.
 
 Boxed value types compose uniformly: a struct / enum / primitive stored
 in a `TraitA` slot is boxed into a tagged class-box whose leading
 `__type_id` is the concrete type in the declarer set, so the runtime
 test and the reinterpret work with no special case.
 
-## Limits
+## A trait-array literal in a dynamic slot
 
-- No inter-procedural tracking.
-- No smart-cast on fields (a narrowed field requires an intermediate local).
-- The proof is dropped on any reassignment, not refined by it.
-- A `Trait[]` (or any array) literal **targeting a dynamic `T[]` slot** is
-  materialised on the heap — a `[ capacity | length ]`-headered buffer typed
-  `Array { Dynamic }` — so it flows into a `T[]` parameter / return / field and
-  is bounds-checked and freed off its header. Two shapes produce that buffer:
-  - `HeapArrayInit`, lowered by codegen's `aggregates/array/heap_init.rs`, when the element is
-    **scalar or a trait object** *and* no element's subtree can unwind. The
-    buffer frees once with no per-slot cleanup — no double-free of the elements
-    (a trait box is conservatively leaked; scalars copy) — and an all-constant
-    literal folds to a single block copy.
-  - the named-buffer block of
-    [`transforms/array-spread-concat/lowering.md`](../transforms/array-spread-concat/lowering.md),
-    otherwise: an owning element type (a class with a destructor, `Shared<U>`,
-    an owned `string`) needs a per-element teardown the heap-literal free does
-    not emit, and an element whose subtree can unwind would abandon the buffer
-    before the binding that owns it exists. The literal lowers to
-    `new T[N]` bound to a local, which is what puts the buffer in the
-    cleanup ledger's hands — so it crosses a call and is torn down slot by slot
-    exactly like one the author wrote.
+A `Trait[]` (or any array) literal targeting a dynamic `T[]` slot is materialised on the heap: a
+`[ capacity | length ]`-headered buffer typed `Array { Dynamic }`. It flows into a `T[]` parameter, return or field,
+and is bounds-checked and freed off its header.
+
+| Shape | When | Teardown |
+|---|---|---|
+| `HeapArrayInit` (codegen `aggregates/array/heap_init.rs`) | the element is scalar or a trait object **and** no element's subtree can unwind | freed once, no per-slot cleanup; a trait box is conservatively leaked, scalars copy; an all-constant literal folds to one block copy |
+| the [named-buffer block](../transforms/array-spread-concat/lowering.md): `new T[N]` bound to a local | otherwise: an owning element (class with a destructor, `Shared<U>`, owned `string`), or an element that can unwind | the cleanup ledger holds the buffer and tears it down slot by slot, like one the author wrote |
+
+Guard: `tests/samples/compile_pass/oop/downcast_after_is.axle`, `compile_pass/oop/trait_is_narrowing.axle`,
+`compile_fail/classes/edge_downcast_rejected.axle`, and the `classify_user_cast` tests in
+`expr/coerce/type_ops_tests.rs`.
 
 ## See also
 
@@ -173,6 +195,7 @@ test and the reinterpret work with no special case.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Smart-cast on a field (`obj.f is T`) | not tracked: only `Local` and `Param` bindings have a stable key | a purity proof on the field read, then a key for the place |
+| Inter-procedural proofs | not tracked | none planned |
+| Smart-cast on a field (`obj.f is T`) | not tracked: only `Local` and `Param` bindings have a stable key; bind the field to a local first | a purity proof on the field read, then a key for the place |
 | Refinement of a narrowing by a reassignment | not implemented: a reassignment drops the proof and nothing refines it | the `invalidate_type_narrowing` choke point in `expr/assignment/narrowing.rs` |
 | Single free of a boxed value reached through a trait-typed binding | conservatively leaked (memory-safe) | the owned-trait representation, see [`traits-and-generics/dispatch.md`](traits-and-generics/dispatch.md) |

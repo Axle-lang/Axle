@@ -1,10 +1,15 @@
 # Flow & reachability — E0001 + E0008 + E0009 + E0010 + E0013
 
-**What this page covers.** The control-flow rules in `hir_checks/flow/`. They
-answer whether every path of a function reaches the end the signature promises,
-whether a variable is set before it is read, and whether `break`, `continue` and
-`if`/`while` conditions appear where they are legal. Without them the program
-would reach codegen, where a missing piece of information is an internal error, not a diagnostic a user can act on.
+**What.** The control-flow rules in `hir_checks/flow/`: every path reaches the end
+the signature promises, a variable is set before it is read, and `break`,
+`continue` and conditions are legal where written.
+
+**Why.** Without them the program would reach codegen, where a missing piece of
+information is an internal error, not a diagnostic a user can act on.
+
+**How to read it.** One section per rule, plus the two neighbours emitted
+elsewhere (E0021 and the missing `main`). The `flow` row of
+`pipeline/checks_schedule.rs` runs them.
 
 ```text
 function body ──► reachable_return   every path ends in return/throw  (E0009)
@@ -37,7 +42,24 @@ of the blocking-check table; their codes are documented on their own pages. See
 
 ## `flow/reachable_return.rs` — E0009 (missing return)
 
-Walks the CFG. For each non-void function, checks all paths reach a `return`, a `throw`, a call that never returns (`exit`, `panicMsg`: the `CallReturn` stamp on the call), or a divergent `while (true)` with no `break` (the terminator set in `HirBlock::terminates` in `axle_hir::query::control_flow`). A nested loop keeps the `break` of its body, but not one written in its test or update: that one leaves the `while (true)`, which then does not diverge. A statement that leaves the block by itself (`return`, `throw`, or an expression statement that diverges) ends the block wherever it sits, so `{ exit(1); log(); }` terminates exactly as `{ return; log(); }` does. An expression statement terminates when `HirExpr::diverges` says so: a call stamped never-returning, or a statement-position `match` or block whose every arm exits; a block's tail expression that diverges counts the same way. If a path falls off the end without one, E0009.
+It walks the CFG: every path of a non-void function must end in one of these (the
+terminator set of `HirBlock::terminates`, `axle_hir::query::control_flow`), else
+E0009:
+
+| Terminator | Note |
+|---|---|
+| `return`, `throw` | |
+| a call that never returns (`exit`, `panicMsg`) | the `CallReturn` stamp on the call |
+| `while (true)` with no `break` | diverges |
+
+- A nested loop keeps the `break` of its body, but not one written in its test or
+  update: that one leaves the `while (true)`, which then does not diverge.
+- A statement that leaves the block by itself (`return`, `throw`, a diverging
+  expression statement) ends the block wherever it sits: `{ exit(1); log(); }`
+  terminates exactly as `{ return; log(); }`.
+- An expression statement diverges when `HirExpr::diverges` says so: a call
+  stamped never-returning, or a statement-position `match` or block whose every
+  arm exits. A block's diverging tail expression counts too.
 
 ```axle
 fn classify(x : i32) : string {
@@ -92,15 +114,27 @@ holds what is specific to the rule: `definite_assignment/mod.rs` (which keys
 a site defines, what a read reports) and `definite_assignment/collect.rs`
 (declaration / assignment collection).
 
-The analysis is a conservative forward definite-assignment dataflow:
-it fires only on a read uninitialised on every path, never on one *some*
-path initialised. At a branch join it keeps the **intersection** of the
-surviving arms (`join` over the `run_branch` post-states, each forked from
-the pre-branch `assigned` set); an arm that leaves the join drops out of it.
-"Leaves" is the `HirBlock::leaves_join` (`axle_hir::query::control_flow`) predicate — an arm
-that exits via `return` / `throw` / a call that never returns **or** a terminal
-`break` / `continue` to an enclosing loop — so a `break`/`continue` arm never spuriously drops a local the
-surviving arm did assign.
+The rule judges what the program wrote, so its row stands right after `ownership`, ahead of
+every pass that adds a read or a store of its own:
+
+```text
+ ownership ─► flow (E0010) ─► refcount_balance ─────────► drop_insertion
+                              a store over a `Shared<T>`   a name declared without a
+                              gives back the old count:    value starts at null:
+                              a read nobody wrote          a store nobody wrote
+```
+
+Read after them, the first refuses a valid program and the second hides an unassigned read.
+
+The analysis is a conservative forward definite-assignment dataflow. It fires only
+on a read that **no** path initialised, never on one *some* path did.
+
+- At a branch join it keeps the **intersection** of the surviving arms (`join`
+  over the `run_branch` post-states, each forked from the pre-branch `assigned`
+  set).
+- An arm that leaves the join drops out of it (`HirBlock::leaves_join`): it exits
+  by `return`, `throw`, a never-returning call, or a terminal `break` /
+  `continue`. So such an arm never drops a local the surviving arm assigned.
 
 A loop is read through `LoopParts` (which end of the cycle runs the test,
 whether the test can end the loop, where the update sits) by
@@ -134,21 +168,17 @@ Which locals are tracked depends on how their type is given a value:
 
 Address-taken locals (`&x`) are dropped from tracking.
 
-Every branch-joining shape is handled explicitly, and both the statement and
-expression `match` arms are **enumerated with no variant-hiding wildcard** — a
-new HIR variant that introduces a join must be wired here or it breaks the build
-(a straight-line walk would over-approximate the assigned set and mask an
-E0010). Beyond `If` and the loops, the joins covered are: `TryCatch` (each catch
-handler is played from the pre-try state, since a throw may precede any try
-assignment — `MustAssigned`'s handler policy, `HandlerEntry::StartOfTheBlock`,
-read through the kernel's `ProtectedBlock::start_of_the_block` door; the join keeps only locals assigned on every falling-through path,
-then `finally` threads straight over it), the `Ternary` / `Match` value forms (a `match` joins over its arms only: lowering refuses a `match` that does not cover its scrutinee, so every `Match` the walk meets is exhaustive and no path skips the arms; an arm that exits leaves the join),
-and the short-circuit forms `LogicBinary` (`a && b` / `a || b`) and
-`NullCoalesce` (`a ?? b`) — their rhs is conditional, so it is played as a branch
-and joined with the rhs-skipped state. `Defer` runs its body at scope exit: it
-is checked against `assigned_anywhere` (every local assigned somewhere in the
-function) so a read of a later-assigned local is not falsely flagged, while its
-own assignments do not leak into the main flow.
+Every branch-joining shape is handled explicitly. Statement and expression `match`
+arms are **enumerated with no variant-hiding wildcard**: a new HIR variant that
+introduces a join breaks the build here (a straight-line walk would
+over-approximate the assigned set and mask an E0010). Beyond `If` and the loops:
+
+| Shape | How it is played |
+|---|---|
+| `TryCatch` | each handler from the pre-try state (a throw may precede any try assignment): `HandlerEntry::StartOfTheBlock`, read through `ProtectedBlock::start_of_the_block`; the join keeps only locals assigned on every falling-through path; `finally` threads over it |
+| `Ternary`, `Match` | a `match` joins over its arms only (lowering refuses a non-exhaustive one); an arm that exits leaves the join |
+| `LogicBinary` (`a && b`, `a \|\| b`), `NullCoalesce` (`a ?? b`) | the right side is conditional: played as a branch and joined with the skipped state |
+| `Defer` | checked against `assigned_anywhere`, so a read of a later-assigned local is not flagged; its own assignments do not leak |
 
 ```axle
 fn f() : i32 {
@@ -185,7 +215,14 @@ fn process() {
 
 ## `hir_checks/main_present.rs` — no entry point
 
-`hir_checks/main_present.rs` rejects programs that declare no top-level `fn main(): i32` or `fn main(): void`, anchored at the file-start span so the diagnostic renderer always has something to point at. Without it the CLI would compile the source to an object file and fail late with an undefined-`main` linker error.
+`hir_checks/main_present.rs` requires a top-level `fn main(): i32` or `fn main(): void`
+with no parameters. Without it the CLI would compile to an object file and fail
+late with an undefined-`main` linker error.
+
+| Situation | E0001 reported |
+|---|---|
+| no top-level `main` at all | at the file-start span |
+| `main` with parameters or another result type | at its own declaration, with the shape it has |
 
 The check is gated by `AnalyzeOptions::entry_point` (default `EntryPoint::Required`): off for stdlib modules (libraries by construction — the user binary brings its own entry point) and off for the LSP path (mid-edit sources naturally lack `main` and shouldn't drown the diagnostics view).
 

@@ -1,10 +1,26 @@
 # Effects — `purity` and memory effects
 
-`purity` gives each function a `MemoryEffect` and two side-effect flags, `no_free` and `no_sync`. Codegen turns the memory effect into one LLVM `memory(...)` attribute.
+**What.** `purity` gives each function a `MemoryEffect` and two side-effect flags,
+`no_free` and `no_sync`, stored on `HirProgram::purity`. Codegen turns the memory
+effect into one LLVM `memory(...)` attribute (`functions/declare.rs`).
 
 **Why.** LLVM may merge, reorder or hoist a call only when the attribute says it cannot observe or change the state involved. The classifier therefore claims a weaker effect whenever an access is not provably confined to the function's parameters, and never a stronger one.
 
-**How to read it.** The verdict is stored on `HirProgram::purity`. The first section classifies bodies; the native section answers per libm symbol; the codegen projection closes the page.
+**How to read it.** The first section classifies bodies, the native part answers
+per libm symbol, and the codegen projection closes the page. **If unproven**, the
+effect stays `Unknown` and no attribute is emitted.
+
+```text
+ body walk ──► memory effect ──► purity table ──► functions/declare.rs ──► memory(...)
+ nofree    ──► no_free  ───────┘                       └─► nofree
+```
+
+| Step | File |
+|---|---|
+| classifier | `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/purity.rs` |
+| `match` arms and patterns | `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/purity/patterns.rs` |
+| composing callees | `crates/2-sema/axle_sema_passes/src/hir_analyses/shared/purity_compose.rs` |
+| types | `crates/0-base/axle_hir_core/src/verdict/effects/summary.rs` |
 
 Index: [`../effects.md`](../effects.md). Sibling pages: [may-throw](may-throw.md), [stable callees](stable-callees.md), [termination](termination.md).
 
@@ -37,24 +53,25 @@ pub struct PurityInfo {
 }
 ```
 
-The classifier walks a body (variable declarations + expression
-statements + `Return` + `if` chains + scalar `match`) over the
-effect-free expression whitelist and maps it to one of three refined
-effects; anything that assigns, calls, allocates, throws, loops, or
-reaches `try`/`defer`/a block falls back to `Unknown` — with three
-exceptions.
+The classifier walks a body (variable declarations, expression statements,
+`Return`, `if` chains, scalar `match`) over the effect-free expression whitelist
+and maps it to one of three refined effects. Anything that assigns, calls,
+allocates, throws, loops, or reaches `try` / `defer` / a block falls back to
+`Unknown`, with three exceptions.
 
-A **branching body** is walked path by path. An `if` / `else if` chain
-folds its condition, its `then` block and its `else` arm into the same
-flags, so the verdict is the coarsest effect any path has: `tap`
-(`if (i < 0) { return buf[0]; } return buf[i] * 0.5 + buf[i + 1] * 0.5;`)
-reaches `ArgMemRead`, and one store, one unsummarised call or one loop on
-any path taints the function. A `match` folds its scrutinee, each guard
-and each arm; a pattern is admitted only when testing it reads no memory
-(`_`, a binding, an integer / bool / char / `null` literal, an integer
-range, an or-pattern of those). A string, constant-equality, struct or
-variant pattern taints the function. What keeps this sound with no fixed
-point over control flow:
+### Exception 1: a branching body is walked path by path
+
+- An `if` / `else if` chain folds its condition, `then` block and `else` arm into
+  the same flags, so the verdict is the coarsest effect any path has.
+- `if (i < 0) { return buf[0]; } return buf[i] * 0.5 + buf[i + 1] * 0.5;` over a
+  parameter `buf` reaches `ArgMemRead`. One store, unsummarised call or loop on any path taints
+  the function.
+- A `match` folds its scrutinee, each guard and each arm. A pattern is admitted
+  only when testing it reads no memory (`_`, a binding, an integer / bool / char /
+  `null` literal, an integer range, an or-pattern of those). A string,
+  constant-equality, struct or variant pattern taints.
+
+What keeps this sound with no fixed point over control flow:
 
 - no loop is admitted and a call composes only through a callee that
   already has a summary, so a recursive body is never classified and
@@ -69,32 +86,37 @@ point over control flow:
   optimiser cannot delete the trap behind an unused result
   (`purity_early_return_keeps_trap` runs it with the result used).
 
-A **direct call** (`HirCallTarget::Function`) to a callee whose summary reads
-at most is composed rather than refused (`purity_compose`): the call is taken
-out of the expression, the callee's effect is folded in — a callee that reads
-is charged as a read outside the caller's parameters, since its arguments are
-not necessarily the caller's — and its arguments are classified on their own.
-The table is iterated to its fixed point from "nothing is known", so `top`
-calling only a `memory(none)` `mid` reaches `memory(none)` itself, and a call
-cycle is never classified.
+Guard: `tests/samples/compile_pass/optimize/purity_early_return_merges_calls.axle`
+and `purity_early_return_keeps_trap.axle`.
 
-A **value-position `if`** is the third. It lowers to `HirExprKind::Ternary` (a
-condition plus two equal-typed branches), which is on neither
-`is_pure_arith_leaf`'s nor `is_read_only_expr`'s whitelist; rather than let that
-default every ternary body to `Unknown`, the walker intercepts the node itself
-and visits `cond` / `then_expr` / `else_expr` each through itself, folding the
-coarsest effect across the three exactly as it folds one across a sequence of
-statements.
+### Exception 2: a direct call to a reading callee is composed
 
-`return x < 0 ? -x : x;` — arithmetic in every branch — reaches `None`; a branch
-reading a field through a pointer parameter reaches `ArgMemRead` instead of the
-two of them defaulting to `Unknown` together for the sole reason that the value
-was chosen by a condition rather than bound by a statement. The interception
-does not reach a ternary or a `match` nested as an operand of `ArithBinary` /
-`Unary` / other combinators — that shape still falls to `Unknown`, since those
-predicates' own recursion does not know it either.
+A **direct call** (`HirCallTarget::Function`) to a callee whose summary reads at
+most is composed (`purity_compose`):
 
-**Native libm declarations.**
+1. the call is taken out of the expression;
+2. the callee's effect is folded in (a callee that reads is charged as a read
+   outside the caller's parameters, since its arguments are not necessarily the
+   caller's);
+3. its arguments are classified on their own.
+
+The table is iterated to its fixed point from "nothing is known", so `top` calling
+only a `memory(none)` `mid` reaches `memory(none)`, and a call cycle is never
+classified.
+
+### Exception 3: a value-position `if`
+
+It lowers to `HirExprKind::Ternary`, which is on neither `is_pure_arith_leaf`'s
+nor `is_read_only_expr`'s whitelist. So the walker intercepts the node, visits
+`cond` / `then_expr` / `else_expr`, and folds the coarsest effect across them.
+
+- `return x < 0 ? -x : x;` reaches `None`.
+- A branch reading a field through a pointer parameter reaches `ArgMemRead`.
+- A ternary or a `match` nested as an operand of `ArithBinary` / `Unary` / other
+  combinators still falls to `Unknown`: those predicates' recursion does not know
+  it.
+
+### Native libm declarations
 
 A **native** (`@link(symbol = …)`) declaration has no body to walk, so
 `native_purity` answers **per symbol**, and only for libm. Two families reach
@@ -125,7 +147,9 @@ these names from its library-function table. That blocks two optimisations:
 - The emitted call is unchanged. The intrinsic redirect stays limited to the
   first family.
 - A program that binds `__errno_location` itself and reads it after a math call
-  sees an unspecified value, as C does under `-fno-math-errno`.
+  sees an unspecified value.
+
+### The three refined effects
 
 - `None` — purely arithmetic over locals + params + literals + `self`,
   and scalar global uses (`HirExpr::is_pure_arith_leaf`); touches no
@@ -247,16 +271,16 @@ Guards: the `test_journal_*` tests in
 `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/nofree/journal_tests.rs`, among them
 `test_journal_stamps_are_unchanged_by_recording` in each.
 
-## See also
-
-- [`may-throw.md`](may-throw.md): the exception side of the same walk.
-- [`termination.md`](termination.md): the `mustprogress` side of the same attribute set.
-- [`../tail-call-inline.md`](../tail-call-inline.md): `inline_decision` consumes purity.
-- [`../../../codegen/optimization/attrs-fn.md`](../../../codegen/optimization/attrs-fn.md): attribute emission.
-
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |
 |---|---|---|
 | `WriteOnly`, `ArgMemWrite` in `MemoryEffect` | Reserved: the classifier never produces them | The write-through / escape walker in `purity.rs` |
 | `InaccessibleMem`, `InaccessibleMemRead`, `ArgAndInaccessibleMem` | Not produced by the sema classifier; already stamped codegen-side on runtime declarations | `crates/3-codegen/axle_codegen_lowering/src/optimization/attrs/runtime_attrs/catalogue.rs` (no sema stamp exists) |
+
+## See also
+
+- [`may-throw.md`](may-throw.md): the exception side of the same walk.
+- [`termination.md`](termination.md): the `mustprogress` side of the same attribute set.
+- [`../tail-call-inline.md`](../tail-call-inline.md): the call hints, which read `may_throw` rather than purity.
+- [`../../../codegen/optimization/attrs-fn.md`](../../../codegen/optimization/attrs-fn.md): attribute emission.

@@ -81,6 +81,11 @@
 │      read again over the copies string_acquire added)      │
 │    → materialize_temps (hoist owned-str temps)             │
 ├────────────────────────────────────────────────────────────┤
+│ 2.5 reach, first verdict (reach::drop_unjudged)            │
+│     drops, before the checks, the dependency bodies a      │
+│     build does not judge (UnreachedBodies); a single-crate │
+│     build judges its crate whole                           │
+├────────────────────────────────────────────────────────────┤
 │ 3. Blocking checks + interleaved transforms                │
 │    (pipeline/checks_schedule.rs — 42 table     │
 │     rows: 30 read-only checks, 11 mutating transforms and  │
@@ -107,11 +112,12 @@
 │    ⟂ shared_trait_call::run — one dispatcher per           │
 │                               receiver trait and slot      │
 │    ⟂ drop_insertion::run    — emit per-scope cleanup       │
-│                               (RefcountDec / Free /        │
+│                               (RefcountDec / WeakDec /     │
 │                               FreeArray / DropArray /      │
-│                               StringFree / MutexDestroy /  │
-│                               StackDtor / DropOwnedObject /│
-│                               DropEnumPayload / WeakDec)   │
+│                               StringFree / StackDtor /     │
+│                               DropOwnedObject /            │
+│                               DropTraitObject /            │
+│                               DropEnumPayload)             │
 │                               at every exit edge           │
 │    ⟂ shared_trait_destroy::run — one release per trait     │
 │    exception_check::check   — E0005 / E0014                │
@@ -167,6 +173,10 @@
 │    → auto_vectorize → gather_prefetch → strength_reduce    │
 │    → ptr_offset → slot_class                               │
 ├────────────────────────────────────────────────────────────┤
+│ 4c. Final releases (ownership::final_exit::check),         │
+│     only when code is emitted: reads back what each        │
+│     finished body releases, refuses a second release       │
+├────────────────────────────────────────────────────────────┤
 │ 5. Analyses (hir_analyses::run_all over the                │
 │    hir_analyses/schedule.rs table; row type in             │
 │    schedule_row.rs), in this order                         │
@@ -175,7 +185,8 @@
 │    termination · cold_fn · arena_usage · nofree · ctor_init│
 │    zero_init                                               │
 │    loop_shape · alloc_routing · loop_arena_scope           │
-│    trip_count · loop_unroll · len_source                   │
+│    trip_count · loop_unroll · entry_buffer_counts          │
+│    len_source                                              │
 │    field_len · index_signedness                            │
 │    scalar_signedness · range · bounds_dom                  │
 │    bounds_redundancy · template_body · realloc_idiom       │

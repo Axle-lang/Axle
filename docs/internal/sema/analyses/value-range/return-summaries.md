@@ -6,6 +6,22 @@
 
 **How.** `hir_analyses/shared/return_summary.rs` derives each function's summary from its body and its callees' summaries, and `eval`'s `Call` arm checks the premise at every site.
 
+| Field | Written by | Proves | Read by | If the proof fails |
+|---|---|---|---|---|
+| `HirProgram::fn_return_bounds` | `ReturnSummaries::publish`, from the `nonneg_params` tour loop | arguments inside `premise` give a return inside `result` | `CalleeSummaries` in `range` (`bounds/range/callees.rs`) | no entry, or an argument outside the premise: the call reads ⊤ |
+
+```text
+ body ──▶ modulus ladder: premises [0, C-1] (at most 3), then [0, +inf)
+              │ interpret a clone under each premise
+              ▼
+          result ⊑ premise ? ── no ──▶ next premise, or no summary
+              │ yes
+              ▼
+          unconditional probe (premise ⊤) wins when its result is contained
+              ▼
+          fn_return_bounds ──▶ eval of `s = mix(s, …)` at each call site
+```
+
 **`super::return_summary` publishes, per function, `HirReturnBound { premise, result }`**: what
 the return value is proven to be **given** an interval its integer parameters stay within.
 `eval`'s `Call` arm checks the premise against the intervals that site proved; one integer

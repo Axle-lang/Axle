@@ -1,5 +1,13 @@
 # `own_arg_temps` — naming an owned rvalue so a release can be filed
 
+**What.** Binds an owned rvalue to a fresh local so its release can be filed, and
+holds a counted handle for the length of a call that may release it.
+
+**Why.** A value that never becomes a local is never released, and a handle lent out of a
+field can be released by the callee that reads it.
+
+**How to read it.** The reason first, then where the pass names a value.
+
 | Item | Where |
 |---|---|
 | Pass | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps.rs` |

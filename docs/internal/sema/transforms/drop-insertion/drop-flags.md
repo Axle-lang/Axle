@@ -13,22 +13,58 @@ flagged_stores, split_store, owner_set, own_param_binding}` own the mechanism; t
 ordinary HIR that codegen transcribes. The user-facing `drop` and the stores that re-arm a
 release after one are in [`explicit-drop.md`](../../../memory/runtime/explicit-drop.md).
 
+## In the code
+
+Paths are under `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/`.
+
+| Question | File | Entry point |
+|---|---|---|
+| Does the release of a name free this value? | `bindings/release_by_name.rs` | `CalleeReturns::release_by_name` |
+| Which binding starts at `null` and owns a later store? | `bindings/null_start.rs` | `NullStarts::of` |
+| Which binding starts on nothing this body releases and owns a later store? | `bindings/flag_candidates/scan/unowned_start.rs` | `UnownedStarts::of` |
+| Which sets get a flag? | `bindings/flag_candidates/scan.rs` | `flag_candidates` |
+| Why was a set refused? | `bindings/flag_candidates/scan/serves.rs` | `Scan::serves` |
+| Which operands are doors? | `bindings/departure_doors.rs` | `DepartureDoors::at` |
+| What does a declaration owe? | `bindings/flag_minting.rs` | `Walker::flag_intent` |
+| Where is the flag set? | `bindings/drop_flags.rs` | `Walker::flag_moves_before` |
+
 ## Does the release of a name free its value
 
 Two questions stand between a value and the release its name owes at the scope's exit.
 The first belongs to the ownership engine; `bindings/release_by_name.rs` answers the second.
 
-| Expression | Answer |
-|---|---|
-| `new T(..)` | `Allocation(Object)`; the escape verdict and the parked receiver stay the reader's own conditions |
-| `new T[n]` outside the frame's reclaim | `Allocation(HeapArray)` |
-| `new T[n]` the frame reclaims (stack, arena) | `Allocation(FrameReclaimedArray)`: owned, never released by the name |
-| a call whose callee hands its result over | `HandedOverCall` |
-| array literal, repeat, concatenation, string concatenation | `NotFresh(TierDecidedLater)`: the tier is routed after this pass |
-| stack or arena object, `Shared`, closure | `NotFresh(FrameResident)` / `NotFresh(OtherReleasePlan)` |
-| struct, enum or tuple literal | `NotFresh(ValueAggregate)` |
-| cast, block, branch | `NotFresh(Wrapper)`: the node is read bare, as the declaration files it |
-| a read, a launch, a scalar, any other call | `NotFresh`, with the reason named |
+```text
+ let a = <value>;
+    │
+    ├─ whose is it?          Premises::provenance_of     somebody else's ─► nothing to release
+    │
+    └─ can the name free it? CalleeReturns::release_by_name
+         │
+         ├─ Serves               the exit releases `a`
+         ├─ ServesSomeBranches   the branch that ran says (a flag)
+         └─ ServesNothing        another plan serves it, or it leaks
+```
+
+| Expression | Whose | The name's release |
+|---|---|---|
+| `new T(..)` | ours | `Serves`; the escape verdict and the parked receiver stay the reader's own conditions |
+| `new T[n]` outside the frame's reclaim | ours | `Serves` |
+| `new T[n]` the frame reclaims (stack, arena) | ours | `ServesNothing`: the frame gives the bytes back |
+| a call whose callee hands its result over | ours | `Serves` |
+| any other call | may be an alias | `ServesNothing` |
+| an enum constructor whose payload is ours, with at least one part to release | ours | `Serves` |
+| a choice whose value branches are all served, or yield `null` | ours | `Serves` |
+| a choice with served and other branches | the branch that ran says | `ServesSomeBranches` (`bindings/partly_owned_choice.rs`) |
+| array literal, repeat, concatenation, string concatenation | ours | `ServesNothing`: the tier is routed after this pass |
+| a struct literal that takes every field over | ours | `Serves`: the exit runs the struct's destructor |
+| a struct literal that only carries a field, a tuple literal | its parts' | `ServesNothing` |
+| stack or arena object, `Shared`, closure | counted, or the frame's | `ServesNothing` |
+| a block, a wait on a handle, a launch, a read, a scalar | not known, or nobody's | `ServesNothing` |
+
+**Casts are looked through**, a block is not: `make()` received as a `T | null` is the same
+storage.
+
+Three more readers ask only whose the value is, and take the engine's word:
 
 | Question | Answer |
 |---|---|
@@ -198,11 +234,63 @@ binding is that it **solely owns** the storage its initialiser delivers, not how
 initialiser is spelled: a bare `new T(..)` / `new T[n]`, or a call whose callee provably hands
 its result over (`CalleeReturns::hands_over`, the proof `let m = make();` is released under).
 A call that may return an alias of an argument or of a field delivers storage someone else
-owns, so its binding is no candidate. A local qualifies when it is such a `let`, its departure is
+owns, so its binding is no candidate. A `let` that **starts at `null`** (or with no value) and that some store makes the sole owner
+of its value qualifies the same way (`bindings::null_start`): the release is filed where the
+`null` is written, and a `null` releases nothing. Only a type a local's release frees outright
+is admitted, so a struct held inline is not: it has no `null` to start at, and takes the flag of the next case.
+
+```text
+var t : T | null = null;     // the release of t is filed here
+if (c) { t = make(); }       // what it frees, on this path
+                             // exit: release(t), a no-op on the other path
+```
+
+A `let` with **no value** may have a type that admits no `null`. Its releases check for one all the
+same (`Walker::release_of_object`), because the slot holds a `null` until the first store:
+
+```text
+ var x : Node;                   x = null
+   │
+   ├─ c ──► x = make(1);         displaced value: the null, nothing to run
+   └─ else ► x = make(2);        same
+   │
+   ▼
+ exit: if (x != null) drop(x)
+```
+
+A `var` that **starts on a borrowed parameter**, or a struct or an enum declared with **no value**, that is given a
+value of this body's by some store qualifies too (`flag_candidates/scan/unowned_start.rs`). A `null` can be released for
+nothing; the caller's object cannot, nor can a slot nothing was written to, so here the flag carries the difference and starts **set**:
+
+```text
+ var cur = p;               __moved$cur = true        the caller's: not ours to release
+      │
+      ├─ c ──► cur = make();   old value: flag set, left alone
+      │                        __moved$cur = false    this body's
+      │
+      ├─ c ──► cur = make();   old value: flag clear, released
+      │
+      ▼
+ exit: if (!__moved$cur) release(cur)
+```
+
+| The body | Who answers |
+|---|---|
+| starts on a parameter, the one store runs on every path, and nothing takes the value away on some paths | [`caller_owned_params`](withholdings.md#5-caller-owned): no flag to read |
+| starts with no value, and the first statement naming it stores into it | `stores/first_store.rs`: that store becomes the declaration |
+| a store under a branch or in a loop, a second store, a gift on some paths | the flag above |
+| a machine | nobody: the stored value leaks |
+
+A local qualifies when it is such a `let`, its departure is
 conditional, it never leaves except through a marked door, and it has every store as a
 statement of its own or a block's tail. The walk asks the same ownership
 question again at the declaration (`Walker::flag_intent`), so a pre-walk answer that was too
-generous costs a withholding, never a release.
+generous costs a withholding, never a release. The flag is minted only for a dynamic array, an
+owned object, an owning enum or a struct with a destructor.
+
+Guard: `tests/samples/compile_pass/memory/conditional_own_move_releases_on_the_other_path.axle`,
+`tests/samples/compile_pass/memory/conditional_own_move_of_a_call_result_releases_on_the_other_path.axle`,
+and the unit tests of `bindings/drop_flags.rs` and `bindings/flag_candidates/tests.rs`.
 
 A departure is conditional when it sits in another block than the declaration, when an earlier
 `return`, `throw`, `break` or `continue` can skip it, or when it is off the spine of its statement. The spine is what runs whenever the statement runs: an expression statement or
@@ -258,6 +346,22 @@ if (!__moved$a)  { release(old); }               // the old value, under its own
 | the stored name | moves to a fresh backing (`ReleaseLedger::rebind`); when the value is storage this body owns it is filed there and given a flag of its own, declared at the store, otherwise nothing releases it |
 | the other names | still reach the old backing, so a later move of `b` sets the flag that guards `old` (`ReleaseLedger::names_reaching` is who still shares the value) |
 | the exits | one emitted before the store read the old flag over `a`; one emitted after reads the new flag over `a` and the old one over `old` |
+
+Guard: `tests/samples/compile_pass/memory/alias_set_with_a_store_releases_both_values.axle`.
+
+A name picked by a choice belongs to no set, so a store cannot split the value for it. A name the
+choice may have picked is refused a flag once a store replaces its value (`StoredUnderAChoice`):
+
+```
+ let b = c ? a : d;      a ──► [1]      d ──► [2]      b ──► [1] or [2], known at run time
+ a = d;                  a ─────────────► [2]          b may still read [1]
+                                                       releasing [1] here would free it under b
+```
+
+`[1]` is left, and the store says so in the journal. A choice written after the store reads the new
+value and refuses nothing.
+
+Guard: `tests/samples/compile_pass/memory/a_value_a_choice_may_have_named_outlives_the_store.axle`.
 
 The first store must be a statement of the owner's own block, so it runs on every path that
 reaches the exits after it. A later statement of that block stores into a name that holds its

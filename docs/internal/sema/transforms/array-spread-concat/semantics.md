@@ -1,17 +1,21 @@
 # Array spread & concatenation — semantics
 
+**What.** What a program means when it spreads or concatenates arrays. **Why.**
+One meaning for three spellings. **How to read it.** Surfaces first, then
+evaluation and the interactions.
+
 ---
 
 ## Overview
 
-Axle array literals are fixed-arity (`[a, b, c]` → `T[N]`, `N` known at
-compile time). This feature adds three connected capabilities:
+A plain array literal is fixed-arity (`[a, b, c]` → `T[N]`, `N` known at
+compile time). Three spellings build a longer array from existing ones:
 
-| Surface | Before | After |
-|---|---|---|
-| Spread element | — (does not exist) | `[a, ...arr, b]`, `[...a, ...b]` — a `...expr` where `expr : T[]` splices all its elements |
-| Concatenation `+` | — | `a + b` where `a, b : T[]` → a fresh `T[]` of `a` then `b` |
-| Concatenation method | — | `a.concat(b)` — sugar for the same lowering as `a + b` |
+| Surface | Meaning |
+|---|---|
+| Spread element `[a, ...arr, b]` | a `...expr` where `expr : T[]` splices all its elements |
+| Concatenation `a + b` | `a, b : T[]` → a fresh `T[]` of `a` then `b` |
+| Concatenation method `a.concat(b)` | the same lowering as `a + b` |
 
 Because a spread's length can be known only at run time, **any literal
 containing a spread — and every concat — produces a runtime-sized heap
@@ -19,10 +23,8 @@ containing a spread — and every concat — produces a runtime-sized heap
 header), never a fixed `T[N]`.
 
 ```axle
-// Before: only fixed literals.
-let a : i32[3] = [1, 2, 3];
+let a : i32[3] = [1, 2, 3];                    // fixed literal
 
-// After:
 let head : i32[] = [0];
 let tail : i32[] = new i32[2];  tail[0] = 5; tail[1] = 6;
 let all  : i32[] = [ ...head, 99, ...tail ];   // {0, 99, 5, 6}, length 4, heap
@@ -41,35 +43,24 @@ head = { 0 }            tail = { 5, 6 }          (both borrowed, untouched)
   segment 3  Spread(tail)  → copy 2 slots  → [ 0, 99, 5, 6 ]   length 4
 ```
 
-Value: array building without a manual `new T[n]` + index loop; and it is
-the substrate `Future::all([f(), g()])` and `Future::all(futs)` reuse to
-materialise their `Future<T>[]` buffer (see [`../../../concurrency/join-all.md`](../../../concurrency/join-all.md)).
+`Future::all([f(), g()])` and `Future::all(futs)` materialise their `Future<T>[]`
+buffer through the same node
+([`../../../concurrency/join-all.md`](../../../concurrency/join-all.md)).
 
 ---
 
-## Goals & Non-Goals
+## What is supported and what is refused
 
-### Goals (V1)
-
-- `...expr` spread elements in an array literal, freely mixed with plain
-  elements.
-- `T[] + T[]` concatenation and its `.concat()` method alias.
-- Runtime-sized (dynamic, heap) result arrays with the standard
-  `[ capacity | length ]` header, freed once at scope exit through the
-  existing `drop_insertion` machinery.
-- Correct element copy-ownership: scalar/`string`(borrowed)/`Shared<U>`/trait
-  elements, with a per-element `RefcountInc` for `Shared<U>`.
-
-### Non-Goals (V1)
-
-- Spread of a **non-shared owned** element type (a class with a destructor, or
-  owning a heap field) — rejected (**E0737**), because copying would create two
-  owners → double free.
-- Spread in a **static** (`T[N]`) target that must stay stack-allocated — a
-  spread always forces the heap-dynamic form.
-- Spread/concat of `Vec<...>` (SIMD), `Range<T>`, tuples — element type must be
-  a genuine array element type.
-- In-place mutation helpers (`push`, `append`) — out of scope; use `+`.
+| Case | Behaviour |
+|---|---|
+| `...expr` mixed freely with plain elements | supported |
+| `T[] + T[]` and `.concat()` | supported |
+| Result array | heap, `[ capacity | length ]` header, freed once at scope exit by `drop_insertion` |
+| Scalar, borrowed `string`, `Shared<U>`, trait elements | copied; `Shared<U>` takes one `RefcountInc` per slot |
+| A **non-shared owned** element (a class with a destructor, or owning a heap field) | refused, **E0737**: a copy would make two owners |
+| A spread into a static `T[N]` slot | not available: a spread always yields the dynamic form |
+| A spread of `Vec<...>` (SIMD), `Range<T>` or a tuple | refused, **E0736**: not an array |
+| In-place `push` / `append` | not built; use `+` |
 
 ---
 
@@ -85,7 +76,7 @@ concat_expr     ::= expression '+' expression        // both operands : T[]
                   | expression '.' 'concat' '(' expression ')'
 ```
 
-`...` is a new token (`Token::DotDotDot`, spelled `...`); logos longest-match
+`...` is the token `Token::DotDotDot`; logos longest-match
 makes it win over the range operators `..` / `..=`.
 
 ### Evaluation semantics

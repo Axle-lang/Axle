@@ -1,17 +1,16 @@
 # Memory allocation stamps
 
-**What.** Three sema stamps decide how memory is allocated: which tier an
-allocation lands in (`alloc_routing`), whether a hand-written grow is folded
-into one `realloc` (`realloc_idiom`), and whether a fresh object needs its
-memory zeroed before its constructor runs (`zero_init`).
+**What.** The stamps that decide how memory is allocated and released: the tier
+an allocation lands in (`alloc_routing`), the fold of a hand-written grow into one
+`realloc` (`realloc_idiom`), the zero-fill before a constructor (`zero_init`), the
+array count guards, and what a raising or retaining constructor owes.
 
 **Why.** Codegen must not choose a tier, a fill strategy or a grow shape from
 the shape of the HIR: two derivations of one fact diverge silently, and the
-binary frees a block with the wrong deallocator (CONV-001). The three stamps
-below are the only place those facts are written.
+binary frees a block with the wrong deallocator (CONV-001).
 
-**How.** Each stamp is written once by a sema pass and read by one codegen
-function:
+**How.** Each stamp is written by a sema pass and read downstream, by codegen or by a later sema
+pass. The main paths into codegen:
 
 ```text
 escape_analyse ───▶ HirNewArray.confinement                       ─▶ (read by alloc_routing and drop_insertion, not codegen)
@@ -24,25 +23,67 @@ realloc_idiom ───▶ HirNewArray.supersedes                          ─�
 zero_init     ───▶ HirProgram.requires_zero_init                     ─▶ read/class/policy.rs::needs_zero_init
 ```
 
+| Question | Section |
+|---|---|
+| Why heap, stack, arena or huge pages? | [`alloc_routing`](#alloc_routing) |
+| Why no `realloc` in my grow loop? | [`realloc_idiom`](#realloc_idiom) |
+| Why is the count still guarded? | [`array_count_check_downgrade`](#array_count_check_downgrade) |
+| Why a `memset` before the constructor? | [`zero_init`](#zero_init) |
+| Who frees a block when the constructor throws? | [`abandoned_release`](#abandoned_release) |
+| Why is a fresh object never on the stack? | [`retention`](#retention) |
+| Why does a call keep its argument alive? | [the result alias](#the-result-alias) |
+
 ## The stamps at a glance
 
 | Field | Type | Writer pass | Reader (codegen) | Meaning |
 |---|---|---|---|---|
 | `HirAllocation.strategy`, `HirArenaAllocation.strategy` | `HirAllocStrategy` | `alloc_routing` | `alloc::tier_resolver` | the tier of a single-object allocation |
 | `HirAllocation.ctor`, `HirArenaAllocation.ctor` | `CtorDisposition` | `ctor_inline` (`HirAllocation::set_ctor`); the arena promotion copies it from the heap node | `alloc::site::AllocSite` | the constructor body was spliced at the site, so codegen emits no constructor call |
-| `HirNewArray.confinement` | `FrameConfinement` | `escape_analyse` (`hir_passes::escape::frame_confinement`), through `HirNewArray::set_confinement` | none — `alloc_routing`, `drop_insertion` and `arena_usage` read it through `HirNewArray::lives_in_frame` / `lives_in_arena` | the buffer is reachable only from its own frame and a placement reclaims it there — a frame slot, or an arena bump a rewind closes: the function's, or the per-iteration rewind of the loop whose body declares it — so it owes no release |
+| `HirNewArray.confinement` | `FrameConfinement` | `escape_analyse` (`hir_passes::escape::frame_confinement`), through `HirNewArray::set_confinement` | see [below](#hirnewarrayconfinement) | see [below](#hirnewarrayconfinement) |
 | `HirNewArray.strategy` | `HirAllocStrategy` | `alloc_routing` | `mem::new_array`, `mem::frame_buffer` | the tier of `new T[n]` |
-| `HirNewArray.count_proof`, `ArrayRepeat.count_proof` | `Box<ArrayCountProof>` (`check` + `ceiling`), one shape on both | the sign guard of a `new T[n]` seeded by `alloc_routing` (`HirNewArray::set_count_check`, from the count's shape); both halves on both kinds concluded by `array_count_check_downgrade`, through `HirExprKind::set_array_count_proof`. Both doors conclude through `ArrayCountProof::concluded_by`, which only ever discharges the sign guard and only ever tightens the ceiling, so no write order puts a guard back. Never serialised: a carried body arrives with both guards and is re-stamped by the compile that consumes it, so a stdlib build stamps its own bodies as a user build does | `mem::new_array` (from `payload_lowerers::new_array`, and from `aggregates/array/repeat.rs` for the headered `T[n](v)`), the ceiling as `CountBound`; the HIR side reads it through `HirExprKind::array_count_proof` | `check`: emit the `count >= 0` guard or not; `ceiling`: the proven upper bound of the count, which discharges the `count x sizeof` overflow trap when the product fits |
-| `HirNewArray.data_init` | `DataInit` | `Zeroed` from the builder; `unzeroed_alloc`, through `HirNewArray::set_data_init`, relaxes it to `Unzeroed` once a single fill loop (`for` or counted `while`) or a two-level `for` nest provably writes every slot before any read, through values whose calls are all direct calls to functions that cannot raise or suspend; it refuses a null fill, an owning element, a buffer used or a count rewritten before the fill ([`structural.md`](../../transforms/structural.md#unzeroed_alloc--skip-zero-fill)) | `mem::new_array`, `mem::frame_buffer` | what the payload holds on return; codegen clears it only when `Zeroed` and the tier does not zero it itself |
+| `HirNewArray.count_proof`, `ArrayRepeat.count_proof` | `Box<ArrayCountProof>` (`check` + `ceiling`), one shape on both | see [below](#hirnewarraycount_proof) | see [below](#hirnewarraycount_proof) | see [below](#hirnewarraycount_proof) |
+| `HirNewArray.data_init` | `DataInit` | see [below](#hirnewarraydata_init) | `mem::new_array`, `mem::frame_buffer` | what the payload holds on return; codegen clears it only when `Zeroed` and the tier does not zero it itself |
 | `HirNewArray.supersedes` | `Option<Box<HirReallocSource>>` | `realloc_idiom` | `mem::new_array` | this allocation replaces an older buffer; the copy and the free are gone |
 | `ArrayRepeat.strategy`, `ArrayRepeat.fill_byte` | `HirAllocStrategy`, `Option<u8>` | `alloc_routing` | `aggregates/array/{repeat,fill}.rs` | the tier, and the byte the memset uses (`None` selects the element loop) |
-| `ArrayRepeat.data_init` | `DataInit` | `alloc_routing`, through `HirExprKind::set_array_repeat_data_init`, beside `fill_byte`: `Zeroed` for a zero fill, `Unzeroed` for any other fill or an `unzeroed_alloc`-elided one; never serialised (a carried body arrives `Zeroed`) | `aggregates/array/repeat.rs`, handed to `mem::new_array` for the headered buffer | whether the allocation clears the block before the fill; a zeroed block with a zero fill needs no fill after it |
+| `ArrayRepeat.data_init` | `DataInit` | see [below](#arrayrepeatdata_init) | `aggregates/array/repeat.rs`, handed to `mem::new_array` for the headered buffer | whether the allocation clears the block before the fill; a zeroed block with a zero fill needs no fill after it |
 | `ArrayRepeat.headered` | `bool` | `hir_builder` (the slot decides) | `aggregates/array/repeat.rs` | the buffer carries the `[capacity \| length]` header |
 | `HirProgram.requires_zero_init` | `HashMap<TypeId, bool>` | `zero_init` | `read/class/policy.rs::needs_zero_init` | a fresh instance needs `memset(self, 0)` before its constructor |
 | `HirFunction.receiver_retention` | `Retention` | `retention` (pre-check) | escape through `OwnershipFacts::allocation_may_park_receiver` | `Kept`: the constructor leaves a copy of `self` behind, so its allocation is neither stack- nor arena-promoted |
-| `HirFunction.result_alias` | `ResultAlias` | `result_alias` (pre-check, after `retention`), `memory/result_alias.rs` | `OwnershipFacts::arguments_named_by_result`: escape (`OriginMap`, `collector`, arena `frame_escape`), `drop_insertion` (`join_backing`, the flag candidates, `bindings::result_names`, `returns_fresh`), `own_arg_temps` | which argument the result names: `Input { index }` (the receiver handed back, a parameter returned whole), `NoInput`, `AnyInput` (a native the stdlib declares as returning a receiver field included); `Unread`, read as `AnyInput`, for a body no stamp reached |
-| `HirFunction.unwind_owner` | `Option<UnwindOwner<u32>>` | `drop_insertion` prologue (`hir_passes/memory/drop_insertion/program/unwind_owners.rs`), the kernel's `decide_unwind` over `receiver_retention` and the field plan | `abandoned_release` (below), which folds it into the edge's release; the `drop_insertion` walk, which files the field releases | `Some(Allocation { fields })`: a block the constructor abandons by raising is freed on the unwind edge, after the constructor released each of `fields` it had written; `Some(Leaked { reason })` and `None` leave both |
+| `HirFunction.result_alias` | `ResultAlias` | `result_alias` (pre-check, after `retention`), `memory/result_alias.rs` | see [below](#hirfunctionresult_alias) | see [below](#hirfunctionresult_alias) |
+| `HirFunction.unwind_owner` | `Option<UnwindOwner<u32>>` | see [below](#hirfunctionunwind_owner) | see [below](#hirfunctionunwind_owner) | see [below](#hirfunctionunwind_owner) |
 | the block release of an allocation's `UnwindEdge`, read as `UnwindReplay::abandoned` | `AbandonedBlockRelease` | `abandoned_release` (analyses), through `UnwindEdge::set_abandoned_block_release`; never serialised | `alloc/heap.rs::lower_alloc` (through `AbandonedBlock::owed`) and the `spawn new` thunk (`ConstructorLaunch::abandoned`) | what the raised constructor edge releases of the block: `HeapFree`, `SharedRelease`, or `Withheld` (the default, a leak) |
+
+### Stamps that need more than a table cell
+
+#### HirNewArray.confinement
+
+- **Reader:** none — `alloc_routing`, `drop_insertion` and `arena_usage` read it through `HirNewArray::lives_in_frame` / `lives_in_arena`
+- **Meaning:** the buffer is reachable only from its own frame and a placement reclaims it there — a frame slot, or an arena bump a rewind closes: the function's, or the per-iteration rewind of the loop whose body declares it — so it owes no release
+
+#### HirNewArray.count_proof
+
+- **Writer:** the sign guard of a `new T[n]` seeded by `alloc_routing` (`HirNewArray::set_count_check`, from the count's shape); both halves on both kinds concluded by `array_count_check_downgrade`, through `HirExprKind::set_array_count_proof`. Both doors conclude through `ArrayCountProof::concluded_by`, which only ever discharges the sign guard and only ever tightens the ceiling, so no write order puts a guard back. Never serialised: a carried body arrives with both guards and is re-stamped by the compile that consumes it, so a stdlib build stamps its own bodies as a user build does
+- **Reader:** `mem::new_array` (from `payload_lowerers::new_array`, and from `aggregates/array/repeat.rs` for the headered `T[n](v)`), the ceiling as `CountBound`; the HIR side reads it through `HirExprKind::array_count_proof`
+- **Meaning:** `check`: emit the `count >= 0` guard or not; `ceiling`: the proven upper bound of the count, which discharges the `count x sizeof` overflow trap when the product fits
+
+#### HirNewArray.data_init
+
+- **Writer:** `Zeroed` from the builder; `unzeroed_alloc`, through `HirNewArray::set_data_init`, relaxes it to `Unzeroed` once a single fill loop (`for` or counted `while`) or a two-level `for` nest provably writes every slot before any read, through values whose calls are all direct calls to functions that cannot raise or suspend; it refuses a null fill, an owning element, a buffer used or a count rewritten before the fill ([`structural.md`](../../transforms/structural.md#unzeroed_alloc--skip-zero-fill))
+
+#### ArrayRepeat.data_init
+
+- **Writer:** `alloc_routing`, through `HirExprKind::set_array_repeat_data_init`, beside `fill_byte`: `Zeroed` for a zero fill, `Unzeroed` for any other fill or an `unzeroed_alloc`-elided one; never serialised (a carried body arrives `Zeroed`)
+
+#### HirFunction.result_alias
+
+- **Reader:** `OwnershipFacts::arguments_named_by_result`: escape (`OriginMap`, `collector`, arena `frame_escape`), `drop_insertion` (`join_backing`, the flag candidates, `bindings::result_names`, `returns_fresh`), `own_arg_temps`
+- **Meaning:** which argument the result names: `Input { index }` (the receiver handed back, a parameter returned whole), `NoInput`, `AnyInput` (a native the stdlib declares as returning a receiver field included); `Unread`, read as `AnyInput`, for a body no stamp reached
+
+#### HirFunction.unwind_owner
+
+- **Writer:** `drop_insertion` prologue (`hir_passes/memory/drop_insertion/program/unwind_owners.rs`), the kernel's `decide_unwind` over `receiver_retention` and the field plan
+- **Reader:** `abandoned_release` (below), which folds it into the edge's release; the `drop_insertion` walk, which files the field releases
+- **Meaning:** `Some(Allocation { fields })`: a block the constructor abandons by raising is freed on the unwind edge, after the constructor released each of `fields` it had written; `Some(Leaked { reason })` and `None` leave both
 
 The sema-side modules are `hir_analyses::memory::alloc_routing`,
 `hir_analyses::memory::array_count_check_downgrade`, `hir_passes::idioms::realloc_idiom`
@@ -66,33 +107,46 @@ the pass sets only a default strategy:
 | `SharedAlloc` | `SharedAlloc` |
 | `ArenaAlloc` | `ArenaBump` |
 
+A `new unzeroed T[n]` whose element owns something is settled back to `Zeroed` here
+(`HirNewArray::settle_unzeroed_request`): the teardown walks every slot, so a slot nobody wrote
+must read null. A generic body learns its element type only once instantiated.
+
+**The other array forms get a fixed tier.**
+
+| Form | Strategy |
+|---|---|
+| a dynamic `T[]` literal (`HeapArrayInit`) | `LibcUnzeroed`, header-bearing, never stack or arena |
+| a spread or concat (`ArrayConcat`) | `decide_array_concat`: a run-time size, so no constant huge tier |
+
 **Array allocations** are decided from the shape. The thresholds
 (`STACK_ALLOC_BYTES_MAX`, `HUGE_PAGE_MIN_BYTES`) live in `axle_common::limits`;
 the classifier and the runtime huge-page allocator read the same constants.
 
-- `NewArray` takes `SharedAlloc` when its holder is a `Shared<T>` handle (the
-  handle owns the header); `StackAlloca` when `lives_in_frame` holds — stamped
-  `Confined` and a constant count of plain scalars whose header-plus-data region
-  fits `STACK_ALLOC_BYTES_MAX`, with no runtime guard; `ArenaBump` when
-  `lives_in_arena` holds — stamped `Confined`, plain scalars, any other count,
-  never grown; otherwise, above the huge threshold, `HugeZeroed` while
-  `data_init` is `Zeroed` (the kernel's pages are the zeros) and `HugeUnzeroed` once
-  it is `Unzeroed`, and `LibcUnzeroed` / `LibcZeroed` below it or on a
-  non-constant size.
-  The escape pass confines the arena shape outside every loop, or in the body of
-  a loop whose turn keeps its arena storage to itself. `loop_arena_scope` later
-  stamps that question as the loop's rewind. It is asked first through the same
-  engine (`loop_arena_scope::IterationArena`), under the reading that counts every
-  allocation that may still reach the arena. See
-  [`../../../memory/tiers/arena.md`](../../../memory/tiers/arena.md#scratch-buffers--new-tn-in-the-arena).
+`NewArray` takes, in order:
 
-  `decide_new_array` is the single classifier. The allocation site and the
+| Tier | When |
+|---|---|
+| `SharedAlloc` | its holder is a `Shared<T>` handle (the handle owns the header) |
+| `StackAlloca` | `lives_in_frame`: stamped `Confined`, a constant count of plain scalars whose header-plus-data fits `STACK_ALLOC_BYTES_MAX`, no runtime guard |
+| `ArenaBump` | `lives_in_arena`: `Confined`, plain scalars, any other count, never grown |
+| `HugeZeroed` / `HugeUnzeroed` | above the huge threshold, according to `data_init` (`Zeroed`: the kernel's pages are the zeros) |
+| `LibcUnzeroed` / `LibcZeroed` | below the threshold, or a non-constant size |
+
+- **Confinement of the arena shape.** The escape pass confines it outside every
+  loop, or in the body of a loop whose turn keeps its arena storage to itself.
+  `loop_arena_scope` later stamps that question as the loop's rewind; it is asked
+  first through the same engine (`loop_arena_scope::IterationArena`), counting every
+  allocation that may still reach the arena
+  ([`arena.md`](../../../memory/tiers/arena.md#scratch-buffers--new-tn-in-the-arena)).
+- `decide_new_array` is the single classifier. The allocation site and the
   scope-exit release (`reclaimed_with_frame`, read by `drop_insertion`) both call
   it, so a buffer the frame or a rewind reclaims is never freed.
-- `ArrayRepeat` takes `StackAlloca` for a byte-replicable fill within the stack
-  threshold, `LibcZeroed` or `HugeZeroed` for a zero fill above it, and
-  `LibcUnzeroed` or `HugeUnzeroed` otherwise. An elided-fill buffer skips the fill and
-  is routed by size alone. A `headered` buffer is always `LibcUnzeroed`.
+
+`ArrayRepeat` takes `StackAlloca` for a byte-replicable fill within the stack
+threshold, `LibcZeroed` or `HugeZeroed` for a zero fill above it, and
+`LibcUnzeroed` or `HugeUnzeroed` otherwise. An elided-fill buffer skips the fill and
+is routed by size alone. A `headered` buffer, and one whose count or element size is not a
+constant, is always `LibcUnzeroed`.
 
 **`fill_byte`** is the one byte-replicability decision for an `ArrayRepeat`:
 
@@ -504,9 +558,3 @@ and `tests/samples/compile_pass/stdlib/text/string_builder_returned_through_appe
 | Item | State | Where it would plug in |
 |---|---|---|
 | `HirAllocStrategy::StdlibFfiHandle` | a declared variant with no producer in `alloc_routing`; codegen refuses it with an internal error at `alloc/tier_resolver.rs` (`resolve_tier`), `mem/new_array.rs` (both tier dispatches) and `aggregates/array/repeat.rs` | a stamp in `hir_analyses::memory::alloc_routing` if a handle class ever reaches the allocator |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `HirAllocStrategy::StdlibFfiHandle` has no producer and codegen refuses it with an internal error | `docs/internal/codegen/lowering/memory/allocation.md` still routes an array site's `StdlibFfiHandle` to the class's native constructor; `resolve_tier` errors on it | contradiction | `crates/3-codegen/axle_codegen_lowering/src/alloc/tier_resolver.rs`, `resolve_tier` |

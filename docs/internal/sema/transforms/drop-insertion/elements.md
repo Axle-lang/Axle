@@ -3,7 +3,21 @@
 Part of [`drop_insertion`](../drop-insertion.md). This page answers one question: when
 a store overwrites an element of an array whose slots own objects, which object is
 released mid-scope, and when is the displaced object left to leak. The field and
-local reclaims are on [`reclaim.md`](reclaim.md).
+local reclaims are on [`reclaim.md`](reclaim.md). It also holds the **teardown proof**: which
+buffers have slots their scope exit may release.
+
+## In the code
+
+Paths are under `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/`.
+
+| Question | File | Entry point |
+|---|---|---|
+| Are a buffer's slots solely owned at teardown? | `elements/elem_ownership.rs` | `ElementFacts` |
+| May a slot take a value over? | `elements/slot_values.rs` | `SlotValues::moves_in` |
+| Which appearance disqualifies a buffer? | `elements/elem_disqualifier.rs` | the appearance walk |
+| May a store release the displaced object? | `elements/element_reclaim.rs`, `elements/reclaim_proof.rs` | the two candidate sets |
+| Where is the release emitted? | `walk/element_store.rs` | `Walker::reclaim_element_store` |
+| Does a callee hand back owned slots? | `elements/owned_array_producers.rs` | `OwnedArrayProducers` |
 
 ## Element reclaim
 
@@ -151,7 +165,8 @@ so `elements/element_reclaim.rs` admits a buffer only when its slots are
 - the whole array lent to a parameter proven to keep nothing, when its slots
   hold values (`OwnershipFacts::slots_hold_values`) and the call's result cannot name
   one of its objects: after `let n = first(arr)`, a store into the slot would release
-  what `n` names;
+  what `n` names. A launch (`spawn read(arr)`) is no such lend: the task reads the array
+  until it is awaited, and a store may run meanwhile;
 - a statement-position `arr[i] = <fresh unique owner>`, at an index that reads
   the same twice — a name, a literal, or arithmetic over those;
 - for a field, a whole-field store of a fresh, slot-owning buffer:
@@ -229,6 +244,12 @@ release, because an overwrite still owes the slot something:
   set names only object slots;
 - a heap class with no `drop()` — the displaced object is freed even though
   there is no destructor to run, in a local array and in a `T[]` field.
+
+The teardown walk also releases the slots of the `string[]` an awaited join mints
+(`FreeString`); any other local `string[]` borrows its elements.
+
+Guard: the unit tests of `elements/unique_array_params/tests.rs` and
+`elements/elem_disqualifier/tests.rs`.
 
 `element_reclaim` states that rule once and computes two sets from it:
 `LocalElementOwners` refines a body's `sole_object_owners`, and

@@ -1,12 +1,15 @@
 # `closeable_check` — E0511
 
-**What this page covers.** The leak check for `Closeable` resources: what it
-tracks, which paths it follows, what counts as a release on a path, which names
-it reserves, where it is switched off, and the shapes it does not model. It
-rejects a resource that some path ends without closing — a file descriptor, a
-socket, a mutex guard would otherwise leak past the scope boundary. The check is
-path-sensitive: one forward walk over each function body, on the kernel's
-lattice.
+**What.** The leak check for `Closeable` resources (E0511): it rejects a resource
+that some path ends without closing.
+
+**Why.** A file descriptor, a socket or a mutex guard would otherwise leak past
+the scope boundary.
+
+**How to read it.** The check is path-sensitive, one forward walk per function on
+the kernel's lattice. Read the rule, then what is tracked, then the limits.
+It runs as the `closeable_check` row of `pipeline/checks_schedule.rs`, after
+`drop_insertion`.
 
 ```axle
 fn read_file(path : string) {
@@ -66,15 +69,56 @@ if (c) { p.close(); } then: Released      else: Held
 
 | Step | Rule |
 |---|---|
-| Tracked | every author-named local of the function whose class `class_declares_trait` the `Closeable` trait's own `TypeId` (the check reads the function's locals, not the declaration form), and an `own` parameter of such a class other than `self` (the caller handed the duty over). Both routes to the contract are covered (a class synthesised from stdlib metadata, a class declared in user code), and a subclass reaches it through its base |
-| Skipped: compiler-minted name | `naming::is_compiler_temporary` (the reserved `__` and `$` prefixes and the `own$` ownership temporaries), see [Only bindings the author wrote](#only-bindings-the-author-wrote) |
-| Skipped: compiler-closed handle | a stdlib handle class with a registered teardown (`HirProgram::stdlib_handle_teardown`): `drop_insertion` stamps one scope-exit `CloseStdlibHandle` on the sole owner, so asking the author for the call would duplicate it. The skip is keyed on the registered teardown, not on being a handle class: one *without* a release is left un-torn-down on purpose (a leak, never a double free) and is the case to report |
-| Skipped: a counted handle | `Shared<T>` and `Weak<T>` (and their nullable forms): the compiler balances the count, so there is no single owner to hold to a `close()` |
-| Skipped: a view of an argument | a local declared from a call whose result may be (inside) one of the call's arguments, as `ResultSources::named_arguments` answers (`let r = self.pick();` over an accessor returning a field): the storage belongs to whoever owns the field. A call that builds a fresh object (`make()`) names no argument and stays tracked. An unresolved callee names every storage-holding argument, which widens the skip: a missed leak, never a false refusal. A local reassigned later keeps the skip |
-| Skipped: pattern bindings | a `for … of` variable, a `match` or `catch` binder: each names storage another owner keeps; only `let` / `const` declare a resource |
-| Released | the reserved `close` called on the binding (through `Cast` wrappers); a `defer` / `try (…)` close; `return local`, or the implicit tail `f.body.result` that is the bare local; the binding passed to a parameter declared `own`; the binding passed to an `own` parameter of a constructor (`new C(f)`, `super(f)`); a store of the binding into a field, a slot or a pointee; the binding as a field of a struct literal |
-| Not a release | passing the binding to a borrowed or `mut` parameter: the callee only looks at it |
-| Rebound | an assignment to the binding starts a new value that owes a release of its own, and drops the old one: when the binding is still `Held` at the store, the value it held is never closed and the binding is reported (`let p = open1(); p = open2(); p.close();`). A binding already closed, handed over, declared without a value or set to `null` is not |
+| Tracked | author-named locals and `own` parameters of a `Closeable` class ([below](#which-bindings-are-tracked)) |
+| Skipped: compiler-minted name | [Only bindings the author wrote](#only-bindings-the-author-wrote) |
+| Skipped: compiler-closed handle | a stdlib handle class with a registered teardown |
+| Skipped: a counted handle | `Shared<T>`, `Weak<T>` and their nullable forms: the compiler balances the count |
+| Skipped: a view of an argument | a local declared from a call that may return (part of) an argument |
+| Skipped: pattern bindings | a `for … of` variable, a `match` or `catch` binder: another owner keeps the storage |
+| Released | see [What counts as a release](#what-counts-as-a-release) |
+| Not a release | passing the binding to a borrowed or `mut` parameter: the callee only looks |
+| Rebound | an assignment drops the old value: if it was `Held`, the binding is reported |
+
+### Which bindings are tracked
+
+- Every author-named local whose class `class_declares_trait` the `Closeable`
+  trait's own `TypeId`. The check reads the function's locals, not the
+  declaration form.
+- An `own` parameter of such a class other than `self`: the caller handed the duty
+  over.
+- Both routes to the contract count (a class synthesised from stdlib metadata, a
+  class declared in user code), and a subclass reaches it through its base.
+
+**Compiler-closed handles.** `HirProgram::stdlib_handle_teardown` registers the
+teardown, and `drop_insertion` stamps one scope-exit `CloseStdlibHandle` on the
+sole owner, so asking the author for `close()` would duplicate it. The skip is
+keyed on the registered teardown, not on being a handle class: one without a
+release is left un-torn-down on purpose (a leak, never a double free) and is the
+case to report.
+
+**View of an argument.** `ResultSources::named_arguments` answers it
+(`let r = self.pick();` over an accessor returning a field): the storage belongs
+to whoever owns the field.
+
+- A call that builds a fresh object (`make()`) names no argument and stays
+  tracked.
+- An unresolved callee names every storage-holding argument, which widens the
+  skip: a missed leak, never a false refusal.
+- A local reassigned later keeps the skip.
+
+### What counts as a release
+
+- the reserved `close` called on the binding (through `Cast` wrappers);
+- a `defer` / `try (…)` close;
+- `return local`, or the implicit tail `f.body.result` that is the bare local;
+- the binding passed to a parameter declared `own`, including a constructor's
+  (`new C(f)`, `super(f)`);
+- a store of the binding into a field, a slot or a pointee, or as a field of a
+  struct literal.
+
+A rebinding starts a new value that owes a release of its own
+(`let p = open1(); p = open2(); p.close();` reports `p`). A binding already
+closed, handed over, declared without a value or set to `null` is not reported.
 
 A branch that finds the binding at `null` has nothing to close
 (`HirExpr::null_tests_when`, which null narrowing reads too), so the usual test

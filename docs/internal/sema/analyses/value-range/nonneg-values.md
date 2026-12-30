@@ -4,7 +4,25 @@
 
 **Why.** LLVM cannot recover a loop-carried or dynamic bound on its own, so codegen needs the proven interval as `assume`s and as the unsigned form of `div` and `rem`.
 
-**How.** `eval` records a node where a consumer reads it, and `assume_utility` withholds the `assume`s that no guard reads.
+**How to read it.** The same proof travels two ways: the map, read by later sema passes, and claims stamped on the node, read by codegen.
+
+```text
+ range: eval (stamping round)
+   │
+   ├─▶ HirProgram::nonneg_values ──▶ nonneg_params, positive_range, accessor_coalesce,
+   │   (node id to interval)         array_count_check_downgrade, assume_utility
+   │
+   └─▶ node stamps ────────────────▶ codegen: expr/args.rs (arg_ranges)
+       (arg_ranges, DivFacts)                  ops/div_guard.rs (DivFacts)
+```
+
+| Field | Written by | Proves | Read by | If the proof fails |
+|---|---|---|---|---|
+| `HirProgram::nonneg_values` | `range` replaces it, `nonneg_params` extends it | the node's value lies in a `>= 0` interval | sema passes only | no entry, so each reader keeps its guard |
+| `CallSiteFacts::arg_ranges` | `range` (`carry::call_args`), narrowed by `assume_utility` | the argument is within the interval | `expr/args.rs` | no `assume` |
+| `DivFacts` operand ranges | `range` (`carry::div_operands`) | the operand is `>= 0` | `ops/div_guard.rs` | the signed `sdiv` / `srem` and its overflow clause stay |
+
+`Guard:` `axle_cli/tests/integration/lcg_nonneg.rs`, `nonneg_div_pow2.rs`, `nonneg_div_zero_guard.rs`.
 
 **The converged interval also feeds `HirProgram::nonneg_values: HashMap<HirNodeId, Interval>`**
 (rebuilt each compile, not serialised). It carries the **full proven interval**, not a sign
@@ -13,13 +31,13 @@ flag: a masked index (`i & 1023`) or a `for`-of induction proves a finite `hi`, 
 
 On the stamping round, `eval` records a node at the positions a consumer reads:
 
-| Recorded at | When | Read by | Effect |
+| Recorded at | When | Consumed by | Effect |
 |---|---|---|---|
-| a `Call` **argument** | its interval is `>= 0` and its type is integer | `expr/args.rs` | `assume(arg >= lo)`, plus `assume(arg <= hi)` when `hi` is finite (not `POS_INF`) |
+| a `Call` **argument** | its interval is `>= 0` and its type is integer | `expr/args.rs`, through `arg_ranges` | `assume(arg >= lo)`, plus `assume(arg <= hi)` when `hi` is finite (not `POS_INF`) |
 | a `Div` / `Mod` **divisor** | its own interval is `>= 0` | `positive_range` | the signed guard is dropped when the interval proves `>= 1` |
 | a `Div` / `Mod` **dividend** | its own interval is `>= 0` | — | recorded beside the divisor; the unsigned form is chosen from the two operand claims stamped on the node (`DivFacts`), which need *both* |
 | an **element count** (`new T[n]`) | its interval is `>= 0` | `array_count_check_downgrade` | the count check is downgraded |
-| an **index** (`a[i]`, `a[i] = v`) and a **range bound** (`lo`, `hi` of `lo..hi`) | its interval is `>= 0` | later passes by node id | the fact is on the node; `index_signedness` runs before `range`, so it cannot read it |
+| an **index** (`a[i]`, `a[i] = v`) and a **range bound** (`lo`, `hi` of `lo..hi`) | its interval is `>= 0` | later passes by node id, such as `accessor_coalesce` | the fact is on the node; `index_signedness` runs before `range`, so it cannot read it |
 
 Details of the rows:
 
@@ -32,6 +50,8 @@ Details of the rows:
   divisor entry's interval and drops the signed div/mod UB guard when it proves `>= 1`. The entry
   is filed whenever the divisor is proven, whatever the dividend is: `let d = (k & 7) + 1; x / d`
   loses its guard for an `x` of unknown sign.
+
+**The unsigned form needs both claims.** `ops/div_guard.rs` picks `udiv` / `urem` only when the dividend and the divisor are both proven; one proven operand drops the `INT_MIN / -1` clause alone. A zero clause stays until the `DivGuard` itself discharges it.
 
 **The `assume` is what a dynamic accessor needs.** Once LLVM inlines a body like
 `ArrayList.get` (which returns `T | null` and guards `if (index < 0 || index >= len)`):

@@ -1,5 +1,12 @@
 # `gather_prefetch` — anticipating the one load the hardware cannot
 
+**What.** `gather_prefetch` inserts a `prefetch` for the element a loop will read
+a few iterations later.
+
+**Why.** The hardware prefetcher cannot predict a gather.
+
+**How to read it.** The problem first, then recognition and the rewrite.
+
 A **gather** is a read whose address comes from another array: `table[index[i]]`.
 
 The hardware prefetcher predicts the sequential `index[i]` walk. It cannot predict
@@ -14,7 +21,7 @@ the load arrives.
 | Item | Where |
 |---|---|
 | Pass | `crates/2-sema/axle_sema_passes/src/hir_passes/loops/gather_prefetch/` (`mod.rs`, `recognise.rs`, `tests.rs`) |
-| Declared receivers | refused by `recognise::declared_inside`, since the hint re-emits receivers at the head of the body |
+| Runs over | every user function, each `for … of` loop |
 | Row | post-check table, `PassTier::Optimise`, `requires = ["auto_vectorize"]` |
 | Toggle | `TransformsToggle::gather_prefetch` |
 | LSP | off under `PipelineConfig::for_lsp()` |
@@ -39,8 +46,9 @@ for (i of 0..n) {
 not: the address of the next iteration's load is a value this iteration has not
 read yet.
 
-The recognised shape is `table[index[j]]`. Each half is required for its own
-reason:
+The recognised shape is `table[index[j]]`, with **both arrays named by a bare
+local**, because each is emitted a second time. The first gather found in the
+body is the one hinted. Each half is required for its own reason:
 
 - **The outer index is scattered.** That is what makes the load unpredictable,
   and therefore worth anticipating.
@@ -174,7 +182,8 @@ The hint is inserted at `body.stmts[0]`, so it may only re-materialise what the
 body reaches on its **own** path. `recognise::Scan` descends through
 straight-line statements, meaning expression and declaration statements, and
 through operators that evaluate every operand. It does not descend into an `if`,
-a nested loop, a `try`, a `defer`, or the arms of a ternary or a short-circuit.
+a nested loop, a `try`, a `defer`, or a `return`. Nor does it enter a ternary, a
+short-circuit, `??`, a `match`, a block expression or a closure.
 
 A gather under a branch is refused, and the reason is not that the hint would be
 wasted. The hint would make a **different program**. For example,

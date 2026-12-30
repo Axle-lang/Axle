@@ -1,18 +1,23 @@
 # `unsafe` gate — E0707/E0708/E0787 confinement
 
-Confines every **raw-pointer** operation, and the bounds-guard-skipping
-array intrinsics, to an `unsafe { … }` block, so the unchecked memory
-surface stays grep-exhaustive: all dangerous code is marked, and
-`unsafe` outside a block is a compile error (raw pointers: **E0707**;
-`getUnchecked` / `setUnchecked`: **E0708**; an allocation that leaves its
-slots unwritten, `new unzeroed T[n]`: **E0787**). This is the only line of
-defence a language without a borrow checker has left — the
-*traceability* of the dangerous code — so it must hold.
+**What.** Every raw-pointer operation, the bounds-guard-skipping array intrinsics
+and unwritten allocations are confined to `unsafe { … }`.
 
-Unlike the other pages in `checks/`, this is **not** a post-lowering
-`hir_checks` pass riding `HirVisit`. It is an **inline lowering-time gate**: the
-diagnostic is raised from inside `hir_builder` while the AST → HIR conversion
-runs, by reading `LowerCtx::in_unsafe()` at each raw site.
+**Why.** Axle has no borrow checker, so the last line of defence is the
+*traceability* of dangerous code: all of it is marked and grep-exhaustive.
+
+**How to read it.** One section per gate, then what is not gated.
+
+| Outside `unsafe` | Code |
+|---|---|
+| raw-pointer operation | **E0707** |
+| `getUnchecked` / `setUnchecked` | **E0708** |
+| `new unzeroed T[n]` (slots left unwritten) | **E0787** |
+
+Unlike the other pages in `checks/`, this is **not** a post-lowering `hir_checks`
+pass riding `HirVisit`. It is an **inline lowering-time gate**: `hir_builder`
+raises the diagnostic during the AST → HIR conversion, reading
+`LowerCtx::in_unsafe()` at each raw site.
 
 There is no dedicated unsafe-gate pass under `hir_checks`. Codegen never sees
 the distinction — `unsafe { … }` lowers to a plain `HirStmtKind::Block`
@@ -69,8 +74,8 @@ failure.
 What `unsafe` waives is the runtime guard only: the access still runs through
 `bounds::check_index_access` for its **diagnostics**, so a literal index proven
 past a static array's end (E0293) or entirely negative (E0294) is reported
-exactly as it is for `arr[i]`. The checker's guard *verdict* is discarded — the
-stamp is `Elided` whatever it decided.
+exactly as it is for `arr[i]`. The checker's guard *verdict* is discarded: the
+stamp is `Waived` whatever it decided.
 
 The unchecked word-access intrinsics (`getU32BEUnchecked` and its siblings,
 named in `axle_common::word_access`) take the same gate and the same E0708,

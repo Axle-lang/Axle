@@ -1,14 +1,32 @@
 # `drop_insertion`: unwind edges and withheld levels
 
-Part of [`drop_insertion`](../drop-insertion.md). This page answers one question: when a
-site raises an exception, which owned locals must its unwind edge release, and which
-of them must wait for an enclosing `try` to rethrow. The exit side of the same walk
-is on [`exits.md`](exits.md).
+Part of [`drop_insertion`](../drop-insertion.md).
+
+**What.** When a site raises, which owned locals its unwind edge releases, and which
+wait for an enclosing `try` to rethrow.
+
+**Why.** The raising edge bypasses the statement list, so the scope-exit cleanups
+there never run on it.
+
+**How to read it.** The raising sites, the replay lists, the withheld levels, then the
+fields a raising constructor wrote. The exit side of the same walk is on
+[`exits.md`](exits.md).
+
+```text
+ let a = new A();                      site carries:  replay = [release a]
+ try {                                                withheld[0] = [release a]  (below the try)
+     let b = new B();                  replay   = [release b]
+     risky();  ─── raises ──► replay b ─► catch / finally ─► unhandled? ─► withheld a ─► caller
+ } finally { … }
+```
 
 ## Unwind edges
 
-`stamp_throwing_calls` (in `walk/walker_ops.rs`) stamps each raising site with the owned
-locals that are live there. The raising nodes are the shapes `axle_sema_facts::cfg::unwind`
+`stamp_throwing_calls` (in `walk/walker_ops.rs`) records, for each raising site, the owned
+locals that are live there. The walk keeps the lists in a side map;
+`unwind/unwind_stamp.rs::stamp_node_unwind_cleanups` copies each onto its node once the
+mutable borrow of the functions ends. A node the walk never reaches replays nothing: a
+leak on the throwing path, never a second release. The raising nodes are the shapes `axle_sema_facts::cfg::unwind`
 names:
 
 - every throwing `Call`;
@@ -16,7 +34,13 @@ names:
   `ArenaAlloc`, `SharedAlloc`);
 - every `Await` and `AwaitTimeout`, because they poll for a throw after the runtime
   consume;
-- every launch that the platform refuses to start (a task, or a `Thread::run`).
+- every launch (`Spawn`), which raises when the platform refuses to start it (a task,
+  or a `Thread::run`);
+- every `super(…)`, which runs the base constructor. It is a statement, so
+  `stamp_super_call` stamps it in place and `HirStmt::unwind_cleanups` reads it.
+
+`axle_sema_facts::cfg::unwind` names the expressions once, for the four passes that touch the
+lists.
 
 The node carries the owned-local cleanups that are active at its site. A call carries
 them on its `CallEffect`, and the other raising nodes carry them on their
@@ -156,6 +180,13 @@ them, so an entry the exit would release is in the list the unwind edge replays.
 `Future<T>` cancel is one such entry: see
 [`off-ledger.md`](off-ledger.md#on-the-unwind-edge).
 
+## Guards
+
+Guard: `test_throwing_call_with_live_owned_local_is_stamped_for_unwind`
+(`axle_sema/tests/pipeline/invariants.rs`),
+`test_throwing_calls_replay_only_the_owners_live_at_each_call` (`exit_paths_tests.rs`)
+and the two tests of `unwind/unwind_stamp.rs`.
+
 ## Limits
 
 This page carries no limits row of its own. The index's
@@ -166,9 +197,3 @@ This page carries no limits row of its own. The index's
 - [`exits.md`](exits.md): the normal-exit side of the same `Raise` split.
 - [`off-ledger.md`](off-ledger.md): the `Future<T>` cancel on the unwind edge.
 - [`../drop-insertion.md`](../drop-insertion.md): the index.
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `stamp_throwing_calls` stamps each raising site, and the node carries its cleanups | The walk collects the stamps in a side map, and a separate pass copies them onto the raising nodes they were keyed by. The page does not name that pass | missing | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/unwind/unwind_stamp.rs` (module doc) |

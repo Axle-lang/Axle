@@ -97,7 +97,7 @@ run_recovering()
      │                         returns_owned_string → escape_analyse → escape_promote,
      │                         upsert_idiom → string_acquire
      │                         → returns_owned_string_after_acquire → materialize_temps)
-     ├─ reach, first verdict  (a binary of several crates: drops the dependency bodies nothing reaches)
+     ├─ reach, first verdict  (before the checks: drops the bodies they are not asked to judge)
      ├─ blocking checks       (⟂ rows are mutating transforms; the last row stamps ffi_string_ownership)
      └─ gate 2: no errors after the blocking checks?
          ├─ string_array_release::run
@@ -108,6 +108,7 @@ run_recovering()
          ├─ gate 4: no errors after reach?
          ├─ post-check transforms
          ├─ gate 5: no errors after the post-check transforms?
+         ├─ final releases      (only when code is emitted: reads back what each body releases)
          ├─ analyses          (hir_analyses::run_all)
          ├─ debug invariants  (debug builds only)
          └─ late trait checks (E0605/E0709 gated, E0610 always)
@@ -119,6 +120,15 @@ late phases, and gates 3 to 5 hold it between them.
 
 The order is non-negotiable. Each step's position is justified by an invariant a
 later step depends on, and each phase method states its reason in a doc comment.
+
+The first reach verdict follows `UnreachedBodies`:
+
+| Value | What is dropped before the checks |
+|---|---|
+| `Kept` | nothing |
+| `Dropped`, one crate | nothing: the built crate is judged whole |
+| `Dropped`, a workspace | dependency bodies that neither the entry nor the built crate reaches |
+| `DroppedBeforeChecks` | every body the entry does not reach |
 
 ## The pass tables
 

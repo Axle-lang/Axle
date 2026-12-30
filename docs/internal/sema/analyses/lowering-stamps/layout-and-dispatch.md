@@ -8,12 +8,23 @@ wrong layout reads a field from the wrong offset, a wrong dispatch set runs the
 wrong body, and a wrong refcount is a torn count or a double free. Codegen must
 therefore read them and never derive them (CONV-001).
 
-**How.** Every stamp is written by one sema pass onto a field of the HIR or of
-`HirProgram`, and read by one codegen function:
+**How.** A sema step writes each stamp onto a field of the HIR or of `HirProgram`, and a later
+reader takes it from there. The reader is codegen for most, and a sema pass for a few:
 
 ```text
-sema pass  ──writes──▶  HIR field / side table  ──read by──▶  codegen function  ──emits──▶  IR shape
+sema pass  ──writes──▶  HIR field / side table  ──read by──▶  codegen or a later pass
 ```
+
+| Question | Section |
+|---|---|
+| What does `catch` or `is` accept? | [`subclass_closure`](#subclass_closure) |
+| Why is there a type-id header, or not? | [`rtti_layout`](#rtti_layout) |
+| Where does a field sit? | [`field_inline` + `field_layout`](#field_inline--field_layout--where-a-field-sits-and-what-sits-in-it), [object layout](../object-layout.md) |
+| Why is a refcount atomic? | [`thread_locality`](#thread_locality), [`shared_weak_usage`](#shared_weak_usage) |
+| Why does a class get a count or leak? | [`object_sharing`](#object_sharing) |
+| Why is a call `ccc`, or polled? | [`address_taken`](#address_taken), [`call_convention`](#call_convention), [may-throw](../effects/may-throw.md) |
+| Why is a libm call not an intrinsic or a kernel? | [`intrinsic_lowering`](#intrinsic_lowering), [`CallSiteFacts::vector_math`](#callsitefactsvector_math) |
+| Who frees an FFI string? | [ffi string ownership](../effects/ffi-string-ownership.md) |
 
 ## The stamps at a glance
 
@@ -23,6 +34,7 @@ sema pass  ──writes──▶  HIR field / side table  ──read by──▶
 | `rtti_layout` | `ClassFacts.rtti: RttiLayout` | `hir_analyses::layout::rtti_layout` | `read::class::keeps_rtti_header`, `ProgramCodegen::class_has_rtti_header` | whether the leading `__type_id` header exists |
 | `field_inline` | `HirProgram.inline_fields` | `hir_analyses::layout::field_inline` | `read::class` | which owned children live inside their parent |
 | `field_layout` | `HirProgram.field_slots` | `hir_analyses::layout::field_layout` | `ProgramCodegen::phys_field_index` | the physical slot of each field |
+| `object_sharing` | `ClassFacts.sharing`, `HirProgram.ownership_proofs` | `hir_analyses::memory::object_sharing` (a transform row) | the field cleanups chosen after it | whether a class needs a count |
 | `thread_locality` | `RefcountInc` / `RefcountDec` `atomicity`, `HirProgram.thread_local_shared_classes` | `hir_analyses::memory::thread_locality` | `read::memory::refcount_atomicity`, the refcount emitters | whether a `Shared<T>` count may be updated without atomics |
 | `shared_weak_usage` | `HirProgram.program_weak_free` | `hir_analyses::memory::shared_weak_usage` | `alloc::refcount::dec::free_role` | whether the last strong drop may use the bare dealloc |
 | `address_taken` | `HirProgram.address_taken` | `hir_analyses::memory::address_taken` (after `trait_dispatch_rows` and machine lowering) | `hir_analyses::abi::call_convention`, `hir_analyses::effects::failure_record`, `hir_analyses::abi::window_claims` | which functions are reached other than by a direct call |
@@ -46,13 +58,14 @@ reader must not get wrong.
 | `HirProgram` | `subclass_closure: HashMap<TypeId, Vec<TypeId>>` | exceptions, **inclusive** |
 | `HirTypeDef::Class` | `ClassFacts::descendants` | classes, **strict** |
 
-The asymmetry follows from what each default has to mean. `catch_closure`'s
-miss answer is `[expected]`, so an inclusive list must contain the parent, or a
-registered exception would stop catching itself. `descendants` defaults to
-**empty** on every class the analysis did not reach. An empty *inclusive* list
-would fold `x is C` to `false` for an `x` that is plainly a `C`. So the class
-list is strict, and empty reads as "accepts only `C`", which is the conservative
-direction. **A reader of `descendants` adds the target itself.**
+The asymmetry follows from what each default has to mean.
+
+| List | Miss answer | So it is |
+|---|---|---|
+| `catch_closure` (exceptions) | `[expected]` | inclusive: it must contain the parent, or a registered exception would stop catching itself |
+| `descendants` (classes) | **empty** on every class the analysis did not reach | strict: an empty *inclusive* list would fold `x is C` to `false` for an `x` that is plainly a `C` |
+
+**A reader of `descendants` adds the target itself.**
 
 Each entry `subclass_closure[parent]` lists `parent` itself, followed by every
 **exception** whose `base` chain reaches `parent`, in declaration order. Codegen's
@@ -98,10 +111,15 @@ never has its tag read, so it can lay out with no header. A small leaf such as
 A class is tagless iff it is a non-throwable `Class` that is:
 
 - not in any inheritance relationship (no `base`, and not a base);
-- not a trait declarer (absent from `trait_dispatch_rows` and `trait_impl_closure`);
-- never the receiver of a `TypeCheck`;
-- **not a stdlib class** (`stdlib_classes`). Its layout is frozen in `stdlib.bc`,
-  so a user unit must reproduce the header.
+- not a trait declarer (no `traits`, absent from `trait_dispatch_rows` and `trait_impl_closure`);
+- never the receiver or the target of a `TypeCheck`;
+- **not a class whose layout is frozen in `stdlib.bc`**, which a user unit must reproduce.
+
+| A class listed in `stdlib_classes` | Layout |
+|---|---|
+| any class but a unit-local generic instance | frozen: keeps the header |
+| a generic instance with type arguments and every method defined in this unit | free to drop it |
+| such an instance a value can carry across the `stdlib.bc` boundary (`stdlib_boundary_classes`) | frozen |
 
 The pass reasons over the *negative* set and writes every class. An un-run pass
 therefore leaves each class `Tagged`, which is the safe default. A class wrongly
@@ -119,13 +137,13 @@ trailing-tag `ExceptionPayload` ABI, and their catch dispatch matches by
 
 ## `field_inline` + `field_layout` — where a field sits, and what sits in it
 
-Three side tables on `HirProgram`, keyed by `TypeId` rather than `HirNodeId`. A
+Three side tables on `HirProgram`, keyed by `TypeId` rather than `HirNodeId`: a
 type is not spliced or renumbered, so the copying hazard does not apply.
 
 | Table | Stamped by | Read by |
 |---|---|---|
 | `layout_repr: HashMap<TypeId, LayoutRepr>` | `hir_builder::type_def::layout_decl`, from the `extern "<abi>"` marker (`CPacked` when `@layout(packed)` joins it) | both passes below: it is the author's refusal of each |
-| `inline_fields: HashMap<TypeId, HashSet<u32>>` | `hir_analyses::layout::field_inline` | `read::class::layout` (`read/class/layout.rs:82`) |
+| `inline_fields: HashMap<TypeId, HashSet<FieldIndex>>` | `hir_analyses::layout::field_inline` | `read::class::layout` (`read/class/layout.rs`), its only reader |
 | `field_slots: HashMap<TypeId, Vec<u32>>` | `hir_analyses::layout::field_layout` | `ProgramCodegen::phys_field_index`, the single translation point |
 
 ```text
@@ -182,11 +200,15 @@ and non-atomically at another. This is the same CONV-001 discipline as
 **Algorithm** (`hir_analyses/memory/thread_locality/`). Compute an `escaping` class
 set, then `thread_local = universe \ escaping`.
 
+A declared type is not the object behind it. Every class that escapes brings every class an
+instance declared as it may be (`DynamicTypes`: subclasses, and the classes implementing a
+trait), at the seeds and along the field graph.
+
 1. **Seed from every `Spawn` site.** The spawned argument's static class is seeded,
    along with every parameter, return and receiver class of the spawn's resolved
    target. A direct call, a trait dispatch (every concrete override) and a
    `spawn new Class(args)` allocation are all covered.
-2. **Seed from every foreign-bodied (`extern "C"`) function signature.** The FFI
+2. **Seed from every body-less `extern "C"` function signature.** The FFI
    boundary is a thread channel this analysis cannot see through, so every
    `extern "C" fn` parameter and return is conservatively escaped.
 3. **Close over the class-field graph.** A bounded worklist walk from every seeded
@@ -250,8 +272,8 @@ kernel (`ownership::sharing`) holds the lattice; this pass files into it.
 3. **A `Trait` slot** unites the trait with its declarers and forbids the family
    a count, because the trait-object release has no counted form.
 4. **Close.** A family that needs a count is `Counted`; one that also has an obstacle is
-   `Unrepresentable`, which keeps today's behaviour (a leak, never a corruption) and says
-   why.
+   `Unrepresentable`, which keeps the uncounted behaviour (a leak, never a corruption)
+   and says why.
 
 **Conservative by construction.** A value the pass cannot show to be handed over is
 read as a second holder, so a wrong answer costs a class a count it did not need,
@@ -287,14 +309,16 @@ A program-level stamp: `HirProgram::address_taken: HashSet<FunctionId>`. It hold
 the functions referenced **other than as the callee of a direct call**, which codegen
 must keep on the C calling convention. It runs after `trait_dispatch_rows` (which
 fills the dispatch table) and after the machine lowering that makes the resume functions.
-It unions three indirect-reference edges that the current HIR surface admits:
+It unions four indirect-reference edges:
 
 - every `FunctionId` in a `trait_dispatch_rows` slot. Trait dispatch selects the
   concrete body by the receiver's `__type_id` and calls it `ccc`;
 - every `spawn` target (the walked `Spawn` inner call or `new Class` constructor).
   The synthesised `__axle_spawn_thunk_*` calls it `ccc`;
 - every machine resume function (`MachineForm::Resume`). It is driven only through the
-  runtime's `axle_coro_create` function pointer.
+  runtime's `axle_coro_create` function pointer;
+- every function named by a `FnValue` or `Closure` node (`let f = foo;`, a hoisted lambda).
+  It is called through the fat function pointer, `ccc`.
 
 The calling-convention verdict reads this set; codegen does not.
 
@@ -501,4 +525,4 @@ carry it. A local handed to a `throw` on one path keeps the flag for the same re
 | Item | State | Where it would plug in |
 |---|---|---|
 | Thread channels other than `spawn` and `extern "C" fn` | not modelled; a `Shared<T>` handle passed through another channel would leave a `Plain` class unsound | a new seed for each channel in `hir_analyses/memory/thread_locality/` |
-| A global read from a task | the seeds are every `spawn` site and every body-less `extern "C"` signature, and none reads a global. A global is a folded constant today (a non-constant initialiser is **E0720**), so none can hold a `Shared<T>` handle. | the day a global can hold a handle, a seed for it in `hir_analyses/memory/thread_locality/seed.rs` |
+| A global read from a task | no seed reads a global. A global is a folded constant (a non-constant initialiser is **E0720**), so none can hold a `Shared<T>` handle | a seed in `hir_analyses/memory/thread_locality/seed.rs`, once a global can hold a handle |

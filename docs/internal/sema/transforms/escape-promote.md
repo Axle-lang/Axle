@@ -1,10 +1,14 @@
 # `escape::promote_stack_allocations`
 
-An **escape** is an allocation that is still reachable after the scope that
-made it has ended: returned, stored in a longer-lived place, or handed to a task
-that outlives the call. A **promotion** moves an allocation that does not escape
-off the heap, to the stack or to the frame's arena. This pass decides which
-`new T(...)` sites can be promoted.
+**What.** Decides which `new T(...)` sites can be promoted off the heap.
+
+**Why.** A promoted object costs no heap allocation. Two words carry the page:
+
+- **Escape**: an allocation still reachable after its scope ended (returned, stored
+  in a longer-lived place, or handed to a task that outlives the call).
+- **Promotion**: moving a non-escaping allocation to the stack or the frame's arena.
+
+**How to read it.** The two schedule rows below, then each verdict.
 
 It works in two steps, and the steps are separate rows of the schedule:
 
@@ -54,6 +58,9 @@ It works in two steps, and the steps are separate rows of the schedule:
   `escape_analyse`; see below.
 - `owned_util.rs` holds `ClassTeardowns`, the per-class teardown table every tier
   decision reads.
+- `one_tier.rs` keeps the values of one reassigned slot in one tier.
+- `escaping_allocations.rs` is the read-only escape walk `ctor_inline` asks before it
+  splices.
 - `mod.rs` orchestrates the passes. It builds the shared `OwnershipFacts`, runs
   the heap-to-stack pass, then `owned_stack`, then the arena pass.
 - `arena/` is the second sub-pass. `arena/{mod, promote}.rs` rewrite;
@@ -355,12 +362,22 @@ The collector builds a `HashSet<HirNodeId>` of escaped allocations, and
 would not survive the inlining and instantiation that renumber the nodes they
 copy, which is why the verdict rides on the node itself.
 
-A fourth and fifth verdict follow the same row: `OutlivesItsSlot` (frame-owned,
-off the stack) and `EscapesToJoinedTasks` (an `Escapes` allocation every task
-launched on which the frame awaits on every normal path, so the frame releases it
-after the awaits — written by `escape/handover/joined_tasks`, after the handovers
-it reads). Neither is stack-promotable, and a monitor on the second is never
-private to its frame.
+Three more verdicts refine those two. **None of them is stack-promotable.**
+
+| `AllocEscape` | Meaning | Who releases |
+|---|---|---|
+| `Unproven` | the default, nothing has answered | nobody is asked: the mandatory row answers every site |
+| `Escapes` | a reference survives the scope | whoever it escaped to |
+| `Confined` | dies with its scope; may be promoted | this scope |
+| `OutlivesItsSlot` | dies with its frame, but a frame slot cannot hold it | the frame |
+| `SharesAHeapSlot` | shares a name or a choice with an object made elsewhere | the frame, as a heap object |
+| `EscapesToJoinedTasks` | survives only through tasks the frame awaits on every path | the frame, after the awaits |
+
+`EscapesToJoinedTasks` is written by `escape/handover/joined_tasks`, after the handovers it
+reads. Its release is owed at normal exits only, and a monitor on it is never private to its
+frame.
+
+Guard: the unit tests of `hir_passes/memory/escape/tests.rs`.
 
 ### Phase 2: StackPromoter (a `Lower` pass, by position)
 

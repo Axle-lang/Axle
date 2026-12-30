@@ -1,10 +1,11 @@
 # `TransformsToggle` + `PipelineConfig`
 
-**What this page is.** The sema pipeline runs the same passes for every caller,
-but a caller can ask for a different set: the editor needs source-shaped HIR,
-the command line wants full optimisation, and `-O0` wants only what correctness
-depends on. This page names the two structs that carry that choice and the
-presets that build them.
+**What.** The two structs that choose which sema transforms run, and the presets
+that build them.
+
+**Why.** Callers want different sets: the editor needs source-shaped HIR, the
+command line wants full optimisation, and `-O0` wants only what correctness
+depends on.
 
 ```text
   caller                       preset                          effect on the table
@@ -93,6 +94,11 @@ pub struct TransformsToggle {
     // proves `>= 1`; post-check, before licm, cse and auto_vectorize,
     // which each require it. Optional (`Optimise`)
     pub div_guard: bool,
+
+    // A literal vector list whose lanes read one buffer, or one raw read each,
+    // becomes a single gather; post-check. Optional (`Optimise`)
+    pub gather_literal: bool,
+    pub gather_addresses: bool,
 }
 ```
 
@@ -100,19 +106,19 @@ pub struct TransformsToggle {
 are sibling canonicalisation passes that ride on `peephole`. There is
 one `bool` per shipped pass (one per `Transform::ALL` entry).
 
-A new transform lights up along a six-step chain, every link of it a
-compile error until it is written: the `bool` here; the variant in
-`axle_sema_core/src/transform.rs`; its `Transform::ALL` entry; its `tier()` arm
-(the verdict that decides whether the floor may drop it); its `slot()`
-arm in `hir_passes/config.rs` (the one place the typed vocabulary meets
-the field table, so `enable` / `disable` cannot disagree about which field
-a transform owns); and the row in `hir_passes/transforms_schedule/`. The
-`Transform` enum's own doc states why it is typed — a caller cannot spell
-a transform wrong, and adding one breaks the build until it is classified.
-The row is a `Row { label, tier, destroys, requires, gate, body }` literal
-(`transforms_schedule/mod.rs`): a rewrite takes `RowBody::Rewrite`, one that also
-reads the let-propagation inputs takes `RowBody::WithInputs`. `all()` and `floor()`
-are both built by one `selecting()` over `Transform::ALL`, so neither lists a field.
+### Adding a transform
+
+A new transform lights up along a six-step chain, every link a compile error
+until it is written:
+
+1. The `bool` in `TransformsToggle`.
+2. The variant in `axle_sema_core/src/transform.rs`.
+3. Its `Transform::ALL` entry.
+4. Its `tier()` arm: the verdict that decides whether the floor may drop it.
+5. Its `slot()` arm in `hir_passes/config.rs`: the one place the typed vocabulary meets the field table, so `enable` / `disable` cannot disagree about which field a transform owns.
+6. The row in `hir_passes/transforms_schedule/`, a `Row { label, tier, destroys, requires, gate, body }` literal (`transforms_schedule/mod.rs`). A rewrite takes `RowBody::Rewrite`, one that also reads the let-propagation inputs takes `RowBody::WithInputs`.
+
+The `Transform` enum is typed so a caller cannot spell a transform wrong, and adding one breaks the build until it is classified. `all()` and `floor()` are both built by one `selecting()` over `Transform::ALL`, so neither lists a field.
 
 ## `PipelineConfig` presets
 
@@ -176,9 +182,8 @@ The LSP needs to see expressions **as the user wrote them** for hover,
 signature-help and goto-def. Transforms that rewrite or remove user expressions
 break the `HirNodeId` → source-span mapping.
 
-So `for_lsp()` turns off the seventeen transforms of its `SPAN_REWRITING` list
-(`hir_passes/config.rs`). The table names the seventeen rewrites this page
-covers, with the reason each one is off.
+So `for_lsp()` turns off the sixteen transforms of its `SPAN_REWRITING` list
+(`hir_passes/config.rs`):
 
 | Transform | Why the LSP turns it off |
 |---|---|

@@ -4,7 +4,7 @@
 stamps the others `Reach::Unreached` and drops their bodies. It gives two
 verdicts in a build: one before the blocking checks, one after them.
 
-**Why.** A program built on libraries carries several times more bodies than it
+**Why.** A program built on libraries carries many more bodies than it
 runs, and every pass walks the whole program. Without the verdict, the cost of
 a build follows the size of its dependencies and not the size of the program.
 

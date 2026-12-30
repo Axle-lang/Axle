@@ -1,7 +1,19 @@
 # `field_inline` + `field_layout` — where a field sits, and whether the child sits inside
 
-Two analyses, one decision in two halves: **which owned children live inside
-their parent**, then **what order the remaining fields are laid out in**.
+**What.** Two analyses, one decision in two halves: **which owned children live
+inside their parent**, then **what order the remaining fields are laid out in**.
+
+**Why.** An `own` child that lives and dies with its parent needs no allocation of
+its own, and declaration order leaves padding.
+
+**How to read it.** The passes and their order, then the fold (and its gate), the
+packing, and the layouts the author freezes.
+
+| Question | Section |
+|---|---|
+| Why is my child field still a pointer? | [the gate](#the-gate), [lending](#lending-a-child-that-is-lent-is-not-a-child-that-escaped) |
+| Why are fields not in declaration order? | [`field_layout`](#field_layout--the-packing) |
+| How do I freeze a layout? | [`extern "C"`](#extern-c-struct--extern-c-class--the-exclusion-the-compiler-cannot-infer), [measuring it](#layoutpacked-and-measuring-a-promised-layout) |
 
 They run in that order, and the second reads the first. A child that moved inside
 is a struct with its own alignment, not the pointer its type spells.
@@ -175,8 +187,8 @@ An argument position where both hold is *lent*, not materialised, and the field
 survives. Anything unresolvable (a trait dispatch, an indirect call, a native
 shim with no body to walk) answers no on both, so the field is refused.
 
-> **Unverified:** `param_ref_attrs` and the `purity` table were named from the
-> page, not located in the code.
+Both facts are read in `field_inline/scan.rs` (`nocapture` on the parameter's
+`abi_attrs`, `no_free` on the function).
 
 A large part of why this is safe at all is a check that runs long before:
 **E0513** already refuses a plain borrowed parameter that escapes, so the
@@ -245,8 +257,11 @@ The reasons, one per row:
 Everything excluded is simply absent from the table, and absent is the
 identity.
 
-> **Unverified:** that the field-layout exclusion of stdlib types is keyed on
-> `is_stdlib_build` was not traced.
+The two stdlib halves match. `field_layout::run` returns at once on
+`HirProgram::is_stdlib_build`, and a user build skips every class in
+`HirProgram::stdlib_classes`, so neither side permutes a layout the other reads.
+
+Guard: the unit tests of `layout/field_layout/mod.rs`.
 
 ---
 

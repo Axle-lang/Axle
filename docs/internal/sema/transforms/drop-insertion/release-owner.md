@@ -4,7 +4,31 @@
 
 **Why.** The producers prove different facts (the escape verdict, the departures, the drop flags, the tier), and none of them answers "who releases this" alone. The decision reads one fact set per site, and a site that no rule claims is a refusal, so a release missing from the output fails the build rather than leaking in silence.
 
-**How.** Each producer states what it proved as `SiteFacts`. The kernel's `decide` returns one `ReleaseOwner` for the site, and `SiteDecisions` files it once. At the end of the walk the table is closed against every allocation and every store.
+**How to read it.** The decision table by producer, then the store side, then the two
+floors that make a missing verdict an error.
+
+```text
+ producers (escape stamp, departures,     kernel: axle_sema_ownership::decide
+ drop flags, departing, tier)                      │
+        │  state facts                             ▼
+        ├──► SiteFacts ─────────────────────► decide ──► Decision { normal: ReleaseOwner, unwind }
+        │                                                        │ filed once
+        ▼                                                        ▼
+ SiteDecisions (one DecisionTable per function) ◄── file_displaced_store (displacing stores)
+        │
+        ├── declaration asks `exits_owed` ──► which exits release the binding
+        └── end of walk: close against allocation sites and store sites
+                         no verdict, or Unproven ──► internal error E0001
+```
+
+| `ReleaseOwner` | Who releases |
+|---|---|
+| `Frame`, `FrameFlagged`, `FrameAfterJoin` | this frame: every exit, behind a flag, or normal exits after a join |
+| `Task`, `Callee`, `Container`, `Field`, `HandedOn` | the holder the value left for |
+| `Dropped`, `Counted` | the written `drop`; the reference count |
+| `StoreReclaims`, `TierReclaims` | the displacing store; the frame slot or arena rewind |
+| `Leaked` | nobody: declared, with its reason |
+| `Unproven` | refusal (`NoRuleClaimed`, `TwoRulesClaimed`, `MixedArms`): an internal error |
 
 ## Who owes a site: the decision
 
@@ -212,6 +236,12 @@ out to refuse what the pass can refuse with the real span. The corpus guard is
 `AXLE_OWNERSHIP_AUDIT` lists, per body, the sites decided `Unproven` or `Leaked`. The
 table's raising half is not read: the owner of the block a raising constructor
 abandons is one fact per constructor, `HirFunction::unwind_owner`.
+
+## Guards
+
+Guard: `axle_sema/tests/release_owner_verifier.rs` (the corpus), the tests of
+`axle_sema_ownership/src/decide/tests/`, and `decision/table.rs`
+(`test_site_decisions_close_reports_a_site_nobody_filed`).
 
 ## See also
 

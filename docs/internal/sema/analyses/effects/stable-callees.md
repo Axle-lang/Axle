@@ -1,6 +1,13 @@
 # Effects — stable callees of a hoisted loop
 
-`loop_bounds_hoist` replaces a counted loop's per-iteration guards with one precheck taken before the loop. A call in the body keeps that sound only when the callee leaves the measured array and the values the precheck read alone, and only when the call returns. This page is that call gate. It is not an LLVM attribute and has no stamp.
+**What.** The call gate of `loop_bounds_hoist`, which replaces a counted loop's
+per-iteration guards with one precheck before the loop. It is not an LLVM
+attribute and has no stamp.
+
+A call in the body keeps the precheck sound only when:
+
+- the callee leaves the measured array and the values the precheck read alone;
+- the call returns.
 
 **Why a separate question.** [`purity`](purity.md) answers what LLVM may assume. The stable-callee verdict answers what the hoist may assume, and the two admit different bodies: a stable callee may store a scalar field and may trap, which `purity` must refuse.
 
@@ -10,13 +17,10 @@ Index: [`../effects.md`](../effects.md). Sibling pages: [purity](purity.md), [te
 
 ## Stable callees of a hoisted loop
 
-`loop_bounds_hoist` (`crates/2-sema/axle_sema_passes/src/hir_analyses/loops/loop_bounds_hoist/stable_callees.rs`)
-replaces a counted loop's per-iteration guards with one precheck taken before
-the loop. A call in the body keeps that sound only if its callee changes
-neither the array the precheck measured nor any value the precheck read, and
-only if the call comes back: the precheck traps before iterations the loop might
-not have reached. That is a different question from the one `purity` answers,
-and the two are kept apart on purpose.
+The gate lives in `crates/2-sema/axle_sema_passes/src/hir_analyses/loops/loop_bounds_hoist/stable_callees.rs`.
+The call must come back because the precheck traps before iterations the loop
+might not have reached. That is a different question from the one `purity`
+answers, and the two are kept apart:
 
 | | `purity` (`memory_effect`, `no_free`) | stable callee |
 |---|---|---|
@@ -26,12 +30,12 @@ and the two are kept apart on purpose.
 | A body with a loop, a recursion, a `throw` | `Unknown` | refused (see below) |
 | Stored on | `HirProgram::purity` | nowhere: read inside the pass off `HirFunction::writes_when_called`, `termination` and `may_throw()` |
 
-Nothing here reads a purity stamp it does not already trust, and nothing
-writes one, so every LLVM attribute derived from `purity` is exactly as sound
-as before. The verdict is a pure function of the final `HirProgram`, read at
-the top of `loop_bounds_hoist::run`; it adds no HIR field and is not a pass
-row. The write summary it reads is, and `loop_bounds_hoist` requires its
-`callee_writes_final` row.
+- Nothing here reads a purity stamp it does not already trust, and nothing writes
+  one, so no LLVM attribute derived from `purity` depends on this gate.
+- The verdict is a pure function of the final `HirProgram`, read at the top of
+  `loop_bounds_hoist::run`. It adds no HIR field and is not a pass row.
+- The write summary it reads *is* a row, and `loop_bounds_hoist` requires
+  `callee_writes_final`.
 
 ### What a stable callee is
 
@@ -53,16 +57,19 @@ A callee that `purity` proves to write nothing and free nothing is the
 exception to the control half: a pinned native has no termination entry, and
 the stamp is stricter than the summary it is floored by.
 
-The summary carries everything the old per-body walk judged. It is `Anything`
-for a body with a free, a release, a destructor, a constructor, `super(…)`,
-`await` / `spawn`, `synchronized`, a store through a pointer, a whole-value
-store into a `mut` struct parameter (it writes the caller's struct), a `malloc`
-that supersedes a buffer, an arena reset, a builtin that writes caller memory,
-a side-effecting vector builtin, or a call whose bodies are not all known
-(`Indirect`, `Import`, `Constructor`, a `TraitMethod` slot with no whole set of
-rows). A scalar stored into a class field is `ScalarStores` with that slot; a
-scalar stored into an array element is `ScalarStores` with none; the slots join
-up the call graph.
+The summary is `Anything` for a body with any of:
+
+- a free, a release, a destructor, a constructor or `super(…)`;
+- `await` / `spawn` or `synchronized`;
+- a store through a pointer, or a whole-value store into a `mut` struct parameter
+  (it writes the caller's struct);
+- a `malloc` that supersedes a buffer, or an arena reset;
+- a builtin that writes caller memory, or a side-effecting vector builtin;
+- a call whose bodies are not all known (`Indirect`, `Import`, `Constructor`, a
+  `TraitMethod` slot with no whole set of rows).
+
+A scalar stored into a class field is `ScalarStores` with that slot; into an array
+element, `ScalarStores` with none. The slots join up the call graph.
 
 A call through a trait-typed receiver (`TraitMethod`) names **every** body its
 slot can run: one per class that declares the trait plus the unbox shim of each coercion
@@ -97,16 +104,14 @@ reach either:
 
 ### Why the other values hold
 
-The precheck also reads the loop bound, the indices' places and the receiver
-chain at the preheader. A stable callee may change a field the loop reads, so
-the field slots it stores — transitively over its callees — are filed with the
-loop's own writes (`Mutated::record_slot`, normalised to the root class of the
-receiver's hierarchy exactly like a store in the body). A bound or index that
-reads such a slot fails the invariance test and keeps the guard
-(`loop_bounds_hoist/bound_invariance.rs`). A bound that reads an element or a
-pointee is refused outright, whoever stores. Local scalars cannot be reached by
-a callee: it has no name for them, and a pointer to one is only ever written
-through a `Deref`, which is refused.
+The precheck also reads the loop bound, the indices' places and the receiver chain
+at the preheader.
+
+| Value read | Why a stable callee cannot break it |
+|---|---|
+| a field | the slots the callee stores, transitively, are filed with the loop's own writes (`Mutated::record_slot`, normalised to the root class of the receiver's hierarchy); a bound or index reading such a slot fails the invariance test (`loop_bounds_hoist/bound_invariance.rs`) |
+| an element or a pointee | refused outright, whoever stores |
+| a local scalar | the callee has no name for it, and a pointer to one is written only through a `Deref`, which is refused |
 
 ### Which way each default runs
 
@@ -119,20 +124,27 @@ through a `Deref`, which is refused.
 
 ### What it does not do
 
-An abort in the callee and the precheck's trap are both fatal; which fires
-first can change, as it already can for the loop's own prior element stores.
-The hoist never turns a program that returns into one that traps, nor the
-reverse. Callees that loop (`will_return` is false for any loop) stay refused;
-a counted-loop proof for callees is a separate piece of work.
+- An abort in the callee and the precheck's trap are both fatal. Which fires first
+  can change, as it can for the loop's own prior element stores.
+- The hoist never turns a program that returns into one that traps, nor the
+  reverse.
+- Callees that loop stay refused (`will_return` is false for any loop).
 
-Guards: the unit tests of `stable_callees` (the gate over a stamped summary)
-and of `axle_sema_facts::call::writes` (one refusal per unsound shape above),
-`crates/2-sema/axle_sema/tests/pipeline/loop_hoist_purity.rs` (front-end programs,
-each refusal beside a twin that hoists), the sample pair
-`tests/samples/compile_pass/optimize/loop_hoist_callee_stores.axle` /
-`tests/samples/compile_pass/optimize/loop_hoist_method_call_writes_keeps_guard.axle`,
-the trait pair `loop_hoist_trait_method_call.axle` /
-`loop_hoist_trait_method_call_writes_keeps_guard.axle` in the same folder, and `crates/6-tools/axle_cli/tests/integration/loop_hoist_method_call_ir.rs`.
+Guards:
+
+| What | Guard |
+|---|---|
+| the gate over a stamped summary | unit tests of `stable_callees` |
+| one refusal per unsound shape | unit tests of `axle_sema_facts::call::writes` |
+| each refusal beside a twin that hoists | `crates/2-sema/axle_sema/tests/pipeline/loop_hoist_purity.rs` |
+| samples | `tests/samples/compile_pass/optimize/loop_hoist_callee_stores.axle`, `tests/samples/compile_pass/optimize/loop_hoist_method_call_writes_keeps_guard.axle`, `loop_hoist_trait_method_call.axle`, `loop_hoist_trait_method_call_writes_keeps_guard.axle` |
+| IR | `crates/6-tools/axle_cli/tests/integration/loop_hoist_method_call_ir.rs` |
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Stable-callee verdict for a callee with a counted loop | Refused: `will_return` denies every loop | A counted-loop termination proof feeding the `will_return` gate (see [`termination.md`](termination.md)) |
 
 ## See also
 
@@ -141,9 +153,3 @@ the trait pair `loop_hoist_trait_method_call.axle` /
 - [`termination.md`](termination.md): supplies the `will_return` verdict clause 1 reads.
 - [`may-throw.md`](may-throw.md): supplies the `may_throw` verdict clause 2 reads.
 - [`../effects.md`](../effects.md): the index of the effects pages.
-
-## Limits / Uncabled
-
-| Item | State | Where it would plug in |
-|---|---|---|
-| Stable-callee verdict for a callee with a counted loop | Refused: `will_return` denies every loop | A counted-loop termination proof feeding the `will_return` gate (see [`termination.md`](termination.md)) |

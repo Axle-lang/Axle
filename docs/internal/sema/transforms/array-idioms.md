@@ -1,9 +1,38 @@
 # Array idioms — fill → memset, copy → memcpy, shift → memmove
 
-`hir_passes/idioms/array_idioms/` (`mod.rs` + `alias.rs` + `array_move.rs` + `calloc_elision.rs` + `for_loop.rs` + `recognise.rs` + `fission.rs`) — recognises canonical fill / copy / same-array shift loops and rewrites them as `HirStmtKind::ArrayFill` / `ArrayCopy` / `ArrayMove`. Codegen lowers them to `@llvm.memset` / `@llvm.memcpy` / `@llvm.memmove`.
+**What.** Recognises canonical fill, copy and same-array shift loops and rewrites
+them as `HirStmtKind::ArrayFill` / `ArrayCopy` / `ArrayMove`. Codegen lowers them
+to `@llvm.memset` / `@llvm.memcpy` / `@llvm.memmove`.
 
-It is a **pre-check** row, so it runs before `unzeroed_alloc`, which is a
-post-check row. A fill loop rewritten to an `ArrayFill` is not a `ForOf`,
+**Why.** One bulk operation replaces an element-by-element loop.
+
+**How to read it.** Loop forms, fission, then the gates. Module:
+`hir_passes/idioms/array_idioms/`.
+
+| File | Role |
+|---|---|
+| `mod.rs` | entry, `for-of` rewrite |
+| `for_loop.rs` | C-style loop normalisation |
+| `recognise.rs` | body matcher |
+| `fission.rs` | multi-statement peel |
+| `array_move.rs` | same-array shift |
+| `alias.rs` | overlap reasoning |
+| `calloc_elision.rs` | fill / allocation reconciliation |
+
+**When it runs.** It is the `array_idioms` row of
+`hir_passes/transforms_schedule/pre_check.rs`, gated by the `peephole` toggle
+and tiered `Lower`.
+
+```text
+pre-check:   const_fold ─► peephole ─► abs_idiom ─► array_idioms ─► … type check …
+                                                        │
+                                                        │ for i of lo..hi / counted for
+                                                        ▼
+                            move? ─► copy? ─► fill? ─► (else) fission ─► loop kept
+post-check:  … ─► unzeroed_alloc (sees only the loops still standing)
+```
+
+It runs before `unzeroed_alloc`, which is a post-check row. A fill loop rewritten to an `ArrayFill` is not a `ForOf`,
 so `unzeroed_alloc` cannot recognise the exhaustive write it looks for.
 This pass therefore settles that buffer's calloc itself, in the same step (see
 [Reconciling the fill with the allocation](#reconciling-the-fill-with-the-allocation)).
@@ -70,6 +99,8 @@ call void @llvm.memset.p0.i64(ptr arr, i8 byte, i64 N * sizeof(T), i1 false)
   (`statically_within` over `proven_buffer_count`). A range the buffer cannot
   be proven to hold keeps the guarded loop, so a fill never writes past the
   buffer.
+- the reconciliation below pairs a fill only with the allocation in the
+  statement **directly before** it.
 - the body is the single `arr[i] = value` statement. Any other store, branch or
   call in the body is a shape the matcher does not accept (multi-statement
   bodies go through fission above).
@@ -232,6 +263,15 @@ call void @llvm.memmove.p0.p0.i64(ptr a+dst, ptr a+src, i64 N * sizeof(T), i1 fa
   `last + src_offset < count`. Both sides share the buffer, so one count
   bounds both. A runtime bound, a reversed range, or a buffer with no proven
   count keeps the guarded scalar loop.
+
+## Guards
+
+| Rule | Where it is held |
+|---|---|
+| Which buffers are provably distinct | unit tests of `array_idioms/alias.rs` |
+| Which statements fission accepts | unit tests of `array_idioms/fission.rs` |
+| A copy past a short source still stops | `tests/samples/compile_pass/arrays/array_copy_short_source_traps.axle` |
+| Pass order against `unzeroed_alloc` | `test_array_idioms_and_unzeroed_alloc_are_enabled_by_the_same_preset` (`hir_passes/config.rs`) |
 
 ## See also
 

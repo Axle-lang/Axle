@@ -1,10 +1,13 @@
 # Machine exceptions — `try`/`catch` across a suspension point
 
-**What this page covers.** How a `try`/`catch` around an `await` catches a throw
-raised on the other side of a suspension; which shapes keep a stack instead;
-what the frame teardown releases after a throw; and how a timeout
-rides the same channel. It builds on [`machine-lowering.md`](machine-lowering.md),
-which you should read first.
+**What.** How a `try`/`catch` around an `await` catches a throw raised on the
+other side of a suspension.
+
+**Why.** The throw and the catch are separated by a return of the machine.
+
+**How to read it.** Read [`machine-lowering.md`](machine-lowering.md) first. Then:
+which shapes keep a stack instead, what the frame teardown releases after a throw,
+and how a timeout rides the same channel.
 
 A task reports failure in one way only: it throws. Awaiting its
 `Future<T>` re-raises that throw at the await site, and a `try`/`catch` placed
@@ -143,6 +146,8 @@ result cannot name that argument (see
 - **A field handed on gets no entry.** A field the body also returns as a whole
   value (`return p`) is kept off the descriptor, so the caller's release is not
   duplicated. The body's own releases are the only ones.
+- **A value lent to tasks gets no entry** either, when only the body's normal
+  exits await them: a task may still read it when the frame is torn down.
 
 ## Timeout as a `TimeoutException`
 
@@ -198,6 +203,7 @@ value is promoted across the suspension.
 |---|---|---|
 | `DropOwnedObject` whose pointee is not a class | `released_slot` returns `None` for it, so there is no entry: only the body releases the object. | `frame_release::FrameSlots::released_slot`; an `Owned(None)` kind would need a runtime arm that frees without a destructor |
 | `RefcountDec` whose class is absent | No entry: only the body releases the count. | `frame_release::FrameSlots::released_slot` |
+| Any other release statement: `DropTraitObject`, `DropClosureEnv`, `CloseStdlibHandle`, `CancelFutureHandle`, `StackDtor` | No entry: only the body releases it. | `frame_release::FrameSlots::released_slot` |
 | An enum payload held across a suspension | No entry (the release has no runtime counterpart): only the body releases it. | a runtime release for enum payloads, then `released_slot` |
 | A result that may alias another owner's storage (`return h.n;`) that nobody awaits | `machine_result_drop` is `None`, so it leaks rather than being freed twice. This is deliberate. | the alias proof behind `ResultOwner::of_returned_value` (`launch_result`); only a proof that the value is fresh would lift it |
 | `finally` across a suspension | Not modelled: the body keeps a stack. | the `finally` replay on the suspend and resume edges in `machine_lowering` |

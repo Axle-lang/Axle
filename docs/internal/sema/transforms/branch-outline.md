@@ -1,8 +1,12 @@
 # `branch_outline` — keep a small function small
 
-`branch_outline` moves the heavy branch of a small function into a function of its
-own. Every caller then carries the cheap part of the function, and the heavy part
-is paid for once.
+**What.** `branch_outline` moves the heavy branch of a small function into a
+function of its own.
+
+**Why.** Every caller then carries the cheap part, and the heavy part is paid for
+once.
+
+**How to read it.** The candidate filter, the region that may leave, then the move.
 
 **Where.** The pass lives in `crates/2-sema/axle_sema_passes/src/hir_passes/branch_outline/`:
 
@@ -16,7 +20,10 @@ is paid for once.
 What a region reads, writes and declares is asked of the shared
 `hir_passes/outlining/scan.rs`. Its captures cross the call by `outlining/capture.rs`.
 
-It runs post-check, right after `dce`. Tier `Optimise`.
+**When it runs.** It is the `branch_outline` row of
+`hir_passes/transforms_schedule/post_check.rs`: right after `dce`, which it
+`requires`, and before the loop-shaping rows. Its tier is `Optimise`, its toggle
+`branch_outline`, and it keeps the body stamps.
 
 ## The shape it answers
 
@@ -113,7 +120,8 @@ sift, a probe), and a loop moved into another function loses every fact the
 caller had established about its values. The bounds checks that were elided on
 those facts would stay behind in the caller.
 
-The region is **refused**, and the body is left as written, when it:
+The region is **refused** (`RunRefusal` names the scan's
+reasons), and the body is left as written, when it:
 
 - leaves early or unwinds: `return`, `throw`, a `try`, `defer`, a monitor, a
   `super` call, or a nested item;
@@ -131,6 +139,10 @@ The region is **refused**, and the body is left as written, when it:
 - holds a cleanup statement that names a local it does not declare.
 
 Every refusal costs the fold and never a behaviour.
+
+A buffer only the frame reaches lives in the frame's arena, so a function that
+holds one is no candidate and its region stays
+(`test_branch_outline_region_allocating_a_frame_confined_buffer_stays`).
 
 ## The move
 
@@ -175,6 +187,20 @@ function carries `split_from = Some(parent)`. `inline_decision` reads that field
 answers `InlineHint::Never`, which becomes `noinline` in the IR (see
 [`../analyses/tail-call-inline.md`](../analyses/tail-call-inline.md)).
 
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| A loop that allocates nothing | Stays: the facts established about its values would be left behind | `Region::admit`, the `heavy` test |
+| One region per function and run | The first admitted region only | `pass.rs`, `Region::first_of` |
+| A region writing a caller local or a parameter | Refused: a capture is passed by value | `outlining::capture`, which would need a by-pointer capture |
+| A body that may throw, or uses an arena | Not a candidate | `is_candidate` in `pass.rs` |
+
+## See also
+
+- [`../analyses/tail-call-inline.md`](../analyses/tail-call-inline.md) — how the split tail is kept out of line.
+- [`structural.md`](structural.md) — the neighbouring body rewrites.
+
 ## Guards
 
 - `branch_outline/tests.rs` — the growth tail leaves `reserve`: the caller no
@@ -189,6 +215,12 @@ answers `InlineHint::Never`, which becomes `noinline` in the IR (see
   (`test_branch_outline_region_reading_an_owning_outer_local_stays`),
   a light region or one that returns early (`test_branch_outline_light_or_returning_region_stays`),
   and a loop that allocates nothing (`test_branch_outline_loop_without_allocation_stays`).
+  The same file also covers the `then` and `else` blocks
+  (`test_branch_outline_then_block_takes_receiver_and_earlier_local`,
+  `test_branch_outline_else_block_that_allocates_leaves_its_caller`), a written
+  field or parameter, a nested return, a body past the hint size, a second run
+  that splits nothing more, and the stamps after a split
+  (`test_branch_outline_stamps_after_a_split_match_a_fresh_derivation`).
   Two more tests keep a throwing callee and a generic template body in place with
   `licm` disabled (`test_branch_outline_throwing_callee_stays_without_licm`,
   `test_branch_outline_generic_template_body_stays_without_licm`).

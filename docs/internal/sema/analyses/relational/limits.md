@@ -1,5 +1,11 @@
 # Limits of the local engine and the remaining gap
 
+**What.** Why some accesses stay `Checked` under the relational pass.
+
+**Why.** Each cause is a missing kind of fact, not an engine bug.
+
+**How to read it.** The four verdict cells, the facts that are not locally recoverable, the refused next steps.
+
 The relational pass reasons inside one function at a time, plus the
 interprocedural summaries of [interprocedural.md](interprocedural.md). Some
 accesses stay `Checked`, and some plausible next steps would not help. This
@@ -50,10 +56,9 @@ Each of these needs a fact the local engine lacks:
   `slot = off[u] + cursor[u]`, the invariant `off[u] + cursor[u] < off[u+1]`
   that the interprocedural tier does not state (see
   [interprocedural.md](interprocedural.md)).
-- **Intrusive list slots.** The slot ids of an intrusive recency list (the
-  `lru_cache` benchmark) are indices stored inside the structure.
-  **Unverified:** the exact access sites in that benchmark were not
-  enumerated.
+- **Intrusive list slots.** The slot ids of an intrusive recency list
+  (`tests/bench/algorithms/lru_cache/lru_cache.axle`) are indices stored inside
+  the structure, so bounding one needs a fact about the contents of the links.
 
 Each needs a whole-program **data**-invariant facility: a fact about an
 array's *contents*, not its length. The local engine does not carry one.
@@ -74,7 +79,7 @@ and it either always returns and raises nothing, or carries a write-free,
 ([`../effects/stable-callees.md`](../effects/stable-callees.md), *Stable callees of a hoisted loop*).
 
 In the dijkstra relax loop, that call is `heap_push`. `heap_push` may
-reallocate its `Vec` argument, so every array reachable through an alias is a
+reallocate its `ArrayList<i64>` argument, so every array reachable through an alias is a
 candidate for reallocation. The hoisted length would then be stale, and the
 callee is not stable.
 
@@ -138,7 +143,7 @@ per-iteration `free` is already inside the body. Moving the allocation without
 sinking its `free` frees the buffer on iteration 1 and reuses it on iteration 2.
 The hoist would have to be a paired rewrite, shaped like `realloc_idiom`.
 
-## Limits
+## Which facts would close the rest
 
 The remaining accesses fall into the two ✗ cells of the table above. Closing
 them is not a composition problem in the kernel. It is a matter of which
@@ -147,13 +152,6 @@ facts the local engine carries:
 - a whole-program **data**-invariant facility, for the `dist[node]` and CSR
   accesses;
 - an **alias oracle**, for the call gate on the dijkstra relax loop.
-
-## See also
-
-- [dataflow.md](dataflow.md) — the local per-function solver
-- [interprocedural.md](interprocedural.md) — the whole-program fixpoint
-- [domain.md](domain.md) — the kernel that enforces composition
-- [../relational.md](../relational.md) — routing index
 
 ## Limits / Uncabled
 
@@ -165,3 +163,10 @@ facts the local engine carries:
 | `noalias` on borrowed parameters | not built | the parameter attributes in `docs/internal/codegen/optimization/attrs-param.md` |
 | Buffer supersession across a scope | not built; no consumer | `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/realloc_idiom` |
 | Paired rewrite that hoists an in-loop allocation with its `free` | not built | a `realloc_idiom`-shaped rewrite beside `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/realloc_idiom` |
+
+## See also
+
+- [dataflow.md](dataflow.md) — the local per-function solver
+- [interprocedural.md](interprocedural.md) — the whole-program fixpoint
+- [domain.md](domain.md) — the kernel that enforces composition
+- [../relational.md](../relational.md) — routing index

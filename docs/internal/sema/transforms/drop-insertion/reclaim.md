@@ -6,6 +6,18 @@ when it leaves that value to leak. Three places hold a store: an owned **field**
 (here), an owned **local** (here), and a **string accumulator** (here). An element
 of an owned array has its own page, [`elements.md`](elements.md).
 
+## In the code
+
+Paths are under `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/`.
+
+| Store | File | Entry point |
+|---|---|---|
+| Into an owned field | `fields/field_store.rs`, `fields/field_plan.rs` | `Walker::handle_field_store`, `FieldPlan::build` |
+| Into a `Shared<T>` local or field | `reclaim/shared_reclaim.rs` | `release_superseded_shared`, `release_superseded_shared_field` |
+| Into an owned local | `reclaim/store_generation.rs` | `Walker::reclaim_reassigned_local` |
+| Which locals may release at a store | `reclaim/local_reclaim.rs`, `reclaim/local_flow.rs` | the floor, `flow_extra_sites` |
+| Into a string accumulator | `reclaim/string_reclaim.rs` | the accumulator set |
+
 ## Field reclaim
 
 A store into a field ends one generation of the place and begins the next.
@@ -267,16 +279,29 @@ Two facts decide, both gathered by the field walk:
 
 - *How the local is read* (`fields/local_views.rs`). A read the table does not name
   lets the view leave, and the field is disqualified as for a kept call.
-- *What the function can store.* `caller_reach/field_writers.rs` records, per function,
+
+  | Read | The view |
+  |---|---|
+  | `raw[i]` read or written, `raw.length`, `for (x of raw)` | stays |
+  | the same through a field, `p.cells[i]`, `p.cells.length`, for a buffer of scalars | `p` stays |
+  | `p.value`, `p?.value`, when the field is a number | stays |
+  | `p == null`, `match t { … }` (each binder is judged in turn) | stays |
+  | `valueOf(p)`, `p.doubled()`, when the callee keeps nothing and its result cannot name `p` | stays |
+  | `let q = p`, `let next = p.next`, `let cells = p.cells` | the new name holds it too, judged in turn |
+  | `return p`, `return p.next`, `q = p`, `k.kept = p`, `keep(own p)` | leaves |
+
+- *What the function can store.* `memory/caller_reach/field_writers.rs` records, per function,
   the fields it stores into and the functions it calls, and answers which
   functions may store a given field: a direct store, a store reached through a
   callee, or code the walk cannot follow, which counts as a store of every field
   (a call that names no body, a function value or lambda, a launch, a suspension,
   a `synchronized` body, an address taken, a `super` call, a constructor the site
-  does not resolve, a method call on a class some other class extends). A trait call
-  runs one body among the declarers of its slot, so it may store what any of them
-  stores; a stdlib build does not know them all, and there it stores into every field.
-  A callee
+  does not resolve). The body of a template is not read: its instances run in its place
+  (`HirProgram::iter_runnable_functions`), except in the standard library, whose templates
+  run in the programs that import them. A method call runs the body its target names, also through a base
+  class. A trait call runs one body among the declarers of its slot, so it may store what
+  any of them stores; a stdlib build does not know them all, and there it stores into
+  every field. A callee
   that is a native shim that returns stores no Axle field; one declared
   `@wait(parks)` counts as a store of every field, since the task it parks lets
   another one store while the view is held.
@@ -406,6 +431,11 @@ A store into an owned local ends one **generation** of its value and begins the 
 local joins is `reclaim/store_rebind.rs`). `s = V` settles three questions, in this
 order, and a case nobody can prove keeps leaking and never releases a value twice.
 
+A local declared at `null` that some store makes the sole owner of its value files its
+release at the declaration (`bindings::null_start`,
+[`drop-flags.md`](drop-flags.md#drop-flags)), so the first store into it displaces a
+`null`.
+
 1. **Who owns the old value.** When `s` is its sole owner at this store (the floor
    or a flow site, below) the pass prepends `mk_dec_stmt(s)`. This is the same
    origin-aware cleanup the local gets at scope exit, so the statement frees the
@@ -461,7 +491,10 @@ order, and a case nobody can prove keeps leaking and never releases a value twic
   │      ├─ s owns the old value alone ─► release_displaced_here ──► rebind_stored_name
   │      └─ otherwise ─────────────────► leave_displaced
   │
-  └─► flagged_store              the release a drop flag guards
+  ├─► flagged_store              the release a drop flag guards
+  ├─► rearm_after_hand_release, rearm_caller_owned_store
+  ├─► handle_field_store         the owned field the store displaces
+  └─► reclaim_element_store      the object an array slot displaces
 
  emitted:   let old = s;   s = V;   release(old);
             └─ ahead ──┘            └ store_epilogue ┘

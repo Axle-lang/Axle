@@ -25,6 +25,12 @@ here asks whether the function waits, or where.
 | `handle_transport` | E0729: the result type (`HirType::is_handle_portable`), and a `Future<T>` inside a launch operand |
 | `lent_launch` | E0769: a handle that outlives a value its task borrows |
 | `frame_form_journal` | nothing: it files each waiting function's frame form in the decision journal |
+| `kept_stack` | nothing: the one wording of why a function keeps a stack, shared with `machine_clone` |
+
+The code is `crates/2-sema/axle_sema_passes/src/hir_checks/concurrency/launch_check.rs` and
+the folder beside it; `launch_check::check` is the entry point.
+
+Guard: the unit tests of `launch_check/tests.rs` and `launch_check/lent_launch.rs`.
 
 The full statement of both codes, with their samples, is in
 [`../../errors/codes/concurrency.md`](../../errors/codes/concurrency.md).

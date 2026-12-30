@@ -1,15 +1,33 @@
 # `drop_insertion`: withholdings
 
-**What.** The seven reasons a binding does not own the value it names. They are recorded before the walk, and each one names who releases the value instead.
+**What.** The seven reasons a binding does not own the value it names, each naming
+who releases the value instead.
 
-**Why.** A withheld backing has to be known before any claim is filed, so that the ledger refuses a claim on it without each walker repeating the test. Withholding is order-independent for that reason.
+**Why.** The ledger refuses a claim on a withheld backing, so no walker repeats the
+test. Withholding is **sticky and order-independent**: it also drops a filing made
+earlier.
 
-**How.** Pre-walks of the body collect the facts before any claim exists: moved out, released by hand, index escaped, consumed by a transition, caller owned, lent on some paths, and displaced field value. A `let` that hands its value on later in its block is held back by the departure rule, the one exception to a body-wide answer.
+**How to read it.** When each reason is recorded, then one section per reason.
+
+## When a reason is recorded
+
+```text
+ untouched body ──► pre-walks (ledger/withheld.rs) ──► ledger: withholdings, no claim
+                      moved out, drop inside defer/finally,
+                      index escaped, transition, caller owned
+                                                              │
+                                                              ▼
+                    the walk ──► claims (file_release) ◄── further withholdings:
+                      a `drop` where it stands, a departing binding,
+                      a displaced field value, a loan on some paths
+```
+
+A pre-walk has no name on the emission stack, so it discards what a withholding
+displaces. During the walk that answer is honoured (`Walker::honour`).
 
 ## The seven withholdings
 
-Each reason is recorded **before** the walk and carries its name (`Withheld`, in
-`ledger/release/vocab.rs`):
+Each reason carries its name (`Withheld`, in `ledger/release/vocab.rs`):
 
 | # | Reason | Who releases instead |
 |---|---|---|
@@ -48,8 +66,14 @@ holder releases it.
 
 ### 2. Released by hand
 
-A `drop local` the author wrote (or a handle closed by hand). A second release of the
-same handle would be a double free.
+A `drop local` the author wrote. A second release of the same storage would be a
+double free.
+
+- A `drop` in a `defer` or a `finally` runs at several exits, so the pre-walk
+  withholds it for the whole body. A `drop` anywhere else retracts the release
+  where it stands (`Walker::free_stmt`).
+- A handle `close()`d by hand releases the resource, never the registration, which
+  the compiler owns and stamps: it withholds nothing.
 
 - The release itself is lowered by `bindings/explicit_free` through the scope exit's
   own chooser, and empties the field or slot it names (see
@@ -73,7 +97,8 @@ scope releases nothing.
 ### 5. Caller owned
 
 A parameter whose convention is not `own`. Its owner is the caller, who releases it at
-the call site.
+the call site. One exception: a borrowed enum its callers surrendered
+(`bindings/surrendered_scrutinees`) is released by no caller, so it is not withheld.
 
 A borrowed parameter copied into a `var` the body overwrites is named through an entry
 binding (`bindings/caller_owned_params`). It starts on this withheld backing, and a store
@@ -191,6 +216,11 @@ so the releases filed here are the only ones:
  }                                │ b: handed on  │ ─► the awaiter
                                   └───────────────┘
 ```
+
+## Guards
+
+Guard: `axle_sema/tests/pipeline/departing_release.rs` (the departing rule) and
+`axle_sema/tests/pipeline/release_journal.rs` (a refused loan names its binding).
 
 ## See also
 

@@ -1,8 +1,7 @@
 # ABI attributes and call effects
 
-**What.** Five stamps that tell codegen which LLVM attributes a parameter,
-a load or a call site may carry, and what the bytes of a field or index
-access are allowed to claim.
+**What.** The stamps that tell codegen which LLVM attributes a parameter, a load
+or a call site may carry, and what the bytes of a field or index access may claim.
 
 **Why.** Each LLVM attribute is a *proof* the optimiser acts on. A `readonly`
 that is not true lets `-O2` delete a store. A `nonnull` that is not true lets it
@@ -16,6 +15,20 @@ back by one codegen function. The flow for every row is the same:
 ```text
 sema pass  ──writes──▶  HIR field  ──read by──▶  codegen function  ──emits──▶  LLVM attribute
 ```
+
+| Question | Section |
+|---|---|
+| Why does a parameter lack `nonnull` / `noalias`? | [`param_abi_attrs`](#param_abi_attrs) |
+| Why no `readonly` / `writeonly` / `nocapture`? | [`param_ref_attrs`](#param_ref_attrs) |
+| Why no `!nonnull` on a load? | [`load_abi_attrs`](#load_abi_attrs) |
+| Why no alias tag on an access? | [`access_bytes`](#access_bytes) |
+| Why is a field read off the element? | [`field_receiver`](#field_receiver) |
+| Why did a call clear the caches, or keep `tail`? | [`call_effects`](#call_effects) |
+
+The files are under `crates/2-sema/axle_sema_passes/src/hir_analyses/` (`abi/`,
+`effects/`, `layout/`) and the readers under `crates/3-codegen/axle_codegen_lowering/src/`.
+When a stamp is absent, codegen emits nothing extra: no attribute, no metadata, and
+every cache is cleared.
 
 ## The stamps at a glance
 
@@ -64,9 +77,11 @@ What each stamp means, in the order of the table:
 - `HirFieldExpr.receiver_storage`: the receiver is a struct held inline in an
   array element, addressed where it sits. Not persisted.
 
-The parameter stamps are the only ones that name a whole group of bits:
-`ParamAbiAttrs` is the single ABI-attribute surface a parameter carries, and
-its six booleans are filled by two passes that never write each other's bits.
+`ParamAbiAttrs` is the single ABI-attribute surface a parameter carries. Its six
+booleans are filled by two passes that never write each other's bits. Its
+`window` field (the `range` attribute) is written by `window_claims`, listed in the
+[master table](../lowering-stamps.md#master-table-of-stamps). The master table also holds the
+return-side claim, `HirFunction::return_pointer_claim`.
 
 ## `param_abi_attrs`
 

@@ -1,9 +1,11 @@
 # `slot_class` — binding storage-class annotation
 
-Every parameter and local binding needs a **storage class**: either a plain LLVM
-SSA value, or a stack slot (an entry-block `alloca`) that can be read and written
-in memory. `slot_class` decides this for each binding and stamps the answer on
-the HIR. Codegen reads the stamp and does not re-derive it.
+**What.** `slot_class` stamps a **storage class** on every parameter and local: a
+plain LLVM SSA value, or an entry-block `alloca` that can be read and written.
+
+**Why.** Codegen reads the stamp and does not re-derive it.
+
+**How to read it.** What `SlotClass` encodes, then the rules that force `Alloca`.
 
 Module: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/slot_class/`. The row is
 the last of the post-check schedule, `PassTier::Optimise`. It runs after
@@ -88,13 +90,13 @@ fill proof) ask the same classification at their own depth.
 The decision then differs for parameters and locals:
 
 ```text
-  parameter:  behind a pointer (`passing != ByValue`) ->  Alloca
-              mutated or address-taken            ->  Alloca
-              otherwise                           ->  Direct
+parameter ──► passing != ByValue ?          ──yes──► Alloca
+          └─► mutated or address-taken ?    ──yes──► Alloca
+          └─► otherwise                     ───────► Direct
 
-  local:      mutated or address-taken  ->  Alloca
-              !ty.fits_in_ssa_value()   ->  Alloca      (aggregates)
-              otherwise                 ->  Direct
+local     ──► mutated or address-taken ?    ──yes──► Alloca
+          └─► !ty.fits_in_ssa_value() ?     ──yes──► Alloca
+          └─► otherwise                     ───────► Direct
 ```
 
 A by-address parameter (a `mut` struct, see
@@ -104,10 +106,17 @@ the incoming pointer, so there is no register value to keep. A read-only address
 parameter (`ByReadOnlyAddress`) is `Alloca` for the same reason, its storage being
 the caller's copy.
 
-`fits_in_ssa_value` is checked for locals only. A scalar, a `String`, a pointer
-wrapper or a `Nullable` fits in one SSA value. An `Array`, a tuple, a range, a
-`Vec`, or a user `struct` or `class` by value does not, because its field and
-element accesses lower to GEPs that need a base pointer.
+`fits_in_ssa_value` (`axle_hir_core/src/ty/classify/storage.rs`) is checked for
+locals only.
+
+| Fits one SSA value | Does not, so `Alloca` |
+|---|---|
+| scalars, `char`, `bool`, `Unit`, `String`, a bounded integer | `Array`, tuple, range, `Vec` |
+| `HeapOwned`, `HeapShared`, `HeapWeak`, `Borrow`, `ArenaRef`, `Ptr` | a user `struct` or `class` by value, a trait object |
+| `Nullable`, and `Error` | a function type, `Future<T>`, a type parameter |
+
+An aggregate needs a base pointer, because its field and element accesses lower
+to GEPs.
 
 The default is `Alloca`. An ad-hoc HIR fixture that bypasses this pass
 therefore still compiles, unoptimised but correct. The pass only downgrades from

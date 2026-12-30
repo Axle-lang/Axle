@@ -1,6 +1,19 @@
 # Effects — termination
 
-Termination is a whole-program analysis: a caller returns only if its callees do. It stamps two facts per function on `HirProgram::termination`.
+**What.** A whole-program analysis (a caller returns only if its callees do) that
+stamps two facts per function on `HirProgram::termination`.
+
+| Fact | Proves | Read by | If unproven |
+|---|---|---|---|
+| `will_return` | the function returns or traps | `stable_callees` (the hoist gate) | the loop keeps its per-iteration guard |
+| `must_progress` | every loop makes forward progress | `functions/declare.rs`: `mustprogress` | no attribute |
+
+| Step | File |
+|---|---|
+| driver and call-graph fixpoint | `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/termination/compute.rs` |
+| per-body hazard walk | `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/termination/walker.rs` |
+| counted-`for` proof | `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/termination/counted_for.rs` |
+| ctor / dtor edges | `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/termination/walker.rs` |
 
 **Why.** LLVM deletes a loop it can prove is finite and side-effect-free, and it deletes a call it can prove returns. A false proof therefore removes real work. `must_progress` requires a strict bounded counted loop, and `will_return` is a least fixpoint, so a cycle never joins.
 
@@ -10,10 +23,7 @@ Index: [`../effects.md`](../effects.md). Sibling pages: [stable callees](stable-
 
 ## `hir_analyses/effects/termination/`
 
-A **whole-program** analysis — a caller returns only if its callees do —
-split into the driver + call-graph fixpoint (`compute.rs`) and the
-counted-`for` proof (`counted_for.rs`). Stamps two facts on each
-`TerminationInfo`:
+The pass stamps two facts on each `TerminationInfo`:
 
 - `will_return` — the function is proven to **terminate**: no loop
   (`while` / `do-while` / `for` / `for-of`) **and** every call it issues
@@ -65,15 +75,14 @@ both of which the fixpoint closes:
   always-inliner then pulls `spin`'s loop into `a`, where the surviving
   `willreturn` deletes it and falls through to `unreachable`.
 
-A target is classified by whether a **body** is reachable for it, not merely
-by whether it resolves. A user function is proven only when the fixpoint proves
-it. A body-less leaf — an `extern "C"` declaration, a `Builtin` /
-`VectorBuiltin` intrinsic — is assumed to return: both are leaves the compiler
-ships and controls, and denying them would forfeit `willreturn` on essentially
-every function in a real program while closing no reachable hazard. An unknown
-target — a function pointer, a cross-module import, a class with no registered
-constructor, or a trait slot whose dispatch rows are not known whole — could
-reach any body at all and denies both proofs.
+A target is classified by whether a **body** is reachable for it, not only by
+whether it resolves.
+
+| Target | Verdict |
+|---|---|
+| a user function | proven only when the fixpoint proves it |
+| a body-less leaf (`extern "C"`, `Builtin` / `VectorBuiltin`) | assumed to return: a leaf the compiler ships and controls; denying it would forfeit the proof almost everywhere and close no reachable hazard |
+| unknown (function pointer, cross-module import, class with no registered constructor, trait slot with rows not whole) | denies both proofs |
 
 A call through a trait-typed receiver is the exception that is closed: codegen's
 dispatch `switch` is keyed on exactly the rows `TraitRows` holds (class rows and
@@ -110,23 +119,31 @@ Two families of call edge are inserted by sema/codegen rather than written as a
   ([`synthesised-destructors.md`](../../../memory/runtime/synthesised-destructors.md#an-owner-typed-by-a-base)).
   A class with no destructor adds no edge.
 
-`ReleasedBodies::of_stmt` names every statement, so a new teardown does not build
-until it says which destructors it runs. Everywhere else the default is the
-conservative one: an unresolved edge denies the proof.
+**The door is exhaustive over `HirStmtKind`**: a new teardown statement breaks the
+build until the bodies it may run are named.
+
+### What codegen attaches
 
 Stored on `HirProgram::termination: HashMap<FunctionId, TerminationInfo>`.
-Codegen attaches `mustprogress` (from `must_progress`) to a function that may
-write memory; a bounded looping function that never returns still earns it. A
-function that writes nothing never does — LLVM would read the pair as
-`willreturn`. `will_return` is its callee gate
-and never becomes `willreturn`: a proven path may end in a trap, which LLVM's
-`willreturn` makes undefined (see
-[`../../../codegen/optimization/attrs-fn.md`](../../../codegen/optimization/attrs-fn.md)).
+
+- `mustprogress` goes on a function that may write memory, from `must_progress`; a
+  bounded looping function that never returns still earns it.
+- A function that writes nothing never gets it: LLVM would read the pair as
+  `willreturn`.
+- `will_return` never becomes LLVM's `willreturn`: a proven path may end in a
+  trap, which `willreturn` makes undefined
+  ([`attrs-fn.md`](../../../codegen/optimization/attrs-fn.md)).
 
 LLVM uses `mustprogress` to delete a provably side-effect-free bounded
 loop's redundant back-edge and to hoist loop-invariant work; a false
 `mustprogress` on a genuinely infinite side-effect-free loop would let it
 delete the loop entirely, which is why the counted proof is strict.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Teardown `__dtor` edges in `termination` | The router is not compiler-exhaustive: a new teardown statement emitting a `__dtor` breaks no build and its edge escapes the gate | An exhaustive match in `record_stmt_call_edges` (`termination/walker.rs`) |
 
 ## See also
 

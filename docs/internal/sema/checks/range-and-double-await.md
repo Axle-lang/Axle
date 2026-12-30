@@ -1,11 +1,19 @@
 # `for … of` iterables and `double_await` — E0510 + E0517 / E0518
 
-**What this page covers.**
+**What.** Two checks: what `for … of` may iterate (E0517 / E0518), and that a
+`Future` handle is consumed at most once (E0510).
 
-- How `for … of` iterates a range, an array, or a class that declares an iteration protocol, and what `range_check` refuses (E0517 / E0518).
-- How `double_await` decides that a `Future` handle is consumed at most once (E0510).
+**Why.** Both reject at sema, with the span of the offending expression, a program
+codegen would otherwise fail on with a spanless error.
 
-Both checks reject at sema, with the span of the offending expression, a program that codegen would otherwise fail on with a spanless error.
+**How to read it.** Iterables first (`range_check`, the range end, class
+protocols), then `double_await`. Both are rows of `pipeline/checks_schedule.rs`.
+
+| Question | Section |
+|---|---|
+| What can `for … of` walk? | [`range_check`](#range_checkrs--e0517--e0518-for-of--for-in-iterable) |
+| How is a class iterated? | [class protocols](#how-does-for--of-iterate-a-class) |
+| When is a second `await` refused? | [`double_await`](#double_await--e0510) |
 
 ## `range_check.rs` — E0517 / E0518 for-of / for-in iterable
 
@@ -37,9 +45,26 @@ desugared into one from an array — and an iteration protocol reaches it as a
 `while`. Rejecting the rest at sema time gives the user a pointed diagnostic
 with the iterable's span instead of a spanless `CodegenError::Unsupported`.
 
-**The end of a written range is read once.** The pre-check transform `hir_passes::loops::for_of_range_end` decides it, on the row after `param_passing` and ahead of every check. When `end_is_fixed_during` cannot prove the body leaves the end unchanged, it moves `hi` into an immutable `$for_range_end` local declared ahead of the loop, in a `Block` with the loop, and the range reads that local. A shape that stays in place is the shape the bounds proofs and trip-count analyses read.
+### The end of a written range is read once
 
-The rule is a pass over finished bodies, not a step of the HIR builder, because one of its facts belongs to the whole function: which bindings it hands the address of (`axle_sema_facts::place::addr_taken`, the aliasing floor LICM and CSE read). An `&n` taken before the loop, or further on inside an enclosing loop, lets a store through a pointer or a call rewrite `n` with no write to its name. `param_passing` runs first because the `&place` arguments it lends are part of that set.
+The pre-check transform `hir_passes::loops::for_of_range_end` decides it, on the
+row after `param_passing` and ahead of every check. When `end_is_fixed_during`
+cannot prove the body leaves the end unchanged:
+
+1. `hi` moves into an immutable `$for_range_end` local, declared ahead of the loop
+   in a `Block` with it;
+2. the range reads that local.
+
+A shape that stays in place is the shape the bounds proofs and trip-count analyses
+read.
+
+**Why a pass and not a builder step.** One fact belongs to the whole function:
+which bindings hand out their address
+(`axle_sema_facts::place::addr_taken`, the aliasing floor LICM and CSE read). An
+`&n` taken before the loop, or later inside an enclosing loop, lets a store
+through a pointer or a call rewrite `n` with no write to its name.
+`param_passing` runs first because the `&place` arguments it lends are part of
+that set.
 
 The contract of `end_is_fixed_during`: every end first requires that the body writes none of the names it reads (`HirExpr::binding_reads` against `HirBlock::binding_writes`). Past that:
 

@@ -13,7 +13,9 @@ caller outlives the frame's last read, as for a call that does not wait: the
 caller may read the object again, lend it again, and releases it once.
 
 `hir_passes::concurrency::lent_arguments` settles this once per creation, as
-`LentArguments` on the call, before any other pass reads it:
+`LentArguments` on the call, before any other pass reads it. It is the `lent_arguments`
+stamping row of the pre-check table (`hir_passes/transforms_schedule/pre_check.rs`), and a
+call it does not reach answers `FrameTakesOver`.
 
 | The creation | `LentArguments` | Who releases a borrowed argument |
 |---|---|---|

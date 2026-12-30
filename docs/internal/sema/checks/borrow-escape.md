@@ -1,23 +1,36 @@
 # `borrow_escape` — E0513 borrows are second-class
 
-**What this page covers.** The check that stops a `borrowed` / `mut` reference
-from outliving the call that lent it: the escape positions it refuses, what it
-exempts and why, and what it leaves open.
+**What.** The check that stops a `borrowed` / `mut` reference from outliving the
+call that lent it.
 
-It closes the dangling-borrow hole **without region inference**. A borrow is
-*second-class*: valid only for the duration of the call. The flow lattice
-(`flow/`) tracks consume / use-after-free *within* a function and does no
-lifetime analysis, so a borrow that **escapes the frame** — returned, stored
-into a field, an array element, or through a pointer — would outlive its owner
-with no diagnostic. This check forbids those positions outright: only `own` and
-`Shared<T>` may outlive the call.
+**Why.** Axle does no region inference: a borrow is *second-class*, valid only for
+the call. The flow lattice (`flow/`) tracks consume and use-after-free within one
+function and does no lifetime analysis, so an escaping borrow would outlive its
+owner silently. Only `own` and `Shared<T>` may outlive the call.
 
-**Entry / exit.** Entry: the HIR is built and ownership-annotated. Exit: every
-escape of a reference-typed `borrowed`/`mut` binding — `return <borrow>`, the
-implicit return of a function-body tail expression (`fn f() : Box { b }`), or a
-store into a field / array element / through a pointer (`obj.f = b`,
-`arr[i] = b`, `*p = b`, and the compound forms) — has surfaced E0513, and so has
-every such store of an owning field read out of one.
+**How to read it.** The escape positions first, then what is exempt, then what
+stays open.
+
+## When it runs and what it refuses
+
+```text
+ HIR built, ownership-annotated
+        │
+        ▼
+ ownership::check, per user function:
+   mutate ─► flow ─► borrow_escape ─► lent_result ─► launch_borrow ─► receiver_move ─► ...
+        │
+        ▼
+   E0513 on every escape of a reference-typed borrowed / mut binding
+```
+
+| Escape | Forms |
+|---|---|
+| return | `return b`, or the function body's tail expression (`fn f() : Box { b }`) |
+| store into a field, element, pointer or the caller's value | `obj.f = b`, `arr[i] = b`, `*p = b`, `out = b` for a `mut out`, and the compound forms |
+| store inside a literal, or behind a choice | `obj.pair = (b, 1)`, `obj.f = c ? b : made()` |
+| store of an owning field read out of a borrow | the same store positions |
+| gift of what a call hands back of a borrow | `obj.f = held(b)`, `eat(held(b))`, `new Box(b.get())`: [behind a call](#behind-a-call) |
 
 A return position that is itself control flow in value position
 (`return cond ? a : b`, a `match` / `if` / `??` whose branches are borrows, a
@@ -25,14 +38,16 @@ value block) is destructured into its branches by
 `HirExpr::for_each_value_out`: each branch is a return position, so a borrow
 laundered through a conditional is caught, including a block-bodied `match` arm.
 
-A sibling rule covers the concurrency escape, **E0509**. `spawn(&local)` is
-refused where the call is lowered (`hir_builder::expr::dispatch::concurrency`).
-A borrowed object handed to a launch (`spawn`, `Thread::run`, `Thread::create`)
-is refused by `launch_borrow.rs`, which tracks the same borrows as this check
-plus the receiver `self`: a borrowed parameter, a field of it, or a local bound
-to either. The task must co-own the object as a `Shared<T>` or be handed it
-`own`; a scalar, a `string`, a struct value and a stdlib handle are not objects
-here.
+**The concurrency sibling is E0509.**
+
+- `spawn(&local)` is refused where the call is lowered
+  (`hir_builder::expr::dispatch::concurrency`).
+- A borrowed object handed to a launch (`spawn`, `Thread::run`,
+  `Thread::create`) is refused by `launch_borrow.rs`. It tracks this check's
+  borrows plus the receiver `self`: a borrowed parameter, a field of it, or a
+  local bound to either.
+- The task must co-own the object as a `Shared<T>` or be handed it `own`. A
+  scalar, a `string`, a struct value and a stdlib handle are not objects here.
 
 ## Where it lives
 
@@ -47,22 +62,26 @@ here.
 | Reference-type predicate | `HirType::is_escapable_ref` (`axle_hir_core/src/ty/classify/ownership.rs`) |
 | Inert-value-type predicate | `HirProgram::is_inert_value_ty` / `is_inert_value_type` (`axle_hir/src/program/model/value_types/owned_resource.rs`) |
 
-`ownership::check` runs it per user function, after `mutate` and `flow`, and
-skips a `carried_body` generic (checked at the stdlib build). It rides `HirVisit`
-(the light pattern, like `closeable_check`). The store-target half is decided by
-`EscapeKind::of_store`, which the check reads rather than re-deriving; a `Local` /
-`Param` target is an in-frame rebind and is safe.
+`ownership::check` skips a `carried_body` generic (checked at the stdlib build).
+The check rides `HirVisit` (the light pattern, like `closeable_check`). The
+store-target half is decided by `EscapeKind::of_store`; a `Local` / `Param`
+target is an in-frame rebind and is safe.
 
-The alias tracking is `ownership/place_aliases.rs`, shared with E0765 and E0509
-(see [`ownership.md`](ownership.md#the-places-a-transfer-is-charged-to)):
-`borrow_locals` grows in source order and is not cleared at a branch exit, so an
-alias established inside one branch stays marked for the rest of the body (only a
-reassignment `r = <non-borrow>` on a path that cannot be skipped clears it), and
-a loop body is walked again until its bindings settle, so an alias bound at the
-end of the body reaches a `return` at its start. This is sound *only* because a
-`LocalId` is minted once per `let` and never reused across scopes within a
-function, so two distinct source bindings never collide on the same id. A
-`debug_assert!` in `check_function` pins it against a slot-reuse pass.
+### How aliases of a borrow are tracked
+
+`ownership/place_aliases.rs`, shared with E0765 and E0509
+([`ownership.md`](ownership.md#the-places-a-transfer-is-charged-to)):
+
+- `borrow_locals` grows in source order and is not cleared at a branch exit, so
+  an alias made in one branch stays marked for the rest of the body.
+- Only a reassignment `r = <non-borrow>` on a path that cannot be skipped clears
+  it.
+- A loop body is walked again until its bindings settle, so an alias bound at the
+  end reaches a `return` at its start.
+
+This is sound *only* because a `LocalId` is minted once per `let` and never reused
+in a function. A `debug_assert!` in `check_function` pins it against a slot-reuse
+pass.
 
 ## What it flags (E0513)
 
@@ -245,7 +264,7 @@ What a slot gives back is judged like a call's result, whoever filled the slot:
    asks a different question (is this parameter a pointer nobody keeps)
    and must keep its own answer.
 
-## Limits
+## What stays open
 
 An *indirect* escape — a borrow behind a `Cast` — is not tracked (the check does not peel through derived
 expressions, by design: under-report rather than risk a false positive).

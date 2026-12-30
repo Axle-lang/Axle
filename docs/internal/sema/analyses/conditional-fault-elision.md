@@ -1,13 +1,21 @@
 # Conditional-fault elision — eliding `null` / `throw` / bounds cost via a relational proof
 
-Cross-linked from [`relational.md`](relational.md).
+**What.** The mechanism that removes a callee's fault machinery (nullable box,
+exception poll, bounds trap) at a call site where the relational engine proves
+the fault cannot happen.
 
-**What this page covers.** The mechanism that removes a callee's fault machinery
-(nullable box, exception poll, bounds trap) at a call site where the relational
-engine proves the fault cannot happen: how the fault guard is read off the callee
-(section 3a), how the call site discharges it (3b), what is rewritten (3c), the
-six soundness gates (4), the pass order (5), the four channels the proof reaches
-(6), the files (7) and the guards that keep each channel honest.
+**Why.** A call that may fault pays for the fault even when it cannot happen.
+
+**How to read it.** Start from the question below. Section numbers are stable.
+
+| Question | Section |
+|---|---|
+| What shape of callee is concerned? | [1. The pattern](#1-the-pattern) |
+| How is the guard read, proven false, and spent? | [3. The mechanism](#3-the-mechanism--three-parts) |
+| What refuses the rewrite? | [4. Soundness contract](#4-soundness-contract) |
+| When does it run? | [5. Pass order](#5-pass-order--why-this-is-local-after-inline-not-interprocedural) |
+| Which accesses does it reach? | [6. What the discharge reaches](#6-what-the-discharge-reaches) |
+| Which file, which sample? | [7. Files](#7-files), [Guards](#guards) |
 
 > **A general mechanism, not a container feature.** Container accessors
 > (`ArrayList.get` / `set`) are the motivating *instance*, never the scope: the
@@ -16,15 +24,25 @@ six soundness gates (4), the pass order (5), the four channels the proof reaches
 
 ## What, why, how
 
-A call that may fault pays for the fault even when the fault cannot happen. A
-call to `list.get(i)` returns a nullable box, and the caller unpicks it with
-`??`. A call to `list.set(i, v)` may throw, so the caller polls for an exception
-after it. Both costs exist because the callee is an opaque call at the point the
-relational engine runs.
+| Call | What the caller pays |
+|---|---|
+| `list.get(i)` | a nullable box, unpicked with `??` |
+| `list.set(i, v)` | an exception poll after the call |
 
-The engine can often prove, at the call site, that the fault cannot happen. When
-it does, the fault branch is dead and everything on it can go. This page describes
-how the fault is recognised, how its absence is proven, and what is removed.
+Both costs exist because the callee is an opaque call at the point the relational
+engine runs. When the engine proves at the call site that the fault cannot happen,
+the fault branch is dead and everything on it goes.
+
+```text
+      callee                     relational proof             caller after rewrite
+ ┌────────────────────┐        ┌───────────────────┐        ┌────────────────────────┐
+ │ if (P) { fault }   │ read P │ substitute args,  │ ¬P ok  │ retarget: raw access,  │
+ │ happy path         ├───────►│ prove P false     ├───────►│ or refine: no poll, ?? │
+ └────────────────────┘        └─────────┬─────────┘        └────────────────────────┘
+                                         │ not proven
+                                         ▼
+                               the opaque call stays
+```
 
 ## 1. The pattern
 
@@ -47,7 +65,7 @@ change, but the shape does not:
 | a `Matrix.at(r, c)` | `r >= self.rows \|\| c >= self.cols` |
 | a user `RingBuffer.peek` | `self.count == 0` |
 
-**The single fact.** If the relational engine proves the substituted `P`
+**The rule.** If the relational engine proves the substituted `P`
 **false** at a call site, the fault branch is dead, and everything on it dies
 with it:
 
@@ -62,8 +80,7 @@ mechanisms**. They are one proof, `¬P`, consumed once.
 
 ## 2. The cost this removes
 
-On the dijkstra benchmark at `-O0`, two kinds of fault machinery dominate the
-module's overhead, and both ride on a bounds fault in the accessor:
+Two kinds of fault machinery ride on a bounds fault in the accessor:
 
 | Cost | The fault it rides on |
 |---|---|
@@ -98,14 +115,20 @@ relation, not an over-approximation. There are three channels:
 | **throw** | `if (P) { throw … }` | the write retarget |
 | **silent** | `if (P) { return <constant> }`, or a bare `return` | only a call whose **result is discarded**. Proving `¬P` there drops the guard with nothing observable lost. A call whose result is read keeps the guard; the consumer's statement-context gate decides this, not the extraction. |
 
-The null channel requires a `T | null` return type. Only the first statement of
-the body is read: a fault that sits deeper, or faults unconditionally, is not
-summarised and so never elided. A function with no such clause has no summary.
-Nothing here is container-specific: the summary is a property of *any*
-function's control flow. `leading_fault_guard` exposes the same recognition for
-the reported channels (null and throw) to `cold_fn`, which weights the fault arm
-cold on that answer; a silent guard is left out because `if (x < 0) { return false; }`
-is as often an ordinary predicate as a fault.
+Limits of the extraction:
+
+- the null channel requires a `T | null` return type;
+- **only the first statement** of the body is read: a deeper or unconditional fault
+  is not summarised, so never elided;
+- a function with no such clause has no summary.
+
+Nothing here is container-specific: the summary is a property of *any* function's
+control flow.
+
+`leading_fault_guard` exposes the same recognition for the reported channels (null
+and throw) to `cold_fn`, which weights the fault arm cold on that answer. A silent
+guard is left out, because `if (x < 0) { return false; }` is as often an ordinary
+predicate as a fault.
 
 ### 3b. Call-site discharge — the relational proof
 
@@ -133,6 +156,9 @@ reaches the same decision through the `discharged_faults` side table; see
 
 The retarget is **not** keyed on the accessor's identity. It is keyed on the
 property "the happy path is one pure, substitutable, ownership-free expression".
+
+The rewritten access carries `BoundsCheckPolicy::Elided`, which codegen reads in
+`mem/index/gep.rs`.
 
 ## 4. Soundness contract
 
@@ -203,15 +229,17 @@ checked spelling's ([`unsafe-gate.md`](../checks/unsafe-gate.md)).
 
 An unproven `P`, a non-converged solve, an unverified or externally written
 invariant, a non-scalar happy path, or a barrier all leave the opaque faulting
-call intact. A wrong stamp surfaces as a crash or an uncaught exception in the
-run corpus of the anti-OOB integration tests, not as a silent pass.
+call intact. A wrong stamp surfaces as a crash or an uncaught exception in the run corpus of
+the anti-OOB integration tests, not as a silent pass.
 
 ## 5. Pass order — why this is local after inline, not interprocedural
 
 `pipeline/program_run.rs` runs `run_post_check` (`inline_trivial`) before `run_analyses`,
 where the relational pass lives. The relational pass therefore already sees
-inlined bodies. But `inline_trivial` substitutes only *trivial* literal-argument
-functions, so a branchy `get` or `set` stays an opaque `Method` call.
+inlined bodies. But `inline_trivial` substitutes only a body that is one
+`return` of a pure expression or a struct of reads
+([`structural.md`](../transforms/structural.md)), so a branchy `get` or `set`
+stays an opaque `Method` call.
 
 Two ways to close that gap are general:
 
@@ -256,8 +284,8 @@ cannot reach. They are not missing wiring.
 
 **Caller-local** is the common idiom.
 
-**The size entry fact** holds when every site establishes it. A site may do so in
-three ways, any one of which suffices:
+**The size entry fact** holds when every site establishes it. Any one of three
+witnesses suffices:
 
 | Witness | How |
 |---|---|
@@ -266,16 +294,18 @@ three ways, any one of which suffices:
 | an integer literal | it pins the parameter exactly. A single `f(h, n, 0)` beside `f(h, n, start)` would otherwise contribute nothing about that parameter and sink the fact, since a precondition survives only when *every* site establishes it |
 
 The dataflow witness is harvested by the per-function solve of `relational::run`,
-the same forward dataflow the pass already runs for elision. It is published on
-`HirProgram::call_interface_facts`, which `interproc_fault::entry_facts` reads. An
-open world publishes none, since the reader concludes nothing there.
+the same forward dataflow the pass runs for elision. It is published on
+`HirProgram::call_interface_facts`, which `interproc_fault::entry_facts` reads.
+An open world publishes none, since the reader concludes nothing there.
 
-The fact fails closed. `main` must be present, and there must be **no**
-`HirCallTarget::Indirect` or `TraitMethod` call anywhere. The fact is also dropped
-for any parameter the body reassigns or address-takes
-(`mutated_or_addressed_params`), since `n = 1000` before `while (i < n)` would
-otherwise retarget past the entry bound. It is dropped for any container the body
-can shrink.
+**The fact fails closed.**
+
+| Condition | Effect |
+|---|---|
+| no `main` | no fact |
+| any `HirCallTarget::Indirect` or `TraitMethod` call anywhere | no fact |
+| a parameter the body reassigns or address-takes (`mutated_or_addressed_params`) | dropped for that parameter: `n = 1000` before `while (i < n)` would retarget past the entry bound |
+| a container the body can shrink | dropped for that container |
 
 **The write channel** is gated three ways:
 
@@ -291,14 +321,17 @@ container (`set(i, f())`, where `f()` shrinks it). The proof must not rest on an
 `i < recv.len()` that the mutation has already invalidated.
 
 **The loop-carried join** is the heap `h.get(i) ?? 0` in `heap_push` and
-`heap_pop`, bounded by `i < size <= h.size()`. Here `size <= h.size()` is a
-precondition the caller maintains as a loop invariant. It is not the "caller
-threads `size()`" shape. The whole-program greatest fixpoint reaches it, see
-[`relational/interprocedural.md`](relational/interprocedural.md). That fixpoint
-verifies loop invariants and entry preconditions **together**, because each rests
-on the other. After `heap_push`'s `if (size < h.size()) set else add` merge, the
-`add` branch only proves that `h.size()` grew by one. So `size < h.size()` holds
-exactly when `size <= h.size()` did, which is the entry precondition itself.
+`heap_pop`, bounded by `i < size <= h.size()`.
+
+- `size <= h.size()` is a precondition the caller maintains as a loop invariant. It
+  is not the "caller threads `size()`" shape.
+- The whole-program greatest fixpoint reaches it
+  ([`relational/interprocedural.md`](relational/interprocedural.md)). It verifies
+  loop invariants and entry preconditions **together**, because each rests on the
+  other.
+- After `heap_push`'s `if (size < h.size()) set else add` merge, the `add` branch
+  only proves that `h.size()` grew by one. So `size < h.size()` holds exactly when
+  `size <= h.size()` did, which is the entry precondition.
 
 **Where the accessor shape comes from.** The recognised shape is read off
 `HirFunction::accessor`. It is stamped once by
@@ -337,9 +370,6 @@ The `{ i1, T }` box layout is `tagged_nullable_type`
 (`crates/3-codegen/axle_codegen_lowering/src/types/table.rs`): a non-pointer
 payload has no spare null sentinel, so a presence flag precedes it.
 
-> **Unverified:** the dijkstra cost table in section 2 was not confirmed against
-> the code.
-
 **Schedule.** Both rows are optional. The rows that follow them recompute what may
 raise once the calls are gone, and which calls are still in tail position.
 
@@ -348,26 +378,27 @@ fault_lower         requires = ["relational", "accessor_shape", "index_signednes
 accessor_coalesce   requires = ["fault_lower", "accessor_shape"]     # directly after it
 narrowing_roundtrip requires = ["relational", "fault_lower", "accessor_coalesce"]
 may_throw_post_fault  requires = ["fault_lower", "accessor_coalesce", "error_numbering"]
-tail_call_post_fault  requires = ["fault_lower", "accessor_coalesce", "narrowing_roundtrip"]
+tail_call_post_fault  requires = ["fault_lower", "accessor_coalesce", "narrowing_roundtrip",
+                                  "may_throw_post_fault"]
 call_effects_post_fault  requires = ["may_throw_post_fault", "tail_call_post_fault", "callee_writes"]
 ```
 
-**Width gate (soundness).** The index actual may be a single cast `i as TP`, such
+### Width gate on the index cast
+
+**The rule.** The index actual may be a single cast `i as TP`, such
 as an `i64` counter into an `i32` index parameter. The retarget is allowed only
 when `width(TP) ≥ width(TS)` for the length accessor's return type `TS`. Then
 `i < B ≤ max(TS) ≤ max(TP)` proves `i as TP` lossless. A *nested* index cast is
 rejected outright.
 
-**Unchanged codegen reader:** `crates/3-codegen/axle_codegen_lowering/src/mem/index/gep.rs`,
-which reads `BoundsCheckPolicy::Elided`.
 
 ## Guards
 
-The proof half and the recognition half fail invisibly **through each other**. A
-recogniser that matches nothing is indistinguishable, end to end, from a proof
-that discharges nothing. That is how the write channel once stayed dead while a
-sample written to its expected shape kept it green. So each channel is pinned by a
-positive case **and** by a tripwire that must keep the check.
+The proof half and the recognition half fail invisibly **through each other**: a
+recogniser that matches nothing looks, end to end, like a proof that discharges
+nothing. A sample written to the expected shape stays green with a dead channel.
+So each channel is pinned by a positive case **and** by a tripwire that must keep
+the check.
 
 | Channel | Elides (positive case) | Must keep the check (tripwire) |
 |---|---|---|

@@ -35,7 +35,7 @@ converged state.
 
 ## What `range` stamps
 
-**The pass only ever writes `Elided`.** It can remove a guard, never put one back, so an
+**On a bounds check the pass only ever writes `Elided`.** It can remove a guard, never put one back, so an
 index already proven at lowering (or by the auto-vectoriser, whose vector `Load` / `Store`
 builtins are `Elided` by contract) is untouched.
 
@@ -61,6 +61,18 @@ keeps its exact count, and a loop that may run no time stamps nothing — `AtMos
 It is advisory like the stamp it shares: codegen reads it for the back-edge weight only, and
 `loop_unroll` runs before `range`, so the directive does not read it.
 
+The same round writes further facts. Each is absent or conservative unless proven.
+
+| Field | Written by | Proves | Read by |
+|---|---|---|---|
+| `HirProgram::nonneg_values` | `eval.rs` | the node is `>= 0` within an interval | later sema passes |
+| `CallSiteFacts::arg_ranges` | `carry::call_args` | an argument's interval | codegen `expr/args.rs` |
+| `DivFacts` operand ranges | `carry::div_operands` | a `/` or `%` operand is `>= 0` | codegen `ops/div_guard.rs` |
+| `exactness.fit` (`ArithFit`) | `carry::arith_fit` and its siblings | `+ - *`, compound, `++`, negation stay in the window | codegen arithmetic lowering |
+| `narrowing_fit` | `carry::narrowing_fit` | the narrowed value fits the target | codegen `expr/casts.rs`, `expr/narrow_convert.rs` |
+| window check of a cast | `window::discharge_proven_window`, window round only | the stored value is inside the slot's window | the cast is lowered plain |
+| `HirProgram::loop_guard_ranges` | `loop_guard.rs` | operand intervals of a `while` guard | `loops::short_trip` |
+
 `Elided` is *default-safe by omission*. The field is `Checked` unless this pass proves
 otherwise, so an un-run `range` pass, or one that fails to converge, keeps every trap.
 
@@ -85,7 +97,7 @@ The literal is deposited too, though `n >= 0` looks impossible to get wrong. Wha
 call site gets wrong is its *surroundings*: whether a widening cast is peeled first. Through
 the reader, the peel stays a premise the caller states, and the question has one answer.
 
-The converged interval also feeds the `nonneg_values` table, which codegen reads as `assume`s and unsigned div/rem: see [`nonneg-values.md`](nonneg-values.md).
+The converged interval also feeds the `nonneg_values` table, read by later sema passes, and the claims stamped on nodes that codegen turns into `assume`s and unsigned div/rem: see [`nonneg-values.md`](nonneg-values.md).
 
 ### `loop_guard_ranges` → `short_trip`
 
@@ -483,7 +495,7 @@ trap removed), so the analysis is conservative by construction. Six guarantees c
 - [`../relational.md`](../relational.md) — the relational bounds engine that closes what range cannot
 - [`../lowering-stamps.md`](../lowering-stamps.md) — sibling per-node stamps
 - [`../../../overview/crate-layout.md`](../../../overview/crate-layout.md) — the kernel
-- [`nonneg-values.md`](nonneg-values.md) — the `nonneg_values` table this pass fills and codegen reads
+- [`nonneg-values.md`](nonneg-values.md) — the `nonneg_values` table and the node claims this pass fills
 - [`sealed-tables.md`](sealed-tables.md) — the element interval of a table only its own name reaches
 - [`return-summaries.md`](return-summaries.md) — the premise and result each function publishes for its callers
 - [../value-range.md](../value-range.md) — parent index

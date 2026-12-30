@@ -6,6 +6,29 @@
 
 **How.** `sealed_tables::element_ranges` joins the initializer and every store once per function, before the interpretation starts, and the interpreter's `Index` read returns the join.
 
+**How to read it.** Which table qualifies, how its interval is joined, then the recurrence case.
+
+```text
+ function body
+   │
+   ├─▶ declared.rs   which locals are tables, what the initializer wrote
+   ├─▶ uses.rs       which are sealed, what their stores hold
+   ├─▶ ranges.rs     initializer ∪ stores, evaluated through unbound.rs
+   └─▶ inductive.rs  a proposed interval for a table that reads itself
+          │
+          ▼
+   RangeCtx::element_ranges ──▶ eval of t[i] ──▶ Elided, nonneg claims
+```
+
+| In the code (`bounds/range/sealed_tables/`) | Entry point |
+|---|---|
+| `mod.rs` | `element_ranges` (re-export of `ranges.rs`) |
+| `ctx.rs` (in `bounds/range/`) | `RangeCtx::cell_read` |
+
+| Fact | Writer | Proves | Reader | If the proof fails |
+|---|---|---|---|---|
+| `RangeCtx::element_ranges` entry (not on the HIR) | `sealed_tables::element_ranges` | every cell of the table is within the interval | the `Index` read of `eval` | the read is ⊤, so the dependent check stays |
+
 **`count[table[i]]` is in bounds when every cell of `table` is below `count.length`.** For a
 local `table` whose only writer is `table[i] = (x >> 30) & 3`, that is a fact about the
 **program**, not about any loop: each cell holds what the initializer put there or one of the
@@ -121,8 +144,8 @@ Guard: the recurrence tests in
 `RangeCtx` is built (`interpret_function`), so the interprocedural re-run recomputes it under its
 own parameter seeds. The result is complete before the first expression is evaluated.
 
-It is not a stamp on the HIR: nothing downstream reads it, and the facts it enables reach codegen
-as the existing `Elided` policy and `nonneg_values` entries.
+It is not a stamp on the HIR, so nothing downstream reads it. The facts it enables reach codegen
+as the existing `Elided` policy and the range claims stamped on nodes ([nonneg-values.md](nonneg-values.md)).
 
 **Which way conservative runs.** A table that fails to seal reads ⊤, the pre-existing answer, so
 every failure costs an elision and none costs safety.

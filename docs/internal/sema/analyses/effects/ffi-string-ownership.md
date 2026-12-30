@@ -1,33 +1,49 @@
 # Effects — FFI string ownership
 
-This analysis decides which `String` locals own a buffer that came from the native side, so that codegen frees the buffer at scope exit. It stamps `HirLocal::owns_ffi_string` on each binding. It is the caller-side counterpart of the destructor pass: decisions are computed here once and read by codegen without re-derivation.
+**What.** Decides which `String` locals own a buffer that came from the native
+side, so codegen frees it at scope exit. It stamps `HirLocal::owns_ffi_string`,
+the caller-side counterpart of the destructor pass.
 
 **Why.** A `#[axle_native]` shim returns a malloc-backed `AxleString`. Without a free at exit the buffer leaks; a free where the program still reads the buffer is a use-after-free. The analysis therefore withdraws the flag from every candidate whose buffer may outlive the release.
 
-**How to read it.** Candidates come from the producers; a callee that may keep the pointer withdraws the flag; the last section covers the binding that the pass needs and that `materialize_temps` provides.
+**How to read it.** Candidates come from the producers, a callee that may keep the
+pointer withdraws the flag, and the last section covers the binding the pass needs.
+
+| Field | Written by | Proves | Read by | If unproven |
+|---|---|---|---|---|
+| `HirLocal::owns_ffi_string` | `ffi_string_ownership` | this scope owns a fresh buffer nothing keeps | codegen scope exit: `axle_string_free` | the buffer leaks (never a double free) |
+
+```text
+ producer (native / returns_owned_string / concat / await)
+      ▼
+ candidate ──► disqualify: reassigned, returned, stored, retained by a callee ──► leaks
+      ▼
+ owns_ffi_string = true ──► codegen frees at scope exit
+```
 
 Index: [`../effects.md`](../effects.md). Sibling page: [`returns_owned_string`](returns-owned-string.md).
 
 ## `hir_analyses/memory/ffi_string_ownership/`
 
 Marks every `AxleString` value returned by a `#[axle_native]` shim (or by a
-`returns_owned_string` user function) as owned-by-caller, stamped per binding
-as `HirLocal::owns_ffi_string`. Codegen reads the flag off the local at the
-binding's scope exit and emits `axle_string_free(ptr)` (ABI `symbol::STRING_FREE`)
-so the Rust-side `Vec<u8>` buffer is released without the user typing the call.
+`returns_owned_string` user function) as owned by the caller. At the binding's
+scope exit codegen emits `axle_string_free(ptr)` (ABI `symbol::STRING_FREE`), which
+releases the Rust-side `Vec<u8>` without the user typing the call.
 
 Strings borrowed at the FFI surface (constant pointer, no `_owned` suffix on the
 shim) are flagged `false` and skip the free.
 
-The flag is withheld from any candidate whose buffer may outlive the release —
-reassigned, returned, parked in a longer-lived location, or handed to a callee
-that retains it. One exception, scoped to a machine: a local handed to a
-`throw`'s exception keeps the flag, because the machine's frame owns the release
-through its teardown descriptor (and clears the slot as the throw hands the
-buffer on). In a plain body the exit sweep would free a buffer the caught
-exception still reads, so the disqualifier stands there.
+The flag is **withheld** from any candidate whose buffer may outlive the release:
+reassigned, returned, parked in a longer-lived location, or handed to a callee that
+retains it.
 
-The analysis is the symmetric counterpart of the [`../../../memory/runtime/destructors.md`](../../../memory/runtime/destructors.md) pass: ownership decisions for the FFI surface are computed once here and consumed verbatim by codegen — no re-derivation at the call site.
+One exception, scoped to a machine: a local handed to a `throw`'s exception keeps
+the flag, because the machine's frame owns the release through its teardown
+descriptor (and clears the slot as the throw hands the buffer on). In a plain body
+the exit sweep would free a buffer the caught exception still reads.
+
+The analysis is the counterpart of [destructors](../../../memory/runtime/destructors.md):
+codegen consumes the decision and re-derives nothing.
 
 ### Which value is a buffer of its own
 
@@ -77,13 +93,16 @@ leaks instead.
 owning initialiser, and every rule that takes one back lives there. Which operands
 a value keeps is one enumeration, `HirExpr::kept_operands`.
 
-A candidate is also dropped when its pointer reaches a longer-lived location: a
-non-local lvalue, an aggregate initialiser, **or an allocation's constructor
-arguments**. That last one is not an aggregate in the HIR — `StackAlloc` /
-`HeapAlloc` / `SharedAlloc` / `ArenaAlloc` carry the ctor's `args`, and a
-constructor exists to store them, so the object outlives the statement. Missing
-it made `throw IllegalArgumentException("check: " + message)` free the
-concatenation on the way out, and the handler read a released buffer.
+A candidate is also dropped when its pointer reaches a longer-lived location:
+
+- a non-local lvalue;
+- an aggregate initialiser;
+- **a constructor's argument, when the constructor keeps it**. `StackAlloc` /
+  `HeapAlloc` / `SharedAlloc` / `ArenaAlloc` carry the arguments, and
+  `OwnershipFacts::allocation_ctor_args` answers for each, read off the constructor
+  that site runs. One it cannot name keeps everything. Missing the rule makes
+  `throw IllegalArgumentException("check: " + message)` free the concatenation on
+  the way out, and the handler reads a released buffer.
 
 ### A string a call hands back
 
@@ -127,15 +146,19 @@ one nobody can read, withdraws them all.
 ### The signature-only case, and its two exceptions
 
 For a callee with no body the *result* is classified by signature: an `is_native`
-function returning `String` hands back a fresh malloc'd buffer. That is right for
-a shim and wrong for a stdlib method whose Axle body was compiled into
-`stdlib.bc` / `runtime.bc` and whose body returns a field of its receiver
-uncopied: freeing the result frees the receiver's own field. The build that *did* see the body
-stamps `HirFunctionExport::returns_borrowed_field`
-(`axle_hir::query::borrowed_return`), `stdlib_class::native_fn` records it in
-`HirProgram::stdlib_opaque_returns` through `HirProgram::declare_stdlib_result`,
-and `ownership::strings::native_string_fns` excludes those ids. A member of that set is treated as no producer at all, so an
-Axle-bodied method that really allocates its result leaks it rather than crashing.
+function returning `String` hands back a fresh malloc'd buffer. That is right for a
+shim and wrong for a stdlib method whose Axle body (compiled into `stdlib.bc` / `runtime.bc`) returns a field of its receiver
+uncopied: freeing the result frees the receiver's field. The build that did see the
+body records it:
+
+1. it stamps `HirFunctionExport::returns_borrowed_field`
+   (`axle_hir::query::borrowed_return`);
+2. `stdlib_class::native_fn` records it in `HirProgram::stdlib_opaque_returns`
+   through `HirProgram::declare_stdlib_result`;
+3. `ownership::strings::native_string_fns` excludes those ids.
+
+A member of that set is no producer at all, so a method that really allocates its
+result leaks it rather than crashing.
 
 The second exception is a function whose result is one of its arguments, whole
 (`HirFunctionExport::returned_argument`, filed on
@@ -148,32 +171,38 @@ the string producers, the result sources, the result alias, the launch proofs an
 drop_insertion's unminted returns. A reader that composed the tables itself kept
 one of them only.
 
-That exclusion is only worth the number of places the predicate is written.
-The producer question is two id sets read together, and a consumer that rebuilds
-them inline gets one of them subtly wrong: `m.put(e.getMessage(), v)` then hands
-the container the exception's own `message` field, which both free (exit 127,
-silent on Windows). So the pair is `ownership::strings::OwnedStringProducers`,
-built once, and there is no loose `filter` left to copy: `ffi_string_ownership`
-and `hir_passes::string_acquire` both go through it.
-Locked by `ownership::strings`' own unit pair and by
+**The producer predicate is written once**: `ownership::strings::OwnedStringProducers`,
+used by `ffi_string_ownership` and `hir_passes::memory::string_acquire`. It is two id sets
+read together, and a consumer rebuilding them inline gets one wrong:
+`m.put(e.getMessage(), v)` then hands the container the exception's own `message`
+field, which both free.
+
+Guard: `ownership::strings`' unit pair and
 `compile_pass/ownership/map_takes_its_own_copy_of_a_borrowed_getter_result.axle`,
 which aborts without the exclusion.
 
 ### `hir_passes/memory/materialize_temps.rs` — the binding this pass needs
 
 An owned buffer with no binding has nothing to flag. `materialize_temps` hoists
-each nested `string` producer into `let __strtmpN = …`, descending every
-**eagerly evaluated** operand — enumerated by `walk_hir_expr_mut`, with a
-hand-written exhaustive `defers_evaluation` naming only the forms whose operands
-may not run (short-circuit, `??`, ternary, match arms, lambda bodies). The
-polarity matters: a whitelist of eager shapes that omits arithmetic leaves
-`acc + j.toString().length` unbound, and so never freed. Two positions are
-deliberately left in place — a statement's root value and an **assignment's
-right-hand side**, both of which land in a place of their own; binding the latter
-also erased the shape `string_array_release` matches on. The pass
-skips `carried_body` functions for the same reason `drop_insertion` does: a temp
-minted there would be freed on top of the cleanup the carried body already
-carries.
+each nested `string` producer into `let __strtmpN = …`, ahead of the statement for an
+operand that always runs. One that may not run gets a block of its own, so the text is
+made and freed only on the path that needs it:
+
+```text
+ size(made(i))                 ──►   let t = made(i);  size(t)
+
+ c ? size(made(i)) : 0         ──►   c ? { let t = made(i); size(t) } : 0
+ ready && check(made(i))       ──►   ready && { let t = made(i); check(t) }
+ match k { 0 => size(made(i)), … }   the same block, inside the arm
+```
+
+| Point | Detail |
+|---|---|
+| operands | enumerated by `walk_hir_expr_mut`; a hand-written exhaustive `defers_evaluation` names only the forms whose operands may not run (short-circuit, `??`, ternary, match arms, lambda bodies) |
+| not covered | the scrutinee of a `match`, which a pattern may bind and an arm hand out, and a loop's condition, evaluated again each turn |
+| why that polarity | a whitelist of eager shapes omitting arithmetic leaves `acc + j.toString().length` unbound and never freed |
+| left in place | a statement's root value and an **assignment's right-hand side**, which land in a place of their own; binding the latter would erase the shape `string_array_release` matches on |
+| skipped | `carried_body` functions, as `drop_insertion` does: a temp minted there would be freed on top of the carried body's own cleanup |
 
 ## See also
 
