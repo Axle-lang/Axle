@@ -154,6 +154,10 @@ fn blocking_checks(
             transforms::payload_binder_move::run,
         ),
         check("ownership", &[], checks::ownership::check),
+        // E0010 judges the reads and the stores the program wrote, so it runs ahead of
+        // every transform below: a count given back at a store reads the old value, and
+        // `drop_insertion` starts a name declared without a value at null.
+        check("flow", &[], checks::flow::check),
         // Names an owned rvalue argument, so release machinery that recognises
         // sole ownership only in initialiser position can reach it. After
         // `ownership`, whose move discipline the binding is read under; before
@@ -256,7 +260,6 @@ fn blocking_checks(
             &["drop_insertion"],
             checks::exception_check::check,
         ),
-        check("flow", &[], checks::flow::check),
         check("ctor_field_init", &[], checks::ctor_field_init::check),
         check("return_type", &[], checks::return_type::check),
         // Mutating transform: return widening — after the return types are checked.
@@ -399,6 +402,7 @@ mod tests {
         "window_contract",
         "payload_binder_move",
         "ownership",
+        "flow",
         "own_arg_temps",
         "rebound_shared_params",
         "param_rc_convention",
@@ -408,7 +412,6 @@ mod tests {
         "drop_insertion",
         "shared_trait_destroy",
         "exception_check",
-        "flow",
         "ctor_field_init",
         "return_type",
         "return_widening",

@@ -77,10 +77,14 @@ impl Walker<'_> {
     }
 
     /// `true` for `let x : T;` when a release reads `x` before its first value is known
-    /// to be there: an owner is released at every exit, the ones ahead of its first store
-    /// included.
+    /// to be there.
+    ///
+    /// - An owner is released at every exit, the ones ahead of its first store included.
+    /// - A counted handle gives back, at each store, the count of what it held.
     fn awaits_its_first_value(&self, decl: &HirVariableDecl) -> bool {
-        decl.init.is_none() && self.null_starts.contains(decl.local)
+        let is_released_early =
+            self.null_starts.contains(decl.local) || decl.ty.is_strong_refcounted();
+        decl.init.is_none() && is_released_early
     }
 
     /// Give `decl` a null to hold until its first store: a release skips a null.

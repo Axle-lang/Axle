@@ -264,7 +264,7 @@ prints it
  let x = init;
    │
    ├─ note_declaration              what every let records, owning or not
-   ├─ make_ready_for_later_stores   a null to start at, a handle made mutable
+   ├─ start_at_null                 only `let x : T;`, when a release reads x early
    ├─ file_release_of_declaration
    │     ├─ storage_bound_by        what x holds: one BoundStorage
    │     └─ one arm per kind        the release that kind owes
