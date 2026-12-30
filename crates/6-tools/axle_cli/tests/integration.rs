@@ -818,6 +818,8 @@ mod local_generation_matrix;
 mod replaced_owner_reads;
 #[path = "integration/replaced_slot_reads.rs"]
 mod replaced_slot_reads;
+#[path = "integration/stored_over_a_mut_parameter.rs"]
+mod stored_over_a_mut_parameter;
 
 #[path = "integration/branch_owner_matrix.rs"]
 mod branch_owner_matrix;

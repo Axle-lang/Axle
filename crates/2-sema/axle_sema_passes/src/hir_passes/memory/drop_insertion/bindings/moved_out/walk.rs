@@ -145,18 +145,10 @@ impl HirVisit for MovedOutCollector<'_> {
                 }
             }
 
-            // A local stored into a place that outlives the binding (a field,
-            // an array slot, through a pointer) is owned by that location; the
-            // escape pass keeps it heap-resident, so a scope-exit free here too
-            // would double-free.
-            HirExprKind::Assign(a)
-                if matches!(
-                    a.target,
-                    HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_)
-                ) =>
-            {
-                self.move_with(&a.value);
-            }
+            // A local stored into a place that outlives the binding is owned by
+            // that location; the escape pass keeps it heap-resident, so a
+            // scope-exit free here too would double-free.
+            HirExprKind::Assign(a) if a.target.is_memory_place() => self.move_with(&a.value),
 
             // Not an ownership-transferring position for a source local, so a
             // scope-exit free stays correct. Enumerated (not `_`) so a new

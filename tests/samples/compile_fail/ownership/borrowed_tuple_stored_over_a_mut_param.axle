@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0513
+// `into` is the caller's own value and `from` still belongs to the caller: copying
+// one over the other would give the object of `from` two owners.
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+}
+
+fn overwrite(mut into : (Node, i32), from : (Node, i32)) : void {
+    into = from;
+}
+
+fn main() : i32 {
+    var a = (new Node(1), 1);
+    let b = (new Node(2), 2);
+    overwrite(mut a, b);
+    return a.0.v - b.0.v;
+}

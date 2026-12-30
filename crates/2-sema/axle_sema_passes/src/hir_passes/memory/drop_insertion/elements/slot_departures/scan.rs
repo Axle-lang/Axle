@@ -83,7 +83,7 @@ impl Scan<'_> {
             // The slot is emptied where its object is released.
             Some(ValuePosition::Departs(DepartureKind::Dropped))
                 if matches!(value.peel_transparent().kind, HirExprKind::Index(_)) => {}
-            Some(ValuePosition::Departs(_) | ValuePosition::Param) => self.give(value),
+            Some(ValuePosition::Departs(_)) => self.give(value),
             None => {}
         }
     }

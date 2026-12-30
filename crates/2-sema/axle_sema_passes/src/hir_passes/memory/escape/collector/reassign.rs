@@ -19,12 +19,6 @@ impl EscapeCollector<'_> {
     /// back to the alloc it holds — the path `local_origins` cannot see
     /// because it only maps `VariableDecl` inits, never later `Assign`s.
     pub(super) fn record_local_reassign(&mut self, target: &HirLValue, rhs: &HirExpr) {
-        // A parameter slot is not tracked through `local_origins`, so what it is
-        // handed may leave through the parameter itself (`return p`) with no edge
-        // to follow: the value stays off the frame.
-        if let HirLValue::Param(_) = target {
-            self.mark_if_heap(rhs);
-        }
         // A write to a slot that outlives the iteration performing it
         // publishes the value to the NEXT iteration, so the allocation
         // must survive its own iteration — see
@@ -103,9 +97,8 @@ impl EscapeCollector<'_> {
     }
 
     /// `true` when `target` names a slot that stays live across loop
-    /// iterations while the write itself happens *inside* that loop: a
-    /// parameter (frame-scoped by definition), or a local declared
-    /// outside the innermost enclosing loop.
+    /// iterations while the write itself happens *inside* that loop: a local
+    /// declared outside the innermost enclosing loop.
     ///
     /// Such a write hands the value to a later iteration, so each `new`
     /// the loop runs must land at a distinct address. Stack promotion
@@ -129,17 +122,17 @@ impl EscapeCollector<'_> {
             return false;
         }
         match target {
-            HirLValue::Param(_) => true,
             HirLValue::Local(id) => self
                 .decl_loop_depth
                 .get(id)
                 .is_none_or(|depth| *depth < self.loop_depth),
-            // A store through a field, an element or a pointer is not a slot
+            // A store into the caller's value, a field, an element or a pointer is not a slot
             // write: the walk escapes its value outright, so no iteration
             // question arises. Enumerated so a new lvalue naming a frame slot
             // cannot land here by default and skip the escape a loop write
             // needs.
-            HirLValue::Field { .. }
+            HirLValue::Param(_)
+            | HirLValue::Field { .. }
             | HirLValue::Index { .. }
             | HirLValue::Deref(_)
             | HirLValue::Error => false,

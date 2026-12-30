@@ -62,10 +62,11 @@ pub(in super::super) fn abandoned_future_handles(f: &HirFunction) -> HashSet<Loc
 /// The two statement shapes that move a launch handle, read off an expression.
 pub(super) trait HandleMove {
     /// The local a store hands to a place: `place = x` with `x` a bare local and
-    /// `place` a field, an element or a pointee.
+    /// `place` memory the frame does not hold alone
+    /// ([`HirLValue::is_memory_place`]).
     ///
-    /// A store into another **local** or a parameter is a copy and not listed:
-    /// the value then has two names.
+    /// A store into another **local** is a copy and not listed: the value then has
+    /// two names.
     fn local_stored_into_place(&self) -> Option<LocalId>;
 
     /// The local `local = <launch>` overwrites.
@@ -77,11 +78,7 @@ impl HandleMove for HirExpr {
         let HirExprKind::Assign(assign) = &self.kind else {
             return None;
         };
-        let into_place = matches!(
-            assign.target,
-            HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_)
-        );
-        match (&assign.value.kind, into_place) {
+        match (&assign.value.kind, assign.target.is_memory_place()) {
             (HirExprKind::Local(local), true) => Some(*local),
             _ => None,
         }

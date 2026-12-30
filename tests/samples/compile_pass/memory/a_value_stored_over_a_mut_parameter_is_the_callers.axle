@@ -1,0 +1,63 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// Storing over a `mut` struct writes the caller's value, so what a name of
+// the callee held belongs to the caller from there: it is released once, by the caller.
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+    drop() {
+        println("drop ${self.v}");
+    }
+}
+
+struct Pair {
+    node : Node | null;
+    rank : i32;
+}
+
+@inline(never)
+fn from_a_name(mut p : Pair) : void {
+    let made = Pair { node: new Node(1), rank: 10 };
+    p = own made;
+}
+
+@inline(never)
+fn from_a_literal(mut p : Pair) : void {
+    let node = new Node(2);
+    p = Pair { node: node, rank: 20 };
+}
+
+@inline(never)
+fn from_a_choice(mut p : Pair, first : bool) : void {
+    let node = new Node(3);
+    p = first ? Pair { node: node, rank: 30 } : Pair { node: null, rank: 40 };
+}
+
+@inline(never)
+fn on_one_path(mut p : Pair, stores : bool) : void {
+    let node = new Node(5);
+    if (stores) { p = Pair { node: node, rank: 50 }; }
+}
+
+fn empty() : Pair {
+    return Pair { node: null, rank: 0 };
+}
+
+fn main() : i32 {
+    var a = empty();
+    from_a_name(mut a);
+    println("name ${a.rank}");
+    var b = empty();
+    from_a_literal(mut b);
+    println("literal ${b.rank}");
+    var c = empty();
+    from_a_choice(mut c, true);
+    println("choice ${c.rank}");
+    var d = empty();
+    on_one_path(mut d, true);
+    println("path ${d.rank}");
+    return 0;
+}

@@ -41,7 +41,6 @@ The producer facts and the owner each earns:
 | a stack or arena allocation, an array buffer routed to the frame or the arena | `HeldByTier` | `TierReclaims`: nothing releases it |
 | a heap array buffer a `let` binds | confined, or `Escapes` when the body moves the binding out | as an object |
 | a heap object read in place | the escape verdict and the door its position records | as a bound object |
-| a heap object or buffer written into a parameter's name | none | `Frame`, or `Leaked` |
 | a heap buffer read in place | see the notes below | `Frame`, `Leaked`, or that door's owner |
 
 Notes on the rows:
@@ -49,7 +48,8 @@ Notes on the rows:
 - **`Escapes` with no door recorded** is an internal error at the allocation.
 - **Calls, launches, stores, literals.** The kinds and owners pair in that order. A
   call or constructor that keeps an argument is `OwnParam`; a store into a field, a
-  slot or through a pointer, and an aggregate literal, are `Field` or `Container`.
+  slot, through a pointer or over the value of a `mut` parameter, and an aggregate
+  literal, are `Field` or `Container`.
 - **`HandedOn`.** The caller, the handler or the parking place releases.
 - **`Dropped`.** The `drop` releases, where it is written.
 - **`share x`.** `IntoCount` means owned until the `share`, counted from it.
@@ -73,9 +73,6 @@ Notes on the rows:
 - **Heap object read in place.** An argument, a returned or stored value, a branch arm.
   The door is recorded by `bindings/value_positions`, or taken from the departures of
   the name it is written into.
-- **Written into a parameter's name.** The entry binding that name is given holds it;
-  a store under a branch or a loop files `Leaks { StoredOffTheDeclaringBlock }` itself
-  (`bindings/caller_owned_params`).
 - **Heap buffer read in place.** Written into a name that stays: no departure. With no
   position: `Leaks { UnnamedTemporary }`. Otherwise the door its position records.
 

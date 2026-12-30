@@ -1,0 +1,24 @@
+// EXPECT_ERROR: E0513
+// A tuple stored in a field is released with its holder, and `node` is released by
+// the caller: storing the tuple would give the object two owners.
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+}
+
+class Holder {
+    pub pair : (Node, i32);
+
+    Holder(node : Node) {
+        self.pair = (node, 1);
+    }
+}
+
+fn main() : i32 {
+    let node = new Node(2);
+    let holder = new Holder(node);
+    return holder.pair.0.v - node.v;
+}

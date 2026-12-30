@@ -182,10 +182,9 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             HirExprKind::ArrayRepeat { value, .. } => {
                 self.mark_if_heap(value);
             }
-            // Writes through any non-local storage (Field, Index, Deref) can
-            // outlive the frame: the heap value attaches to a structure / array
-            // / pointer the caller may keep. Only direct writes to `Local` /
-            // `Param` slots stay scoped, tracked via `local_origins`.
+            // Writes through any non-local storage can outlive the frame: the heap
+            // value attaches to something the caller may keep. Only direct writes
+            // to `Local` slots stay scoped, tracked via `local_origins`.
             HirExprKind::Assign(a) if a.target.is_memory_place() => {
                 self.mark_if_heap(&a.value);
             }

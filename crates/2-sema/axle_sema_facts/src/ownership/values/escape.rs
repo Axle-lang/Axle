@@ -14,7 +14,7 @@ use axle_hir::expr::HirLValue;
 /// The kind of escape a **store** position represents — exactly the range of
 /// [`EscapeKind::of_store`], which is the only thing that produces one. The store
 /// kinds mirror the `HirLValue` store targets; `InFrame` is the non-escape (a
-/// bare local / param rebind stays scoped).
+/// bare local rebind stays scoped).
 ///
 /// A retained call argument and a `spawn` capture are escapes too, and they
 /// are classified where they are *decided* — by the two escape walkers'
@@ -30,21 +30,23 @@ pub enum EscapeKind {
     StoredIndex,
     /// Stored through a pointer (`*p = v`).
     StoredDeref,
+    /// Stored over the value a `mut` parameter is, which is the caller's (`p = v`).
+    StoredInCaller,
     /// Stays within the current frame — not an escape.
     InFrame,
 }
 
 impl EscapeKind {
-    /// The escape a store into `target` is. A bare `Local` /
-    /// `Param` rebind (or an `Error` placeholder) stays inside the frame; a
-    /// `Field` / `Index` / `Deref` store writes through a location that outlives
-    /// the call.
+    /// The escape a store into `target` is. A bare `Local` rebind (or an `Error`
+    /// placeholder) stays inside the frame; every other store writes a location
+    /// that outlives the call.
     pub fn of_store(target: &HirLValue) -> Self {
         match target {
             HirLValue::Field { .. } => EscapeKind::StoredField,
             HirLValue::Index { .. } => EscapeKind::StoredIndex,
             HirLValue::Deref(_) => EscapeKind::StoredDeref,
-            HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => EscapeKind::InFrame,
+            HirLValue::Param(_) => EscapeKind::StoredInCaller,
+            HirLValue::Local(_) | HirLValue::Error => EscapeKind::InFrame,
         }
     }
 
@@ -56,6 +58,7 @@ impl EscapeKind {
             EscapeKind::StoredField => Some("stored in a field"),
             EscapeKind::StoredIndex => Some("stored in an array element"),
             EscapeKind::StoredDeref => Some("stored through a pointer"),
+            EscapeKind::StoredInCaller => Some("stored in the caller's value"),
             EscapeKind::InFrame => None,
         }
     }

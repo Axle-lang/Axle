@@ -28,7 +28,7 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 use super::call_moves::{self, CallMoves};
 
@@ -40,7 +40,8 @@ pub(in super::super) enum DoorSlot {
     /// Argument `i` of an allocation whose constructor parks it in an object a
     /// teardown releases.
     CtorArg(usize),
-    /// The value of a store into a field, an array slot or through a pointer.
+    /// The value of a store into a field, an array slot, through a pointer or over
+    /// the caller's value.
     StoredValue,
     /// The operand of `share`, which becomes counted storage there.
     SharedOperand,
@@ -215,11 +216,9 @@ impl DepartureDoors<'_> {
             | HirExprKind::StackAlloc(_)
             | HirExprKind::SharedAlloc(_)
             | HirExprKind::ArenaAlloc(_) => self.constructor_doors(node),
-            HirExprKind::Assign(assign) => match &assign.target {
-                HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_) => {
-                    DoorSlot::StoredValue.doors_in(&assign.value)
-                }
-                HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => Vec::new(),
+            HirExprKind::Assign(assign) => match assign.target.is_memory_place() {
+                true => DoorSlot::StoredValue.doors_in(&assign.value),
+                false => Vec::new(),
             },
             // Read as `ReleasedElsewhere::consumed_by_transition` reads it, through
             // every wrapper: the withholding a flag lifts and the door that sets
@@ -378,10 +377,10 @@ impl DepartureDoors<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{HirNodeId, TypeId};
+    use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
     use axle_hir_core::positions::FieldIndex;
 
-    use axle_hir::expr::HirAssignExpr;
+    use axle_hir::expr::{HirAssignExpr, HirLValue};
     use axle_hir::program::HirProgram;
     use axle_hir::stmt::HirBlock;
 
@@ -392,12 +391,26 @@ mod tests {
     use crate::tests;
 
     const STORED: LocalId = LocalId::new(3);
+    const OTHER: LocalId = LocalId::new(4);
 
     fn sp() -> Span {
         Span::new(0, 1)
     }
 
-    /// `self.f = <value>`, the node a store door sits at.
+    /// `<target> = <value>`, the node a store door sits at.
+    fn store(target: HirLValue, value: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(2),
+            sp(),
+            value.ty.clone(),
+            HirExprKind::Assign(HirAssignExpr {
+                target,
+                value: Box::new(value),
+            }),
+        )
+    }
+
+    /// `self.f = <value>`.
     fn field_store(value: HirExpr) -> HirExpr {
         let receiver = HirExpr::new(
             HirNodeId::new(1),
@@ -405,20 +418,13 @@ mod tests {
             value.ty.clone(),
             HirExprKind::SelfExpr,
         );
-        HirExpr::new(
-            HirNodeId::new(2),
-            sp(),
-            value.ty.clone(),
-            HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Field {
-                    receiver: Box::new(receiver),
-                    index: FieldIndex::new(0),
-                    origin: TypeId::new(1),
-                    bytes: Default::default(),
-                },
-                value: Box::new(value),
-            }),
-        )
+        let field = HirLValue::Field {
+            receiver: Box::new(receiver),
+            index: FieldIndex::new(0),
+            origin: TypeId::new(1),
+            bytes: Default::default(),
+        };
+        store(field, value)
     }
 
     fn doors_at(node: &HirExpr) -> Vec<Door> {
@@ -427,18 +433,22 @@ mod tests {
         })
     }
 
-    /// A name stored into a field leaves through the store.
+    /// A name stored into a field, or over the value a `mut` parameter is, leaves
+    /// through the store; one stored into another name of the frame stays.
     #[test]
-    fn test_departure_doors_a_name_stored_into_a_field_is_a_door() {
-        let doors = doors_at(&field_store(local_operand(STORED)));
-        assert_eq!(
-            doors,
-            vec![Door {
-                slot: DoorSlot::StoredValue,
-                local: STORED,
-                passage: Passage::Always,
-            }]
-        );
+    fn test_departure_doors_a_name_stored_past_the_frame_is_a_door() {
+        let door = Door {
+            slot: DoorSlot::StoredValue,
+            local: STORED,
+            passage: Passage::Always,
+        };
+        let stored = || local_operand(STORED);
+        let into_caller = store(HirLValue::Param(ParamId::new(0)), stored());
+        let into_local = store(HirLValue::Local(OTHER), stored());
+
+        assert_eq!(doors_at(&field_store(stored())), [door]);
+        assert_eq!(doors_at(&into_caller), [door]);
+        assert_eq!(doors_at(&into_local), []);
     }
 
     /// A value block whose tail is the name is no door of it: the walk

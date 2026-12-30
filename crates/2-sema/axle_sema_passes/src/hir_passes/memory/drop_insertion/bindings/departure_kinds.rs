@@ -91,7 +91,7 @@ impl DepartureKinds {
                 ValuePosition::Local(target) if target != local => {
                     written_into.push((*local, *target));
                 }
-                ValuePosition::Local(_) | ValuePosition::Param => {}
+                ValuePosition::Local(_) => {}
             }
         }
         kinds.inherit_through(&written_into);
@@ -148,10 +148,6 @@ pub(in super::super) enum InPlace {
     Departs(DepartureKind<HirNodeId>),
     /// It is written into a name of the frame, which leaves as recorded.
     WrittenInto(RecordedDepartures),
-    /// It is written into a parameter's name, through which the frame holds
-    /// it: the entry binding the walk gives that name (`bindings::own_params`,
-    /// `bindings::caller_owned_params`).
-    WrittenIntoParameter,
 }
 
 impl InPlace {
@@ -161,14 +157,13 @@ impl InPlace {
             None => InPlace::Unplaced,
             Some(ValuePosition::Departs(kind)) => InPlace::Departs(kind.clone()),
             Some(ValuePosition::Local(local)) => InPlace::WrittenInto(kinds.recorded(*local)),
-            Some(ValuePosition::Param) => InPlace::WrittenIntoParameter,
         }
     }
 
     /// The departures of the value, whichever way its position recorded them.
     pub(in super::super) fn departures(&self) -> RecordedDepartures {
         match self {
-            InPlace::Unplaced | InPlace::WrittenIntoParameter => RecordedDepartures::Unrecorded,
+            InPlace::Unplaced => RecordedDepartures::Unrecorded,
             InPlace::Departs(kind) => RecordedDepartures::One(kind.clone()),
             InPlace::WrittenInto(departures) => departures.clone(),
         }

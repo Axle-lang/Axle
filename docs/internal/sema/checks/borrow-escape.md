@@ -72,6 +72,8 @@ every local that directly aliases one via `let r = p` or `r = p`):
 | Store into a field | `self.f = p;` / `obj.f = p;` | E0513 (`stored in a field`) |
 | Store into an array element | `arr[i] = p;` | E0513 (`stored in an array element`) |
 | Store through a pointer | `*q = p;` | E0513 (`stored through a pointer`) |
+| Store over the caller's value | `out = p;` for a `mut out` | E0513 (`stored in the caller's value`) |
+| Store inside a literal, or behind a choice | `self.pair = (p, 1);` / `self.f = c ? p : made();` | E0513, at `p` |
 
 The check keys on **reference identity** — it fires when the escaping
 expression *is* the borrow binding (a bare `Param`/`Local`, or a local aliasing
@@ -105,6 +107,29 @@ A conditional over `Shared` bindings in a return position
 (`return flag ? a : b;`) is judged leaf by leaf, as a plain `return a;` is:
 `refcount_balance` raises every arm of a branching strong reference a `return`
 owns, so each arm hands the caller a count of its own.
+
+### What a store hands over
+
+The place stored into comes to hold each value the source can be, and what a literal is given for its fields,
+its elements or its payload (`HirExpr::values_put_in_place`). Each is judged on its own:
+
+```text
+ self.pair = c ? (b, 1) : (new Box(2), s)
+
+                 ┌── (b, 1) ────────────┬── b          a borrow            E0513 at b
+ the value is ───┤                      └── 1          a number            fine
+                 └── (new Box(2), s) ───┬── new Box    made here           fine
+                                        └── s          a Shared<T>         counted there, fine
+```
+
+| The literal is | A borrow inside it |
+|---|---|
+| stored in a field, an element, the caller's value | refused: the holder may outlive the owner of the borrow and read a dead object, or release it a second time |
+| bound to a name that is stored later | refused at that store (`BorrowShape::Enclosed`) |
+| returned | accepted: the caller sees an object it still owns, and no callee proves the result fresh |
+
+A part of the caller's value put back into it, `p = Pair { a: p.a, b: made() }`, gains no second owner and is
+accepted.
 
 ## Exemptions (keep it non-breaking)
 
@@ -157,9 +182,7 @@ owns, so each arm hands the caller a count of its own.
 
 ## Limits
 
-Only the **direct** escape positions are closed. An *indirect* escape — a
-borrow laundered through an intermediate data structure, or returned
-behind a `Cast` — is not tracked (the check does not peel through derived
+An *indirect* escape — a borrow behind a `Cast` — is not tracked (the check does not peel through derived
 expressions, by design: under-report rather than risk a false positive).
 The reachable, common dangling shapes (return / field-store / array-store
 / pointer-store / spawn) are covered; the residue is noted in
@@ -188,6 +211,8 @@ Two further edges are left out on purpose:
 |---|---|
 | `compile_fail/ownership/{return_borrow,store_borrow_in_field,let_alias_of_borrow_returned,store_field_of_borrow_in_field}.axle` | E0513 |
 | `compile_fail/ownership/{return_borrow_via_match_block_tail,s08_return_borrow_ternary}.axle` | E0513 through a conditional / block-bodied branch |
+| `compile_fail/ownership/{borrowed_param_stored_inside_a_tuple,borrowed_param_stored_inside_an_enum,borrowed_tuple_stored_over_a_mut_param}.axle` | E0513 for what a literal holds, and for a store over the caller's value |
+| `compile_pass/memory/a_value_stored_over_a_mut_parameter_is_the_callers.axle` | a name of the callee stored there is released once, by the caller |
 | `compile_fail/ownership/store_owning_struct_in_field.axle` | the boundary of the value-type exemption (a `struct` carrying a `string` is still gated) |
 | `compile_pass/ownership/{copy_value_field_out_of_a_borrow,nullable_shared_field_of_a_borrow_stored}.axle` | the two edges of the owning-field rule: a scalar field stores freely, a `Shared<T> \| null` field is co-owned rather than refused |
 | `compile_pass/ownership/{copy_value_out_of_borrow,return_self_chaining,store_value_struct_in_field}.axle` | the exemptions: value-copy-out stays legal, `return self` stays legal, an inert `struct` stores into a field and an array element with no `own` |
@@ -206,6 +231,6 @@ The stdlib's `return self` sites are the end-to-end guard.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Indirect escape: a borrow laundered through an intermediate data structure, or returned behind a `Cast` | not tracked, by design (under-report rather than false positive) | a derived-expression peel in `hir_checks/ownership/borrow_escape.rs` |
+| Indirect escape: a borrow behind a `Cast` | not tracked, by design (under-report rather than false positive) | a derived-expression peel in `hir_checks/ownership/borrow_escape.rs` |
 | Interior address-of, `return &p.field` | not modelled; the address-of is `unsafe`-gated (E0707) before this position is reachable | an interior-address rule in `borrow_escape.rs` if the `unsafe` barrier is ever relaxed |
 | Store into a stack-local array or through a stack pointer | rejected conservatively; the destination's memory tier is not consulted | `borrow_escape.rs`, reading the tier stamped elsewhere |

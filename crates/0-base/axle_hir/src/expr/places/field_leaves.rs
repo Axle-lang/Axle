@@ -17,7 +17,7 @@ use std::collections::HashSet;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::FieldSlot;
 
-use crate::expr::{HirExpr, HirFieldExpr, PlaceRef};
+use crate::expr::{HirExpr, HirExprKind, HirFieldExpr, PlaceRef};
 
 impl HirExpr {
     /// The field this expression reads when, seen through casts, it is a
@@ -57,6 +57,45 @@ impl HirExpr {
                 .flat_map(HirExpr::value_leaves_through_casts)
                 .collect(),
             None => vec![carrier],
+        }
+    }
+
+    /// The values a place given `self` comes to hold: every leaf `self`'s value can
+    /// be, a literal standing for what its fields, its elements or its payload are given.
+    ///
+    /// ```text
+    ///  self.t = n                         n
+    ///  self.t = (n, 1)                    n, 1
+    ///  self.t = c ? Pair { a: n } : m     n, m
+    ///  self.e = Event::Of(n)              n
+    /// ```
+    pub fn values_put_in_place(&self) -> Vec<&HirExpr> {
+        self.value_leaves()
+            .into_iter()
+            .flat_map(|leaf| match leaf.aggregate_literal_parts() {
+                Some(parts) => parts
+                    .into_iter()
+                    .flat_map(HirExpr::values_put_in_place)
+                    .collect(),
+                None => vec![leaf],
+            })
+            .collect()
+    }
+
+    /// What the fields of a struct, a tuple or an enum literal are given; `None` for
+    /// anything else, the elements of an array being [`Self::value_children`]'s.
+    // Any other kind is one value, held whole.
+    #[allow(clippy::wildcard_enum_match_arm)]
+    fn aggregate_literal_parts(&self) -> Option<Vec<&HirExpr>> {
+        match &self.kind {
+            HirExprKind::StructInit(init) => {
+                Some(init.fields.iter().map(|field| &field.value).collect())
+            }
+            HirExprKind::TupleInit(values)
+            | HirExprKind::EnumCtor {
+                payload: values, ..
+            } => Some(values.iter().collect()),
+            _ => None,
         }
     }
 
@@ -111,13 +150,11 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
     use axle_hir_core::ops::CastKind;
-    use axle_hir_core::positions::FieldIndex;
+    use axle_hir_core::positions::{FieldIndex, VariantIndex};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
 
     use super::*;
-    use crate::expr::{
-        HirCastExpr, HirConditional, HirExprKind, HirMatch, HirMatchArm, HirNullCoalesce,
-    };
+    use crate::expr::{HirCastExpr, HirConditional, HirMatch, HirMatchArm, HirNullCoalesce};
     use crate::pattern::HirPattern;
     use crate::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
@@ -212,6 +249,36 @@ mod tests {
                 else_expr: Box::new(else_expr),
             }),
         )
+    }
+
+    #[test]
+    fn test_values_put_in_place_opens_literals_and_choices_at_any_depth() {
+        let tuple = |values| node(HirType::I32, HirExprKind::TupleInit(values));
+        let nested = tuple(vec![
+            field(FIRST),
+            ternary(tuple(vec![field(SECOND)]), local()),
+        ]);
+
+        let held = nested.values_put_in_place();
+
+        let keys: Vec<_> = held.iter().map(|value| value.whole_field_key()).collect();
+        assert_eq!(keys, [Some(slot(FIRST)), Some(slot(SECOND)), None]);
+        assert!(matches!(held[2].kind, HirExprKind::Local(_)), "{held:?}");
+    }
+
+    #[test]
+    fn test_values_put_in_place_opens_a_payload_and_the_elements_of_an_array() {
+        let elements = HirExprKind::ArrayInit(vec![field(FIRST), field(SECOND)]);
+        let payload = HirExprKind::EnumCtor {
+            enum_ty: OWNER,
+            variant_index: VariantIndex::new(0),
+            discriminant: 0,
+            payload: vec![node(HirType::I32, elements)],
+        };
+        let event = node(HirType::I32, payload);
+        let held = event.values_put_in_place();
+        let keys: Vec<_> = held.iter().map(|value| value.whole_field_key()).collect();
+        assert_eq!(keys, [Some(slot(FIRST)), Some(slot(SECOND))]);
     }
 
     #[test]

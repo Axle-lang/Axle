@@ -47,9 +47,6 @@ pub(in super::super) enum ValuePosition {
     Departs(DepartureKind<HirNodeId>),
     /// It is written into this local, and goes where the local goes.
     Local(LocalId),
-    /// It is written into a parameter's name, through which the frame holds
-    /// it.
-    Param,
 }
 
 /// The program tables a position is read against.
@@ -184,7 +181,7 @@ impl PositionScan<'_> {
                 self.positions.local_departures.push((*local, parked));
             }
             None => self.place(alloc, parked),
-            Some(ValuePosition::Departs(_) | ValuePosition::Param) => {}
+            Some(ValuePosition::Departs(_)) => {}
         }
     }
 
@@ -298,13 +295,12 @@ impl HirVisit for PositionScan<'_> {
             HirExprKind::Assign(assign) => {
                 let position = match &assign.target {
                     HirLValue::Local(local) => Some(ValuePosition::Local(*local)),
-                    HirLValue::Param(_) => Some(ValuePosition::Param),
                     // An array slot is a container; every other place an
                     // outliving value is written through is a field.
                     HirLValue::Index { .. } => {
                         Some(ValuePosition::Departs(DepartureKind::Container))
                     }
-                    HirLValue::Field { .. } | HirLValue::Deref(_) => {
+                    HirLValue::Param(_) | HirLValue::Field { .. } | HirLValue::Deref(_) => {
                         Some(ValuePosition::Departs(DepartureKind::Field))
                     }
                     HirLValue::Error => None,
