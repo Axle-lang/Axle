@@ -320,7 +320,21 @@ A `let` has the same problem for longer: the name may be read until the scope en
 | May the function release an object some place holds (`CallerReach::may_release_a_holder`)? | yes |
 | Where is the handle? | in a field or an element, or in a name the function stores over |
 | What is the value? | an object, an array, a text: a number is copied, and a handle takes a count itself |
-| Does the function hand the name out? | no: the exit could not give the count back, since the caller goes on reading |
+| Does the function hand the name out, itself or through a copy (`let m = l; return m;`)? | no, or the view may be lost while the name lives (`ViewLife::may_release_a_holder_under`) |
+
+The last question has a price. The exit cannot give back the count of an object the
+caller goes on reading, so a handle held for a name that leaves is never released:
+
+```text
+ fn take(mut h : Hold) : Leaf {
+     let l = h.node.leaf;             left as written    held
+     h.node = share new Node(2);      Node 1 is freed    Node 1 keeps one count
+     return l;                        the caller reads   the caller reads `l`;
+ }                                    freed memory       Node 1 is never freed
+```
+
+A function that hands out a view nothing takes away (`h.reset(); let l = h.node.leaf;
+return l;`) pays nothing: the handle still stands in its place.
 
 A name declared earlier, or given one of several values, meets its handle on some paths
 only. The handle's name then waits at null, and each path fills it:

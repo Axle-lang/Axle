@@ -93,9 +93,31 @@ fn test_held_views_leaves_what_needs_no_count() {
     assert_viewed_as_it_is("let l = h.plain.leaf; swap(mut h); return l.v;");
 }
 
-/// The caller goes on reading the object: its count could not be given back.
+/// The caller goes on reading the object and nobody could give its count back, so none
+/// is taken for a view nothing takes away.
 #[test]
-fn test_held_views_leaves_a_view_the_function_hands_out() {
-    let body = "let l = h.node.leaf; if (h.count > 9) { swap(mut h); } return l;";
-    assert_eq!(names_in("Leaf", body), 0);
+fn test_held_views_leaves_an_intact_view_the_function_hands_out() {
+    let bodies = [
+        "swap(mut h); let l = h.node.leaf; return l;",
+        "swap(mut h); let l = h.node.leaf; let m = l; return m;",
+    ];
+    for body in bodies {
+        assert_eq!(names_in("Leaf", body), 0, "{body}");
+    }
+}
+
+/// The view is lost before the caller reads it: a count left behind is the lesser harm.
+#[test]
+fn test_held_views_holds_a_view_lost_before_it_is_handed_out() {
+    let bodies = [
+        "let l = h.node.leaf; swap(mut h); return l;",
+        "let l = h.node.leaf; if (h.count > 9) { swap(mut h); } return l;",
+        "let l = h.node.leaf; let m = l; swap(mut h); return m;",
+        "let l = h.many[0].leaf; h.many[0] = made(); return l;",
+        // The store may release what `m` held, and nothing says that is not the node.
+        "let d = new Leaf(8); var m = d; let l = h.node.leaf; if (h.count > 9) { m = l; } return m;",
+    ];
+    for body in bodies {
+        assert_eq!(names_in("Leaf", body), 1, "{body}");
+    }
 }

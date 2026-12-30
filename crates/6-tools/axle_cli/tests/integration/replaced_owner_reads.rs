@@ -173,9 +173,26 @@ fn test_read_of_what_an_accessor_of_the_holder_returned_stays_valid() {
     );
 }
 
+/// How the function that hands a node out is lent the holder.
+#[derive(Clone, Copy)]
+enum Lent {
+    ToRead,
+    ToChange,
+}
+
+impl Lent {
+    fn keyword(self) -> &'static str {
+        match self {
+            Lent::ToRead => "",
+            Lent::ToChange => "mut ",
+        }
+    }
+}
+
 /// A holder that counts its node, and what `taken` gives back out of it or of a node of
 /// its own.
-fn assert_handed_out_kept(tag: &str, taken: &str) {
+fn assert_handed_out_kept(tag: &str, lent: Lent, taken: &str) {
+    let lent = lent.keyword();
     let declarations = format!(
         "
 class Counter {{
@@ -183,21 +200,20 @@ class Counter {{
     Counter() {{ self.node = share family(); }}
 }}
 
-fn taken(c : Counter, again : bool) : Node | null {{
+fn taken({lent}c : Counter, again : bool) : Node | null {{
     {taken}
 }}
 "
     );
-    assert_kept_beside(
-        tag,
-        &declarations,
+    let read_after = format!(
         "
             var c = new Counter();
-            let n = taken(c, true);
+            let n = taken({lent}c, true);
             churn();
             return valueOf(n);
-        ",
+        "
     );
+    assert_kept_beside(tag, &declarations, &read_after);
 }
 
 /// The function made the handle, and its exit gives the only count back.
@@ -226,7 +242,55 @@ fn test_read_of_what_a_function_took_out_of_its_own_handle_stays_valid() {
         ("own_handle_accessor", "let n = s.after(); return n;"),
     ];
     for (tag, taken) in cases {
-        assert_handed_out_kept(tag, &format!("{own} {taken}"));
+        assert_handed_out_kept(tag, Lent::ToRead, &format!("{own} {taken}"));
+    }
+}
+
+/// The count of `c.node` is what kept `n` alive, and the store gives it back before
+/// the caller reads.
+#[test]
+fn test_read_of_what_a_function_took_out_of_a_replaced_handle_stays_valid() {
+    let replaced = "c.node = share new Node(2);";
+    let cases = [
+        ("handed_out", "let n = c.node.next; REPLACE return n;"),
+        (
+            "handed_out_slot",
+            "let n = c.node.kids[0]; REPLACE return n;",
+        ),
+        (
+            "handed_out_copy",
+            "let n = c.node.next; let same = n; REPLACE return same;",
+        ),
+        (
+            "handed_out_branch",
+            "let n = c.node.next; if (again) { REPLACE } return n;",
+        ),
+    ];
+    for (tag, taken) in cases {
+        assert_handed_out_kept(tag, Lent::ToChange, &taken.replace("REPLACE", replaced));
+    }
+}
+
+/// The name is given its value on a path or on a turn, and its handle with it.
+#[test]
+fn test_read_of_what_a_function_gave_to_an_older_name_stays_valid() {
+    let replaced = "c.node = share new Node(2);";
+    let cases = [
+        (
+            "handed_out_older",
+            "var n : Node | null = null; if (again) { n = c.node.next; } REPLACE return n;",
+        ),
+        (
+            "handed_out_turn",
+            "var n : Node | null = null; for k of 0..1 { n = c.node.next; REPLACE } return n;",
+        ),
+        (
+            "handed_out_chosen",
+            "let n = again ? c.node.kids[0] : new Node(9); REPLACE return n;",
+        ),
+    ];
+    for (tag, taken) in cases {
+        assert_handed_out_kept(tag, Lent::ToChange, &taken.replace("REPLACE", replaced));
     }
 }
 

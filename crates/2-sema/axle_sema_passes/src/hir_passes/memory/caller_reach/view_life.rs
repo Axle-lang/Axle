@@ -84,6 +84,14 @@ impl<'a> ViewLife<'a> {
             && self.happens_under(function, local, Loss::Rebound(part))
     }
 
+    /// Whether running `function` may release an object it did not allocate.
+    pub(in crate::hir_passes::memory) fn may_release_a_holder(
+        &mut self,
+        function: FunctionId,
+    ) -> bool {
+        self.reach.may_release_a_holder(function)
+    }
+
     /// Whether an object `function` did not allocate may be released while its `local`
     /// is alive.
     pub(in crate::hir_passes::memory) fn may_release_a_holder_under(

@@ -35,7 +35,7 @@ use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
 use self::held_views::ViewingBody;
 use super::arg_owner::ArgsOwner;
-use super::caller_reach::{CallerReach, FieldWriters};
+use super::caller_reach::{CallerReach, FieldWriters, ViewLife};
 use crate::hir_passes::LocalMinter;
 
 /// Name, in every body of `program`, the values whose release or whose life needs a
@@ -47,6 +47,12 @@ pub(crate) fn run(program: &mut HirProgram) {
     let facts = OwnershipFacts::build(program);
     let writers = FieldWriters::of(program, &facts);
     let reach = CallerReach::of(&writers, program);
+    let mut life = ViewLife::of(&writers, program, &facts);
+    let viewing: Vec<ViewingBody> = program
+        .functions
+        .iter()
+        .map(|function| ViewingBody::of(function, &mut life))
+        .collect();
 
     let mut ids = program.take_node_id_allocator();
     let mut functions = mem::take(&mut program.functions);
@@ -55,8 +61,10 @@ pub(crate) fn run(program: &mut HirProgram) {
         reach: &reach,
         types: program,
     };
-    for function in functions.iter_mut().filter(|f| f.holds_a_body()) {
-        Binder::rewrite_function(function, known, &mut ids);
+    for (function, viewing) in functions.iter_mut().zip(viewing) {
+        if function.holds_a_body() {
+            Binder::rewrite_function(function, viewing, known, &mut ids);
+        }
     }
     program.functions = functions;
     program.restore_node_id_allocator(ids);
@@ -92,15 +100,15 @@ struct Binder<'a> {
 impl<'a> Binder<'a> {
     fn rewrite_function(
         function: &mut HirFunction,
+        viewing: ViewingBody,
         known: ProgramFacts<'a>,
         ids: &'a mut NodeIdAllocator,
     ) {
-        let releases = known.reach.may_release_a_holder(function.id);
         let mut binder = Binder {
             known,
             ids,
             minter: LocalMinter::for_function(function),
-            viewing: ViewingBody::of(function, releases),
+            viewing,
             address_taken: addr_taken::collect(&function.body),
             waiting_at_entry: Vec::new(),
         };
