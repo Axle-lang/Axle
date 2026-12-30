@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: index 5 out of bounds for length 2
+// The length of a fixed array is its type's: giving it another array of the same size
+// leaves the check of an index computed at run time as it was.
+@inline(never)
+fn read(i : i32) : i32 {
+    let g = [1, 2];
+    var k = [5, 6];
+    k = g;
+    return k[i];
+}
+
+fn main() : i32 {
+    println("in ${read(1)}");
+    println("out ${read(5)}");
+    return 0;
+}

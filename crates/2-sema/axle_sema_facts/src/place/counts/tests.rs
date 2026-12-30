@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
-use axle_hir_core::ty::HirType;
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::HirLenSource;
 
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirFunction, HirLocal};
@@ -57,6 +58,17 @@ fn rebind(id: u32) -> HirStmt {
     )
 }
 
+/// A local whose type says its length: a `T[N]`.
+fn fixed_array_local(id: u32, count: u64) -> HirLocal {
+    HirLocal {
+        ty: HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Static(count),
+        },
+        ..buffer_local(id, count)
+    }
+}
+
 fn door(locals: &[HirLocal], stmts: Vec<HirStmt>) -> BufferCounts {
     BufferCounts::of(&HirBlock::new(stmts, Span::dummy()), locals)
 }
@@ -67,6 +79,23 @@ fn test_buffer_counts_trust_a_local_the_body_never_writes() {
     assert_eq!(
         counts.count(LocalId::new(0)),
         Some(BufferCount::Trusted(DECLARED))
+    );
+}
+
+/// `k = g` over an `i32[64]` gives it another `i32[64]`. The refusal would send the
+/// guard to a header, which an array laid out in place does not have.
+#[test]
+fn test_buffer_counts_trust_a_fixed_array_the_body_rebinds() {
+    let locals = [fixed_array_local(0, DECLARED), buffer_local(1, NEIGHBOUR)];
+    let counts = door(&locals, vec![rebind(0), rebind(1)]);
+    assert_eq!(
+        counts.len_source_of(&HirExprKind::Local(LocalId::new(0))),
+        Some(HirLenSource::Const(DECLARED))
+    );
+    assert_eq!(
+        counts.count(LocalId::new(1)),
+        Some(BufferCount::Rebound),
+        "the buffer beside it may have shrunk"
     );
 }
 
