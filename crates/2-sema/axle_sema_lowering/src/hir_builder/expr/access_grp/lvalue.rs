@@ -112,7 +112,7 @@ fn field_access_lvalue(
         ctx.err_unknown_field(&receiver.ty, field, span);
         return HirLValue::Error;
     };
-    let Some((index, _ty)) = access::lookup_field(ctx, id, field, span) else {
+    let Some(found) = access::lookup_field(ctx, id, field, span) else {
         ctx.err_unknown_field(&receiver.ty, field, span);
         return HirLValue::Error;
     };
@@ -123,12 +123,12 @@ fn field_access_lvalue(
     // same-module sibling write is enforced structurally in the
     // relational engine, which drops any invariant whose fields are
     // written from outside the class.
-    enforce_field_writable(ctx, id, index, written_through, field, span);
+    enforce_field_writable(ctx, id, found.slot.index, written_through, field, span);
     ctx.refuse_write_into_a_held_value(&receiver, span);
     HirLValue::Field {
         receiver: Box::new(receiver),
-        index,
-        origin: id,
+        index: found.slot.index,
+        origin: found.slot.origin,
         bytes: AccessBytes::default(),
     }
 }
@@ -255,19 +255,20 @@ fn enforce_field_writable(
 }
 
 fn try_self_field_lvalue(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<HirLValue> {
-    let r = self_field_ref(ctx, name, span)?;
+    let own = self_field_ref(ctx, name, span)?;
+    let slot = own.field.slot;
     enforce_field_writable(
         ctx,
-        r.class_id,
-        r.index,
+        own.class_id,
+        slot.index,
         WrittenThrough::SelfValue,
         name,
         span,
     );
     Some(HirLValue::Field {
-        receiver: Box::new(r.receiver),
-        index: r.index,
-        origin: r.class_id,
+        receiver: Box::new(own.receiver),
+        index: slot.index,
+        origin: slot.origin,
         bytes: AccessBytes::default(),
     })
 }

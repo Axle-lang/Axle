@@ -241,6 +241,34 @@ Three properties hold the tables to their word:
     call, since an object is allocated zeroed and only the base constructor
     writes the inherited half.
 
+### An inherited field has one key
+
+A field is named by `FieldSlot { origin, index }`, and `origin` is the class that
+**placed the slot**, whichever class of the hierarchy the access goes through.
+
+```text
+class Base           { a, b }        class Sub extends Base { b, c }
+
+Base  │ a:0 │ b:1 │
+Sub   │ a:0 │ b:1 │ c:2 │            b declared again takes the slot of Base
+
+  self.b in Base   ─┐
+  self.b in Sub    ─┼──►  (Base, 1)
+  sub.b elsewhere  ─┘
+  self.c in Sub    ────►  (Sub, 2)
+```
+
+| Fact | Held by |
+|---|---|
+| a slot keeps the position its base gave it, in every subclass | `BaseLayout::extended_by` (`hir_builder/type_def/layout.rs`), the one composer of user and library classes |
+| the key an access carries | `FieldLayoutEntry::inherited_from`, read by `lookup_field` (`expr/access_grp/access.rs`) |
+| a field declared again keeps the type of the base (**E0003**) | `type_def/class_inherit.rs`, since a method of the base reads that slot as the type it knows |
+
+An analysis keyed on a field therefore sees every access to it, and needs no case
+for a class with a base. A walk of one object's own layout, such as "has this
+constructor written every field", counts the **index** alone: on `self`, an index
+is a position of that layout whatever the origin.
+
 ## What codegen can take for granted
 
 - No need to re-typecheck. All types are correct.

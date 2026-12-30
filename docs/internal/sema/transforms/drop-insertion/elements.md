@@ -136,7 +136,7 @@ release, because an overwrite still owes the slot something:
 
 `element_reclaim` states that rule once and computes two sets from it:
 `LocalElementOwners` refines a body's `sole_object_owners`, and
-`FieldElementOwners` proves a standalone class's `T[]` field once for the whole
+`FieldElementOwners` proves a class's `T[]` field, under the class that placed it, once for the whole
 program (an element read in any body refuses it). Both are frozen before the
 first body is rewritten.
 

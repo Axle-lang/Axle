@@ -17,6 +17,7 @@ use axle_hir_core::ids::TypeId;
 use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
 
+use crate::expr::{HirExprKind, HirLValue, PlaceStep};
 use crate::program::{HirProgram, HirTypeDef};
 
 /// The field indices leading from a value to one place inside it, outermost
@@ -28,6 +29,31 @@ pub struct FieldPath {
 }
 
 impl FieldPath {
+    /// The field of `self` a store to `target` writes, `None` for a target that is
+    /// no field of `self`, or is reached through an element, a tuple or a pointer.
+    ///
+    /// Each step is a position in the flattened layout of the object `self` is,
+    /// whichever base placed the slot.
+    pub fn written_in_self(target: &HirLValue) -> Option<Self> {
+        let HirLValue::Field {
+            receiver, index, ..
+        } = target
+        else {
+            return None;
+        };
+        let mut path = Self {
+            steps: vec![*index],
+        };
+        let mut steps = receiver.place_steps();
+        for step in steps.by_ref() {
+            let PlaceStep::Field(field) = step else {
+                return None;
+            };
+            path = path.inside_field(field.index);
+        }
+        matches!(steps.reached().kind, HirExprKind::SelfExpr).then_some(path)
+    }
+
     /// `self`, read out of field `index` of an enclosing value.
     pub fn inside_field(mut self, index: FieldIndex) -> Self {
         self.steps.insert(0, index);

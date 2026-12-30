@@ -53,6 +53,10 @@ pub(crate) struct FieldLayoutEntry {
     /// layout is keyed on whichever subclass inherited it. `None` for a
     /// field the compiler synthesised, which user code cannot name.
     pub declared_by: Option<TypeId>,
+    /// The base class whose layout places this slot, `None` for a slot the class
+    /// adds itself. Written by the composer of a base and its subclass alone
+    /// (`type_def::layout`), and read through [`Self::owner_in`].
+    pub inherited_from: Option<TypeId>,
     /// `readonly` field — `lvalue::convert` rejects writes outside the
     /// owning class's constructor.
     pub is_readonly: bool,
@@ -69,6 +73,12 @@ pub(crate) struct FieldLayoutEntry {
 }
 
 impl FieldLayoutEntry {
+    /// The class every access to this slot names, whichever subclass it goes
+    /// through: `class`, whose layout holds the entry, or the base it comes from.
+    pub(crate) fn owner_in(&self, class: TypeId) -> TypeId {
+        self.inherited_from.unwrap_or(class)
+    }
+
     /// The visibility facts, lifted out of the borrow.
     pub(crate) fn sight(&self) -> Sight {
         Sight {

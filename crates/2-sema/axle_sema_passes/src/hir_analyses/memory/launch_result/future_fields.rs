@@ -82,11 +82,6 @@ impl FutureFieldLaunches {
 /// The `Future<T>` fields whose storage a field key names exactly once and
 /// that only the program's own bodies write.
 fn candidate_slots(program: &HirProgram) -> HashSet<FieldSlot> {
-    let extended: HashSet<TypeId> = program
-        .types
-        .iter()
-        .filter_map(|(id, _)| program.class_base(*id))
-        .collect();
     let frames: HashSet<TypeId> = program
         .functions
         .iter()
@@ -100,8 +95,7 @@ fn candidate_slots(program: &HirProgram) -> HashSet<FieldSlot> {
         }
         let first_own = match def {
             HirTypeDef::Class { base, facts, .. } => {
-                let ours = facts.origin.layout_is_mutable_here();
-                if extended.contains(id) || !ours {
+                if !facts.origin.layout_is_mutable_here() {
                     continue;
                 }
                 base.map(inherited_len).unwrap_or(0)

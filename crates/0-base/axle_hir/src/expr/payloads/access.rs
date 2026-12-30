@@ -6,7 +6,7 @@ use axle_hir_core::ids::TypeId;
 use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::verdict::{
-    AccessBytes, BoundsCheckPolicy, FieldReceiverStorage, HirLenSource, IndexSignedness,
+    AccessBytes, BoundsCheckPolicy, FieldReceiverStorage, FieldSlot, HirLenSource, IndexSignedness,
     LoadAbiAttrs,
 };
 
@@ -14,6 +14,10 @@ use crate::expr::HirExpr;
 
 /// Field access payload — `receiver.field` where `index` is the
 /// position of the field within the type identified by `origin`.
+///
+/// `origin` is the class that placed the slot, not the one the receiver is typed
+/// as: an inherited field has one `(origin, index)` in the whole program. The index
+/// holds in every subclass, whose layout starts with its base's.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirFieldExpr {
     pub receiver: Box<HirExpr>,
@@ -53,6 +57,11 @@ impl HirFieldExpr {
             bytes: AccessBytes::default(),
             receiver_storage: FieldReceiverStorage::default(),
         }
+    }
+
+    /// The read of `slot` of the object `receiver` names.
+    pub fn of_slot(slot: FieldSlot, receiver: HirExpr) -> Self {
+        Self::new(Box::new(receiver), slot.index, slot.origin)
     }
 
     /// Stamp [`Self::bytes`]; `hir_analyses::layout::access_bytes` alone

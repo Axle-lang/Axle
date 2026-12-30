@@ -7,9 +7,9 @@
 //! a `DropObject`, a `FreeString` or an `EnumPayload` (refcounted `HeapShared` /
 //! `HeapWeak` slots are excluded — their balance is `refcount_balance`'s; a
 //! `Shared<T>` held *inside* an enum payload is balanced by the constructor's
-//! increment and the payload release's decrement); (2) `origin` is a
-//! standalone class (no base, no subclass), so the key names one physical field
-//! no base/derived view an upcast could alias through; (3) the value is never
+//! increment and the payload release's decrement); (2) the key names one physical
+//! field: `origin` is the class that placed the slot, whichever subclass an access
+//! goes through; (3) the value is never
 //! aliased out anywhere in the program — into a binding, a return, another
 //! aggregate / lvalue, or a move call argument; a function that returns the
 //! field is an accessor, and the field is aliased out only where a call to it
@@ -189,7 +189,7 @@ impl FieldPlan {
         // The eligible fields whose release would walk their element slots.
         let mut owned_element_fields: HashSet<FieldSlot> = HashSet::new();
         for &field in &evidence.stored {
-            if !evidence.has_one_holder(inputs.program, field) {
+            if !evidence.has_one_holder(field) {
                 continue;
             }
             let Some(release) = releases.of_field(field) else {
@@ -267,8 +267,6 @@ struct FieldEvidence {
     /// One family per struct type: a struct some value of which has a second
     /// holder carries its fields' handles to that holder.
     holders: Sharing<TypeId, FunctionId>,
-    /// The classes some class extends.
-    base_classes: HashSet<TypeId>,
 }
 
 impl FieldEvidence {
@@ -333,19 +331,13 @@ impl FieldEvidence {
             disqualified,
             viewed: views.viewed(),
             holders: holders.close(),
-            base_classes: writers.into_overridable_classes(),
         }
     }
 
     /// `true` when `field` is the only name of every value it holds: nothing
-    /// disqualifies it, no copy of its struct carries its handle away, and no
-    /// base or derived view reaches it under another key.
-    fn has_one_holder(&self, program: &HirProgram, field: FieldSlot) -> bool {
-        let standalone = program.class_base(field.origin).is_none()
-            && !self.base_classes.contains(&field.origin);
-        standalone
-            && !self.disqualified.contains(&field)
-            && self.holders.arity(&field.origin) == Arity::Sole
+    /// disqualifies it, and no copy of its struct carries its handle away.
+    fn has_one_holder(&self, field: FieldSlot) -> bool {
+        !self.disqualified.contains(&field) && self.holders.arity(&field.origin) == Arity::Sole
     }
 }
 
@@ -1301,12 +1293,23 @@ mod tests {
         );
     }
 
-    // ── Structural gates (standalone keying, single-owner-free) ──────
+    // ── Structural gates (one key per slot, single-owner-free) ──────
 
+    /// A subclass store names the slot by the base that placed it, so one key
+    /// answers for every view and the base's field is judged like any other.
     #[test]
-    fn test_field_plan_subclass_field_not_standalone() {
-        // A class WITH a base keys a field an upcast could alias through the
-        // base view — never standalone-eligible (base/subclass keying).
+    fn test_field_plan_inherited_field_is_eligible_under_its_base() {
+        let mut p = HirProgram::new();
+        let base = array_field_class(&mut p, "Base", None);
+        let _derived = array_field_class(&mut p, "Derived", Some(base));
+        p.push_function(fn_with_body("grow", vec![store_stmt(base, fresh_array())]));
+        assert!(solve(&p).lookup(base, FieldIndex::new(0)).is_some());
+    }
+
+    /// A field a subclass adds is keyed by the subclass, and having a base takes
+    /// nothing from it.
+    #[test]
+    fn test_field_plan_field_added_by_a_subclass_is_eligible() {
         let mut p = HirProgram::new();
         let base = array_field_class(&mut p, "Base", None);
         let derived = array_field_class(&mut p, "Derived", Some(base));
@@ -1314,23 +1317,7 @@ mod tests {
             "grow",
             vec![store_stmt(derived, fresh_array())],
         ));
-        assert!(
-            solve(&p).lookup(derived, FieldIndex::new(0)).is_none(),
-            "a derived class's field is not standalone"
-        );
-    }
-
-    #[test]
-    fn test_field_plan_base_class_field_not_standalone() {
-        // A class that IS someone's base is likewise not standalone.
-        let mut p = HirProgram::new();
-        let base = array_field_class(&mut p, "Base", None);
-        let _derived = array_field_class(&mut p, "Derived", Some(base));
-        p.push_function(fn_with_body("grow", vec![store_stmt(base, fresh_array())]));
-        assert!(
-            solve(&p).lookup(base, FieldIndex::new(0)).is_none(),
-            "a class that is a base is not standalone — a derived view could alias the field"
-        );
+        assert!(solve(&p).lookup(derived, FieldIndex::new(0)).is_some());
     }
 
     #[test]

@@ -100,11 +100,6 @@ impl FieldWriters {
         }
     }
 
-    /// The classes some class extends, handed back once the walk is over.
-    pub(in crate::hir_passes::memory) fn into_overridable_classes(self) -> HashSet<TypeId> {
-        self.overridable_classes
-    }
-
     /// `function` evaluates `expr`; record what that node alone lets it write.
     pub(in crate::hir_passes::memory) fn note_expr(
         &mut self,

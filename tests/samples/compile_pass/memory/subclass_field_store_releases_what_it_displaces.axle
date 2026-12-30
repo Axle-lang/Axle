@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// A store into a field releases the value it displaces, whether the class adds the
+// field to a base or inherits it.
+class Counter {
+    pub first : u8[];
+    Counter() { self.first = new u8[4]; }
+    pub fn setFirst(mut self, own bytes : u8[]) : void { self.first = bytes; }
+}
+
+class Pair extends Counter {
+    second : u8[];
+    Pair() {
+        super();
+        self.second = new u8[8];
+    }
+    pub fn setSecond(mut self, own bytes : u8[]) : void { self.second = bytes; }
+    pub fn setInherited(mut self, own bytes : u8[]) : void { self.first = bytes; }
+    pub fn total(self) : i32 { return (self.first.length + self.second.length) as i32; }
+}
+
+fn main() : i32 {
+    var pair = new Pair();
+    for (i of 0..10) {
+        let second = new u8[16];
+        pair.setSecond(own second);
+        let first = new u8[32];
+        pair.setFirst(own first);
+        let inherited = new u8[64];
+        pair.setInherited(own inherited);
+    }
+    return pair.total() - 80;
+}

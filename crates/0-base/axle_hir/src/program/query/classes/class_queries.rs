@@ -49,11 +49,8 @@ impl HirProgram {
 
     /// The ids of every class named as somebody's base.
     ///
-    /// A field of a base is keyed under the base's id in the base's own
-    /// methods and under the subclass's id in a subclass's, so an analysis
-    /// keying on `HirFieldExpr::origin` has to know which classes are bases
-    /// before it can trust a key. Answered as a set because that is how the
-    /// question is asked: *is this one*.
+    /// A call through a base may run an override its target does not name. Answered
+    /// as a set because that is how the question is asked: *is this one*.
     pub fn base_class_ids(&self) -> HashSet<TypeId> {
         self.class_like()
             .filter_map(|(_, def)| def.base_class())

@@ -18,6 +18,7 @@ use std::collections::HashMap;
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::naming::EXCEPTION_MESSAGE_FIELD;
 
 use axle_ast::declaration::{ClassBody, ClassDecl, ClassMember, ExceptionDecl, HasGenericParams};
 use axle_hir::program::{HirField, HirTypeDef};
@@ -54,7 +55,7 @@ fn lower_shared_body(
 ) -> LoweredBody {
     // Diagnose duplicate *own* field names: a phantom slot shifts every following
     // offset, compounding with the inherited `ExceptionPayload` layout on a
-    // throwable. Shadowing an inherited name is legal, so own fields only.
+    // throwable. Re-declaring an inherited name is legal, so own fields only.
     diagnose_duplicate_fields(
         ctx,
         decl.members.iter().filter_map(|m| match m {
@@ -69,9 +70,6 @@ fn lower_shared_body(
     // stdlib type — fine, since only the base's layout matters here.
     let InheritanceClause { base, traits } = class_inherit::inheritance_of(ctx, id, decl, span);
 
-    // A derived type inherits its base's fields and adds its own. Re-declared names
-    // dedupe (own shadows inherited) so each name keeps one slot, holding the
-    // inherited `message` at the offset `ExceptionPayload` expects.
     let (fields, layout) = match base {
         Some(base_id) => class_inherit::prepend_base_fields(
             ctx,
@@ -115,6 +113,7 @@ pub(in crate::hir_builder) fn exception_def(
         ctx.err(SemanticError::exception_cannot_be_generic(&decl.name, span));
     }
     let body = lower_shared_body(ctx, id, exception_body(decl), span);
+    refuse_message_after_another_field(ctx, decl, &body.fields, span);
     HirTypeDef::Exception {
         name: decl.name.clone(),
         base: body.base,
@@ -122,6 +121,37 @@ pub(in crate::hir_builder) fn exception_def(
         fields: body.fields,
         methods: body.method_ids,
         span,
+    }
+}
+
+/// Report an exception that re-declares its message below a field of another type:
+/// the message is the first field of every exception, and the declaration reads as
+/// if that field were.
+fn refuse_message_after_another_field(
+    ctx: &mut LowerCtx,
+    decl: &ExceptionDecl,
+    fields: &[HirField],
+    span: Span,
+) {
+    let Some(message) = fields.get(EXCEPTION_MESSAGE_FIELD.index()) else {
+        return;
+    };
+    let mut declared = decl.members.iter().filter_map(|member| match member {
+        ClassMember::Field(field) if !field.is_static => Some(field.name.as_str()),
+        _ => None,
+    });
+    let first = declared
+        .next()
+        .and_then(|name| fields.iter().find(|field| field.name == name));
+    let Some(first) = first else {
+        return;
+    };
+    let message_follows = declared.any(|name| name == message.name);
+    if message_follows && !first.ty.is_string() {
+        let found = ctx.pretty_type(&first.ty);
+        ctx.err(SemanticError::exception_message_slot(
+            &decl.name, &found, span,
+        ));
     }
 }
 
@@ -248,6 +278,7 @@ fn lower_class_members(
                     visibility: f.visibility,
                     declared_in: ctx.current_module,
                     declared_by: Some(id),
+                    inherited_from: None,
                     is_readonly: f.is_readonly,
                     // A class's construction site is its constructor, so the
                     // default is kept as source here and lowered there — the

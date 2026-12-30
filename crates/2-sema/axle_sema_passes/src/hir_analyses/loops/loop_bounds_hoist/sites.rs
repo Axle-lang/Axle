@@ -60,7 +60,7 @@ pub(super) struct Site {
 
 /// The region facts a site is judged against.
 pub(super) struct SiteEnv<'a> {
-    pub(super) mutated: &'a Mutated<'a>,
+    pub(super) mutated: &'a Mutated,
     pub(super) declared: &'a HashSet<LocalId>,
     pub(super) invariant: &'a dyn Fn(&HirExpr) -> bool,
 }

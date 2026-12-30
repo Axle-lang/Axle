@@ -220,8 +220,8 @@ two on two paths), or a call result stored by an assignment
 - **Where it would plug in.** a per-path record of which argument the result was
   ([`allocation.md`](../analyses/lowering-stamps/allocation.md#the-result-alias))
 
-**Item.** A field store that `field_plan` declines (an aliased field, a subclass
-origin, a non-unique store)
+**Item.** A field store that `field_plan` declines (an aliased field, a
+non-unique store)
 
 - **State.** Designed to leak. The old value is not released.
 - **Where it would plug in.** `field_plan` eligibility, once the aliasing fact

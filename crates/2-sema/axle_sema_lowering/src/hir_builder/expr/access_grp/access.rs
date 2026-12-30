@@ -15,6 +15,7 @@ use axle_hir_core::ids::TypeId;
 use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::tables::builtin_properties::builtin_property;
 use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::FieldSlot;
 
 use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
@@ -80,14 +81,11 @@ pub(crate) fn field_access(
     if let Some(index) = range_field_index(&receiver.ty, field) {
         return range_field_access(ctx, receiver, index, span);
     }
-    let Some((index, ty, class_id)) = resolve_field_or_error(ctx, &receiver, field, span) else {
+    let Some(found) = resolve_field_or_error(ctx, &receiver, field, span) else {
         return ctx.make_error(span, HirType::Error);
     };
-    ctx.make_expr(
-        span,
-        ty,
-        HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), index, class_id)),
-    )
+    let read = HirFieldExpr::of_slot(found.slot, receiver);
+    ctx.make_expr(span, found.ty, HirExprKind::Field(read))
 }
 
 /// `tuple.name` — read the element the tuple's type named `name`.
@@ -209,22 +207,18 @@ pub(crate) fn safe_field_access(
             lower_builtin_property(ctx, recv_read, lowering, span)
         });
     }
-    let Some((index, base_ty, class_id)) = resolve_field_or_error(ctx, &receiver, field, span)
-    else {
+    let Some(found) = resolve_field_or_error(ctx, &receiver, field, span) else {
         return ctx.make_error(span, HirType::Error);
     };
 
     // `?.` returns `Nullable<T>` — the receiver may be null, in which
     // case the result is null; otherwise the field load runs normally.
-    let ty = match base_ty {
-        HirType::Nullable(_) => base_ty,
+    let ty = match found.ty {
+        already @ HirType::Nullable(_) => already,
         other => HirType::Nullable(Box::new(other)),
     };
-    ctx.make_expr(
-        span,
-        ty,
-        HirExprKind::SafeField(HirFieldExpr::new(Box::new(receiver), index, class_id)),
-    )
+    let read = HirFieldExpr::of_slot(found.slot, receiver);
+    ctx.make_expr(span, ty, HirExprKind::SafeField(read))
 }
 
 /// Shared lookup for `field_access` and `safe_field_access`:
@@ -241,21 +235,28 @@ fn resolve_field_or_error(
     receiver: &HirExpr,
     field: &str,
     span: Span,
-) -> Option<(FieldIndex, HirType, TypeId)> {
+) -> Option<FoundField> {
     let Some(class_id) = receiver.ty.peel_class_id() else {
         ctx.err_unknown_field(&receiver.ty, field, span);
         return None;
     };
-    match lookup_field(ctx, class_id, field, span) {
-        Some((idx, ty)) => Some((idx, ty, class_id)),
-        None => {
-            ctx.err_unknown_field(&receiver.ty, field, span);
-            None
-        }
+    let found = lookup_field(ctx, class_id, field, span);
+    if found.is_none() {
+        ctx.err_unknown_field(&receiver.ty, field, span);
     }
+    found
 }
 
-/// The field's index and type — with its visibility already answered.
+/// What a field name resolves to on a class.
+pub(in crate::hir_builder::expr) struct FoundField {
+    /// The slot, named by the class that placed it: an inherited field has one
+    /// slot whichever subclass the access goes through, and every analysis keyed
+    /// on a slot counts on it.
+    pub slot: FieldSlot,
+    pub ty: HirType,
+}
+
+/// The field `name` of the class `id` — with its visibility already answered.
 ///
 /// The check lives here, not at the call sites, because a call site can
 /// forget one: `obj?.field` did, and so does a destructuring pattern.
@@ -269,8 +270,8 @@ pub(in crate::hir_builder::expr) fn lookup_field(
     id: TypeId,
     name: &str,
     span: Span,
-) -> Option<(FieldIndex, HirType)> {
-    let (index, ty, sight) = ctx
+) -> Option<FoundField> {
+    let (found, sight) = ctx
         .naming
         .sigs
         .field_layouts
@@ -278,7 +279,14 @@ pub(in crate::hir_builder::expr) fn lookup_field(
         .iter()
         .enumerate()
         .find(|(_, e)| e.name == name)
-        .map(|(idx, e)| (FieldIndex::at(idx), e.ty.clone(), e.sight()))?;
+        .map(|(position, entry)| {
+            let slot = FieldSlot {
+                origin: entry.owner_in(id),
+                index: FieldIndex::at(position),
+            };
+            let ty = entry.ty.clone();
+            (FoundField { slot, ty }, entry.sight())
+        })?;
     if !is_visible_here(ctx, sight) {
         // Name the class that *wrote* the field, not the one the access went
         // through: a flattened layout carries a base's fields, and the base's
@@ -295,7 +303,7 @@ pub(in crate::hir_builder::expr) fn lookup_field(
             span,
         ));
     }
-    Some((index, ty))
+    Some(found)
 }
 
 /// `true` iff the field at `index` of type `id` was declared `readonly`.
@@ -320,9 +328,9 @@ pub(in crate::hir_builder::expr) fn field_is_readonly(
 /// implicit `self.field` reference. Factored here so the two call
 /// sites don't duplicate the field lookup + self-receiver synthesis.
 pub(in crate::hir_builder::expr) struct SelfFieldRef {
+    /// The class being lowered, whose rules a write is held to.
     pub class_id: TypeId,
-    pub index: FieldIndex,
-    pub field_ty: HirType,
+    pub field: FoundField,
     pub receiver: HirExpr,
 }
 
@@ -340,13 +348,12 @@ pub(in crate::hir_builder::expr) fn self_field_ref(
 ) -> Option<SelfFieldRef> {
     let class_id = ctx.fn_ctx.current_class?;
     let self_id = ctx.fn_ctx.current_self_param?;
-    let (index, field_ty) = lookup_field(ctx, class_id, name, span)?;
+    let field = lookup_field(ctx, class_id, name, span)?;
     let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_id)));
     let receiver = ctx.make_expr(span, self_ty, HirExprKind::Param(self_id));
     Some(SelfFieldRef {
         class_id,
-        index,
-        field_ty,
+        field,
         receiver,
     })
 }
@@ -453,6 +460,7 @@ mod tests {
                     visibility: Visibility::Public,
                     declared_in: Default::default(),
                     declared_by: None,
+                    inherited_from: None,
                     is_readonly: false,
                     default: None,
                 },
@@ -462,6 +470,7 @@ mod tests {
                     visibility: Visibility::Public,
                     declared_in: Default::default(),
                     declared_by: None,
+                    inherited_from: None,
                     is_readonly: false,
                     default: None,
                 },

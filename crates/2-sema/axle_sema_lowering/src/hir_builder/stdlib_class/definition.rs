@@ -96,6 +96,7 @@ pub(super) fn lower_fields(
             // file and a key read off it would report the user's module.
             declared_in: ModuleKey::Stdlib,
             declared_by: None,
+            inherited_from: None,
             // Stdlib-synthesised fields are never user-`readonly`, and
             // carry no declaration default.
             is_readonly: false,

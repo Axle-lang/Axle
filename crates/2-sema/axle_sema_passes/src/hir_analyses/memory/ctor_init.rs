@@ -38,7 +38,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
+use axle_hir_core::ids::{FunctionId, ParamId};
 use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
@@ -120,13 +120,8 @@ fn constructor_is_total(
         .stmts
         .iter()
         .any(|stmt| matches!(&stmt.kind, HirStmtKind::SuperCall(call) if inherited(call) > 0));
-    let writes_every_field = body_writes_every_field(
-        &f.body,
-        class,
-        self_param,
-        shape.field_names.len(),
-        &inherited,
-    );
+    let writes_every_field =
+        body_writes_every_field(&f.body, self_param, shape.field_names.len(), &inherited);
     writes_every_field && (shape.base.is_none() || calls_a_total_base)
 }
 
@@ -141,7 +136,6 @@ fn constructor_is_total(
 /// detail.
 fn body_writes_every_field(
     body: &HirBlock,
-    class: TypeId,
     self_param: ParamId,
     field_count: usize,
     inherited: &dyn Fn(&HirSuperCall) -> usize,
@@ -180,7 +174,7 @@ fn body_writes_every_field(
         let HirStmtKind::Expression(expr) = &stmt.kind else {
             continue;
         };
-        mark_self_field_write(expr, class, &mut written);
+        mark_self_field_write(expr, &mut written);
     }
     // The block's trailing expression is a top-level position too, and
     // the one a ctor's last `self.x = v` lands in; it is evaluated last,
@@ -193,7 +187,7 @@ fn body_writes_every_field(
             return false;
         }
         if !contains_early_exit_expr(result) {
-            mark_self_field_write(result, class, &mut written);
+            mark_self_field_write(result, &mut written);
         }
     }
     all_written(&written)
@@ -242,29 +236,24 @@ fn is_early_exit(stmt: &HirStmt) -> Probe {
 }
 
 /// Tally `expr` into `written` when it is a direct `self.<field> = …`
-/// assignment on `class`.
+/// assignment. `self` is an object of the constructor's class, so the index is a
+/// position of the layout `written` counts, whichever base placed the slot.
 ///
 /// Only a plain [`HirExprKind::Assign`] counts: a compound
 /// `self.x += v` reads the field before writing it, so it cannot be the
 /// initialising write. Anything else — a call, a nested block, an
 /// assignment through another receiver — leaves `written` untouched, so
 /// the caller's verdict stays `false` and the memset is kept.
-fn mark_self_field_write(expr: &HirExpr, class: TypeId, written: &mut [bool]) {
+fn mark_self_field_write(expr: &HirExpr, written: &mut [bool]) {
     let HirExprKind::Assign(HirAssignExpr { target, .. }) = &expr.kind else {
         return;
     };
     let HirLValue::Field {
-        receiver,
-        index,
-        origin,
-        ..
+        receiver, index, ..
     } = target
     else {
         return;
     };
-    if *origin != class {
-        return;
-    }
     if !matches!(receiver.kind, HirExprKind::SelfExpr) {
         return;
     }
@@ -975,15 +964,14 @@ mod tests {
         assert!(!prog.functions[0].ctor_inits_all);
     }
 
-    /// A write to the same field index but with a **foreign** `origin` names a
-    /// base/other class's slot, not this class's. Ignoring `origin` would
-    /// credit field 1 of the wrong layout and skip a needed memset.
+    /// A write of an inherited field names the base that placed the slot, and fills
+    /// a slot of this object all the same.
     #[test]
-    fn test_ctor_init_foreign_origin_field_write_stays_false() {
+    fn test_ctor_init_inherited_field_write_through_self_counts() {
         let mut prog = HirProgram::new();
         let class = make_class(&mut prog, 2);
-        let other = make_class(&mut prog, 2);
-        let foreign = HirExpr::new(
+        let base = make_class(&mut prog, 2);
+        let inherited = HirExpr::new(
             HirNodeId::new(0),
             sp(),
             HirType::Unit,
@@ -996,7 +984,7 @@ mod tests {
                         HirExprKind::SelfExpr,
                     )),
                     index: FieldIndex::new(1),
-                    origin: other,
+                    origin: base,
                     bytes: AccessBytes::default(),
                 },
                 value: Box::new(lit(2)),
@@ -1005,13 +993,13 @@ mod tests {
         let body = HirBlock::new(
             vec![
                 assign_self_field(class, 0, lit(1)),
-                HirStmt::new(HirStmtKind::Expression(foreign), sp()),
+                HirStmt::new(HirStmtKind::Expression(inherited), sp()),
             ],
             sp(),
         );
         prog.push_function(ctor_with_body(class, body));
         run(&mut prog);
-        assert!(!prog.functions[0].ctor_inits_all);
+        assert!(prog.functions[0].ctor_inits_all);
     }
 
     /// `other.f1 = v` initialises a *different object's* field. Only a write

@@ -8,11 +8,10 @@
 use std::collections::HashSet;
 
 use axle_diagnostics::Span;
-use axle_hir_core::ids::TypeId;
 
 use axle_hir_core::positions::FieldIndex;
 
-use axle_hir::expr::{HirExprKind, HirLValue, PlaceStep};
+use axle_hir::expr::HirLValue;
 use axle_hir::program::FieldPath;
 
 use axle_sema_kernel::dataflow::must_assigned::MustAssigned;
@@ -51,7 +50,6 @@ pub(super) struct CtorRules<'a> {
 
 /// The E0740 / E0777 half of the assignment walk.
 pub(super) struct CtorFieldInit<'a> {
-    class: TypeId,
     class_name: String,
     rules: CtorRules<'a>,
     reported: HashSet<usize>,
@@ -62,13 +60,11 @@ pub(super) struct CtorFieldInit<'a> {
 impl<'a> CtorFieldInit<'a> {
     /// Start with nothing reported.
     pub(super) fn new(
-        class: TypeId,
         class_name: String,
         rules: CtorRules<'a>,
         errors: &'a mut Vec<SemanticError>,
     ) -> Self {
         Self {
-            class,
             class_name,
             rules,
             reported: HashSet::new(),
@@ -84,10 +80,10 @@ impl<'a> CtorFieldInit<'a> {
     /// base half itself instead of calling `super(...)`, as a synthesised stdlib
     /// constructor does. The store is on `self` either way.
     fn written_by(&self, target: &HirLValue) -> Vec<CtorKey> {
-        let Some(written) = StoredField::of(target) else {
+        let Some(written) = FieldPath::written_in_self(target) else {
             return Vec::new();
         };
-        let inherited = match written.path.steps.as_slice() {
+        let inherited = match written.steps.as_slice() {
             [index] if self.rules.inherited.contains(index) => Some(CtorKey::Inherited(*index)),
             _ => None,
         };
@@ -96,9 +92,7 @@ impl<'a> CtorFieldInit<'a> {
             .required
             .iter()
             .enumerate()
-            .filter(|(_, owed)| {
-                written.declared_by == self.class && written.path.covers(&owed.path)
-            })
+            .filter(|(_, owed)| written.covers(&owed.path))
             .map(|(position, _)| CtorKey::Required(position));
         own.chain(inherited).collect()
     }
@@ -139,46 +133,6 @@ impl<'a> CtorFieldInit<'a> {
                 span,
             ));
         }
-    }
-}
-
-/// The field of `self` a store writes.
-struct StoredField {
-    /// The class that declares the outermost field.
-    declared_by: TypeId,
-    path: FieldPath,
-}
-
-impl StoredField {
-    /// `None` for a target that is no field of `self`, or is reached through an
-    /// element, a tuple or a pointer.
-    fn of(target: &HirLValue) -> Option<Self> {
-        let HirLValue::Field {
-            receiver,
-            index,
-            origin,
-            ..
-        } = target
-        else {
-            return None;
-        };
-        let mut stored = StoredField {
-            declared_by: *origin,
-            path: FieldPath {
-                steps: vec![*index],
-            },
-        };
-        let mut steps = receiver.place_steps();
-        for step in steps.by_ref() {
-            let PlaceStep::Field(field) = step else {
-                return None;
-            };
-            stored = StoredField {
-                declared_by: field.origin,
-                path: stored.path.inside_field(field.index),
-            };
-        }
-        matches!(steps.reached().kind, HirExprKind::SelfExpr).then_some(stored)
     }
 }
 

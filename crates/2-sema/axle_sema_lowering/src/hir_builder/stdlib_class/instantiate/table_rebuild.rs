@@ -35,6 +35,7 @@ pub(super) fn clone_field_layout(ctx: &mut LowerCtx, inst: &Instantiation<'_>) {
             visibility: entry.visibility,
             declared_in: entry.declared_in,
             declared_by: entry.declared_by,
+            inherited_from: entry.inherited_from,
             is_readonly: entry.is_readonly,
             default: entry.default,
         })

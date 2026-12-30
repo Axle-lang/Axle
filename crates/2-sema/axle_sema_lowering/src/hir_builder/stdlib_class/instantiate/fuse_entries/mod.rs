@@ -253,6 +253,7 @@ pub(super) fn install_field_layout(ctx: &mut LowerCtx, instance_id: TypeId, plan
             // `use` that materialised it was written.
             declared_in: ModuleKey::Stdlib,
             declared_by: Some(instance_id),
+            inherited_from: None,
             is_readonly: false,
             // A generic instantiation's fields come from the template's
             // plan, which carries no declaration source.

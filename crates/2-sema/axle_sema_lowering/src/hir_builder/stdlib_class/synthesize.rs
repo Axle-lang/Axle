@@ -28,7 +28,7 @@ use super::register_dtor::{register_external_dtor, DtorSite};
 use super::register_methods::register_methods;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{LowerCtx, ParentBlock};
-use crate::hir_builder::type_def::layout;
+use crate::hir_builder::type_def::layout::BaseLayout;
 
 /// Synthesise the class named `class_name` if the stdlib metadata
 /// knows about it. Returns the newly-allocated [`TypeId`] on hit
@@ -124,14 +124,14 @@ impl ClassSite<'_> {
         // child declares no fields; laying the child out as a root would give a
         // wrong field offset at every access.
         let parent_id = self.lower_parent(ctx);
-        let parent_layout = parent_id
-            .and_then(|pid| ctx.naming.sigs.field_layouts.get(&pid).cloned())
-            .unwrap_or_default();
-        // The flattener dedups by name: a re-declared `message` must shadow the
-        // inherited slot, or the native `ExceptionPayload` ABI reads the wrong
-        // offset.
-        let (fields, layout) =
-            layout::flatten_inherited_layout(&parent_layout, own_fields, own_layout, span);
+        let parent_layout = parent_id.and_then(|class| {
+            let slots = ctx.naming.sigs.field_layouts.get(&class)?;
+            Some(BaseLayout { class, slots })
+        });
+        let (fields, layout) = match parent_layout {
+            Some(parent) => parent.flattened(own_fields, &own_layout, span),
+            None => (own_fields, own_layout),
+        };
 
         // Without the re-link the class carries an empty `traits` list, so
         // `class_declares_trait` and the vtable pass deny the subtype the source

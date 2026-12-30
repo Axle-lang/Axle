@@ -28,8 +28,8 @@ use super::writes::Mutated;
 /// What a scan of a loop region found: the places it writes, the locals it
 /// declares, and whether anything in it can relocate or release an array
 /// buffer behind the hoister's back.
-pub(super) struct RegionFacts<'f> {
-    pub(super) mutated: Mutated<'f>,
+pub(super) struct RegionFacts {
+    pub(super) mutated: Mutated,
     pub(super) declared: HashSet<LocalId>,
     /// The body shape that can move an array behind the hoister's back, named
     /// rather than flagged: this is the premise the reader has to make untrue,
@@ -46,14 +46,14 @@ const CALL_MAY_MOVE_AN_ARRAY: &str = "a call that can free or reallocate the arr
 
 /// Walk a loop's `body` and the `header` expressions it re-evaluates each
 /// iteration (a `while`'s condition, a `for`'s condition and update).
-pub(super) fn scan_region<'f>(
+pub(super) fn scan_region(
     body: &HirBlock,
     header: &[&HirExpr],
-    program: &'f ProgramFacts,
-) -> RegionFacts<'f> {
+    program: &ProgramFacts,
+) -> RegionFacts {
     let mut scan = BodyScan {
         facts: RegionFacts {
-            mutated: Mutated::new(&program.families),
+            mutated: Mutated::default(),
             declared: HashSet::new(),
             relocator: None,
         },
@@ -67,7 +67,7 @@ pub(super) fn scan_region<'f>(
 }
 
 struct BodyScan<'a> {
-    facts: RegionFacts<'a>,
+    facts: RegionFacts,
     program: &'a ProgramFacts,
 }
 
@@ -443,7 +443,7 @@ mod tests {
                 ..Default::default()
             }
         };
-        fn scanned(program: &ProgramFacts, method_index: u32) -> RegionFacts<'_> {
+        fn scanned(program: &ProgramFacts, method_index: u32) -> RegionFacts {
             let mut call = plain_call(0);
             if let HirExprKind::Call(c) = &mut call.kind {
                 c.target = HirCallTarget::TraitMethod {

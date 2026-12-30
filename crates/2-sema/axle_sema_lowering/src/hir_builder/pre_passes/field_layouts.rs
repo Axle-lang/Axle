@@ -33,7 +33,8 @@ use axle_ast::program::Program;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
-use crate::hir_builder::type_def::{as_named, layout};
+use crate::hir_builder::type_def::as_named;
+use crate::hir_builder::type_def::layout::BaseLayout;
 use crate::hir_builder::types::resolve_type_silent;
 
 /// One user class-body declaration reachable by `TypeId`, with the span the
@@ -101,6 +102,7 @@ fn ensure_layout(
                 visibility: f.visibility,
                 declared_in: ctx.current_module,
                 declared_by: Some(id),
+                inherited_from: None,
                 // Carried here as well as in the canonical layout `class_def`
                 // overwrites this with: two builders of one entry are the drift
                 // the single-source rule exists to prevent.
@@ -113,9 +115,9 @@ fn ensure_layout(
     // A base with a `TypeId` but no recorded layout means the chain could not be flattened
     // (depth bound, circular chain, stdlib base never synthesised). Composing without it is
     // not "a base with no fields": it shifts every own field into wrong GEP offsets silently.
-    let base_layout = match base_id.zip(base_name) {
-        Some((bid, base)) => match ctx.naming.sigs.field_layouts.get(&bid).cloned() {
-            Some(l) => l,
+    let flattened = match base_id.zip(base_name) {
+        Some((class, base)) => match ctx.naming.sigs.field_layouts.get(&class) {
+            Some(slots) => BaseLayout { class, slots }.extended_by(&own_layout),
             None => {
                 ctx.err(SemanticError::base_layout_unavailable(
                     decl.name, base, span,
@@ -123,9 +125,8 @@ fn ensure_layout(
                 return;
             }
         },
-        None => Vec::new(),
+        None => own_layout,
     };
-    let flattened = layout::prepend_base_layout(&base_layout, &own_layout);
     ctx.naming.sigs.field_layouts.insert(id, flattened);
 }
 

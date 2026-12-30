@@ -262,8 +262,7 @@ freed under that copy, and the payload lives to the end of the program.
 
 Reading the payload through a `match` binder does not count as a copy.
 
-A nullable enum field (`Slot | null`) and a field of a class that has a base or a
-subclass are likewise left unreleased.
+A nullable enum field (`Slot | null`) is likewise left unreleased.
 
 Handing such a copy to a function that takes it `own` is refused (**E0502**), as
 handing the field itself is: the callee and the holder would both release the

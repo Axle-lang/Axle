@@ -400,15 +400,12 @@ fn fn_field_call(
     span: Span,
 ) -> Option<HirExpr> {
     let id = class_id?;
-    let (index, field_ty) = access::lookup_field(ctx, id, field, span)?;
-    let HirType::Function(sig) = field_ty.clone() else {
+    let found = access::lookup_field(ctx, id, field, span)?;
+    let HirType::Function(sig) = found.ty.clone() else {
         return None;
     };
-    let field_read = ctx.make_expr(
-        span,
-        field_ty,
-        HirExprKind::Field(HirFieldExpr::new(Box::new(receiver.clone()), index, id)),
-    );
+    let read = HirFieldExpr::of_slot(found.slot, receiver.clone());
+    let field_read = ctx.make_expr(span, found.ty, HirExprKind::Field(read));
     check_indirect_signature(ctx, &sig, &mut args, span);
     let ret = (*sig.return_type).clone();
     Some(ctx.make_call(
