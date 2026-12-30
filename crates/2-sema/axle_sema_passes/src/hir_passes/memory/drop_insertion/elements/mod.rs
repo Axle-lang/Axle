@@ -12,6 +12,9 @@
 //! overwrite asks, where a release runs mid-scope and a second name would
 //! dangle. Both ask `slot_values` whether a slot may take a value over.
 //!
+//! `slot_departures` names the array **fields** an object leaves its slot of, for the
+//! destructor that would release it again.
+//!
 //! `slot_shapes` says which declared types hold slots that owe anything at all.
 //! `param_elements` asks the same proof of an `own` array parameter, and
 //! `unique_array_params` is the program verdict that every caller gave such a
@@ -31,6 +34,7 @@ pub(super) mod owned_array_producers;
 pub(super) mod param_elements;
 mod reclaim_lends;
 pub(super) mod reclaim_proof;
+pub(in crate::hir_passes) mod slot_departures;
 pub(super) mod slot_shapes;
 mod slot_values;
 pub(super) mod taken_element;

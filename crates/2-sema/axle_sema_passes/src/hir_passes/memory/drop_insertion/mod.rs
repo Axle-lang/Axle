@@ -105,7 +105,8 @@ pub use driver::run;
 /// broken-invariant diagnostic of it names.
 pub(crate) const PASS_NAME: &str = "drop_insertion";
 
-/// The callee verdicts the destructor synthesis reads before this pass runs.
+/// The objects taken out of an array field, read before the destructors are written.
+pub(in crate::hir_passes::memory) use elements::slot_departures::slot_departures;
 /// The fields a body takes the object of, read before the destructors are written.
 pub(in crate::hir_passes::memory) use fields::taken_field::TakenFields;
 /// The callee verdicts the destructor synthesis reads before this pass runs.

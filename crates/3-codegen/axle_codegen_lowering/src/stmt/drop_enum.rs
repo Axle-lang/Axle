@@ -204,7 +204,7 @@ fn emit_payload_release<'ctx>(
         // Releases the weak count only: a live strong owner still holds the payload.
         ReleaseShape::Weak => emit_weak_dec_slot(cg, sv),
         ReleaseShape::Array(slots) => lower_free_array_ptr(cg, sv, payload.ty, slots),
-        ReleaseShape::Value(_) | ReleaseShape::Enum(_) => {
+        ReleaseShape::Value(_) | ReleaseShape::Enum(_) | ReleaseShape::Slots(_) => {
             Err(internal_err(msg::ENUM_PAYLOAD_NOT_A_POINTER))
         }
     }

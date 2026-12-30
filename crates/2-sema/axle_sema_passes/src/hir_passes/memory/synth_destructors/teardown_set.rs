@@ -35,7 +35,7 @@ use axle_common::limits;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::hierarchy::walk_chain;
-use axle_hir_core::ty::HirType;
+use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::program::{HirField, HirProgram, HirTypeDef};
@@ -87,6 +87,7 @@ impl TeardownSet {
             bases,
             field_counts,
         };
+        let traits = program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. }));
         let mut owners = HashSet::new();
         for (tid, def) in &program.types {
             let owns_a_field = layouts.own_fields(*tid, def).any(|(index, field)| {
@@ -94,7 +95,7 @@ impl TeardownSet {
                     origin: *tid,
                     index,
                 };
-                is_owned_heap_field(&field.ty)
+                is_owned_heap_field(&field.ty, &traits)
                     || owned_strings.contains(&slot)
                     || program.holds_owning_enum(&field.ty)
             });
@@ -188,6 +189,20 @@ fn layout_of(def: &HirTypeDef) -> Option<(Option<TypeId>, &[HirField])> {
     }
 }
 
+/// The type of the values a field of type `ty` lays out inside its holder: its own, or
+/// that of its slots for a `T[N]`.
+fn laid_out_inside(ty: &HirType) -> &HirType {
+    let mut inner = ty;
+    while let HirType::Array {
+        size: ArraySize::Static(_),
+        elem,
+    } = inner
+    {
+        inner = elem;
+    }
+    inner
+}
+
 /// `seeds` and everything reachable from them along `successors`, through the
 /// kernel worklist: each type is enqueued once whatever the graph does.
 fn closed_over(
@@ -221,13 +236,14 @@ impl Layouts {
         FieldIndex::numbered(fields).skip(self.own_fields_from(tid))
     }
 
-    /// Held type → the types holding a value of it in a field of their own: the
-    /// inverted field graph, so a nested owner reaches its container.
+    /// Held type → the types holding a value of it in a field of their own, alone or in
+    /// the slots of a `T[N]`: the inverted field graph, so a nested owner reaches its
+    /// container.
     fn containers_by_held_value(&self, program: &HirProgram) -> HashMap<TypeId, Vec<TypeId>> {
         let mut containers: HashMap<TypeId, Vec<TypeId>> = HashMap::new();
         for (tid, def) in &program.types {
             for (_, field) in self.own_fields(*tid, def) {
-                if let HirType::User(held) = &field.ty {
+                if let HirType::User(held) = laid_out_inside(&field.ty) {
                     containers.entry(*held).or_default().push(*tid);
                 }
             }

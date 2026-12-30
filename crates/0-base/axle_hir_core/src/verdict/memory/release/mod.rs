@@ -11,6 +11,7 @@ pub mod element_ownership;
 pub mod enum_payload;
 pub mod frame_drop;
 pub mod handed_release;
+pub mod inline_slots;
 pub mod last_drop;
 pub mod release_shape;
 pub mod trait_release;

@@ -185,8 +185,9 @@ impl Walker<'_> {
         if let Some(release) = self.release_of_registered_type(name) {
             return HirStmt::new(release, name.span);
         }
-        if let Some(elements) = self.inline_elements(&name.ty) {
-            return self.inline_elements_teardown(name.read_from, &name.ty, &elements, name.span);
+        if let Some(slots) = self.inline_elements(&name.ty) {
+            let array = self.read_released(name);
+            return self.build_slot_releases(&array, &slots, name.span);
         }
 
         let release = if name.ty.is_future_handle() {

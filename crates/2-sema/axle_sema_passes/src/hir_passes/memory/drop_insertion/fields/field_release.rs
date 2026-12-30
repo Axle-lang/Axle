@@ -75,6 +75,9 @@ impl<'a> FieldReleases<'a> {
             | ReleaseShape::Enum(_) => true,
             // The count is `refcount_balance`'s to settle.
             ReleaseShape::Shared(_) | ReleaseShape::Weak => false,
+            // No store releases the slots it displaces: any of them may have moved into
+            // the array that replaces them, and nothing follows one slot.
+            ReleaseShape::Slots(_) => false,
         };
         frees_only_its_own.then_some(release)
     }
@@ -112,6 +115,9 @@ impl<'a> FieldReleases<'a> {
                     held_alone && self.teardown_frees_only_its_own(*inner, evidence)
                 }
                 ReleaseShape::Array(slots) => held_alone && !slots.releases_a_moved_element(),
+                ReleaseShape::Slots(slots) => {
+                    held_alone && !slots.release.releases_a_moved_element()
+                }
                 ReleaseShape::Object(_) | ReleaseShape::String | ReleaseShape::Enum(_) => {
                     held_alone
                 }

@@ -5,13 +5,13 @@
 //! that value is owed, never who runs it nor on which path.
 
 use crate::ids::TypeId;
-use crate::verdict::ArrayElementCleanup;
+use crate::verdict::{ArrayElementCleanup, InlineSlots};
 
 /// The release one owned value is owed.
 ///
 /// A shape says how, and only how: a holder that may not be the only one keeps
 /// the shape and withholds the release.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ReleaseShape {
     /// A `string` its holder allocated or was given.
     String,
@@ -29,6 +29,9 @@ pub enum ReleaseShape {
     Weak,
     /// A `T[]`: what each slot is owed, then the buffer.
     Array(ArrayElementCleanup),
+    /// A `T[N]`, laid out inside its holder: each slot in place, and nothing freed
+    /// after them.
+    Slots(InlineSlots),
     /// A value with a teardown of its own, laid out inside its holder: the
     /// teardown runs in place and nothing is freed.
     Value(TypeId),

@@ -9,7 +9,7 @@
 
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{ArraySize, HirType};
-use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, SlotOwnership};
+use axle_hir_core::verdict::{ElementOwnership, InlineSlots, SlotOwnership};
 
 use axle_hir::program;
 
@@ -38,9 +38,15 @@ impl SlotTables<'_> {
         match asked_of {
             AskedOf::ObjectArrays => holds_objects,
             AskedOf::TeardownArrays => {
-                holds_objects || has_refcount_slot(ty) || InlineElements::of(ty, self).is_some()
+                holds_objects || has_refcount_slot(ty) || self.frame_slots(ty).is_some()
             }
         }
+    }
+
+    /// The slots of a `T[N]` local, when each owes a release once the array is proven
+    /// the only holder of what they hold.
+    pub(in super::super) fn frame_slots(&self, ty: &HirType) -> Option<InlineSlots> {
+        self.inline_slots(ty, ElementOwnership::of_every_slot(SlotOwnership::Owned))
     }
 
     /// Whether a dynamic `T[]` of this declared type owes a per-slot teardown.
@@ -62,44 +68,6 @@ impl SlotTables<'_> {
     fn holds_heap_class(&self, ty: &HirType) -> bool {
         released_slot_class(ty)
             .is_some_and(|class| program::is_heap_class(self.types, self.handle_classes, class))
-    }
-}
-
-/// The elements of a `T[N]` laid out in the frame, each owing a release: an object, a
-/// counted handle, an inner buffer, or a struct whose fields hold storage.
-#[derive(Clone, PartialEq, Debug)]
-pub(in super::super) struct InlineElements {
-    /// The declared type of one slot.
-    pub(in super::super) element: HirType,
-    /// How many slots the type lays out.
-    pub(in super::super) count: u64,
-    /// What releases one slot, once the array is proven its only holder.
-    pub(in super::super) release: ArrayElementCleanup,
-}
-
-impl InlineElements {
-    /// `Some` when `ty` is a static array whose slots owe a release here.
-    ///
-    /// The texts of an array are released by the analysis of strings.
-    pub(in super::super) fn of(ty: &HirType, slots: &SlotTables<'_>) -> Option<Self> {
-        let HirType::Array {
-            size: ArraySize::Static(count),
-            elem,
-        } = ty
-        else {
-            return None;
-        };
-        let owned = ElementOwnership::of_every_slot(SlotOwnership::Owned);
-        let release = slots.cleanup_of(elem, owned);
-        let owes = !matches!(
-            release,
-            ArrayElementCleanup::None | ArrayElementCleanup::FreeString
-        );
-        owes.then(|| Self {
-            element: elem.as_ref().clone(),
-            count: *count,
-            release,
-        })
     }
 }
 

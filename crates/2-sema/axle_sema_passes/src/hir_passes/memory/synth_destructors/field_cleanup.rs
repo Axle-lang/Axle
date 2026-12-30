@@ -18,6 +18,7 @@ use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{ElementOwnership, LocalRole, PointerNullability, ReleaseShape};
 
+use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
 use axle_hir::program::NodeIdAllocator;
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl, ReleasedStorage};
@@ -53,6 +54,11 @@ pub(crate) fn owned_field_cleanup(
             size: ArraySize::Dynamic,
             elem,
         } => Some(ReleaseShape::Array(slots.cleanup_of(elem, elements))),
+
+        HirType::Array {
+            size: ArraySize::Static(_),
+            ..
+        } => slots.inline_slots(ty, elements).map(ReleaseShape::Slots),
 
         // `T | null` over an owned buffer, an object or a handle owns what `T`
         // owns while it is not null; every release below skips a null (the
@@ -90,16 +96,9 @@ pub(crate) fn owned_field_cleanup(
 
         // Everything below owns nothing this teardown could release, named rather than
         // swept into a `_`: that arm answers "no release" for variants nobody considered,
-        // indistinguishable at the read site from "owns nothing". A static-size array lives
-        // inline; `Borrow` / `Ptr` / `ArenaRef` / `Vec` name storage somebody else releases.
-        HirType::Array {
-            size: ArraySize::Static(_),
-            ..
-        }
-        | HirType::Borrow(_)
-        | HirType::Ptr(_)
-        | HirType::ArenaRef(..)
-        | HirType::Vec { .. } => None,
+        // indistinguishable at the read site from "owns nothing". `Borrow` / `Ptr` /
+        // `ArenaRef` / `Vec` name storage somebody else releases.
+        HirType::Borrow(_) | HirType::Ptr(_) | HirType::ArenaRef(..) | HirType::Vec { .. } => None,
 
         // A `string` field is the one shape the type cannot answer: it holds a
         // literal (a release is a crash) or a fresh allocation (no release is a
@@ -168,15 +167,19 @@ pub(crate) fn owned_field_cleanup(
 /// For every other shape the Some/None decision still depends only on the
 /// type variant, never on `has_dtor` / `string_elems`, which shape the
 /// cleanup *payload*.
-pub(crate) fn is_owned_heap_field(ty: &HirType) -> bool {
+///
+/// The slots of a `T[N]` are asked as if the field owned them, a trait's through
+/// `traits`: whether it does is decided field by field, and a destructor that finds it
+/// does not leaves them.
+pub(crate) fn is_owned_heap_field(ty: &HirType, traits: &HashSet<TypeId>) -> bool {
     let nothing = HashSet::new();
     let slots = SlotTables {
         destructors: &nothing,
-        traits: &nothing,
+        traits,
         types: &[],
         handle_classes: &nothing,
     };
-    owned_field_cleanup(ty, slots, ElementOwnership::default(), false).is_some()
+    owned_field_cleanup(ty, slots, ElementOwnership::owns_objects(), false).is_some()
 }
 
 /// One field to release: its layout index and the cleanup shape.
@@ -233,6 +236,7 @@ pub(crate) fn field_cleanup_stmts_with_receiver(
     match &field.cleanup {
         ReleaseShape::Enum(enum_ty) => enum_payload_release(minter, field_expr, *enum_ty, span),
         ReleaseShape::Array(_)
+        | ReleaseShape::Slots(_)
         | ReleaseShape::Shared(_)
         | ReleaseShape::Object(_)
         | ReleaseShape::Weak
@@ -320,6 +324,7 @@ pub(crate) fn field_cleanup_stmt_over(
             },
             span,
         ),
+        ReleaseShape::Slots(slots) => ids.build_slot_releases(&field_expr, slots, span),
         ReleaseShape::Shared(class) => {
             let dec = HirExpr::new(
                 ids.fresh(),
@@ -396,6 +401,13 @@ mod tests {
         HirType::Array {
             elem: Box::new(elem),
             size: ArraySize::Dynamic,
+        }
+    }
+
+    fn static_array(elem: HirType) -> HirType {
+        HirType::Array {
+            elem: Box::new(elem),
+            size: ArraySize::Static(2),
         }
     }
 
@@ -710,6 +722,8 @@ mod tests {
         for ty in [
             dyn_array(HirType::User(TypeId::new(1))),
             dyn_array(HirType::String),
+            static_array(HirType::heap_owned_class(TypeId::new(1))),
+            static_array(HirType::I32),
             HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1)))),
             HirType::HeapShared(Box::new(HirType::User(TypeId::new(1)))),
             HirType::HeapWeak(Box::new(HirType::User(TypeId::new(1)))),
@@ -720,7 +734,7 @@ mod tests {
             let owned = cleanup_under(&ty, &with_dtor, &[], every_slot);
             assert_eq!(
                 owned.is_some(),
-                is_owned_heap_field(&ty),
+                is_owned_heap_field(&ty, &HashSet::new()),
                 "{ty:?}: presence must not depend on the registry"
             );
         }

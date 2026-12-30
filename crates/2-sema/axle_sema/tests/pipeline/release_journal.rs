@@ -122,6 +122,40 @@ fn f(c : i32, b : Box) : i32 {{ {body} }}"
     }
 }
 
+/// How many lines of `f`, whose body is `body`, leave the slots of `Pair.nodes` unreleased.
+fn slots_left(body: &str) -> usize {
+    const DECLARED: &str = "struct Pair { nodes : Node[2] }
+struct Sizes { all : i32[2] }
+fn eat(own n : Node) : i32 { return n.v; }";
+    let left = Outcome::Declined(Blocker::SlotMayHaveAnotherOwner);
+    let filed = Filed::of(&format!("{DECLARED}\nfn f() : i32 {{ {body} }}"));
+    let lines = filed.refused_in("f");
+    lines
+        .iter()
+        .filter(|line| line.outcome == left && line.detail.contains("`Pair.nodes`"))
+        .count()
+}
+
+/// The destructor belongs to the type, so the line is placed at the store that costs every
+/// value of it the release of its slots.
+#[test]
+fn test_release_journal_a_store_that_shares_the_slots_of_a_field_is_filed_at_that_store() {
+    let shared = "let a = made(1); let p = Pair { nodes: [a, made(2)] }; return a.v;";
+    assert_eq!(slots_left(shared), 1);
+    let owned = "let p = Pair { nodes: [made(1), made(2)] }; return p.nodes[0].v;";
+    assert_eq!(slots_left(owned), 0);
+    let numbers = "let n = [1, 2]; let s = Sizes { all: n }; return s.all[0];";
+    assert_eq!(slots_left(numbers), 0);
+}
+
+#[test]
+fn test_release_journal_an_object_given_away_from_a_slot_is_filed_where_it_is_given() {
+    let given = "let p = Pair { nodes: [made(1), made(2)] }; return eat(own p.nodes[0]);";
+    assert_eq!(slots_left(given), 1);
+    let read = "let p = Pair { nodes: [made(1), made(2)] }; let n = p.nodes[0]; return n.v;";
+    assert_eq!(slots_left(read), 0);
+}
+
 /// The part handed out took no count, so the one that keeps it alive is never given back.
 #[test]
 fn test_release_journal_a_handle_kept_for_a_part_of_its_object_is_filed() {

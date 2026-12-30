@@ -84,7 +84,7 @@ as many as its type counts (`walk/inline_elements.rs`).
 | `drop b[1]`, `return b[1]`, `b` a copy | nobody: the object would leave the slot of `b` and stay in the slot of `a` |
 | anything else | left, and the decision journal says `SlotMayHaveAnotherOwner` |
 
-`InlineElements::of` (`elements/slot_shapes.rs`) chooses the release by the element's type, with the
+`SlotTables::inline_slots` (`hir_passes/memory/slot_tables.rs`) chooses the release by the element's type, with the
 `ArrayElementCleanup` a dynamic array of the same element uses. The texts of an array are the
 analysis of strings' own.
 

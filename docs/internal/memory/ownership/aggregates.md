@@ -201,6 +201,7 @@ the slot's **address**, with nothing to load, test or free (`ArrayElementCleanup
 |---|---|---|
 | `new Buf[n]`, or a literal bound to a `Buf[]` | `FreeArray` walks the slots, then frees the buffer once | `drop_insertion::walk::emit_dec` |
 | a literal bound to a `Buf[N]` laid out in the frame | one `ReclaimSlot` per slot, which runs the destructor on its address; there is no buffer and no length header, so the count is the type's | `drop_insertion::walk::inline_elements` |
+| a `Buf[N]` field of an object or of a struct | the same releases, in the holder's destructor | [`synth_destructors`](../runtime/synthesised-destructors.md#array-fields-and-the-shared-slot-test) |
 | a slot written a second time (`xs[0] = make(5);`, `xs[i % n] = make(i);`) | `ReclaimSlot` runs the destructor on the slot before the store, once the value is evaluated. The index is read twice, so it is a name, a literal or arithmetic over those | `drop_insertion::walk::element_store` |
 
 Each is granted under the proof that the array is the only route to what its slots hold

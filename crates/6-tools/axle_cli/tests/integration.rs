@@ -810,6 +810,8 @@ mod launch_ownership_matrix;
 
 #[path = "integration/array_part_owners.rs"]
 mod array_part_owners;
+#[path = "integration/field_slot_departures.rs"]
+mod field_slot_departures;
 #[path = "integration/local_generation_matrix.rs"]
 mod local_generation_matrix;
 #[path = "integration/replaced_owner_reads.rs"]
