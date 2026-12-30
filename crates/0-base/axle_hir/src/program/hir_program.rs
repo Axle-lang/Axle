@@ -12,7 +12,7 @@ use axle_common::SimdCapabilities;
 use axle_hir_core::ids::{FunctionId, HirNodeId, StringId, TypeId};
 use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::LayoutRepr;
-use axle_hir_core::verdict::{ColdArm, ErrorRanks, PurityInfo, TerminationInfo};
+use axle_hir_core::verdict::{ColdArm, ErrorRanks, FieldSlot, PurityInfo, TerminationInfo};
 use axle_interval::Interval;
 
 use axle_sema_kernel::relational::Dbc;
@@ -269,6 +269,11 @@ pub struct HirProgram {
     /// not run it (the stdlib build) has no entry and keeps the inline lowering,
     /// as does a generic trait, whose release is instantiation specific.
     pub trait_destroy_fns: HashMap<TypeId, FunctionId>,
+    /// Per class a subclass of which has more to release: the function that runs
+    /// the destructor of the object's own class, and frees nothing. Written by
+    /// `synth_destructors`; read through
+    /// [`crate::query::destructors::DtorIndex::of_object`].
+    pub class_teardown_fns: HashMap<TypeId, FunctionId>,
     /// Per receiver trait and slot ([`TraitCallSlot`]), the one function that
     /// dispatches that method for every call site: a body whose single `TraitMethod` call
     /// codegen lowers into the tag `switch`. Non-applied calls are rewritten to
@@ -418,14 +423,12 @@ pub struct HirProgram {
     /// without the bitmask a program reaching codegen with an analysis missing
     /// would silently consume the conservative-but-wrong default.
     pub analyses_run: AnalysesRun,
-    /// The [`axle_hir_core::verdict::FieldSlot`] of every generic-collection instance whose
-    /// backing array holds **owned** `string` elements — a template field `T[]`
-    /// monomorphised to `string[]` (`HashMap<string, _>.keys`). Stamped by
-    /// `stdlib_class::instantiate`; `synth_destructors` classifies the field as
-    /// [`axle_hir_core::verdict::ArrayElementCleanup::FreeString`] so the instance destructor
-    /// frees each live slot. A plain user `string[]` field is never stamped, so
-    /// its possibly aliased elements are left alone.
-    pub owned_string_array_fields: HashSet<axle_hir_core::verdict::FieldSlot>,
+    /// The field of every generic-collection instance whose backing array holds
+    /// **owned** `string` elements: a template's `T[]` monomorphised to `string[]`
+    /// (`HashMap<string, _>.keys`). Stamped by `stdlib_class::instantiate`; the
+    /// instance's destructor frees each live slot. A user's own `string[]` field is
+    /// never stamped: its elements may be aliased.
+    pub owned_string_array_fields: HashSet<FieldSlot>,
     /// Class `TypeId`s whose `Shared<T>` handle is **proven** never to cross a
     /// `spawn` boundary: never captured into a `spawn` argument or retained
     /// parameter/return, never handed to a body-less `extern "C"` function, and
@@ -433,9 +436,8 @@ pub struct HirProgram {
     /// Per-**class**, so aliases of one class cannot inc atomically at one site
     /// and non-atomically at another.
     ///
-    /// [`axle_hir_core::verdict::RefcountAtomicity`] is stamped directly on every `RefcountInc` /
-    /// `RefcountDec` node and `ArrayElementCleanup::RefcountDec` cleanup from this
-    /// set (CONV-001). The set stays here for the codegen sites with **no** HIR
+    /// [`axle_hir_core::verdict::RefcountAtomicity`] is stamped from this set on
+    /// every refcount node and array cleanup. The set stays here for the codegen sites with **no** HIR
     /// refcount node — a bare-pointer inc/dec in a closure capture, an env-drop,
     /// `unshare` — via `ProgramCodegen::refcount_atomicity`. Empty
     /// keeps every class atomic: correct, merely unoptimised. Populated by

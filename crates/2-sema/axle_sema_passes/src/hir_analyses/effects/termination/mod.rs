@@ -23,7 +23,7 @@
 //! proof, the conservative direction for a claim the optimiser acts on destructively.
 //! [`loop_class`] decides whether a loop's count is proven, [`counted_for`] proves a
 //! C-style `for` bounded — the shared counted-loop shape with this proof's rigour on
-//! top — and [`call_edges`] supplies the constructor / destructor lookup.
+//! top.
 //!
 //! The hazard lives in Axle bodies, so a *least* fixpoint ([`will_return_fixpoint`])
 //! over the direct-call graph closes mutual recursion and an acyclic call to a
@@ -41,7 +41,6 @@
 //! as an LLVM attribute only when it is not the [`TerminationInfo::default`] — the safe
 //! floor.
 
-mod call_edges;
 mod compute;
 mod counted_for;
 mod loop_class;

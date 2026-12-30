@@ -209,8 +209,7 @@ fn emit_shared_dec<'ctx>(
 ) -> Result<(), CodegenError> {
     let class = field_ty.peel_class_id();
     let atomicity = cg.refcount_atomicity(class);
-    let dtor_class = class.filter(|c| read::class::destructor(cg, *c).is_some());
-    emit_refcount_dec_with_drop(cg, sv, dtor_class, atomicity, PointerNullability::MaybeNull)
+    emit_refcount_dec_with_drop(cg, sv, class, atomicity, PointerNullability::MaybeNull)
 }
 
 /// Walks a `T[]` payload like a scope-exit `FreeArray`, from the array's user
@@ -230,7 +229,7 @@ fn emit_dyn_array_free<'ctx>(
     let element_cleanup = ArrayElementCleanup::classify_with_facts(
         elem,
         ElementClassFacts {
-            has_dtor: |c| read::class::destructor(cg, c).is_some(),
+            has_dtor: |c| read::class::object_teardown(cg, c).is_some(),
             is_trait: |c| matches!(cg.type_def(c), Some(HirTypeDef::Trait { .. })),
             is_heap_class: |c| read::class::is_heap_class(cg, c),
             is_struct_value: |c| matches!(cg.type_def(c), Some(HirTypeDef::Struct { .. })),

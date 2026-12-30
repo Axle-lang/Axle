@@ -22,8 +22,8 @@ use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_hir::program::{HirProgram, HirTypeDef};
+use axle_hir::query::destructors::DtorIndex;
 
-use axle_sema_facts::call::resolve::DtorIndex;
 use axle_sema_facts::call::trait_rows::TraitRows;
 
 /// Per type, the functions and the further types it keeps alive.
@@ -64,12 +64,12 @@ impl TypeEdges {
         named.for_each_named_type(&mut |id| self.name_type(ty, id));
     }
 
-    /// Both registries a destructor is found through: the index a teardown
-    /// statement resolves by, and the function's own kind.
+    /// Every registry a teardown is found through: the index a teardown statement
+    /// resolves by, the function's own kind, and the teardown by run-time class.
     fn note_destructors(&mut self, program: &HirProgram) {
         let registered = DtorIndex::build(program);
         for (ty, _) in &program.types {
-            if let Some(destructor) = registered.get(*ty) {
+            if let Some(destructor) = registered.of_exactly(*ty) {
                 self.keep_function(*ty, destructor);
             }
         }
@@ -77,6 +77,9 @@ impl TypeEdges {
             if let HirFunctionKind::Destructor { class, .. } = function.kind {
                 self.keep_function(class, function.id);
             }
+        }
+        for (class, teardown) in &program.class_teardown_fns {
+            self.keep_function(*class, *teardown);
         }
     }
 

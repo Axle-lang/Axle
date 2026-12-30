@@ -46,7 +46,7 @@ pub use lang_names::{
     WEAK_TYPE_NAME,
 };
 pub use member_keys::{
-    crate_qualify, ctor_of, ctor_of_indexed, dtor_of, impl_method_fn, is_internal,
+    class_teardown, crate_qualify, ctor_of, ctor_of_indexed, dtor_of, impl_method_fn, is_internal,
     is_qualified_method_key, is_synthetic_function, llvm_name, qualified_method_key, qualify,
     short_method_name, static_field_of, trait_box_class, trait_box_shim, trait_call,
     trait_call_parts, trait_destroy, value_array_copy_fn, value_copy_fn, value_transfer_fn,

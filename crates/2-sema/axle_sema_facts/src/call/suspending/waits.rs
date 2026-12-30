@@ -8,7 +8,9 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::FunctionId;
 
-use crate::call::resolve::{CtorIndex, DtorIndex};
+use axle_hir::query::destructors::DtorIndex;
+
+use crate::call::resolve::CtorIndex;
 
 /// The functions of one program that wait, or may.
 ///

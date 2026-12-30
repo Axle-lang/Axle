@@ -28,7 +28,10 @@
 //! free).
 //!
 //! A subclass with no owned fields still gets a chain-only destructor when an
-//! ancestor has one, so a base `drop()` always runs for derived instances. An
+//! ancestor has one, so a base `drop()` always runs for derived instances. The
+//! other way round, a base whose subclass has something to release gets one too,
+//! and a function that asks an object which of the two it is ([`runtime_class`]):
+//! an owner typed by the base may hold either. An
 //! explicit destructor keeps its user body as written (the registry forbids two
 //! dtors per class) and gains a tail after it ([`explicit_tail`]): the release
 //! of every owned field the body leaves alone, then the chain statement.
@@ -48,12 +51,14 @@ pub(crate) mod field_cleanup;
 pub(crate) mod field_payloads;
 pub(crate) mod owned_string_fields;
 mod plan;
+mod runtime_class;
 pub(crate) mod shared_slots;
 mod stamp;
 mod teardown_set;
 
 use explicit_tail::ExplicitTail;
 use plan::{plan_for_class, DtorFacts, DtorPlan};
+use runtime_class::TeardownByRuntimeClass;
 use stamp::stamp_dtor_origins;
 use teardown_set::TeardownSet;
 
@@ -87,6 +92,9 @@ pub(crate) fn run(program: &mut HirProgram) {
     let string_facts = OwnedStringFacts::build(program);
     let payloads = field_payloads::decide(program, &string_facts);
     let teardowns = TeardownSet::of(program, &payloads.owned_strings);
+    let class_to_crate = class_crate_map(program);
+    let crate_of = |class| class_to_crate.get(&class).copied().unwrap_or(CrateId::ROOT);
+    let by_runtime_class = TeardownByRuntimeClass::of_program(program, &teardowns, crate_of);
     let (plans, tails) = {
         // A `Trait[]` field releases its slots through the trait's run-time
         // dispatch, and the element type alone (`User(id)`) cannot tell such a
@@ -104,7 +112,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             owned_strings: &payloads.owned_strings,
             shared_slots: &payloads.shared_slots,
         };
-        let plans = synthesis_plans(program, &teardowns, &facts);
+        let plans = synthesis_plans(program, &teardowns, &facts, crate_of);
         let tails = ExplicitTail::of_program(program, &teardowns, &facts, string_facts.ownership());
         (plans, tails)
     };
@@ -120,6 +128,13 @@ pub(crate) fn run(program: &mut HirProgram) {
         for plan in plans {
             program.push_function(plan.into_function(&mut ids));
         }
+        let mut class_teardown_fns = HashMap::with_capacity(by_runtime_class.len());
+        for teardown in by_runtime_class {
+            let class = teardown.class;
+            let function = program.push_function(teardown.into_function(&mut ids));
+            class_teardown_fns.insert(class, function);
+        }
+        program.set_class_teardown_fns(class_teardown_fns);
         program.restore_node_id_allocator(ids);
     }
     stamp_dtor_origins(program, &synthesised);
@@ -133,8 +148,8 @@ fn synthesis_plans(
     program: &HirProgram,
     teardowns: &TeardownSet,
     facts: &DtorFacts<'_>,
+    crate_of: impl Fn(TypeId) -> CrateId,
 ) -> Vec<DtorPlan> {
-    let class_to_crate = class_crate_map(program);
     program
         .types
         .iter()
@@ -143,7 +158,7 @@ fn synthesis_plans(
             let own_from = teardowns.own_fields_from(*tid);
             let chain_base = teardowns.nearest_base_with_destructor(*tid);
             let mut plan = plan_for_class(facts, *tid, def, own_from, chain_base)?;
-            plan.crate_id = class_to_crate.get(tid).copied().unwrap_or(CrateId::ROOT);
+            plan.crate_id = crate_of(*tid);
             Some(plan)
         })
         .collect()

@@ -224,6 +224,12 @@ impl HirProgram {
         self.program_weak_free = program_weak_free;
     }
 
+    /// Publish [`Self::class_teardown_fns`]; `synth_destructors` alone calls it,
+    /// with the functions it has just appended.
+    pub fn set_class_teardown_fns(&mut self, class_teardown_fns: HashMap<TypeId, FunctionId>) {
+        self.class_teardown_fns = class_teardown_fns;
+    }
+
     /// Publish [`Self::address_taken`]; `hir_analyses::address_taken` alone
     /// concludes it.
     pub fn set_address_taken(&mut self, address_taken: HashSet<FunctionId>) {

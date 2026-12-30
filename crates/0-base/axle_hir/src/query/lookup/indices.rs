@@ -8,9 +8,11 @@
 use std::collections::{BTreeMap, HashMap};
 
 use axle_hir_core::ids::{FunctionId, TypeId};
-use axle_hir_core::naming::{CTOR_SUFFIX, DTOR_SUFFIX};
+use axle_hir_core::naming::CTOR_SUFFIX;
 
 use crate::program::{HirProgram, HirTypeDef};
+
+use super::destructors::DtorIndex;
 
 /// Derived read-only indices over an [`HirProgram`].
 ///
@@ -29,9 +31,8 @@ pub struct TypeIndices<'hir> {
     /// be absent.
     pub constructors: HashMap<TypeId, Vec<FunctionId>>,
 
-    /// Class `TypeId` → its `__dtor` [`FunctionId`]. Populated only
-    /// for classes that declared an explicit `destructor` block.
-    pub destructors: HashMap<TypeId, FunctionId>,
+    /// What tearing each class down runs.
+    pub destructors: DtorIndex,
 
     /// Class `TypeId` → parent `TypeId` (`None` for root classes).
     pub class_bases: HashMap<TypeId, Option<TypeId>>,
@@ -58,7 +59,10 @@ impl<'hir> TypeIndices<'hir> {
     /// most one ctor lookup; every non-class type contributes one
     /// `class_defs` insert and nothing else.
     pub fn compute(program: &'hir HirProgram) -> Self {
-        let mut indices = Self::default();
+        let mut indices = Self {
+            destructors: DtorIndex::build(program),
+            ..Self::default()
+        };
 
         // Pass 1 — index every class by name / base / def. Non-class
         // variants (Struct, Trait, Enum, Alias) only contribute
@@ -74,10 +78,9 @@ impl<'hir> TypeIndices<'hir> {
             }
         }
 
-        // Pass 2 — resolve each class' ctor + dtor.
+        // Pass 2 — resolve each class' constructors.
         //
-        // Key off `Constructor { class }` / `Destructor { class }` first, so a
-        // post-rewrite name (the stdlib build mangles a cloned ctor to the
+        // Key off `Constructor { class }` first, so a post-rewrite name (the stdlib build mangles a cloned ctor to the
         // canonical FFI symbol, dropping `::__ctor`) still resolves; the
         // name-based fallback below covers a plain `Free` registration.
         use axle_hir_core::verdict::HirFunctionKind;
@@ -89,32 +92,21 @@ impl<'hir> TypeIndices<'hir> {
                     // pass 1 reserves them in source order).
                     indices.constructors.entry(class).or_default().push(f.id);
                 }
-                HirFunctionKind::Destructor { class, .. } => {
-                    debug_assert!(
-                        !indices.destructors.contains_key(&class),
-                        "two Destructor functions for class TypeId({})",
-                        class,
-                    );
-                    indices.destructors.entry(class).or_insert(f.id);
-                }
                 HirFunctionKind::Free
+                | HirFunctionKind::Destructor { .. }
                 | HirFunctionKind::Method { .. }
                 | HirFunctionKind::StaticMethod { .. } => {}
             }
         }
-        // The by-kind pass misses a ctor / dtor registered as plain `Free`, so
+        // The by-kind pass misses a constructor registered as plain `Free`, so
         // each class's name is resolved through the shared member index.
         let constructors = program.member_by_class_name(CTOR_SUFFIX);
-        let destructors = program.member_by_class_name(DTOR_SUFFIX);
         for (class, def) in program.class_like() {
             if let Some(constructor) = constructors.get(def.name()) {
                 indices
                     .constructors
                     .entry(class)
                     .or_insert_with(|| vec![*constructor]);
-            }
-            if let Some(destructor) = destructors.get(def.name()) {
-                indices.destructors.entry(class).or_insert(*destructor);
             }
         }
 

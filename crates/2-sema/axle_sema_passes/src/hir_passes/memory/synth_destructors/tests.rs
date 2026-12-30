@@ -815,7 +815,7 @@ fn test_run_subclass_of_a_pod_base_has_no_chain_statement() {
             .stmts
             .iter()
             .any(|s| matches!(s.kind, HirStmtKind::StackDtor { .. })),
-        "no base destructor exists to chain to"
+        "the base's destructor would release nothing"
     );
 }
 
@@ -874,10 +874,11 @@ fn test_plan_for_class_writes_every_owning_enum_field_as_a_candidate() {
     ];
     let no_types = HashSet::new();
     let no_fields = HashSet::new();
+    let torn_down = HashSet::from([holder]);
     let facts = DtorFacts {
         explicit: &no_types,
         slots: SlotTables {
-            destructors: &no_types,
+            destructors: &torn_down,
             traits: &no_types,
             types: &types,
             handle_classes: &no_types,

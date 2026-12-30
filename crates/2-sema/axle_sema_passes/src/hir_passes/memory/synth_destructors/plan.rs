@@ -156,9 +156,11 @@ impl DtorFacts<'_> {
 }
 
 /// The destructor plan for one type definition, or `None` when it
-/// needs no synthesised destructor: not a class, already declares one,
-/// or has neither own heap fields to release nor an ancestor
-/// destructor to chain to.
+/// needs no synthesised destructor: not a type that carries fields, one that
+/// already declares its own, or one outside the teardown set.
+///
+/// A member of the set with nothing to release gets an empty one: it is the base
+/// of a class that has, and the teardown by run-time class ends on it.
 ///
 /// `facts.explicit` gates the skip: never synthesise a second dtor for a class
 /// that already has one.
@@ -198,13 +200,10 @@ pub(super) fn plan_for_class(
             return None;
         }
     };
-    if explicit.contains(&tid) {
+    if explicit.contains(&tid) || !facts.slots.destructors.contains(&tid) {
         return None;
     }
     let owned = facts.owned_fields(tid, fields, own_from);
-    if owned.is_empty() && chain_base.is_none() {
-        return None;
-    }
     Some(DtorPlan {
         class_id: tid,
         class_name: name.clone(),
@@ -238,7 +237,7 @@ fn build_body(
         .flat_map(|field| field_cleanup_stmts(ids, minter, class_id, span, field))
         .collect();
     if let Some(base) = chain_base {
-        stmts.push(base_dtor_chain_stmt(
+        stmts.push(destructor_on_self(
             ids,
             class_id,
             ParamId::new(0),
@@ -249,19 +248,19 @@ fn build_body(
     HirBlock::new(stmts, span)
 }
 
-/// `StackDtor { class: base, ptr: this }` — invoke the nearest
-/// ancestor's destructor on the same object pointer. `StackDtor` is
-/// dtor-only (no free): the releasing site that invoked the
-/// most-derived dtor still owns the allocation, and each dtor in the
-/// chain releases only its own fields, so every field is freed exactly
-/// once. Only emitted when the base has (or receives this run) a
-/// registered destructor — codegen's `lower_stack_dtor` errors on a
-/// missing registry entry.
-pub(super) fn base_dtor_chain_stmt(
+/// `StackDtor { class: destroyed, ptr: this }`: the destructor of exactly
+/// `destroyed` on the object `this` points at. It is the ancestor's at the end of
+/// a destructor, and the object's own class where a teardown has asked for it.
+///
+/// `StackDtor` frees nothing: the releasing site still owns the allocation, and
+/// each destructor of the chain releases only its own fields, so every field is
+/// freed exactly once. `destroyed` must have a destructor, or receive one in this
+/// run: codegen's `lower_stack_dtor` errors on a missing registry entry.
+pub(super) fn destructor_on_self(
     ids: &mut NodeIdAllocator,
     class_id: TypeId,
     self_param: ParamId,
-    base: TypeId,
+    destroyed: TypeId,
     span: axle_diagnostics::Span,
 ) -> HirStmt {
     let this = HirExpr::new(
@@ -272,7 +271,7 @@ pub(super) fn base_dtor_chain_stmt(
     );
     HirStmt::new(
         HirStmtKind::StackDtor {
-            class: base,
+            class: destroyed,
             ptr: this,
         },
         span,

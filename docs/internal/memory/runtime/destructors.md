@@ -37,7 +37,7 @@ Sema chooses the statement; the page named in the last column explains the choic
 | Owned value | Release emitted | Page |
 |---|---|---|
 | `Shared<T>` binding | `RefcountDec`; on count zero, the destructor and `axle_shared_free` | [`exit-chain.md`](exit-chain.md) |
-| owned object (`HeapOwned`) | `DropOwnedObject`: the class destructor, then `free` at the raw pointer, under a null guard when the binding is nullable | [`synthesised-destructors.md`](synthesised-destructors.md) |
+| owned object (`HeapOwned`) | `DropOwnedObject`: the destructor of the [object's own class](synthesised-destructors.md#an-owner-typed-by-a-base), then `free` at the raw pointer, under a null guard when the binding is nullable | [`synthesised-destructors.md`](synthesised-destructors.md) |
 | dynamic `T[]` | `FreeArray` or `DropArray`, with the element walk when the elements own something | [`../tiers/element-cleanup-walk.md`](../tiers/element-cleanup-walk.md) |
 | stack object of a class with `drop()` | `StackDtor`: a direct call to the destructor at frame pop, no `free` (the frame reclaims the storage) | [`synthesised-destructors.md`](synthesised-destructors.md) |
 | struct local whose fields hold storage | `StackDtor` over the local's **address**: the fields' storage is released, the value itself dies with the frame | [`../ownership/aggregates.md`](../ownership/aggregates.md#who-releases-the-value) |

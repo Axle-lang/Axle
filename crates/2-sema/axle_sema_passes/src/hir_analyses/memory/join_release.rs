@@ -21,19 +21,19 @@
 //! An owned array is released as a buffer: its slots are walked only when they
 //! hold counts, since nothing here proves who owns the objects in them.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
-use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ids::TypeId;
 use axle_hir_core::verdict::{SlotDropKind, SlotOwnership, ValueRelease};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirJoinCreate};
 use axle_hir::program::HirProgram;
-use axle_hir::query::indices::TypeIndices;
+use axle_hir::query::destructors::DtorIndex;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
 /// Stamp `elem_drop` on every `JoinCreate` in every function body.
 pub(crate) fn run(program: &mut HirProgram) {
-    let destructors = TypeIndices::compute(program).destructors;
+    let destructors = DtorIndex::build(program);
     let mut stamper = JoinReleaseStamper {
         handle_classes: &program.stdlib_handle_classes,
         destructors: &destructors,
@@ -50,7 +50,7 @@ struct JoinReleaseStamper<'a> {
     /// must not hand to an object release.
     handle_classes: &'a HashSet<TypeId>,
     /// The classes a last count runs a destructor for.
-    destructors: &'a HashMap<TypeId, FunctionId>,
+    destructors: &'a DtorIndex,
 }
 
 impl JoinReleaseStamper<'_> {
@@ -63,7 +63,7 @@ impl JoinReleaseStamper<'_> {
                 .map(ValueRelease::Slot)
                 .or_else(|| {
                     ValueRelease::of_array_with_unproven_slots(&join.elem_result, |class| {
-                        self.destructors.contains_key(&class)
+                        self.destructors.contains(class)
                     })
                 }),
         }

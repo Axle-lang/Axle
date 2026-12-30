@@ -12,11 +12,12 @@ use std::collections::HashSet;
 use axle_hir_core::ids::{FunctionId, TypeId};
 
 use axle_hir::program::HirProgram;
+use axle_hir::query::destructors::DtorIndex;
 
 use axle_sema_kernel::graph::cfg::CfgGraph;
 
 use crate::call::edge::CallEdge;
-use crate::call::resolve::{CtorIndex, DtorIndex};
+use crate::call::resolve::CtorIndex;
 use crate::call::trait_rows::TraitRows;
 
 /// How a vtable slot is treated.

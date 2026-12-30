@@ -18,7 +18,7 @@ use axle_hir_core::verdict::ArrayElementCleanup;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
-use axle_hir::query::indices::TypeIndices;
+use axle_hir::query::destructors::DtorIndex;
 use axle_hir::stmt::HirStmtKind;
 
 use crate::call::edge::CallEdge;
@@ -148,30 +148,6 @@ impl CtorIndex {
     }
 }
 
-/// Class `TypeId` → its destructor's `FunctionId`, built once.
-///
-/// The destructor a compiler-inserted teardown runs is named by the class, not
-/// by a call site, so a reader of call sites alone never sees the body.
-#[derive(Debug)]
-pub struct DtorIndex {
-    by_class: HashMap<TypeId, FunctionId>,
-}
-
-impl DtorIndex {
-    /// Index every class' destructor, through the one registry the program
-    /// resolves them by.
-    pub fn build(program: &HirProgram) -> Self {
-        Self {
-            by_class: TypeIndices::compute(program).destructors,
-        }
-    }
-
-    /// The destructor of `class`, when one is registered.
-    pub fn get(&self, class: TypeId) -> Option<FunctionId> {
-        self.by_class.get(&class).copied()
-    }
-}
-
 /// The body a compiler-inserted teardown statement runs on the frame that
 /// executes it: the class destructor of a stack or owned object, or the
 /// handle class's native release. `None` for a statement that runs no
@@ -179,13 +155,15 @@ impl DtorIndex {
 /// any declarer's destructor has no single body, and is read through
 /// [`resolve_dispatch_cleanup_stmts`] instead.
 pub fn resolve_cleanup_stmt(dtors: &DtorIndex, kind: &HirStmtKind) -> Option<FunctionId> {
-    if let HirStmtKind::StackDtor { class, .. }
-    | HirStmtKind::DropOwnedObject {
+    if let HirStmtKind::StackDtor { class, .. } = kind {
+        return dtors.of_exactly(*class);
+    }
+    if let HirStmtKind::DropOwnedObject {
         class_id: Some(class),
         ..
     } = kind
     {
-        return dtors.get(*class);
+        return dtors.of_object(*class);
     }
     if let HirStmtKind::CloseStdlibHandle { teardown, .. } = kind {
         return Some(*teardown);
@@ -221,7 +199,7 @@ pub fn resolve_dispatch_cleanup_stmts(
     program
         .trait_impl_closure(trait_id)
         .into_iter()
-        .filter_map(|class| dtors.get(class))
+        .filter_map(|class| dtors.of_object(class))
         .collect()
 }
 
@@ -234,7 +212,7 @@ pub fn resolve_cleanup_expr(dtors: &DtorIndex, kind: &HirExprKind) -> Option<Fun
         ..
     } = kind
     {
-        return dtors.get(*class);
+        return dtors.of_object(*class);
     }
     None
 }

@@ -14,8 +14,6 @@
 //! `LocalTermination::callees_return`, so the failure mode of a missed edge is
 //! a lost `will_return`, never a silent miscompile.
 
-use std::collections::HashMap;
-
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::ty::HirType;
@@ -23,6 +21,7 @@ use axle_hir_core::verdict::ArrayElementCleanup;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, HirTypeDef};
+use axle_hir::query::destructors::DtorIndex;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
@@ -43,10 +42,10 @@ pub(super) struct TerminationWalker<'a> {
     /// `Constructor` target resolve here exactly as they do for every other
     /// interprocedural pass.
     pub(super) ctors: &'a CtorIndex,
-    /// Class `TypeId` → dtor `FunctionId`, for the compiler-inserted
+    /// What tearing each class down runs, for the compiler-inserted
     /// destructor edges (`StackDtor` / `DropOwnedObject` / `DtorThenFree`
     /// element walks / `DropEnumPayload` owning fields).
-    pub(super) dtor_lookup: &'a HashMap<TypeId, FunctionId>,
+    pub(super) destructors: &'a DtorIndex,
     /// The bodies a call through a trait-typed receiver can run, so a trait
     /// call is an edge per declarer rather than an unknown callee.
     pub(super) trait_rows: &'a TraitRows,
@@ -78,9 +77,10 @@ impl TerminationWalker<'_> {
     /// as any call — a hit feeds the fixpoint, a miss is opaque. A miss
     /// means the class the teardown names has no registered dtor in the
     /// index: the conservative reading is opaque (deny the proof), never a
-    /// silent grant.
+    /// silent grant. `class` is the type of the owner, and the object may be a
+    /// subclass of it.
     fn record_dtor_edge(&mut self, class: TypeId) {
-        self.record_edge(self.dtor_lookup.get(&class).copied());
+        self.record_edge(self.destructors.of_object(class));
     }
 
     /// Record every destructor edge a `DropEnumPayload` runs: codegen walks
@@ -162,7 +162,7 @@ impl TerminationWalker<'_> {
             self.record_edge(sc.base_ctor);
         }
         if let HirStmtKind::StackDtor { class, .. } = kind {
-            self.record_dtor_edge(*class);
+            self.record_edge(self.destructors.of_exactly(*class));
         }
         if let HirStmtKind::DropOwnedObject {
             class_id: Some(class),

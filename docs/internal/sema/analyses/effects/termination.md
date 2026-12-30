@@ -94,9 +94,10 @@ Two families of call edge are inserted by sema/codegen rather than written as a
 - a **destructor edge** — `StackDtor` / `DropOwnedObject` / a `FreeArray` (or
   `ReclaimSlot`) `DtorThenFree` element walk / a `DropEnumPayload` owning-object
   field each emit a direct `<class>::__dtor(ptr)` call to a user-authored body.
-  They resolve against `termination/call_edges.rs`'s class → dtor index — this
-  pass' alone, since no other analysis gates on a dtor edge — and are fed to the
-  fixpoint the same way.
+  They resolve against `DtorIndex`, as the call graph's do: under the object's own
+  class for a `StackDtor`, under the type of its owner for the others
+  ([`synthesised-destructors.md`](../../../memory/runtime/synthesised-destructors.md#an-owner-typed-by-a-base)).
+  They are fed to the fixpoint the same way.
 
 The dtor router is **not** compiler-exhaustive, and says so at its own site: a
 new teardown `HirStmtKind` emitting a `__dtor` will not break the build and its

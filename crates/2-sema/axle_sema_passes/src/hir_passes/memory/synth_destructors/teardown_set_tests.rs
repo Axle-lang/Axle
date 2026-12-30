@@ -1,4 +1,4 @@
-//! The four reasons a type ends a synthesis run with a destructor, and the
+//! The five reasons a type ends a synthesis run with a destructor, and the
 //! ancestor each one chains to.
 
 use std::collections::HashSet;
@@ -298,8 +298,10 @@ fn test_teardown_set_subclass_of_an_owner_gets_a_chain_only_destructor() {
     assert!(set.all().contains(&leaf));
 }
 
+// ── Reason 5: a subclass has a release of its own ────────────────────
+
 #[test]
-fn test_teardown_set_base_of_an_owner_is_not_pulled_in() {
+fn test_teardown_set_base_of_an_owner_is_pulled_in_and_its_other_subclass_is_not() {
     let mut program = HirProgram::new();
     let base = push_class(&mut program, "Base", None, vec![scalar()]);
     let derived = push_class(
@@ -308,9 +310,24 @@ fn test_teardown_set_base_of_an_owner_is_not_pulled_in() {
         Some(base),
         vec![scalar(), buffer()],
     );
+    let sibling = push_class(
+        &mut program,
+        "Sibling",
+        Some(base),
+        vec![scalar(), scalar()],
+    );
     let set = teardowns(&program);
     assert!(set.all().contains(&derived));
-    assert!(!set.all().contains(&base), "ownership flows down, not up");
+    assert!(
+        set.all().contains(&base),
+        "an owner typed `Base` may hold a `Derived`"
+    );
+    assert!(!set.all().contains(&sibling));
+    assert_eq!(
+        set.nearest_base_with_destructor(derived),
+        None,
+        "the base's destructor is empty"
+    );
 }
 
 // ── The chain target ─────────────────────────────────────────────────

@@ -19,6 +19,10 @@
 //! [`emit_required`] read as what they mean, and neither can be reached by
 //! accident from the other's context.
 //!
+//! The name also says how well the class is known. A `StackDtor` names the
+//! object's own class; every other site only has the type of the owner, and goes
+//! through the teardown that asks the object when a subclass has more to release.
+//!
 //! Entry: a class `TypeId` and a live instance pointer. Exit: at most one
 //! call, emitted at the builder's current position, never a terminator.
 
@@ -32,8 +36,9 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use crate::{read, ProgramCodegen};
 
-/// Emit `<class>::__dtor(ptr)` when `class` registers a destructor, and
-/// nothing when it does not.
+/// Tear down the object at `ptr`, owned under the type `class`. The object may be of a
+/// subclass: the destructor that runs is the one of its own class. Nothing is emitted
+/// when tearing it down runs nothing.
 ///
 /// The absence is the POD class — the dominant case, and not a diagnostic.
 pub(crate) fn emit_if_any<'ctx>(
@@ -41,14 +46,14 @@ pub(crate) fn emit_if_any<'ctx>(
     class: TypeId,
     ptr: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
-    match read::class::destructor(cg, class) {
+    match read::class::object_teardown(cg, class) {
         Some(fid) => emit(cg, fid, ptr),
         None => Ok(()),
     }
 }
 
-/// Emit `<class>::__dtor(ptr)`, raising a typed internal error when `class`
-/// registers none.
+/// Emit `<class>::__dtor(ptr)` over an object of exactly `class`, raising a typed
+/// internal error when `class` registers none.
 ///
 /// For a caller reached *because* sema stamped a teardown naming this class,
 /// an absent entry is not the POD case — it is the two phases disagreeing
@@ -80,8 +85,8 @@ fn emit<'ctx>(
     Ok(())
 }
 
-/// The destructor of `class` as a raw function pointer for a runtime
-/// descriptor, or a null pointer when there is none (or no class at all).
+/// What tears down an object owned under the type `class`, as a raw function pointer
+/// for a runtime descriptor. A null pointer when there is none, or no class at all.
 ///
 /// The runtime branches on the null itself — `axle_coro_cancel` skips the
 /// call — so an absent destructor and an absent class are one answer here, in
@@ -91,7 +96,7 @@ pub(crate) fn fn_ptr_or_null<'ctx>(
     class: Option<TypeId>,
     ptr_ty: PointerRepr<'ctx>,
 ) -> Result<Pointer<'ctx>, CodegenError> {
-    match class.and_then(|c| read::class::destructor(cg, c)) {
+    match class.and_then(|c| read::class::object_teardown(cg, c)) {
         Some(fid) => Ok(cg.resolve_function(fid)?.address()),
         None => Ok(ptr_ty.const_null()),
     }

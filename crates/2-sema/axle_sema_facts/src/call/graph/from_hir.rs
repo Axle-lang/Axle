@@ -58,6 +58,7 @@ use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
+use axle_hir::query::destructors::DtorIndex;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
@@ -66,7 +67,7 @@ use axle_sema_kernel::graph::cfg::{CfgError, CfgGraph};
 use crate::call::edge::CallEdge;
 use crate::call::resolve::{
     resolve_alloc, resolve_cleanup_expr, resolve_cleanup_stmt, resolve_dispatch_cleanup_stmts,
-    resolve_target, CtorIndex, DtorIndex, FunctionIndex,
+    resolve_target, CtorIndex, FunctionIndex,
 };
 pub use crate::call::sites::{CallSites, EdgeSemantics, TraitPolicy};
 

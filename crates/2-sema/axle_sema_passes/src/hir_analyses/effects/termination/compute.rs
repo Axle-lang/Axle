@@ -3,10 +3,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ids::FunctionId;
 use axle_hir_core::verdict::TerminationInfo;
 
 use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::query::destructors::DtorIndex;
 use axle_hir::visitor::HirVisit;
 
 use axle_sema_facts::call::resolve::CtorIndex;
@@ -14,19 +15,18 @@ use axle_sema_facts::call::trait_rows::TraitRows;
 use axle_sema_facts::place::addr_taken;
 use axle_sema_kernel::dataflow;
 
-use super::call_edges::build_dtor_lookup;
 use super::walker::TerminationWalker;
 
 pub(crate) fn compute(program: &mut HirProgram) {
     let ctors = CtorIndex::build(program);
-    let dtor_lookup = build_dtor_lookup(program);
+    let destructors = DtorIndex::build(program);
     let trait_rows = TraitRows::of(program);
     let locals: Vec<(FunctionId, LocalTermination)> = program
         .iter_user_functions()
         .map(|f| {
             (
                 f.id,
-                classify_local(program, &ctors, &dtor_lookup, &trait_rows, f),
+                classify_local(program, &ctors, &destructors, &trait_rows, f),
             )
         })
         .collect();
@@ -128,7 +128,7 @@ pub(super) fn will_return_fixpoint(
 fn classify_local(
     program: &HirProgram,
     ctors: &CtorIndex,
-    dtor_lookup: &HashMap<TypeId, FunctionId>,
+    destructors: &DtorIndex,
     trait_rows: &TraitRows,
     f: &HirFunction,
 ) -> LocalTermination {
@@ -136,7 +136,7 @@ fn classify_local(
     let mut walker = TerminationWalker {
         program,
         ctors,
-        dtor_lookup,
+        destructors,
         trait_rows,
         addr_taken: &address_taken,
         local: LocalTermination::default(),

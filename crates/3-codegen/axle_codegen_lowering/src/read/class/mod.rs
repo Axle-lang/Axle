@@ -25,4 +25,4 @@ pub(crate) use naming::{
     stdlib_exception_name,
 };
 pub(crate) use policy::{keeps_rtti_header, needs_zero_init};
-pub(crate) use registry::{all_classes, destructor, site_constructor};
+pub(crate) use registry::{all_classes, destructor, object_teardown, site_constructor};
