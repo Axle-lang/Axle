@@ -42,6 +42,7 @@ VS Code
 | `contributes.taskDefinitions` | Declares the `axle` task type, with `command` (required), `args` and `file`. |
 | `contributes.configuration` | 12 settings, listed below. |
 | `contributes.commands` | `axle.restartServer`, `axle.showServerLog`, `axle.rename`, `axle.findReferences`, `axle.formatDocument`, `axle.toggleCodeLens`. |
+| `contributes.menus` | Rename, find references and format on the `.axle` editor context menu. |
 | `contributes.walkthroughs` | A get-started walkthrough with four steps. |
 
 ## Settings
@@ -120,6 +121,8 @@ The task list is hand-written. A new subcommand in the CLI's `Commands` enum (`c
 | `Stopped` | `$(error) Axle`, tooltip with a restart hint | Restart | `statusBarItem.warningBackground` |
 
 The older-server case compares `major.minor` of the server with the extension version. The item's lifecycle subscription is disposed on each restart, so restarts do not leak subscriptions.
+
+The same case raises a warning once per server version (kept in workspace state), offering **Rebuild & Restart** (`cargo build -p axle_lsp --release` in the first workspace folder, then `axle.restartServer`) or **Show Log**.
 
 ## Middleware filters
 

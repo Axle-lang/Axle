@@ -6,6 +6,32 @@
 
 **How.** `expr/narrow_guard.rs` decides which bounds the source can miss and calls the kernel's `guard_int_window`, which owns the guard skeleton. The trap receives its operands through the constants of `axle_common::abi::narrow_trap`.
 
+## In the code
+
+Files are under `crates/3-codegen/axle_codegen_lowering/src/`.
+
+| Step | File | Entry point |
+|---|---|---|
+| Route a `Cast` | `expr/casts.rs` | `lower` |
+| Checked narrowing | `expr/narrow_guard.rs` | `checked_narrow` |
+
+## The pipeline of one check
+
+```text
+ CastKind::CheckedIntNarrowing
+        │
+        ▼
+ checked_narrow ──► which bounds can the source miss?  (IntWindow)
+        │
+        ▼
+ guard_int_window ──► compare(s) ─► cold block: call axle_panic_narrow
+        │                               (value, min, max, reading)
+        ▼
+ match_int_width ──► the narrowed value
+```
+
+The runtime symbol is `axle_panic_narrow` (`symbol::PANIC_NARROW`). Each guard branch carries the `BranchProfile::RuntimeErrorGuard` weights.
+
 ## Which bounds can be missed
 
 The answer is a question about the two types, not about the value. The kernel
@@ -23,11 +49,9 @@ Sema emits the kind only where a check can fail. A window that holds every sourc
 value reaching this lowerer is reported as an internal error, so a drift between
 the sema decision and the type windows is loud.
 
-The target is always a plain integer type: this is the explicit `T::exact(x)`. A
-bounded integer (`i32<0..28>`) is a contract sema proves, so a `CheckedIntNarrowing`
-whose target declares a window is refused here as an internal error — the window
-proof withdraws every store check it shows to hold, and `E0820` refuses the rest
-([`../../sema/analyses/value-range.md`](../../sema/analyses/value-range.md#declared-windows--a-premise-and-its-proof)).
+The target is always a plain integer type: this is the explicit `T::exact(x)`.
+
+A bounded integer (`i32<0..28>`) is a contract sema proves, so a `CheckedIntNarrowing` whose target declares a window is refused here as an internal error — the window proof withdraws every store check it shows to hold, and `E0820` refuses the rest ([`../../sema/analyses/value-range.md`](../../sema/analyses/value-range.md#declared-windows--a-premise-and-its-proof)).
 
 ## The guard
 
@@ -45,7 +69,9 @@ narrow.ok:
 %r  = trunc / sext / zext %x to T
 ```
 
-The shape is a sketch. The label names are the `LL_NARROW_*` constants in `labels/`.
+The shape is a sketch: the label names are the `LL_NARROW_*` constants in `labels/`.
+
+Guard: the tests of `expr/narrow_guard.rs`.
 
 ## Why the compares run in the source's width and signedness
 
@@ -63,8 +89,8 @@ missed. A single `or` would merge the two and lose that.
 
 ## The trap's words
 
-`narrow_trap_args` hands the runtime four words: the refused value, the window it
-missed, and the reading word `axle_common::abi::narrow_trap` defines. The
+`narrow_trap_args` hands the runtime four `i64` words: the refused value, the window's
+minimum and maximum, and the reading word `axle_common::abi::narrow_trap` defines. The
 runtime takes them apart with those same constants, so the encoding lives in
 `axle_common` on both sides, not in a literal here.
 

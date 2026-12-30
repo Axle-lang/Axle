@@ -22,14 +22,32 @@ The **in the runtime slot** transport covers everything else: a foreign
 declaration, an exported body, the entry point, a coroutine machine, a
 constructor, a function reached through a value.
 
-A failure crosses from one transport to the other at exactly two places, both
-in `exceptions/unwind.rs` and `post_call_check.rs`: a frame that is **not**
-tagged re-arms the slot (`__axle_throw`) with what it read from a record, and a
-**tagged** frame that meets a failure raised through the slot (a constructor, an
-`await`, a native throw) takes it out of the slot into its own record.
+A failure crosses from one transport to the other at exactly two places, both in `exceptions/unwind.rs` and `post_call_check.rs`: a frame that is **not** tagged re-arms the slot (`__axle_throw`) with what it read from a record, and a **tagged** frame that meets a failure raised through the slot (a constructor, an `await`, a native throw) takes it out of the slot into its own record.
+
 `FailureSource` says which of the two a site's arm reads.
 
 [`failure-transport.md`](../../errors/failure-transport.md) is the model of the transport.
+
+```text
+ callee fails
+   ├─ tagged:      write (payload, class id) in the caller's record, return tag != 0
+   └─ not tagged:  __axle_throw stashes in the thread-local slot, return normally
+                          │
+ call site:  branch on the tag  |  axle_has_exception()
+                          ▼
+              post_call.unwind  (see unwind-edges.md)
+```
+
+## In the code
+
+Files are under `crates/3-codegen/axle_codegen_lowering/src/`.
+
+| Step | File | Entry point |
+|---|---|---|
+| `throw` | `exceptions/throw.rs` | `lower_throw` |
+| Poll after a call | `exceptions/post_call_check.rs` | `emit_post_call_unwind_check` |
+| Leave the frame on a throw | `exceptions/unwind.rs` | `emit_unwind_terminator` |
+| `LeaveTry` | `exceptions/leave_try.rs` | `lower_leave_try` |
 
 ## Why polling
 
@@ -61,13 +79,9 @@ sema and stamped on the throw stmt itself; the catch dispatch is one
 
 ## HIR shape
 
-`HirStmtKind::Throw(HirThrowStmt { value, thrown_class })` carries
-both the operand and the resolved class id. Sema's
-`stmt::exceptions::throw` peels the value's `HirType` through
-`peel_class_id` at lowering time so codegen reads `throw.thrown_class.map(|t| t.0)`
-without re-walking the type. `None` means a non-class throw — the
-abort path doesn't need a class id, and the catch dispatch treats
-the absence as "doesn't match any catch".
+`HirStmtKind::Throw(HirThrowStmt { value, thrown_class })` carries both the operand and the resolved class id. Sema's `stmt::exceptions::throw` peels the value's `HirType` through `peel_class_id` at lowering time so codegen reads `throw.thrown_class.map(|t| t.0)` without re-walking the type.
+
+`None` means a non-class throw — the abort path doesn't need a class id, and the catch dispatch treats the absence as "doesn't match any catch".
 
 `program.subclass_closure: HashMap<TypeId, Vec<TypeId>>` (populated
 by [`hir_analyses::subclass_closure`](../../sema/analyses/lowering-stamps.md))
@@ -100,25 +114,20 @@ every call site read:
   (`HirFunction::escapes` non-empty) and is reached only by a direct call this
   program emits.
 
-The gate that leads is `call_conv::has_internal_linkage` — the same one
-`is_fastcc_eligible` asks. A relocatable bitcode blob (the stdlib and runtime
-build) is compiled from its own program, so the `address_taken` set it sees is
-not the one a binary linking it computes; shaping a signature there would ship
-a definition whose caller declares another. So the transport is confined to a
-whole-program or split build of one program, and the shipped stdlib bitcode is
-untouched by it.
+The gate that leads is `call_conv::has_internal_linkage` — the same one `is_fastcc_eligible` asks.
+
+A relocatable bitcode blob (the stdlib and runtime build) is compiled from its own program, so the `address_taken` set it sees is not the one a binary linking it computes; shaping a signature there would ship a definition whose caller declares another.
+
+So the transport is confined to a whole-program or split build of one program, and the shipped stdlib bitcode is untouched by it.
 
 `types::callable::carry_failure` builds the tagged return —
 `{ i64 tag, T }`, or the bare `i64` when `T` is `void` — and the failure record
 pointer trails the user parameters for the reason the closure environment does: every
 param-position attribute keeps its slot.
 
-The return *position* is the one thing the pair costs. `return_attrs` states
-`nonnull`, `noundef`, `dereferenceable` and `noalias` about the value a function
-returns, and a tagged declaration has no such value: its return slot holds the
-aggregate. So a tagged function is declared with no return attributes at all
-(`declare.rs`'s `with_return`), and a fallible factory loses the `noalias` its
-fresh allocation had earned. Stating it per field is not something LLVM offers.
+The return *position* is the one thing the pair costs. `return_attrs` states `nonnull`, `noundef`, `dereferenceable` and `noalias` about the value a function returns, and a tagged declaration has no such value: its return slot holds the aggregate.
+
+So a tagged function is declared with no return attributes at all (`declare.rs`'s `with_return`), and a fallible factory loses the `noalias` its fresh allocation had earned. Stating it per field is not something LLVM offers.
 
 Two doors write the tag, and both read the return type the declaration chose:
 `exit/failure.rs::emit_tagged_return(FailureTag::Answered, value)` on the clean
@@ -134,7 +143,7 @@ At the site, `expr/calls.rs` appends the failure record and reads the tag back:
 %tag  = extractvalue { i64, T } %pair, 0
 %v    = extractvalue { i64, T } %pair, 1
 %fail = icmp ne i64 %tag, 0
-br i1 %fail, label %dispatch.exc, label %normal.continue
+br i1 %fail, label %post_call.unwind, label %post_call.cont
 ```
 
 `extractvalue` on a register the call just produced is what the optimiser sees
@@ -143,14 +152,10 @@ into the calling frame and a tail call would let the callee's frame start where
 that one ends.
 
 **One failure record serves a whole frame** (`ProgramCodegen::failure_record`).
-A tagged frame hands its callees the record it was itself given, so a failure it
-only forwards is already where its caller will look and needs no copy; a frame
-given none (the entry point, a coroutine machine, anything the runtime drives)
-keeps one `{ ptr payload, class id }` slot of its own
-(`EmitState::failure_record_slot`, allocated on first need). The arm of a
-failing site loads `(payload, class id)` from it into SSA *before* any `finally`
-or cleanup runs, which is what lets a later failure caught inside that code
-overwrite the record without losing the first.
+
+A tagged frame hands its callees the record it was itself given, so a failure it only forwards is already where its caller will look and needs no copy; a frame given none (the entry point, a coroutine machine, anything the runtime drives) keeps one `{ ptr payload, class id }` slot of its own (`EmitState::failure_record_slot`, allocated on first need).
+
+The arm of a failing site loads `(payload, class id)` from it into SSA *before* any `finally` or cleanup runs, which is what lets a later failure caught inside that code overwrite the record without losing the first.
 
 In a tagged frame the record also makes a `throw` cost no runtime call:
 `emit_failure_exit` writes the pair and returns the tag, where any other frame
@@ -160,35 +165,29 @@ whose slot is emptied into the record at once.
 
 ## Throw
 
-`throw Foo(args)` builds the exception object, writes
-`(value_ptr, class_id)` into the active try-scope's slots (when one
-is on the stack, through `TryScope::receive`) and branches to its dispatch BB.
+`throw Foo(args)` builds the exception object, then `lower_throw` picks one of two exits by whether a `try` scope is open.
 
-When no try-scope is on the stack, `lower_throw` runs the `cleanup::steps::emit` cleanup
-chain, then takes the runtime path `__axle_throw(value, class_id)` — it
-stashes the exception and the function returns; an unhandled exception
-that reaches `main` aborts via `axle_unhandled_exception`.
+| Open `try` scope | What is emitted |
+|---|---|
+| yes | the cleanups registered inside the body, the caught objects of handlers opened inside it, the withheld releases registered, then `TryScope::receive` stores `(ptr, class_id)` in the scope's slots and branches to its dispatch block |
+| no | the `cleanup::steps::emit` chain, then the frame is left |
 
-**Cross-module stdlib-exception throws.** A throw whose class is a
-**stdlib** exception (the thrown type is in `HirProgram::stdlib_exception_classes`,
-read by `read::class::stdlib_exception_name`) does *not* use the
-raw-`class_id` path: `lower_throw` routes it through
-`axle_native_throw(class_name, message)` instead
-(`Thrown::abort_by_class_name`). A stdlib exception's `TypeId` differs
-between the stdlib bitcode module (where the throw may be emitted) and
-the user program (where the `catch` clause matches), so raw ids would
-miss.
+Leaving the frame depends on the transport of the current function. A tagged frame writes the pair in its failure record and returns the tag (`emit_failure_exit`), with no runtime call.
+
+Any other frame calls `__axle_throw(value, class_id)`, which stashes the exception, and returns. An unhandled exception that reaches `main` aborts through `axle_unhandled_exception`.
+
+**Cross-module stdlib-exception throws.** A throw whose class is a **stdlib** exception (the thrown type is in `HirProgram::stdlib_exception_classes`, read by `read::class::stdlib_exception_name`) does *not* use the raw-`class_id` path: `lower_throw` routes it through `axle_native_throw(class_name, message)` instead (`Thrown::abort_by_class_name`).
+
+A stdlib exception's `TypeId` differs between the stdlib bitcode module (where the throw may be emitted) and the user program (where the `catch` clause matches), so raw ids would miss.
 
 Canonicalising through the runtime's name→id registry (populated
 by `main`'s class prologue) makes the catch match by **name** regardless
 of the emitting module. User-defined exception classes keep the
 raw-`class_id` path (same id on both sides).
 
-This is the one throw lowering that hands **no pointer** on: the runtime gets
-the message and the `catch` downstream binds the per-thread placeholder, so the
-thrown instance has no later owner. `Thrown::abort_by_class_name` releases it
-there, gated on `HirThrowStmt::value_owned` — `drop_insertion`'s verdict on
-whether the throwing frame was that object's sole owner, read off the drop-insertion verdict.
+This is the one throw lowering that hands **no pointer** on: the runtime gets the message and the `catch` downstream binds the per-thread placeholder, so the thrown instance has no later owner.
+
+`Thrown::abort_by_class_name` releases it there, gated on `HirThrowStmt::value_owned` — `drop_insertion`'s verdict on whether the throwing frame was that object's sole owner, read off the drop-insertion verdict.
 
 `value_owned` is `true` for:
 
@@ -218,37 +217,26 @@ questions — never both:
 ; a callee that carries the failure in its return
 %tag  = extractvalue { i64, T } %pair, 0
 %fail = icmp ne i64 %tag, 0
-br i1 %fail, label %dispatch.exc, label %normal.continue
+br i1 %fail, label %post_call.unwind, label %post_call.cont
 
 ; a callee that raises through the runtime slot
 %has_exc = call i1 @axle_has_exception()
-br i1 %has_exc, label %dispatch.exc, label %normal.continue
+br i1 %has_exc, label %post_call.unwind, label %post_call.cont
 ```
 
-`exceptions/post_call_check.rs` takes the question as an argument
-(`emit_post_call_unwind_check`) and runs the same arm behind either;
-`emit_polled_unwind_check` is the door for the sites whose callee cannot carry
-it — the runtime verbs (`await`, `join`, a timeout), a constructor, a
-dispatch-row body, a spawn target. The arm that runs is the same
-for both; only where it finds the pair differs (`FailureSource`), and two sites
-of one cleanup set share an arm only when they read it from the same place.
+`exceptions/post_call_check.rs` takes the question as an argument (`emit_post_call_unwind_check`) and runs the same arm behind either; `emit_polled_unwind_check` is the door for the sites whose callee cannot carry it — the runtime verbs (`await`, `join`, a timeout), a constructor, a dispatch-row body, a spawn target.
 
-Sema's [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md)
-computes `may_throw`; codegen skips the check for calls proven
-non-throwing → zero cost for the normal hot path. The mask is built over every
-call shape — a `Call`, the constructor an allocation runs, and the base
-constructor a `super(...)` statement runs — so the poll after `new Derived()`
-is present whenever any constructor up the chain can throw. The proof is a
-property of the **site as well as the callee**: a call written inside a `try`
-whose clauses catch everything the callee's `!` set names lets nothing out, so
-neither the surrounding function nor its callers carry a poll for it.
+The arm that runs is the same for both; only where it finds the pair differs (`FailureSource`), and two sites of one cleanup set share an arm only when they read it from the same place.
 
-**That includes a virtual call.** A trait dispatch reaches a closed set of
-bodies: `expr/trait_dispatch.rs` emits a `switch` over exactly the
-`trait_dispatch_rows` rows, keyed on the receiver's `__type_id`, whose default
-arm calls `axle_panic_msg` and aborts — a receiver outside the set runs no body
-at all. So the join of `may_throw` over the rows bounds what the dispatch can
-raise; if that set were wrong, the `switch` would be wrong first.
+Sema's [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md) computes `may_throw`; codegen skips the check for calls proven non-throwing → zero cost for the normal hot path.
+
+The mask is built over every call shape — a `Call`, the constructor an allocation runs, and the base constructor a `super(...)` statement runs — so the poll after `new Derived()` is present whenever any constructor up the chain can throw.
+
+The proof is a property of the **site as well as the callee**: a call written inside a `try` whose clauses catch everything the callee's `!` set names lets nothing out, so neither the surrounding function nor its callers carry a poll for it.
+
+**That includes a virtual call.** A trait dispatch reaches a closed set of bodies: `expr/trait_dispatch.rs` emits a `switch` over exactly the `trait_dispatch_rows` rows, keyed on the receiver's `__type_id`, whose default arm calls `axle_panic_msg` and aborts — a receiver outside the set runs no body at all.
+
+So the join of `may_throw` over the rows bounds what the dispatch can raise; if that set were wrong, the `switch` would be wrong first.
 
 An **indirect** call is the one site with no callee to classify it by, so the
 lowerer asks the value's own type instead: a thin value is a bare C code
@@ -269,12 +257,9 @@ An **indirect** call through a function value stays conservative: Axle has no
 points-to analysis over function values, and assuming non-throwing there would
 drop a live poll and let an exception skip its handler.
 
-Per CONV-001 ("sema decides, codegen reads"), codegen never re-derives
-throwing-ness: `may_throw` (per callee, drives the poll; `nounwind` is on every
-function, since no Axle function unwinds) and `uses_exceptions` (per program, gates the class-registry
-prologue) are both stamped by sema and read off the field. The
-`subclass_closure` is the same idiom — computed once in sema, read by
-the catch dispatch, never re-walked in the backend.
+Per CONV-001 ("sema decides, codegen reads"), codegen never re-derives throwing-ness: `may_throw` (per callee, drives the poll; `nounwind` is on every function, since no Axle function unwinds) and `uses_exceptions` (per program, gates the class-registry prologue) are both stamped by sema and read off the field.
+
+The `subclass_closure` is the same idiom — computed once in sema, read by the catch dispatch, never re-walked in the backend.
 
 The catch side is in [`catch-and-finally.md`](catch-and-finally.md): the catch dispatch that matches a pending exception to a clause, the release of the caught object, and the `finally` bodies. The branch a failing poll takes is in [`unwind-edges.md`](unwind-edges.md).
 
@@ -304,6 +289,8 @@ class id from the Rust side.
 - [`../../sema/checks/exception-and-return.md`](../../sema/checks/exception-and-return.md) — E0005 checked propagation
 - [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md) — RuntimeCall builder
 - `crates/4-runtime/axle_runtime/README.md` — exception registry detail
+
+Guard: `crates/6-tools/axle_cli/tests/integration/exception_poll_coverage_ir.rs`, `thrown_exception_release_ir.rs` and `crates/3-codegen/axle_codegen_lowering/src/exceptions/tests.rs`.
 
 ## Limits / Uncabled
 

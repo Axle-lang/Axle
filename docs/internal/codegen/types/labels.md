@@ -6,12 +6,9 @@
 
 **How.** Lowerers import `LL_*` constants or call an `ll_*` factory. A literal in argument position is a lint finding.
 
-`crates/3-codegen/axle_codegen_lowering/src/labels/` carries the LLVM label strings
-codegen uses. Its `mod.rs` only declares the family files and re-exports them
-flat, so every name is spelled `labels::LL_*` whichever file holds it. The
-kernel (`axle_codegen_llvm_kernel`) cannot reach this module, so it names its own
-labels with file-local `const`s; the `inline-symbol-literal` rule accepts that
-form and rejects a literal spelled inline at the call.
+`crates/3-codegen/axle_codegen_lowering/src/labels/` carries the LLVM label strings codegen uses. Its `mod.rs` only declares the family files and re-exports them flat, so every name is spelled `labels::LL_*` whichever file holds it.
+
+The kernel (`axle_codegen_llvm_kernel`) cannot reach this module, so it names its own labels with file-local `const`s; the `inline-symbol-literal` rule accepts that form and rejects a literal spelled inline at the call.
 
 ## The family files
 
@@ -133,15 +130,9 @@ them:
 - **Arithmetic / casts** — `LL_ADD` … `LL_FREM`, `LL_ICMP` / `LL_FCMP`,
   `LL_AND` … `LL_ASHR`, `LL_SEXT` … `LL_BITCAST`.
 
-Guard-label families fold the per-step block names — the scalar integer div
-guards (`LL_SDIV_GUARD_*` / `LL_UDIV_GUARD_*`) and the vector div/mod
-guard (`LL_VDIV_GUARD_*`: `rzero` / `rneg1` / `lmin` / `ovf` / `bad` /
-`any` / `panic` / `ok` / `abort` — the per-lane bad-divisor mask
-steps), the array-size overflow guard (`LL_ARR_SIZE_*`), and the index
-bounds guard (`LL_IDX_BOUNDS_*`). The hash-seed key globals
-(`LL_HASH_SEED_LO` / `LL_HASH_SEED_HI`) are module globals rather than block
-names, written from `main`'s prologue by `builtins::hash::emit_hash_seed_init`;
-the `HeapOwned<T>` payload load (`LL_HEAP_PTR_LOAD`) lives here too.
+Guard-label families fold the per-step block names — the scalar integer div guards (`LL_SDIV_GUARD_*` / `LL_UDIV_GUARD_*`) and the vector div/mod guard (`LL_VDIV_GUARD_*`: `rzero` / `rneg1` / `lmin` / `ovf` / `bad` / `any` / `panic` / `ok` / `abort` — the per-lane bad-divisor mask steps), the array-size overflow guard (`LL_ARR_SIZE_*`), and the index bounds guard (`LL_IDX_BOUNDS_*`).
+
+The hash-seed key globals (`LL_HASH_SEED_LO` / `LL_HASH_SEED_HI`) are module globals rather than block names, written from `main`'s prologue by `builtins::hash::emit_hash_seed_init`; the `HeapOwned<T>` payload load (`LL_HEAP_PTR_LOAD`) lives here too.
 
 ## Parametric factories
 

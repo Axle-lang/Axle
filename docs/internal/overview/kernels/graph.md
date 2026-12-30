@@ -40,7 +40,7 @@ caller describes a shape                 graph::build::StructuredBuilder
 
 | Engine | Kernel guarantees | Caller must guarantee | Consumers |
 |---|---|---|---|
-| `BuiltCfg` | every predecessor id in range; a node exists only if control reaches it; every cycle passes a header (`widen_at`); `seeds` records where control enters | nothing: the builder is the only writer | `solve_forward`, `forward_dataflow_widened`, `axle_sema_facts::cfg::descent`, `bounds_redundancy`, `loop_bounds_hoist` |
+| `BuiltCfg` | every predecessor id in range; a node exists only if control reaches it; every cycle passes a header (`widen_at`); `seeds` records where control enters | nothing: the builder is the only writer | `solve_forward`, `forward_dataflow_widened`; built by `axle_sema_facts::cfg::descent`, the relational bounds graph, `bounds_redundancy`; read by `drop_insertion/reclaim` and `final_exit` |
 | `CfgGraph::reaching` | every node with a path to a seed, seeds included; an id no node carries reaches nothing; `#[must_use]` | the seed ids are the graph's own node numbers | `suspending/derive.rs` (who parks, who cannot be named), `effects/nofree.rs` (who may free), `machine_lowering/launch/backing.rs` (who may wait inside a segment) |
 | `CfgGraph::reaching_through` | as `reaching`, but a node the predicate refuses is left out, and so is whatever reaches a seed only through it; a seed is taken as given; `#[must_use]` | the predicate is a pure function of the node id | `suspending/derive.rs` (the callers that run on their own frame) |
 | `CfgGraph::roads_to` | as `reaching_through`, and each node says how it got in: `Entry::Seed`, or `Entry::From(next)`, whose chain ends at a seed; the same answer on every run for seeds given in a fixed order; `#[must_use]` | as `reaching_through`; ordered seeds | `suspending/stack_needs.rs` (who needs a stack, and the callee that costs it one) |
@@ -48,7 +48,7 @@ caller describes a shape                 graph::build::StructuredBuilder
 | `PostDomTree` | dominance on the reversed graph, one virtual exit behind all real ones | the exit list is the function's real exits | `loop_bounds_hoist::unconditional` |
 | `DomFrontier` | Cytron-style frontiers, `O(edges + |DF|)` | the tree and the predecessor lists come from the same graph | none in sema or codegen |
 | `LoopForest` | natural loop bodies; a retreating edge whose target does not dominate its source is reported, never made a loop | the same as `DomFrontier` | none in sema or codegen |
-| `Components` (`components.rs`) | for any key, every key linked to it through any chain; a key never linked is a component of its own | every link of the relation is recorded before the answer is read | machine lowering: `departure_hoist`, `flag_classes`, `release_nulling` |
+| `Components` (`axle_sema_kernel::components`, beside `graph`) | for any key, every key linked to it through any chain; a key never linked is a component of its own | every link of the relation is recorded before the answer is read | machine lowering: `departure_hoist`, `flag_classes`, `release_nulling` |
 
 ## `CfgGraph::reaching` — who can reach a seed
 
@@ -103,11 +103,14 @@ frame in place) and at `record_exits` (so `exits()` stays in range), which answe
 with a `#[must_use]` `ExitRecording`: a caller whose only answer is to abandon
 the graph reads `is_refused` and bails.
 
+Guard: `crates/2-sema/axle_sema_kernel/src/graph/build/tests.rs`, and the walk tests in `crates/2-sema/axle_sema_kernel/src/graph/cfg.rs`.
+
 ## Irreducibility is reported, never absorbed
 
 A retreating edge whose target does not dominate its source belongs to no
 natural loop: the region it closes has two entries, and treating it as a loop
 would let an analysis assume a header every path through the region passes.
+
 `LoopForest::irreducible_edges` hands those edges back, so a caller that needs
 soundness can abandon the function instead of reasoning about a loop that is not
 one. Axle's own surface has no `goto`, so no irreducible edge can arise from a
@@ -129,13 +132,14 @@ rather than a missing wire:
   expressions, a finer grain than the block. Translating that to a dominance
   frontier would lose precision rather than gain it.
 - **`LoopForest`** gives a loop's body and an irreducibility escape hatch. Axle
-  is structured: the body is the HIR sub-tree, exact and free. The four
-  plausible readers want none of it — `licm` hoists only a top-level `let` and
-  settles speculation by non-trappability (`load_hoist::contains_trapping_load`)
-  rather than by body membership; `loop_invariant_divisor` is a *performance*
-  gate, where a wrong verdict cannot make the program wrong; `bounds_redundancy`
-  rejects an affine index variable the loop body writes; and `loop_bounds_hoist`
-  asks `PostDomTree`.
+  is structured: the body is the HIR sub-tree, exact and free.
+
+  The four plausible readers want none of it — `licm` hoists only a top-level
+  `let` and settles speculation by non-trappability
+  (`load_hoist::contains_trapping_load`) rather than by body membership;
+  `loop_invariant_divisor` is a *performance* gate, where a wrong verdict cannot
+  make the program wrong; `bounds_redundancy` rejects an affine index variable
+  the loop body writes; and `loop_bounds_hoist` asks `PostDomTree`.
 
 Wiring them would be decoration, and a decoration inside a safety engine is
 worse than a gap: it offers a guarantee nobody exercises. Both stay in place,
@@ -148,7 +152,7 @@ tested, until a reader arrives with their question.
 - [`domains.md`](domains.md) — the abstract domains a consumer runs on the same graph
 - [`pass-scheduler.md`](pass-scheduler.md) — the driver a pass body that builds a graph runs under
 - [`../../sema/analyses/value-range/bounds-dom.md`](../../sema/analyses/value-range/bounds-dom.md) — the region-grained dominance `DomFrontier` would coarsen
-- `crates/2-sema/axle_sema_kernel/src/graph/` — `build/` (the builder, `BuiltCfg`, `Frontier`), `cfg.rs`, `structured.rs`, `dominators.rs`, `dominance/` (`DomFrontier`, `PostDomTree`, `LoopForest`), `chain.rs`
+- `crates/2-sema/axle_sema_kernel/src/graph/` — `build/` (the builder, `BuiltCfg`, `Frontier`), `cfg.rs`, `structured.rs`, `dominators.rs`, `dominance/` (`DomFrontier`, `PostDomTree`, `LoopForest`)
 
 ## Limits / Uncabled
 

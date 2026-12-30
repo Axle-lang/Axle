@@ -20,7 +20,12 @@ fn demo() : void {
 
 ## How the generics are instantiated
 
-Generic collections are **fully monomorphised**. Sema instantiates `ArrayList<i32>` and the other concrete forms into a fresh `HirTypeDef::Class`, cached on `GenericsCtx::instances` keyed by the **concrete type-argument tuple**. `ArrayList<File>` and `ArrayList<Socket>` are therefore **distinct instances**, each carrying its own `type_args`. Nothing collapses to an erased ABI shape, and no return type is frozen across uses.
+Generic collections are **fully monomorphised**. Sema instantiates `ArrayList<i32>` and the other
+concrete forms into a fresh `HirTypeDef::Class`, cached on `GenericsCtx::instances` keyed by the
+**concrete type-argument tuple**.
+
+`ArrayList<File>` and `ArrayList<Socket>` are therefore **distinct instances**, each carrying its
+own `type_args`. Nothing collapses to an erased ABI shape, and no return type is frozen across uses.
 
 The three classes are **pure Axle**: no native shim. They are instantiated **in the user's compilation** from method bodies carried in the stdlib metadata. See
 [`../sema/lowering/stdlib-generic-monomorphisation.md`](../sema/lowering/stdlib-generic-monomorphisation.md).
@@ -108,10 +113,10 @@ The file also declares `enum Sort { Up, Down }`, the direction argument of `sort
 
 `sort` and `sortDescending` use `match type T` to choose the algorithm, so each `T` gets exactly one body:
 
-- **Integer, `bool`, `char`, `f32`, `f64`**: an in-place **LSD radix sort** keyed by the `sortKey(x) : i64` builtin, an order-preserving bit map.
+- **`i8`, `i16`, `i32`, `i64`, `bool`, `char`, `f32`, `f64`**: an in-place **LSD radix sort** keyed by the `sortKey(x) : i64` builtin, an order-preserving bit map.
 
   The sort counts one byte at a time between two buffers and skips every byte that never varies across the keys. Descending runs the same sort on the inverted key, so no reverse pass is needed. Every element move is a refcount-neutral copy, because `sort`'s `match type` routes only a scalar `T` here.
-- **`string` and class elements**: a comparison **introsort** over `compare(a, b)`.
+- **Every other element type** (`string`, classes, unsigned integers): a comparison **introsort** over `compare(a, b)`.
 
   It is a median-of-3 quicksort that falls back to heapsort past a depth budget of `2 * floor(log2 n)`, with insertion sort on small ranges. The worst case stays `O(n log n)`.
 
@@ -119,7 +124,7 @@ The file also declares `enum Sort { Up, Down }`, the direction argument of `sort
 
 ### Buffer allocation
 
-`reserve(capacity)` grows the backing buffer to `capacity` slots once, like `Vec::with_capacity`. A bulk load that knows its final size pays one allocation, and the adds that follow never reallocate. `reserve` never shrinks the buffer.
+`reserve(capacity)` grows the backing buffer to `capacity` slots once. A bulk load that knows its final size pays one allocation, and the adds that follow never reallocate. `reserve` never shrinks the buffer.
 
 ## `class HashSet<T>`
 
@@ -190,7 +195,15 @@ When live entries fill at most half the table, the rehash keeps the capacity and
 | `__valueAt(slot)` | none | the no-default read, used where a miss is already excluded |
 | `put` / `getOrDefault` | `insert` / `lookup` | the un-fused pair the rewrite starts from |
 
-The slot index is valid only until the table rehashes. The fused sequence stays valid because of a **proof**, not because of the role's word. [`hir_passes::upsert_idiom::slot_preserving`](../sema/analyses/slot-preserving.md) reads the bodies of `__valueAtOr` and `__setValueAt` and admits the container only if neither can move the geometry: no whole-field store, no allocation, no teardown, and nothing called that fails the same test. `__setValueAt` writes one element, so it passes. A version that bumped a counter field would not pass, and the fusion would decline rather than write through a stale index.
+The slot index is valid only until the table rehashes. The fused sequence stays valid because of a
+**proof**, not because of the role's word.
+
+[`hir_passes::upsert_idiom::slot_preserving`](../sema/analyses/slot-preserving.md) reads the bodies
+of `__valueAtOr` and `__setValueAt` and admits the container only if neither can move the geometry:
+no whole-field store, no allocation, no teardown, and nothing called that fails the same test.
+
+`__setValueAt` writes one element, so it passes. A version that bumped a counter field would not
+pass, and the fusion would decline rather than write through a stale index.
 
 What the role still asserts on the author's word is **semantic**: `__setValueAt` writes an occupied slot. Writing into an empty one would corrupt the size count, and nothing catches that. The proof concerns slot validity, not the container's bookkeeping.
 
@@ -238,7 +251,15 @@ A program holding a slot from any other source calls **`elementAtChecked(slot)`*
 
 ## Reserved traits
 
-`axle/collections/collections.axle` declares `trait Iterator<T>`, `trait Iterable<T>`, `trait Collection<T>`, `trait List<T>`, `trait Map<K, V>` and `trait Set<T>`. `Iterator` and `Iterable` are the two protocols above, and a user class that lists either is held to the contract, with `T` bound to the argument the clause wrote (`class C : Iterator<i32>` makes `next` return `i32`). `Collection`, `List`, `Map` and `Set` are named contracts a class opts into with `: Trait`; no class in the stdlib opts into any of them.
+`axle/collections/collections.axle` declares `trait Iterator<T>`, `trait Iterable<T>`,
+`trait Collection<T>`, `trait List<T>`, `trait Map<K, V>` and `trait Set<T>`.
+
+`Iterator` and `Iterable` are the two protocols above, and a user class that lists either is held to
+the contract, with `T` bound to the argument the clause wrote (`class C : Iterator<i32>` makes
+`next` return `i32`).
+
+`Collection`, `List`, `Map` and `Set` are named contracts a class opts into with `: Trait`; no class
+in the stdlib opts into any of them.
 
 > **Unverified:** that the conformance check enforces `Collection`, `List`, `Map` and `Set`'s required method sets against an opting class is not confirmed by a sample or test.
 

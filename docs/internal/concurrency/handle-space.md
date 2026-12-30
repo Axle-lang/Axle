@@ -9,26 +9,38 @@ integer alone.
 **How.** One process-wide sequence mints the handles, and each thread keeps one
 table of rows keyed by them.
 
-| Section | Answers |
+| Question | Section |
 |---|---|
-| `TaskEntry` | what a row can be, which verb consumes it, what a wake does to it |
-| `TaskTable` | the scheduling indices and wake registries kept beside the rows |
-| `park` and waiter wakeup | how a suspended coroutine or task is filed against its dependency |
-| Handle counter | how a handle is minted and what its bits carry |
+| What can a row be, which verb consumes it, what does a wake do? | [`TaskEntry`](#taskentry) |
+| Which indices sit beside the rows? | [`TaskTable`](#tasktable) |
+| How is a suspended coroutine or task filed against its dependency? | [park and wakeup](#park-and-waiter-wakeup) |
+| How is a handle minted, and what do its bits carry? | [Handle counter](#handle-counter) |
 
-Both execution backings share **one process-global monotonic `i64` handle
-sequence** (`NEXT_SEQUENCE`, an `AtomicI64` in `task/handle_bind.rs`, minted
-only through `handle_bind::mint_handle`) and **one task
-registry per thread**: `TASKS` is a `thread_local!`
-`LazySlot<TaskTable>`, reached through `with_tasks` — a plain borrow, no
-lock, because nothing outside the owning thread can see it.
+## In the code
 
-The counter is global so the per-thread tables can never mint the same
-`i64`. A handle is therefore globally unambiguous *as an identity*, and
-consuming it is only legal **on the thread that minted it**: on any other
-thread the key is simply absent, which the consume verbs report as
-`IllegalStateException` — never a data race, never an aliased entry. The
-`TaskEntry` variant then decides which consumption verb is legal.
+| What | File | Entry point |
+|---|---|---|
+| Rows | `crates/4-runtime/axle_runtime/src/concurrency/task/table.rs` | `TaskEntry` |
+| Writes, parks, wakes | `.../concurrency/task/table_write.rs`, `table_wake.rs` | `park`, `wake_handle` |
+| Mint | `.../concurrency/task/handle_bind.rs` | `mint_handle` |
+| Consume | `.../concurrency/carrier/drive.rs`, `coro/consume.rs` | `axle_await` |
+
+## Two rules of the handle space
+
+**One sequence, one table per thread.**
+
+- One process-global monotonic `i64` sequence serves both backings
+  (`NEXT_SEQUENCE`, an `AtomicI64`, minted only through
+  `handle_bind::mint_handle`).
+- `TASKS` is a `thread_local!` `LazySlot<TaskTable>`, reached through
+  `with_tasks`: a plain borrow, no lock, because nothing outside the owning
+  thread can see it.
+
+**A handle is consumable only on the thread that minted it.** The counter is
+global so two tables never mint the same `i64`. On any other thread the key is
+absent, which the consume verbs report as `IllegalStateException`, never a data
+race or an aliased entry. The `TaskEntry` variant then decides which consumption
+verb is legal.
 
 ```text
  NEXT_SEQUENCE (process-global AtomicI64, starts at 1)
@@ -71,35 +83,38 @@ holds the handle and the thread module builds it with no edge between the two:
 | `Done { result, exception, result_drop }` | scheduler on coro completion | `axle_await` | `Applied` — queued here |
 | `Timer { deadline }` | `axle_timer_create` | `axle_await` once expired | `Applied` — queued here |
 | `Io(Box<dyn IoPollable>)` | `register_io` / `register_io_eager` | `axle_await` once ready | `Applied` — queued here |
+| `PrimitiveWait(PrimitiveWait)` | `coro::primitive_wait::register_wait` (a lock, permit, latch, channel, thread end) | `axle_await`, once a look ends the wait | `Applied` — queued here |
 | `Offload(Arc<OffloadSlot>)` | `register_offload` | `axle_await` once finished | `Applied` — queued here |
 | `Handoff { slot }` | `blocker::handoff::submit` — a blocking foreign call handed to the worker pool | `axle_await` once the carrier's drain (`carrier::drain::settle_round`) filed it | `Applied` — queued here |
 
 ### A wake returns a verdict, not a bool
 
 `TaskTable::wake_handle` answers
-[`WakeOutcome`](/crates/4-runtime/axle_runtime/src/concurrency/task/table_write.rs),
-because the three outcomes lead to three different places and a table can only
-speak for its own rows:
+[`WakeOutcome`](/crates/4-runtime/axle_runtime/src/concurrency/task/table_write.rs):
+three outcomes lead to three places, and a table only speaks for its own rows.
 
 | Verdict | Means |
 |---|---|
 | `Applied` | the story ends here |
 | `HeldElsewhere` / `Absent` | *this table cannot make the task runnable* — the thread that parked it can, and the waiter names it |
 
-For the last row, a waiter carries the inbox of the thread that parked it
-(`Waiter::Handle { handle, home }`), and `wake_task_homed` posts the wake there
-([`../runtime/modules/concurrency.md`](../runtime/modules/concurrency.md)). It
-is applied by that thread's drain — once, by the thread holding the block. A
-block that has run never moves, so the inbox stays right for as long as the
-wait lasts, and nothing is looked up at wake time: no holder table, no owner
-tag. That is also what reaches a task parked on a thread outside the pool, which
-owns nothing a peer could look up.
+For the last row:
+
+1. A waiter carries the inbox of the thread that parked it
+   (`Waiter::Handle { handle, home }`).
+2. `wake_task_homed` posts the wake there
+   ([`../runtime/modules/concurrency.md`](../runtime/modules/concurrency.md)).
+3. That thread's drain applies it, once, on the thread holding the block.
+
+A block that has run never moves, so the inbox stays right for the whole wait and
+nothing is looked up at wake time (no holder table, no owner tag). This also
+reaches a task parked on a thread outside the pool.
 
 ### One door covers every task entry
 
 `axle_await` is the consuming verb for `Stackful`, `OnLoan`, `Coro`, `Done`,
-`Timer`, `Io`, `Offload` and `Handoff`. How it waits is read off the **caller**,
-not the entry (`carrier/drive.rs`, `wait_consumed`):
+`Timer`, `Io`, `PrimitiveWait`, `Offload` and `Handoff`. How it waits is read off
+the **caller**, not the entry (`carrier/drive.rs`, `wait_consumed`):
 
 - a frame running on a task's stack parks the task on the handle, and its
   carrier runs the others;
@@ -163,41 +178,45 @@ it has a stack or a frame, since it may hold a lock: the verb abandons the handl
    the round makes), so an owned result and a captured exception are not lost
    with the vector that held them.
 
-The result is released through the `ResultDrop` a task settles with, decoded
-from the release pair its spawn passed (`axle_task_spawn_releasing`, an
-`SLOT_DROP_*` discriminant and the function it calls — the shape
-`axle_coro_create` takes), which the block carries to wherever the task
-finishes and a loan carries home. Codegen launches every `spawn` through
-`axle_task_spawn_releasing` or `axle_coro_launch`, with the pair sema stamped on the node
-(`SpawnResult::Handed { unclaimed }`) — a release only for a target proven to hand
-its caller ownership of the value, none for one that may return an alias its
-holder still owns. A spawn naming no release (that pair, or `axle_task_spawn`)
-leaks its owned result, never frees it twice.
+### Who releases a result no awaiter took
 
-The abandoned-handle path and the unclaimed-release pair are two halves of one
-question — *who releases a result no awaiter took* — answered by two facts: the
-handle's death (`axle_coro_cancel` at the `Future<T>` local's exit, sema-stamped
-by drop-insertion for a handle **every** path leaves unread) and the task door's
-release pair (stamped by `hir_analyses::thread_result_release`). A handle any
-path reads — awaited, returned, passed on, stored — is not stamped at all: the
-caller's release never runs under an owner that survives the frame, and a handle
-another path abandons leaks rather than frees twice. A **copy** (`let h = g;`)
-is not such a reading: both names hold the same one-shot handle, so the
-reservation follows the handle's owner and one cancel is emitted for that owner
-once the walk reaches an exit with no name having consumed it. Reading either
-name settles the whole alias set, so a copy awaited through one of its names is
-not cancelled under the other — the direction that leaks, never one that frees
-twice. Only a **declared** copy is released: its target dies no later than the
-source, so a cancel at the source's exit cannot find a surviving name. An
-assignment copy (`h = g;`) leaves the handle alone, because the two names'
-lifetimes are unordered there. One read is the exception: a handle whose **only**
-reads are statement-position stores into a field, an element or a pointee. It is
-cancelled at every exit, and each store clears the local afterwards (`x = 0`), so
-the cancel finds no row on a path that handed the handle over and abandons the
-task on a path that did not. Overwriting such a handle with a new launch cancels
-the old one first. A handle whose row is already gone when the cancel does run —
-one a `.timeout` gave up first, or `0` — is skipped by the runtime, so the
-release runs at most once.
+Two facts answer it:
+
+| Fact | Stamped by |
+|---|---|
+| the handle's death: `axle_coro_cancel` at the `Future<T>` local's exit, for a handle **every** path leaves unread | drop-insertion |
+| the task door's release pair: an `SLOT_DROP_*` discriminant and the function it calls | `hir_analyses::thread_result_release` |
+
+**The release pair.** The task settles with a `ResultDrop` decoded from the pair
+its spawn passed (`axle_task_spawn_releasing`, the shape `axle_coro_create`
+takes). The block carries it to wherever the task finishes and a loan carries it
+home.
+
+Codegen launches every `spawn` through `axle_task_spawn_releasing` or
+`axle_coro_launch`, with the pair sema stamped on the node
+(`SpawnResult::Handed { unclaimed }`):
+
+- a release only for a target proven to hand its caller ownership of the value;
+- none for one that may return an alias its holder still owns.
+
+A spawn naming no release (that pair, or `axle_task_spawn`) leaks its owned
+result, never frees it twice.
+
+**The handle's death.** A handle any path reads (awaited, returned, passed on,
+stored) is not stamped: the caller's release never runs under an owner that
+survives the frame, and a handle another path abandons leaks rather than frees
+twice.
+
+| Shape | What happens to the cancel |
+|---|---|
+| declared copy `let h = g;` | both names hold one handle; one cancel for its owner, at an exit where no name consumed it |
+| either name read | the whole alias set is settled, so no cancel under the other name (leaks, never double free) |
+| assignment copy `h = g;` | left alone: the two lifetimes are unordered |
+| **only** reads are stores into a field, element or pointee | cancelled at every exit; each store clears the local (`x = 0`), so the cancel finds no row on a handed-over path |
+| such a handle overwritten by a new launch | the old one is cancelled first |
+| row already gone (a `.timeout` gave it up, or `0`) | skipped by the runtime: the release runs at most once |
+
+A declared copy is released because its target dies no later than the source.
 
 The exception an abandoned task raised is discarded with the rest of its outcome,
 so sema refuses a dropped handle whose launch declares one (E0005,
@@ -221,6 +240,7 @@ What `axle_coro_is_done` answers per row:
 | Row | Answer |
 |---|---|
 | `Done`, an expired `Timer`, a finished `Thread`, an `Offload` whose outcome is published | `true` |
+| `PrimitiveWait` | takes one look (`look_at`); `true` once that look ends the wait and files the `Done` |
 | `Io`, `Coro`, `Stackful`, `OnLoan`, `Handoff` | `false`: a peek drives none of them, and a `Handoff` is ready only once the drain has filed its `Done` |
 | absent | `true`, see below |
 
@@ -295,8 +315,8 @@ When a re-entry guard at a suspension point leaves a handle in `PARK_DEP` (not
 [`waits-and-parking.md`](../runtime/modules/concurrency/waits-and-parking.md)):
 
 1. `coro_round::run_one_round` calls `table.park(coro_id, dep_id)`.
-2. If `dep` is a `Coro`, `Io`, `Stackful`, `Handoff` or `OnLoan` (active, no
-   passive readiness signal), `coro_id` is pushed into `waiters[dep_id]`.
+2. If `dep` is a `Coro`, `Io`, `PrimitiveWait`, `Stackful`, `Handoff` or `OnLoan`
+   (no passive readiness signal), `coro_id` is pushed into `waiters[dep_id]`.
 3. When `dep` resolves (`insert_done` / `insert_settled` / `remove`),
    `wake_waiters(dep_id)` moves every waiter back to the runnable queue of its
    own kind.
@@ -313,7 +333,7 @@ queue a look-now goes to:
 
 | Dependency | Owed | Look now |
 |---|---|---|
-| `Coro`, `Io`, `Stackful`, `Handoff`, `OnLoan` | the waiter edge | — |
+| `Coro`, `Io`, `PrimitiveWait`, `Stackful`, `Handoff`, `OnLoan` | the waiter edge | — |
 | `Timer` | the waiter edge *and* a deadline wake (`wake_at`) — the edge because a timer cancelled before it fires is removed, and the removal is what wakes the waiter to find it gone | — |
 | `Thread`, `Offload` | the settle watch | — |
 | `Done`, or absent, which the look turns into a raise | — | `runnable` for a coroutine, `runnable_stackful` for a task, and `park_stackful` answers `false` |

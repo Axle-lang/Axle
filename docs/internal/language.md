@@ -1,19 +1,20 @@
 # Axle — user language spec
 
-Consolidated spec of what the user writes. Source of truth for syntax and
-observable semantics. For the coherent **target** surface and what is shipped vs
-design-only, see [`north-star.md`](north-star.md).
+**What.** The consolidated spec of what a user writes: the source of truth for
+syntax and observable semantics.
 
-This page is the index. Each area below is its own page under
-[`language/`](language/), sized to be read whole.
+**How to read it.** This page is the index. Find your subject in
+[*The surface, by area*](#the-surface-by-area); each area is one page, sized to be
+read whole. For the **target** surface, and what is shipped or design-only, see
+[`north-star.md`](north-star.md).
 
 ## Philosophy
 
 - **Strict static typing.** Signatures and fields are explicitly typed. A `let` may omit its type when the initialiser settles it (`let n = 5;`), and states it when the reader would have to work it out.
 - **Manual memory with help.** Two ownership prefixes (`own`, `mut`, default = borrow) on params, plus the `Shared<T>` type for refcounted pointers + automatic escape analysis. No GC.
 - **Hybrid error model.** Error sets in the return type (`: R ! E1, E2`) with implicit propagation and inline `catch`.
-  Every thrown / propagated exception — checked *or* unchecked — must be declared in the enclosing `!` set or caught (E0005); there is no unchecked exemption.
-  `Option` is `T | null` and `Result` is `T ! E` — surface spellings over the existing exception machinery, not first-class value types (no `Result<T, E>` / `Option<T>` types are synthesised by sema).
+  - Every thrown or propagated exception, checked *or* unchecked, is declared in the enclosing `!` set or caught (E0005). There is no unchecked exemption.
+  - `Option` is `T | null` and `Result` is `T ! E`: surface spellings over the exception machinery, not first-class value types. Sema synthesises no `Result<T, E>` or `Option<T>` type.
 
 ## Identity
 
@@ -40,7 +41,7 @@ This page is the index. Each area below is its own page under
 | [`language/resources-and-annotations.md`](language/resources-and-annotations.md) | `Closeable` and the E0511 release contract; `@upsert` container-method hints |
 | [`language/modules-and-imports.md`](language/modules-and-imports.md) | `use` — symbol imports, module aliases, the checked stdlib path rule (E0756), `pub use` re-exports, what the prelude gives for free |
 | [`language/interop-and-crates.md`](language/interop-and-crates.md) | `extern "C" fn`, `extern … from` blocks, `@link(symbol = …)`, `ptr<T>`, `unsafe`, C callbacks; `axle.toml`, crates and workspaces |
-| [`language/unimplemented.md`](language/unimplemented.md) | Surface the parser accepts and sema rejects (E0700–E0709) — reserved shapes, not bugs |
+| [`language/unimplemented.md`](language/unimplemented.md) | Surface the parser accepts and sema rejects (reserved shapes), and the `unsafe` gates (E0707, E0708) |
 
 ## Limits — what this spec does not cover
 
@@ -71,16 +72,8 @@ This page is the index. Each area below is its own page under
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `where` clause and the `where T: … { … }` method group | Parser rejects it as a generic parse error: the `ERR_WHERE_CLAUSES_UNIMPLEMENTED` refusal is unreachable (see the table below). The `when` block is the shipped form. | Sema bounds beside the `<T: A + B>` check (E0601). |
+| `where` clause and the `where T: … { … }` method group | Refused by the parser ("`where` clauses are not supported"), with a hint showing the bound form. The `when` block is the shipped conditional group. | Sema bounds beside the `<T: A + B>` check (E0601). |
 | `extension`, `open`, `wraps`, `implements`, `interface`, `this` | Not keywords: they lex as plain identifiers. | Lexer keyword table, then the parser. |
 | Postfix `!` capture into a `Result`-like value | Rejected by the parser with a signposted message. No `Result<T, E>` or `Option<T>` type is synthesised. | Parser postfix expressions, then a carrier type in sema. |
 
-`north-star.md` lists the same items with their status and the reason each is blocked.
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `where` clause is rejected by the parser with `ERR_WHERE_CLAUSES_UNIMPLEMENTED` | That constant is raised only when `build_function_decl` runs with `check_where` true; its only caller passes `false`, so the signposted refusal is unreachable and a `where` after a signature fails as a generic parse error | unwired | `crates/1-frontend/axle_parser/src/declarations/functions.rs` (`build_function_decl`, `parse_fn_function_decl_with_modifiers`) |
-| Limits "lists the same items" as `north-star.md` | `north-star.md` Limits also holds a fat-pointer trait dispatch row and an `ArrayList<Job>` own-elements row; neither appears here | contradiction | `docs/internal/north-star.md` (Limits / Uncabled) |
-| Index: `language/unimplemented.md` covers "E0700–E0709 — reserved shapes, not bugs" | E0707 and E0708 are the live unsafe gate and E0709 a live trait-field gate; the catalogue lists them as live rules, not reserved shapes | wrong | `docs/internal/errors/codes/unimplemented.md`, `docs/public/errors/errors.md` (Code ranges) |
+[`north-star.md`](north-star.md) lists the design-only surface with the reason each item is blocked.

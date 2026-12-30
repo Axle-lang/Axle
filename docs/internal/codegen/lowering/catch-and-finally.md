@@ -6,70 +6,77 @@
 
 **How.** The catch dispatch compares the thrown class id against the subclass closure of each clause. The handler owns the caught object while its binding is live, and every exit that abandons the handler releases it. Abrupt exits run the `finally` bodies they leave, innermost first.
 
+## In the code
+
+Files are under `crates/3-codegen/axle_codegen_lowering/src/`.
+
+| Step | File | Entry point |
+|---|---|---|
+| `try` statement | `exceptions/try_catch.rs` | `lower_try_catch` |
+| Slots and blocks of one site | `exceptions/try_layout.rs` | `TryCatchLayout::allocate` |
+| Try body, catch dispatch, rethrow tail | `exceptions/dispatch.rs` | `emit_try_body_with_scope`, `emit_catch_dispatch`, `emit_catch_handlers`, `emit_rethrow_tail` |
+| Bind and free the caught object | `exceptions/caught_object.rs` | `bind_caught_exception`, `emit_caught_exception_free` |
+| `finally` on the paths codegen owns | `exceptions/finally.rs` | `SiteFinally` |
+| An exit crossing the `try` | `exceptions/leave_try.rs` | `lower_leave_try` |
+| Withheld releases | `exceptions/exit_release.rs` | `emit_exit_release` |
+
+## The shape of one site
+
+```text
+ try.body ──raise──► try.dispatch ──switch class──► try.handler.N ──► free e ─┐
+    │                     │ no clause accepts                                 │
+    │ falls through       ▼                                                   │
+    │                try.rethrow: finally ─► exit release ─► propagate        │
+    ▼                                                                         ▼
+ try.finally (only with a finally) ◄──────────────────────────────────────────┘
+    │
+    ▼
+ try.exit
+```
+
+The HIR node is `HirTryCatchStmt { try_block, catches, finally_block, rethrow }`.
+
 ## Catch dispatch
 
-`try { stmts } catch e : X { handler }` lowers to a value-slot, a
-class-slot, and one `switch` on the class id. The expected class id of
-each catch clause is resolved statically via
-`HirType::peel_class_id` (the same predicate `thrown_class` is
-stamped from), and the subclass closure cached on `HirProgram`
-turns the per-class base-class lookup into an O(1) HashMap hit. A
-multi-catch clause (`catch e : X | Y`) carries several types in
-`HirCatchClause::exception_types`; the dispatch simply **unions** the
-subclass closure of every member. Every accepted class is one case of a single
-`switch`, and a class two clauses accept belongs to the first:
+`try { stmts } catch e : X { handler }` lowers to a value-slot, a class-slot, and one `switch` on the class id.
 
-```
-try.body:
-  <stmts>
-  br label %try.exit
+Each clause's class id is resolved statically with `HirType::peel_class_id`, the same predicate `thrown_class` is stamped from.
 
-try.dispatch:                        ; reached via in-scope throw or post-call poll
+A multi-catch clause (`catch e : X | Y`) has several types in `HirCatchClause::exception_types`, and the dispatch unions the subclass closure of every member. Every accepted class is one case of a single `switch` (the kernel's `TagRoutes`), and a class two clauses accept goes to the first:
+
+```llvm
+try.dispatch:                     ; reached by an in-scope throw or a post-call poll
   %cls = load i32, ptr %class_slot
   switch i32 %cls, label %try.rethrow [
-    i32 <id clause 0 accepts>, label %catch.0
-    i32 <another one>,         label %catch.0
-    i32 <id clause 1 accepts>, label %catch.1
+    i32 <accepted by clause 0>, label %try.handler.0
+    i32 <accepted by clause 1>, label %try.handler.1
   ]
 
-catch.0:
+try.handler.0:
   %e = load ptr, ptr %value_slot
-  <handler 0>
-  br label %try.exit
+  ; bind, body, free, br label %try.exit (or %try.finally)
 
-catch.1:
-  %e = load ptr, ptr %value_slot
-  <handler 1>
-  br label %try.exit
-
-try.rethrow:                         ; no catch matched
-  ; reload value + class, propagate to outer try-scope or hand
-  ; the failure out of the frame (record + tag, or __axle_throw).
+try.rethrow:                      ; no clause matched
+  ; finally, reload value + class + selector, propagate to the outer try
+  ; scope or hand the failure out of the frame
 ```
 
-**The tail is not always there.** `HirTryCatchStmt::rethrow` is a sema verdict
-(`Rethrow::Never` when every class that can reach the `try` is covered by one of
-its clauses). Codegen then allocates no `try.rethrow` block, tests only the
-clauses before the last, and enters the last one unconditionally; a `try` with a
-single clause reads no class at all. Absent a verdict the default is `Possible`
-and the `switch` is the one above — the asymmetric mistake is `Never`, which would
-run a clause on an object of another class.
+**The tail is not always there.** `HirTryCatchStmt::rethrow` is a sema verdict (`Rethrow::Never` when every class that can reach the `try` is covered by one of its clauses, stamped by `hir_analyses/effects/call_effects.rs`).
+
+Codegen then allocates no `try.rethrow` block, tests only the clauses before the last, and enters the last one unconditionally; a `try` with a single clause reads no class at all.
+
+Absent a verdict the default is `Possible` and the `switch` is the one above — the asymmetric mistake is `Never`, which would run a clause on an object of another class.
 
 Subclass dispatch is wired through the closure: each class of
-`HirProgram::catch_closure(expected)` — `expected` plus every transitive
+`HirProgram::catch_closure(expected)` (read through `read::class::catch_accepts`) — `expected` plus every transitive
 subclass — is a case of the `switch` that leads to the clause's handler, so `catch e : Base` matches `Base` and every
 exception whose base chain reaches it.
 
 ### Catch-binding ownership (freeing the caught object)
 
-The thrown object is `libc::malloc`'d at the `throw` site, and who owns it is
-decided by which lowering the throw took: the native path releases it at the
-throw (see [`exceptions.md`](exceptions.md#throw)), and every other path hands the pointer to the runtime, where the
-`catch` clause that binds it is its one owner. On a handler's **normal-completion**
-edge (`dispatch.rs::emit_catch_handlers`) codegen emits
-`axle_exception_free(e)` — without it every `throw` would leak its object,
-caught or not. The free is gated on two facts, both read off the HIR
-(CONV-001):
+The thrown object is `libc::malloc`'d at the `throw` site, and who owns it is decided by which lowering the throw took: the native path releases it at the throw (see [`exceptions.md`](exceptions.md#throw)), and every other path hands the pointer to the runtime, where the `catch` clause that binds it is its one owner.
+
+On a handler's **normal-completion** edge (`dispatch.rs::emit_catch_handlers`) codegen emits `axle_exception_free(e)` — without it every `throw` would leak its object, caught or not. The free is gated on two facts, both read off the HIR (CONV-001):
 
 - `HirCatchClause::binding_owned` — stamped by `hir_builder`'s try/catch
   lowering via `axle_hir::query::value_escapes_block`: `true` only when the caught
@@ -98,29 +105,21 @@ stack, innermost first:
   that leaves the frame sweeps at floor `0` through
   `ctx::cleanup::steps::emit`.
 
-A **rethrow** (`throw e`) is the one throw edge with no owner on the stack: the
-bare read makes the binding escape, so sema stamps `binding_owned = false` and
-nothing was pushed — the rethrow re-stashes the pointer instead of freeing it.
-The `try.rethrow` tail (no arm matched) therefore never frees the propagating
-object either; it releases, at floor `0`, only the caught objects of handlers it
-is leaving.
+A **rethrow** (`throw e`) is the one throw edge with no owner on the stack: the bare read makes the binding escape, so sema stamps `binding_owned = false` and nothing was pushed — the rethrow re-stashes the pointer instead of freeing it.
 
-The pointer is reloaded from `value_slot` (sync) or the coroutine-frame field
-(a machine, where the per-invocation alloca does not survive a suspension), the
-same storage `bind_caught_exception` (`exceptions/caught_object.rs`) wrote. `axle_exception_free` skips the
-per-thread native placeholder, so a cross-call stdlib exception (whose
-`value_slot` holds the placeholder, not a heap object) is a no-op.
+The `try.rethrow` tail (no arm matched) therefore never frees the propagating object either; it releases, at floor `0`, only the caught objects of handlers it is leaving.
+
+The pointer is reloaded from `value_slot` (sync) or the coroutine-frame field (a machine, where the per-invocation alloca does not survive a suspension), the same storage `bind_caught_exception` (`exceptions/caught_object.rs`) wrote.
+
+`axle_exception_free` skips the per-thread native placeholder, so a cross-call stdlib exception (whose `value_slot` holds the placeholder, not a heap object) is a no-op.
 
 ### Who owns the message
 
-The object owns the `message` buffer it holds, and `free_exception` releases it
-before the object. The synthesised destructor releases the slot too, so an
-exception that is never thrown — a local the program drops — frees its message:
-the acquisition pass decided the copy at the `new` site, so the object is the
-slot's single holder whichever constructor wrote it. That is sound only because
-every buffer reaching the field is one nobody else owns, which sema guarantees
-at the sites (`hir_passes::string_acquire`, with `ExceptionMessages` naming the
-field and the constructor parameters that reach it):
+The object owns the `message` buffer it holds, and `free_exception` releases it before the object.
+
+The synthesised destructor releases the slot too, so an exception that is never thrown — a local the program drops — frees its message: the acquisition pass decided the copy at the `new` site, so the object is the slot's single holder whichever constructor wrote it.
+
+That is sound only because every buffer reaching the field is one nobody else owns, which sema guarantees at the sites (`hir_passes::string_acquire`, with `ExceptionMessages` naming the field and the constructor parameters that reach it):
 
 - an argument at a message position of `new E(..)` / `super(..)` is handed over
   bare when it is a literal (immortal: the release skips the static tag), a
@@ -145,14 +144,11 @@ field and the constructor parameters that reach it):
   to the empty string rather than to `null`; on a nullable receiver the guard's
   `null` has to survive, so that read is left alone.
 
-Two positions a reader asks about have no copy to make. A **closure capture**
-cannot hold a view: capturing a `string`, a nullable one or an exception is
-E0731, so the capture set never reaches this decision. An **array element** is
-not a separate position either — a `string[]` literal lowers to one
-header-bearing heap buffer plus one `arr[i] = e` store per element
-(`crates/2-sema/axle_sema_lowering/src/hir_builder/expr/mem/array_buf_binding.rs`), and
-those stores are assignments, which the rule above covers. A `super(e.message)`
-is a message position of the base constructor, so it takes the `new E(..)` rule.
+Two positions a reader asks about have no copy to make. A **closure capture** cannot hold a view: capturing a `string`, a nullable one or an exception is E0731, so the capture set never reaches this decision.
+
+An **array element** is not a separate position either — a `string[]` literal lowers to one header-bearing heap buffer plus one `arr[i] = e` store per element (`crates/2-sema/axle_sema_lowering/src/hir_builder/expr/mem/array_buf_binding.rs`), and those stores are assignments, which the rule above covers.
+
+A `super(e.message)` is a message position of the base constructor, so it takes the `new E(..)` rule.
 
 A native (placeholder) exception is the other owner of its message: the
 thread's `MsgBuf` recycles it, and the free skips the placeholder as a whole.
@@ -169,13 +165,9 @@ Each releases the object through `free_exception` /
 `StashedException::discard`, keyed on a native capture vs a heap object, so the
 placeholder is never freed and a re-stashed (propagated) exception never is.
 
-**Throws raised inside a nested function call are caught too.** The callee
-stashes the exception in the thread-local slot; the post-call
-`axle_has_exception` poll detects it and branches to the enclosing try's
-catch dispatch, where the same ids are matched. The only requirement is
-that the thrown value's class id be statically known at the throw site
-(stamped on `thrown_class`); a non-class throw carries `None` and matches no
-arm.
+**Throws raised inside a nested function call are caught too.** The callee stashes the exception in the thread-local slot; the post-call `axle_has_exception` poll detects it and branches to the enclosing try's catch dispatch, where the same ids are matched.
+
+The only requirement is that the thrown value's class id be statically known at the throw site (stamped on `thrown_class`); a non-class throw carries `None` and matches no arm.
 
 ## `finally`
 
@@ -187,7 +179,8 @@ the construct:
   place of `try.exit`); it runs `F`, then branches to `try.exit`.
 - **Abrupt / rethrow** — the no-catch rethrow tail runs `F` inline
   (the pending exception is held in the slots, so it survives) then
-  propagates.
+  propagates. While `F` is lowered there, that object is registered as a
+  caught-object owner, so an exit out of `F` releases it (`SiteFinally::emit_with_pending`).
 - **A jump out** — `return`, `break` and `continue` reach codegen with their copy of
   `F` already written: sema places it in a `LeaveTry` statement
   ([exits](../../sema/transforms/drop-insertion/exits.md#an-exit-that-crosses-a-try)),
@@ -197,13 +190,11 @@ the construct:
 `throw` out of a handler reaches `F` by the ordinary dispatch and `F` never needs a
 second mechanism.
 
-**`LeaveTry`** (`exceptions/leave_try.rs`) lowers what follows it as code of the
-construct around the `try`. `ScopeStacks::step_out_of_try` takes the innermost
-`TryScope`, and the locks and caught objects entered since it opened, off the stacks;
-those are released, the block is lowered, and `step_back_into_try` puts everything
-back for the code after the exit. A raise inside the block therefore finds the `try`
-around, and a `return` inside `F` cannot run `F` again. Once `F` leaves by itself the
-block is terminated, and the exit it was running for is dropped.
+**`LeaveTry`** (`exceptions/leave_try.rs`) lowers what follows it as code of the construct around the `try`.
+
+`ScopeStacks::step_out_of_try` takes the innermost `TryScope`, and the locks and caught objects entered since it opened, off the stacks; those are released, the block is lowered, and `step_back_into_try` puts everything back for the code after the exit.
+
+A raise inside the block therefore finds the `try` around, and a `return` inside `F` cannot run `F` again. Once `F` leaves by itself the block is terminated, and the exit it was running for is dropped.
 
 A `throw` inside `F` is **not** covered by the enclosing try's own
 catches (it runs outside the protected region) — sema's
@@ -328,6 +319,8 @@ and lives in `hir_passes::memory::drop_insertion`: the **withheld levels**.
 - A call and a `throw` statement carry the list. Any other raising node (an
   allocation, an `await`) registers nothing, so its exception past a `finally`
   still leaves what the `try` was entered with unreleased.
+
+Guard: `crates/3-codegen/axle_codegen_lowering/src/exceptions/tests.rs`; `crates/6-tools/axle_cli/tests/integration/catch_exit_release_ir.rs`, `unwind_floor_reach.rs`, `thrown_exception_release_ir.rs` and `soundness_matrix_exceptions.rs`.
 
 ## Limits / Uncabled
 

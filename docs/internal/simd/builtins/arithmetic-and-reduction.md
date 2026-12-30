@@ -18,17 +18,15 @@ Fused multiply-add — float lanes only.
   - `!shape.elem.is_float()` → **E0718** (`vector_op_requires_float`).
   - Per-arg `shape.matches_vec` → **E0716** on shape mismatch.
 - **Result**: `Vec<elem, lanes>` (= `shape.vec()`).
-- **Codegen**: `vector_builtins/fma.rs::lower_fma`:
-  - **Runtime kernel path** (when `RuntimeKernel::for_fma(cg, shape)` answers: the shape has a kernel **and** the compiled target has no FMA — see below). Allocates 4 entry-block `alloca <L x elem>` slots (`a`, `b`, `c`, `out`), spills the three input vectors, calls `__axle_simd_fma_<elem>x<lanes>(a*, b*, c*, out*)`, reloads from `out`. The symbol is built via `axle_common::abi::symbol::simd_fma_symbol(elem_tag, lanes)`. The declaration states what the trampoline touches (`fma.rs::trampoline_summary`): the three operands `readonly`, the answer `writeonly`, all four `captures(none)` and `noalias`, `memory(argmem: readwrite, other: read, errnomem: write)`, `nounwind willreturn nofree`. Without it LLVM reads the call as writing every location, and spills and reloads every value of the loop around it.
+- **Codegen**: `vector_builtins/arithmetic/fma.rs::lower_fma`:
+  - **Runtime kernel path** (when `RuntimeKernel::for_fma(cg, shape)` answers: the shape has a kernel **and** the compiled target has no FMA — see below). Allocates 4 entry-block `alloca <L x elem>` slots (`a`, `b`, `c`, `out`), spills the three input vectors, calls `__axle_simd_fma_<elem>x<lanes>(a*, b*, c*, out*)`, reloads from `out`. The symbol is built via `axle_common::abi::symbol::simd_fma_symbol(elem_tag, lanes)`. The declaration states what the trampoline touches (`fma.rs::trampoline_summary`): the three operands `readonly`, the answer `writeonly`, all four `nonnull`, `captures(none)` and `noalias`, `memory(argmem: readwrite, other: read, errnomem: write)`, `nounwind willreturn nofree`. Without it LLVM reads the call as writing every location, and spills and reloads every value of the loop around it.
   - **Inline intrinsic path** (every other case: a shape with no kernel, or any shape on a target with FMA). Declares `llvm.fma.v<lanes>f<bits>` lazily via `labels::ll_fma_intrinsic` and emits a `call` with the three vector args. Where the target has FMA that is one `vfmadd` (or `fmla`) per vector; where it has not, LLVM emits one exact libm `fma` call per lane.
 
-The four runtime-kernel shapes are exactly `f32x4`, `f32x8`,
-`f64x2`, `f64x4` — codified in `vector_builtins/runtime_kernel.rs::RuntimeKernel`.
-Whether the target has FMA comes from `CodegenOptions::simd`, which the driver
-fills from the CPU/feature pair stamped on every function (the answer sema plans
-against), so `--target-cpu native`, `x86-64-v3` or an AArch64 target inline the
-intrinsic and only the default x86-64 target keeps the kernel. Both paths round
-once, so the choice never changes a result.
+The four runtime-kernel shapes are exactly `f32x4`, `f32x8`, `f64x2`, `f64x4` — codified in `vector_builtins/arithmetic/runtime_kernel.rs::RuntimeKernel`.
+
+Whether the target has FMA comes from `CodegenOptions::simd`, which the driver fills from the CPU/feature pair stamped on every function (the answer sema plans against), so `--target-cpu native`, `x86-64-v3` or an AArch64 target inline the intrinsic and only the default x86-64 target keeps the kernel.
+
+Both paths round once, so the choice never changes a result.
 
 ```text
 a.fma(b, c)  ──► build_fma (float lanes, else E0718)
@@ -90,11 +88,11 @@ holds the order, the signed zero and both NaN cases.
 
 ### `Sum` — `v.sum()`
 
-- **Codegen**: `vector_builtins/reduce.rs::lower_sum` — `fold_lanes(v, LaneFold::Add)` on float lanes; `llvm.vector.reduce.add.v<lanes>i<bits>` on integer lanes, with no accumulator (integer addition is associative, so the back end's order is exact).
+- **Codegen**: `vector_builtins/arithmetic/reduce.rs::lower_sum` — `fold_lanes(v, LaneFold::Add)` on float lanes; `llvm.vector.reduce.add.v<lanes>i<bits>` on integer lanes, with no accumulator (integer addition is associative, so the back end's order is exact).
 
 ### `Max` / `Min` — `v.max()` / `v.min()`
 
-- **Codegen**: `vector_builtins/reduce.rs::lower_reduce_minmax` — `fold_lanes(v, LaneFold::Max / Min)` on float lanes. On integer lanes the lane signedness picks the opcode (`shape.elem.is_signed()`): signed lanes emit `llvm.vector.reduce.smax/smin.v<lanes>i<bits>`, unsigned lanes (`u8x16`, …) emit `umax/umin`. The four intrinsic factories are `labels::ll_reduce_{smax,smin,umax,umin}_intrinsic`.
+- **Codegen**: `vector_builtins/arithmetic/reduce.rs::lower_reduce_minmax` — `fold_lanes(v, LaneFold::Max / Min)` on float lanes. On integer lanes the lane signedness picks the opcode (`shape.elem.is_signed()`): signed lanes emit `llvm.vector.reduce.smax/smin.v<lanes>i<bits>`, unsigned lanes (`u8x16`, …) emit `umax/umin`. The four intrinsic factories are `labels::ll_reduce_{smax,smin,umax,umin}_intrinsic`.
 
 ## Dispatch
 
@@ -104,13 +102,9 @@ All four operations follow the **instance receiver** path: `a.fma(b, c)`, `v.sum
 
 - [`../cpu-dispatch.md`](../cpu-dispatch.md) — runtime kernel symbols and CPU dispatch mechanism
 
-Samples: `tests/samples/compile_pass/simd/splat_fma_sum.axle` (`f64x4` FMA and
-`sum`), `tests/samples/compile_pass/simd/instance_reduce.axle` (the
-instance-form reductions) and
-`tests/samples/compile_pass/simd/float_reduction_halving_tree.axle` (the tree's
-order and NaN rule). The float `sum` IR shape is pinned by
-`crates/6-tools/axle_cli/tests/integration/fast_float_reduction.rs`, the tree
-itself by the kernel tests in `axle_codegen_llvm_kernel/src/builder/operators/horizontal.rs`.
+Samples: `tests/samples/compile_pass/simd/splat_fma_sum.axle` (`f64x4` FMA and `sum`), `tests/samples/compile_pass/simd/instance_reduce.axle` (the instance-form reductions) and `tests/samples/compile_pass/simd/float_reduction_halving_tree.axle` (the tree's order and NaN rule).
+
+The float `sum` IR shape is pinned by `crates/6-tools/axle_cli/tests/integration/fast_float_reduction.rs`, the tree itself by the kernel tests in `axle_codegen_llvm_kernel/src/builder/operators/horizontal.rs`.
 
 ## Limits / Uncabled
 

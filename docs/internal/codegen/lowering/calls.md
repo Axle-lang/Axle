@@ -2,240 +2,196 @@
 
 **What.** How a call passes its arguments and receives its result: the LLVM shape of each parameter and return, and what the call site reads from sema's stamps.
 
-**Why.** A declaration and every call to it must agree on the shape of each argument. Deciding that once, in one function, keeps them from drifting apart.
+**Why.** A declaration and every call to it must agree on each shape. One function decides it, so they cannot drift apart.
 
-**How.** `param_abi_type` decides each parameter's shape. The call site lowers the arguments through `args::lower_args` and reads the call's effects from the stamps.
+**How to read it.** First the targets, then the parameter shapes, then what happens at and around the site.
 
-Files:
+## In the code
 
-- `expr/calls.rs` owns the **site**: one lowerer per `HirCallTarget` variant, behind a dispatcher that emits nothing itself.
-- `expr/args.rs` owns the **argument list**, the single place the per-argument convention is decided.
-- `types/table.rs` (`param_abi_type`) and `types/callable.rs` (`callable_fn_type`) decide the shapes.
-- `optimization/attrs/call_conv.rs` decides the calling convention.
+Files are under `crates/3-codegen/axle_codegen_lowering/src/`.
 
-Together they answer how a value crosses a call boundary: which LLVM shape each parameter and each return takes, and what the call site reads off the stamps rather than re-deriving.
-
-## One decision point: `param_abi_type`
-
-Every parameter shape is decided in one function, and the call site, the
-declaration and the indirect signature all read it. That is what makes a
-declaration and its call sites agree by construction rather than by review.
-
-| HIR parameter type | LLVM parameter | why |
+| Step | File | Entry point |
 |---|---|---|
-| scalar, `bool`, `char`, handle | by value | the value *is* the representation |
-| struct (`User(id)`, not a class) | by value, aggregate | no identity, no aliasing to preserve |
-| struct under `mut`, stamped `HirParameter.passing == ByAddress` | pointer to the caller's storage | the parameter is the caller's own value: the body's slot is that pointer, not a spill of it, so every write reaches the caller |
-| struct read only, stamped `HirParameter.passing == ByReadOnlyAddress` | pointer to a copy the caller made for this call, or to the caller's own incoming copy passed on | sema proved the body only reads the struct; the call site reads the callee's stamp and passes the address of a copy, or the incoming pointer when the call is stamped to forward it (see below) |
-| class or trait (`User(id)`) | pointer to the object's storage | a class instance is reference-typed: it lives in an alloca and travels by the address of that storage, which is also what makes a receiver and an argument the same shape |
-| stdlib handle class | by value | a handle is a value, not a reference to one — `is_pointer_abi_param` excludes the stdlib handle set, even though the definition answers `param_abi_is_pointer` true |
-| `T[N]` static array | opaque pointer to the backing storage | by value forces a full `[N x T]` SSA load and a matching store in the callee, expanded element-by-element by ISel; for a large `N` compilation never completes |
+| Route a call target | `expr/calls.rs` | `lower_call` |
+| Lower the argument list | `expr/args.rs` | `lower_args`, `lower_args_to`, `lower_args_prepended` |
+| Shape of one parameter | `types/table.rs` | `param_abi_type` |
+| Signature of a callable | `types/callable.rs` | `callable_fn_type` |
+| Calling convention | `optimization/attrs/call_conv.rs` | `is_fastcc_eligible` |
+| Trait method | `expr/trait_dispatch.rs` | `lower` |
+| Poll for a throw after the call | `exceptions/post_call_check.rs` | `emit_post_call_unwind_check`, `emit_polled_unwind_check` |
 
-Details of the longer rows:
+## Which lowerer each `HirCallTarget` takes
 
-- struct under `mut`: the argument arrives as the `&place` sema lent it, which this function never sees: it reads the stamp, not the HIR type.
-- `T[N]` static array: the pointer matches the `T[]` shape, so a static array and a slice cross the boundary identically.
-
-`param_abi_type` takes the type **and** the stamped passing (`AbiParam`), because the
-slot is not a function of the type alone.
-
-A read-only struct crosses behind a pointer to a copy:
-
-- The call site (`args::lower_args_to`) evaluates the argument as a value and
-  stores it into an entry-block slot whose address it passes, so a write to the
-  original through another path during the call is never seen. This is the
-  answer for every argument that is not a forwarded parameter.
-- The callee's pointer parameter carries `readonly` and `noalias`, from
-  `HirParameter.abi_attrs`; the caller's slot carries no attribute.
-- An argument that is the caller's own read-only parameter, read whole, is
-  stamped `ReadOnlyArgSource::CallersIncomingCopy` on the call
-  (`hir_analyses::read_only_forwarding`): the call site passes the storage that
-  parameter was handed and fills no second slot.
-- The stamp is positional and codegen only reads it. Sema keeps it true: no
-  rewrite after the analysis replaces a forwarded argument, and the freshness
-  sweep fails on a stamp whose argument is not that parameter. Codegen holds the
-  stamp against the argument in hand (`HirExpr::checked_read_only_source`): a
-  stamp whose argument does not read the named parameter, or whose parameter the
-  function does not take behind a read-only address, is a fresh copy.
-
-A function value's signature carries no passing. That is why a function with a
-by-address parameter cannot be named as one (E0792). A function named as a value
-keeps the by-value convention instead of a read-only address, sema having refused
-it that stamp.
-
-`functions/bind_params.rs` (`bind_parameters`) binds a by-address or
-read-only-address parameter to `ParamSlot::Alloca` over the incoming pointer,
-without a spill. It returns an internal error for a `Direct` slot class on it.
-
-The pointer is the *parameter's* shape, not the expression's. A `Param` of type
-`T[N]` read as a value loads the aggregate through the slot's pointer
-(`leaves::locals::load_param`), exactly as a local of the same type reads. A
-`return`, a `let`, a field store, a generic parameter and a launch argument are
-all such reads.
-
-An index receiver and an array argument resolve the slot themselves and keep the
-address.
-
-A function *returns* a static array as the aggregate, there being no `sret`.
-
-A `spawn` argument block holds the aggregate and is released before the target
-runs. The thunk therefore spills it to a slot of its own frame and passes that
-slot's address (`thunk::target_abi_args`).
-
-The class-or-trait / record split is not re-derived here: `types/table.rs` seeds its
-id set from `HirTypeDef::param_abi_is_pointer`, answered once in `axle_hir`, and
-reads the set. A class, an exception and a trait are references (a pointer
-crosses); a struct and an enum are records (the bytes cross).
-
-`callable_fn_type` applies it per parameter and then answers the return:
-
-- `Unit` becomes `void`;
-- anything else becomes `self.map(ty)`.
-
-A named function takes `CallShape::Thin`. A function value's code pointer takes `CallShape::Fat`.
-
-There is **no `sret`**. A class returns as a pointer, and a struct returns as an aggregate.
-
-`types/callable.rs` is the same decision read from the other side: it builds the
-LLVM signature of a *callable value* out of the `FunctionSig` sema stamped on
-`HirType::Function`.
-
-## The argument list adapts one shape, not five
-
-`args::lower_args` lowers each argument and appends it.
-
-`lower_arg` adapts exactly one shape — a static array becomes a pointer to its backing storage — and every other argument is lowered as it comes, because the representation the callee expects is the one the expression already produces.
-
-An enum-typed argument already carries the enum's layout (`aggregates::scoped_path`), and a `T | null` widening argument arrives in the target shape because sema wrapped it in a `NullableWrap` cast.
-
-**The receiver is argument 0, carried in the call's own argument list.** A
-method call puts `self` in slot 0 of the HIR list, so the method path and the
-free-function path lower the same list the same way.
-
-Two sites thread a receiver separately and use `lower_args_prepended` instead:
-
-| Site | Slot 0 holds |
+| Target | Route |
 |---|---|
-| a constructor invocation (`alloc/heap.rs`) | the freshly allocated pointer |
+| `Function(id)` | float intrinsic, else vector math routine, else atomic, else a direct call |
+| `Method { class, method }` | atomic, else a direct call |
+| `TraitMethod { trait_id, method_index }` | `trait_dispatch::lower` ([routing](../pipeline/dispatch/routing.md)) |
+| `Constructor(ty)` | `heap_alloc` (`alloc/heap.rs`) |
+| `Indirect(callee)` | `lower_indirect_call` |
+| `Builtin(id)` | `builtins::lower_builtin_call` |
+| `VectorBuiltin { shape, op }` | `vector_builtins::lower` ([SIMD](../../simd/builtins.md)) |
+| `Import` | refused with `Unsupported` |
+
+The stamps behind the three substitutions:
+
+- callee `intrinsic`: a libm binding emits `@llvm.<op>.f64`, read off the callee and never off its symbol name;
+- the call's `effect`: sema offered a vector math routine (`ops::offered_vector_math`);
+- callee `atomic_lowering`: a stdlib atomic-cell method emits the hardware atomic on the cell its handle names.
+
+`Foo(args)` as a `Constructor` call always heap-allocates. A construction escape analysis promoted is not a call: it is a `HirExprKind::StackAlloc`.
+
+## How a parameter crosses: `param_abi_type`
+
+`param_abi_type` takes the type **and** the stamped passing (`AbiParam`), because the slot is not a function of the type alone.
+
+| Parameter | Crosses as | Why |
+|---|---|---|
+| scalar, `bool`, `char` | by value | the value is the representation |
+| struct | by value, aggregate | no identity to preserve |
+| struct, tuple or `T[N]` under `mut` (`ByAddress`) | pointer to the caller's storage | every write reaches the caller |
+| struct read only (`ByReadOnlyAddress`) | pointer to a copy, or the incoming pointer | sema proved the body only reads it |
+| class, exception, trait | pointer to the object | reference types |
+| stdlib handle class | by value | a handle is a value |
+| `T[N]` static array | pointer to the backing storage | by value expands element by element |
+
+- `ByAddress` / `ByReadOnlyAddress` are read from `HirParameter.passing`; a `mut` argument arrives as the `&place` sema lent.
+- The class / record split is not re-derived: `types/table.rs` seeds its set from `HirTypeDef::param_abi_is_pointer`, and `is_pointer_abi_param` excludes the stdlib handle set.
+- A `T[N]` by value would force a full `[N x T]` load and store that instruction selection expands, so a large array never finishes compiling. As a pointer it matches the `T[]` shape.
+
+### The read-only copy
+
+```text
+ args::lower_read_only
+      │
+      ├─ stamped CallersIncomingCopy(p), argument reads p,
+      │  and p is read-only-address here ──► pass the incoming pointer
+      │
+      └─ anything else ──► evaluate, store into an entry-block slot, pass its address
+```
+
+- The copy means a write to the original during the call is never seen.
+- The callee's pointer carries `readonly` and `noalias` from `HirParameter.abi_attrs`; the caller's slot carries nothing.
+- `ReadOnlyArgSource::CallersIncomingCopy` is stamped by `hir_analyses::read_only_forwarding`. The stamp is positional; codegen checks it against the argument in hand (`read::place::param_read`) and falls back to a fresh copy.
+- A function value's signature carries no passing, so a function with a by-address parameter cannot be named as a value (E0792). A named function used as a value keeps the by-value convention.
+
+In the callee, `functions/bind_params.rs` (`bind_parameters`) binds every parameter that crosses as an address (`AbiParam::crosses_as_address`) to `ParamSlot::Alloca` over the incoming pointer, without a spill. A `Direct` slot class on a stamped address is an internal error.
+
+### A static array on the other side
+
+The incoming pointer is the parameter's storage, so its slot is read like a local array's: as a value it loads the aggregate (`leaves::locals::load_param`), as for `return`, `let`, a field store, a generic parameter or a launch argument.
+
+An index receiver and an array argument keep the address. A function *returns* a static array as the aggregate. A `spawn` argument block holds the aggregate, so the thunk spills it and passes that slot's address (`thunk::target_abi_args`).
+
+## How the result comes back
+
+There is **no `sret`**.
+
+| Return type | LLVM return |
+|---|---|
+| `Unit` | `void` |
+| class | a pointer |
+| struct, static array | the aggregate |
+| a callee that can throw, `FailShape::Tagged` | `{ i64 tag, T }`, or a bare `i64` for `Unit` |
+
+A **tagged** callee also takes a trailing `ptr`, the failure record its caller owns. `tag == 0` means `T` is the result; the record holds the exception otherwise.
+
+```llvm
+%pair = call { i64, i32 } @f(i32 %x, ptr %failure)
+%tag  = extractvalue { i64, i32 } %pair, 0
+%val  = extractvalue { i64, i32 } %pair, 1
+%raised = icmp ne i64 %tag, 0
+```
+
+`callable_fn_type` also takes the `CallShape`: a named function is `Thin`, a function value's code pointer is `Fat`.
+
+## The argument list adapts one shape
+
+`lower_arg` rewrites only a static array, into a pointer to its storage. Every other value is lowered as it comes: an enum argument already has its layout, and a `T | null` widening is a `NullableWrap` cast sema added.
+
+For each argument it then announces the stamped range (below). `lower_args_to` additionally reads the callee's parameters to pick the passing.
+
+**The receiver is argument 0 of the HIR list.** Two sites thread it separately, through `lower_args_prepended`:
+
+| Site | Slot 0 |
+|---|---|
+| a constructor invocation (`alloc/heap.rs`) | the new pointer |
 | the `super(...)` chain (`expr/super_call.rs`) | the current instance |
 
-## What the call site reads — never re-derives
+## What the call site reads off the stamps
 
-| Stamp | Read for |
+| Stamp | Effect at the site |
 |---|---|
-| `CallEffect::preserves_caller_locals` | when false, the local load cache is cleared after the call, once its arguments are lowered (a load recorded while lowering them must not survive the callee) |
-| `CallEffect::caller_buffers()` | on that clear, `Stay` keeps the cached buffer pointers and drops only the values (`invalidate_loads_through_buffer`); `MayMove` drops every cache |
-| `CallEffect::arg_range(i)` | the interval proved for argument `i`, announced as an `llvm.assume` bound |
-| `CallEffect::tail_position` | `TailPosition::Tail` marks the site `tail`, direct or through a function value. Sema has already ruled out [a call that needs the frame afterwards](../../sema/analyses/tail-call-inline.md) |
-| `CallEffect::never_returns()` | the block is capped with `unreachable` right after the call (`exit`, `panicMsg`) |
-| `CallEffect::unwind_cleanups()` | what the post-call unwind check runs |
-| callee `may_throw` | when sema proved the callee cannot throw, the post-call poll is skipped |
-| callee `atomic_lowering` | a stdlib atomic-cell method emits the hardware atomic on the cell its handle names instead of a call into the shim — read in both the `Function` and the `Method` arm |
-| callee `intrinsic` | a libm binding stamped `intrinsic` emits `@llvm.<op>.f64` instead of a call into libm — read off the callee, never off its symbol name |
+| `CallEffect::preserves_caller_locals` | when false, drop cached loads after the call |
+| `CallEffect::caller_buffers()` | on that drop, `Stay` keeps buffer pointers, `MayMove` drops all |
+| `CallEffect::arg_range(i)` | `llvm.assume` bound on argument `i` |
+| `CallEffect::tail_position` | `Tail` marks the site `tail`, never `musttail` |
+| `CallEffect::never_returns()` | `unreachable` right after the call |
+| `CallEffect::unwind_cleanups()` | what the post-call check runs |
+| callee `may_throw` | false skips the post-call check |
 
-Details of the longer rows:
+- The cache is cleared after the arguments are lowered, so a load made while lowering them does not survive the callee.
+- A tail call ends this frame, and the failure record and the poll name it, so sema stamps no call that may raise ([`tail-call-inline.md`](../../sema/analyses/tail-call-inline.md)).
+- After `never_returns`, a value `match` arm or `catch` tail stores nothing and branches nowhere.
 
-- `CallEffect::tail_position`: a tail call ends this frame, and both the record pointer and the post-call exception poll name it, so sema stamps no call that may raise.
-- `CallEffect::never_returns()`: so a value `match` arm or `catch` tail that ends this way stores nothing into the result slot and branches nowhere; an assignment whose value ended the block skips its store.
+### When a range is not announced
 
-The withhold decision is made by `ProvenRange::to_announce` on the call node,
-in `axle_hir_core` (`verdict/arithmetic/range.rs`), not by the call site.
-
-`to_announce` returns `None` for a bound sema stamped inert. It also withholds a
-negative floor: a `lo < 0` casts to a huge unsigned constant. That would make the
-`assume` false and silently delete every reachable path below it.
-
-`announce_arg_range` adds only two checks of its own:
-
-1. the value must be an integer;
-2. the bounds must fit the argument's signedness.
-
-A mismatch surfaces as an internal error from `FnBuilder::assume_int_in_range`,
-rather than dropping the bound.
+`ProvenRange::to_announce` (`axle_hir_core`, `verdict/arithmetic/range.rs`) decides, not the call site. It returns `None` for an inert bound and withholds a negative floor: as unsigned, `lo < 0` would make the `assume` false and delete reachable code. The site also requires an integer value.
 
 ## Indirect calls
 
-There is no `FunctionId` to resolve, so the signature comes from the stamped
-`FunctionSig`. **The callable shape comes from the ABI sema stamped on the
-type, never from the value.**
+There is no `FunctionId`, so the signature comes from the `FunctionSig` stamped on `HirType::Function`. **The shape comes from `sig.abi`, never from the value.**
 
-- `sig.abi.is_thin()` decides the branch.
-- The thin branch takes the value itself as the code pointer.
-- The fat branch splits `{code, env}` with `split_fat_pointer`.
+| Shape | Callee | Check after the call |
+|---|---|---|
+| thin (`sig.abi.is_thin()`) | the value is a C code address | none: no frame, no thread-local |
+| fat | `{code, env}` split by `split_fat_pointer` | always polls the runtime slot |
 
-The resolved value is a kernel `Callee`, with a variant per shape. The fat one
-carries its environment. The call signature is derived from the same variant
-(`Callee::shape()`), so a call and the `fn_ty` it is made against cannot disagree
-about the environment.
-
-Reading the shape off the value would be a runtime decision about a compile-time fact.
-
-The post-call poll depends on the shape, not on a proof:
-
-- a **thin** callee is a bare C code address with no frame and no
-  thread-local, so no check is emitted;
-- a **fat** callee may hold a closure that throws, so the runtime-slot poll
-  (`exceptions::emit_polled_unwind_check`) is always emitted. This is the
-  conservative arm that mirrors `hir_analyses::may_throw`'s `Indirect` arm,
-  which cannot prove a callee it cannot name.
+A fat callee may hold a closure that throws, so `exceptions::emit_polled_unwind_check` is emitted, the conservative answer `hir_analyses::may_throw` gives for `Indirect`. The kernel's `Callee` value carries the shape, so a call and its `fn_ty` cannot disagree.
 
 ## Calling convention
 
-A callee sema stamped `CallConvention::Fast` (`hir_analyses::abi::call_convention`: a free function no native symbol, `extern "C"` export, entry point or taken address exposes) carries `fastcc`, on an internal body, on its declaration **and** on every direct call site, both gated by the same `is_fastcc_eligible` predicate (`optimization/attrs/call_conv.rs`).
+A function sema stamped `CallConvention::Fast` carries `fastcc` on its declaration **and** every direct call site. Both go through `is_fastcc_eligible`, which also requires internal linkage: the internal-linkage default, or a body replicated across codegen units.
 
-One side without the other is undefined behaviour, which is why the predicate is the only door and neither side has its own rule. An ineligible or unresolved callee stays `ccc`.
+One side without the other is undefined behaviour. An ineligible callee stays `ccc`.
 
-## Around the call
+## Around a direct call
 
-The direct path (`lower_llvm_call`) brackets the call and then decides the
-unwind check:
-
-```
-lower_args ──► sync_arena_cursor ──► call @callee ──► refill_chunk_slots
-                                                          │
-                                        callee_may_throw? ── no ──► done
-                                                          │
-                                                         yes
-                                                          │
-                              tagged callee? ── yes ──► tag != 0 test
-                                    │                   (FailureSource::Record)
-                                    no
-                                    │
-                        poll runtime slot ──► post-call check
-                        (FailureSource::RuntimeSlot)
+```text
+ lower_args_to ─► (tagged: push failure record)
+      │
+      ▼
+ sync_arena_cursor ─► call @callee ─► refill_chunk_slots
+                                         │
+                        callee may throw? ── no ──► done
+                                         │ yes
+                  tagged? ── yes ──► tag != 0   (FailureSource::Record)
+                     │
+                     no ──► poll the runtime slot (FailureSource::RuntimeSlot)
+                                         │
+                                         ▼
+                              unwind check: run cleanups
 ```
 
-- **arena**: `arena_inline::sync_arena_cursor` before the call and
-  `refill_chunk_slots` after. The callee marks the cursor at its own entry, so
-  this frame's pending slot must be flushed first or the callee allocates over
-  live objects; and it may have allocated or rewound, so the cached base/cap
-  pair is stale on return. Both are no-ops outside an arena scope.
-- **exceptions**: `exceptions::emit_post_call_unwind_check` runs the cleanups
-  the stamp names — see [`exceptions.md`](exceptions.md).
+- **Arena.** The callee marks the cursor at its entry, so the pending slot is flushed first. It may allocate or rewind, so the cached base and capacity are refilled. Both do nothing outside an arena scope.
+- **Exceptions.** See [`exceptions.md`](exceptions.md).
 
-The runtime-call door (`runtime/call_builder.rs`) uses the same bracket except
-for a row that writes nothing, such as the exception poll.
+The runtime-call door (`runtime/call_builder.rs`) uses the same bracket, except for a row that writes nothing such as the exception poll.
 
-## `Foo(args)` as an expression
-
-`HirCallTarget::Constructor` always heap-allocates. The variant is reachable
-only because escape analysis found no stack candidate: a construction it
-promoted is not a call at all, it is a `HirExprKind::StackAlloc`.
-
-## See also
-
-- [`../types/type-mapping.md`](../types/type-mapping.md) — the LLVM type of a
-  value at rest, which `param_abi_type` departs from at the boundary
-- [`../optimization/attrs-param.md`](../optimization/attrs-param.md) — the
-  attributes layered on those parameters
-- [`../../sema/analyses/lowering-stamps/abi.md`](../../sema/analyses/lowering-stamps/abi.md)
-- [`../../sema/analyses/lowering-stamps/loops-and-calls.md`](../../sema/analyses/lowering-stamps/loops-and-calls.md)
-- [`memory.md`](memory.md) — allocation, addressing and lifecycle
+Guard: `crates/6-tools/axle_cli/tests/integration/never_returning_call_ir.rs`, `crates/3-codegen/axle_codegen_lowering/src/expr/args_tests.rs`.
 
 ## Limits / Uncabled
 
-| item | state | where it would plug in |
+| Item | State | Where it would plug in |
 |---|---|---|
-| a closure called in tail position keeps its frame | a fat value may hold a closure that raises, and no fact says which do not, so the check after the call reads the frame | an effect set on the function type |
-| `musttail` is never emitted | a site gets the `tail` permission only; `musttail` waits for a pass that can verify the ABI match (`expr/calls.rs`, the comment on `allow_tail_call`) | an ABI-match check before the marker |
-| `HirCallTarget::Import` | reaches codegen as an `unsupported` error | link-time symbol resolution, not yet built |
+| A closure called in tail position keeps its frame | no fact says which closures cannot raise | an effect set on the function type |
+| `musttail` is never emitted | the site gets `tail` only (`allow_tail_call`) | an ABI-match check before the marker |
+| `HirCallTarget::Import` | refused with `Unsupported` | link-time symbol resolution |
+
+## See also
+
+- [`../types/type-mapping.md`](../types/type-mapping.md) — the type of a value at rest
+- [`../optimization/attrs-param.md`](../optimization/attrs-param.md) — attributes on parameters
+- [`../../sema/analyses/lowering-stamps/abi.md`](../../sema/analyses/lowering-stamps/abi.md)
+- [`../../sema/analyses/lowering-stamps/loops-and-calls.md`](../../sema/analyses/lowering-stamps/loops-and-calls.md)
+- [`memory.md`](memory.md) — allocation, addressing and lifecycle

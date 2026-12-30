@@ -14,7 +14,7 @@ Without paying either the price of a GC, or the cognitive load of a user-facing 
 Axle rejects GC. Stop-the-world pauses are incompatible with the p99 tail-latencies of a server under load. Instead: static compile-time analysis + deterministic cleanup via RAII / `defer` / destructors.
 
 ### No user-facing borrow checker
-Rust-style borrow checkers are correct but costly to learn. Axle uses two simple **ownership prefix keywords** on params (`own`, `mut`, default = borrow) plus the `Shared<T>` type wrapper for refcounted pointers. Covers the common patterns without lifetime annotations.
+Ownership rules that the author has to prove are costly to learn. Axle uses two simple **ownership prefix keywords** on params (`own`, `mut`, default = borrow) plus the `Shared<T>` type wrapper for refcounted pointers. Covers the common patterns without lifetime annotations.
 
 ### Everything proved in sema
 All semantic decisions (typing, ownership, escape, effects, inlining, const-folding) happen during **semantic analysis** on the HIR. The LLVM codegen is a transcriber: it reads the enriched HIR and emits the corresponding IR. No semantic logic at the backend.
@@ -34,7 +34,18 @@ Large constant-size arrays take the huge-page allocator, a sub-tier of
 Heap (owned).
 
 The compiler picks; the user writes `let x = new Foo()` and that's it.
+
+```text
+  new Foo()  ──▶ sema proves where it lives ──▶ Stack │ Arena │ Heap (owned) │ Heap (shared)
+```
+
 Detail in [`../memory/`](../memory/).
+
+### LLVM backend
+
+We compile to LLVM 21 via `inkwell`, then link via `lld`.
+
+Codegen attaches LLVM metadata (`!tbaa`, `!range`, `!invariant.load`, `nonnull`, fast-math, branch weights, …) so that LLVM sees the facts sema proved. The static ownership guarantees are the extra source of such facts.
 
 ## Limits / Uncabled
 
@@ -48,12 +59,6 @@ the table names what holds it; the rest is held by review.
 | No garbage collector | None | A design choice; no gate can see a GC that is absent |
 | No user-facing borrow checker | The flow lattice (E0501 to E0506) and the borrow-escape check (E0513) in sema | Mechanical for what the lattice covers; there is no lifetime syntax to gate |
 
-
-### LLVM backend
-
-We compile to LLVM 21 via `inkwell`, then link via `lld`.
-
-Codegen attaches LLVM metadata (`!tbaa`, `!range`, `!invariant.load`, `nonnull`, fast-math, branch weights, …) so that LLVM sees the facts sema proved. The static ownership guarantees are the extra source of such facts.
 
 ## See also
 

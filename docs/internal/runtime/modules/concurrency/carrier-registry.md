@@ -1,6 +1,6 @@
 # Concurrency — the carrier pool and handle ownership
 
-**Answers.** Which carriers exist, which one a handle belongs to, how the pool
+**What.** Which carriers exist, which one a handle belongs to, how the pool
 boots, and what a `Thread::run` body or a carrier 0 that ends does to the tasks
 it owns.
 
@@ -10,6 +10,26 @@ it owns.
 
 The registry is written once, at boot, and every later read is a load. A
 handle's owner is decided when it is minted and travels in the handle's bits.
+
+## In the code
+
+| Step or question | File (under `crates/4-runtime/axle_runtime/src/`) | Entry point |
+|---|---|---|
+| Where a spawn's task goes | `concurrency/carrier/registry.rs` | `lend_target` |
+| Building the pool | `concurrency/carrier/registry.rs` | `Registry::build` |
+| A peer's life | `concurrency/carrier/serve.rs` | `serve` |
+| Load and phase of each row | `concurrency/carrier/load.rs`, `deference.rs` | `CarrierPhase`, `defers` |
+| A handle's owner | `concurrency/task/handle_bind.rs` | `mint_handle`, `owner_of` |
+| How many carriers | `host/cpu_count.rs` | `carrier_count` |
+
+## On this page
+
+- [`concurrency/carrier/registry.rs` — the carriers, and where a task runs](#concurrencycarrierregistryrs--the-carriers-and-where-a-task-runs)
+  - [Ownership is decided at minting, and rides the handle](#ownership-is-decided-at-minting-and-rides-the-handle)
+  - [The pool](#the-pool)
+  - [Boot](#boot)
+  - [A `Thread::run` body is never carrier 0](#a-threadrun-body-is-never-carrier-0)
+  - [A carrier 0 that ends](#a-carrier-0-that-ends)
 
 ## `concurrency/carrier/registry.rs` — the carriers, and where a task runs
 
@@ -31,13 +51,9 @@ never the boot gate's lock.
 
 ### Ownership is decided at minting, and rides the handle
 
-`handle_bind::mint_handle` is **one function** because the sequence number and
-the owner must not come apart. A handle is a process-global monotone sequence
-number in its low `OWNER_SHIFT` bits — from 1; an overflow aborts rather than
-wrapping onto the `0` sentinel — and its owner's tag above them: zero for
-`Unbound`, a carrier's index plus one otherwise. `owner_of` reads it back from
-the handle alone, from any thread, with no table and no lock, and nothing grows
-with the handles a process mints.
+`handle_bind::mint_handle` is **one function** because the sequence number and the owner must not come apart. A handle is a process-global monotone sequence number in its low `OWNER_SHIFT` bits — from 1; an overflow aborts rather than wrapping onto the `0` sentinel — and its owner's tag above them: zero for `Unbound`, a carrier's index plus one otherwise.
+
+`owner_of` reads it back from the handle alone, from any thread, with no table and no lock, and nothing grows with the handles a process mints.
 
 **Which carrier holds a borrowed block** is decided later, when the injector
 hands it over, so it cannot ride the handle and is not kept at all: a waiter
@@ -72,8 +88,22 @@ task is a **borrower**, and a borrower never touches a foreign table.
   comes home through the inbox the loan records. Filed locally instead, the task
   would run only when that thread happened to wait on something — never, if
   its body returned first;
-- a process with no peer, one running where distribution is switched off, and a
-  carrier that has retired all answer `None`, and the spawn files locally.
+- a process with no peer, a stopping pool and a carrier that has retired all
+  answer `None`, and the spawn files locally. A runtime test build also answers
+  `None` unless the test switches distribution on.
+
+```text
+spawn on a thread
+   │ lend_target
+   ├─ no peer / stopping / retired row ─► None ───────────────► file in own table
+   ├─ thread is carrier N ─────────────► Carrier(N) ──────────► lend, row stays on N
+   └─ thread is no carrier ────────────► OutsideThePool ──────► lend, handle Unbound
+```
+
+Each row of the registry also carries a **load** (`held`) and a **phase**
+(`Starting`, `Waiting`, `Claimed`, `Busy`, `Retired`). Which carrier takes a
+published task is decided from them, in
+[`injector-and-loans.md`](injector-and-loans.md).
 
 ### Boot
 
@@ -82,6 +112,11 @@ below — and creates the peers: `carrier_count()` carriers in all, the booting
 one counted, each peer a thread of its own running the `PeerBody` the first
 spawn hands in (`carrier::serve::serve`). The registry names no loop of its own,
 because the loop calls back into it.
+
+`carrier_count()` (`host/cpu_count.rs`) is the hardware thread count minus one,
+kept between `MIN_CARRIER_COUNT` and `MAX_CARRIER_COUNT`. `AXLE_CARRIERS`
+overrides it: a zero or unreadable value is ignored, a value above the cap is
+clamped, and the floor does not apply to it.
 
 The peers are created *before* the finished table is published, and that
 window is harmless:
@@ -103,26 +138,17 @@ The `THREADS_SPAWNED` latch is set before the first peer exists — peers run us
 code — and withdrawn if the platform refused every one of them, which leaves a
 one-carrier pool and the single-threaded fast paths intact.
 
-The gate is a `sync::PublishOnce<Registry>` and not a `OnceLock`, for the
-reason every registry here is a plain `static`: `OnceLock` names
-`std::sys::sync::once::futex::Once::call`, an undefined symbol the linker
-follows into `std` in every program. Its lock is taken only while nothing is
-published: every spawn asks for the registry, and a lock on each ask would
-serialise the carriers the pool exists to spread work across. Nothing ends a
-carrier in production; the stop flag every peer's loop reads is raised by a
-test alone (`Registry::request_shutdown`, compiled for tests).
+The gate is a `sync::PublishOnce<Registry>` and not a `OnceLock`, for the reason every registry here is a plain `static`: `OnceLock` names `std::sys::sync::once::futex::Once::call`, an undefined symbol the linker follows into `std` in every program.
+
+Its lock is taken only while nothing is published: every spawn asks for the registry, and a lock on each ask would serialise the carriers the pool exists to spread work across. Nothing ends a carrier in production; the stop flag every peer's loop reads is raised by a test alone (`Registry::request_shutdown`, compiled for tests).
 
 ### A `Thread::run` body is never carrier 0
 
-The booting thread is whatever thread made the first frame-level spawn — and a
-`Thread::run` body ends with its body, taking with it the tasks it had borrowed
-and left parked in its table: their owners would await a result no thread
-produces. So the body the OS-thread door launches marks its thread as a worker
-(`mark_worker_thread`, its first statement), and a pool booted from a worker
-reserves row 0 as `Retired` — `inbox_of` and `lend_target` refuse it, and no
-peer defers to it — and creates its full count of peers beyond it. The worker
-is a thread outside the pool, lending what it spawns as `OutsideThePool`, like
-`main`.
+The booting thread is whatever thread made the first frame-level spawn — and a `Thread::run` body ends with its body, taking with it the tasks it had borrowed and left parked in its table: their owners would await a result no thread produces.
+
+So the body the OS-thread door launches marks its thread as a worker (`mark_worker_thread`, its first statement), and a pool booted from a worker reserves row 0 as `Retired` — `inbox_of` and `lend_target` refuse it, and no peer defers to it — and creates its full count of peers beyond it.
+
+The worker is a thread outside the pool, lending what it spawns as `OutsideThePool`, like `main`.
 
 ### A carrier 0 that ends
 

@@ -26,13 +26,9 @@ call void @llvm.lifetime.start.p0(i64 <size>, ptr %slot)
 call void @llvm.lifetime.end.p0(i64 <size>, ptr %slot)
 ```
 
-Both markers are declared through the one shared helper
-`declare_lifetime_intrinsic`, which goes through the LLVM kernel's
-`module::get_or_declare_fn` with the signature `void(i64, ptr)`. The names
-come from `labels::LL_INTR_LIFETIME_START` / `LL_INTR_LIFETIME_END`, so the
-intrinsic name lives once in `labels/`. `emit_start` / `emit_end` return the
-kernel's `IrResult`: a declaration that drifted from `void(i64, ptr)`, or a
-block that takes no call, propagates to the caller.
+Both markers are declared through the one shared helper `declare_lifetime_intrinsic`, which goes through the LLVM kernel's `module::get_or_declare_fn` with the signature `void(i64, ptr)`. The names come from `labels::LL_INTR_LIFETIME_START` / `LL_INTR_LIFETIME_END`, so the intrinsic name lives once in `labels/`.
+
+`emit_start` / `emit_end` return the kernel's `IrResult`: a declaration that drifted from `void(i64, ptr)`, or a block that takes no call, propagates to the caller.
 
 The `<size>` operand is the **exact ABI byte-size** of the allocation, not a
 `-1` whole-object sentinel. The unit test `emit_start_end_uses_exact_abi_size`
@@ -50,12 +46,9 @@ that the IR carries no `i64 -1`.
 
 ## Granularity
 
-**Function-scope.** `start` is emitted right after the alloca in the entry
-block. `end` is emitted only on the **clean-exit** chain, from
-`emit_function_exit` in `exit/clean.rs` (reached by `Return` and `TailExpr`).
-Throw and `unreachable` paths skip the `end` marker: they are terminators LLVM
-already treats as an escape, so an extra `lifetime.end` would be redundant
-(see the `//!` of `intrinsics/lifetime.rs`).
+**Function-scope.** `start` is emitted right after the alloca in the entry block. `end` is emitted only on the **clean-exit** chain, from `emit_function_exit` in `exit/clean.rs` (reached by `Return` and `TailExpr`).
+
+Throw and `unreachable` paths skip the `end` marker: they are terminators LLVM already treats as an escape, so an extra `lifetime.end` would be redundant (see the `//!` of `intrinsics/lifetime.rs`).
 
 Lexical scope is **not** built. A binding's `start` is not placed at its block
 entry, and its `end` is not placed at its block exit. Every marker spans the
@@ -63,13 +56,9 @@ whole function. See the Limits / Uncabled section below.
 
 ## Invariant — no escaping alloca is registered
 
-Only an alloca whose address does **not** escape the frame is registered with
-the per-function tracker (`entry_slot` pushes it onto
-`scopes.lifetime_slots`; every clean exit drains the list and emits a matching
-`end`). The guarantee is sema's escape analysis, which routes any escaping
-value to a non-stack tier before codegen. A `lifetime.end` on a slot whose
-address has escaped — returned, or stored into a live heap object — would make
-every later access UB, so such a slot must never be registered.
+Only an alloca whose address does **not** escape the frame is registered with the per-function tracker (`entry_slot` pushes it onto `scopes.lifetime_slots`; every clean exit drains the list and emits a matching `end`). The guarantee is sema's escape analysis, which routes any escaping value to a non-stack tier before codegen.
+
+A `lifetime.end` on a slot whose address has escaped — returned, or stored into a live heap object — would make every later access UB, so such a slot must never be registered.
 
 ## Limitation — function-scope, not lexical
 

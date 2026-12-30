@@ -614,12 +614,12 @@ src/
     splice.rs                                198
     type_id_rewrite.rs                       352
     type_id_rewrite/                           0  (1 files)
-      tests.rs                              1176  [test]
-  expr/                                     9216  (63 files)
+      tests.rs                              1177  [test]
+  expr/                                     9233  (63 files)
     kind.rs                                  472
     mod.rs                                    78
     node.rs                                   64
-    predicates.rs                            413
+    predicates.rs                            425
     project.rs                               410
     calls/                                  1567  (8 files)
       arg_mem.rs                             156
@@ -656,10 +656,10 @@ src/
       tests.rs                               220  [test]
       type_ops.rs                            138
       window_check.rs                         39
-    places/                                 1107  (11 files)
+    places/                                 1117  (11 files)
       access_bytes.rs                         26
       buffer_scalar.rs                        67
-      enclosing.rs                            35
+      enclosing.rs                            45
       field_leaves.rs                        148
       field_write.rs                          81
       handle_read_through.rs                  47
@@ -668,7 +668,7 @@ src/
       projection_root.rs                     109
       store_shape.rs                          83
       writes.rs                              242
-    values/                                 1971  (15 files)
+    values/                                 1966  (15 files)
       branching.rs                            95
       carried.rs                              19
       effect.rs                              146
@@ -681,7 +681,7 @@ src/
       pure_leaf.rs                           127
       roundtrip.rs                            71
       runs_apart.rs                           91
-      shifted_width.rs                       145
+      shifted_width.rs                       140
       trivial_leaf.rs                        197
       value_children.rs                      234
   integrity/                                 843  (5 files)
@@ -701,7 +701,7 @@ src/
       mod.rs                                 291
       ops.rs                                  45
       stmt.rs                                430
-  program/                                  7989  (66 files)
+  program/                                  7963  (66 files)
     analyses_run.rs                          150
     doors.rs                                 197
     fact_doors.rs                            295
@@ -749,7 +749,7 @@ src/
         object_address.rs                    117
         owned_resource.rs                    156
         value_type.rs                        320
-    query/                                  2258  (26 files)
+    query/                                  2232  (26 files)
       function_scan.rs                        59
       mod.rs                                  19
       queries.rs                             345
@@ -778,8 +778,8 @@ src/
         trait_queries.rs                     117
         trait_slot.rs                        112
         value_type_traits.rs                  42
-      zeroed_value/                          177  (2 files)
-        mod.rs                               177
+      zeroed_value/                          151  (2 files)
+        mod.rs                               151
         tests.rs                             188  [test]
   query/                                    4777  (51 files)
     mod.rs                                    40
@@ -842,26 +842,27 @@ src/
       raw_gather.rs                           60
       raw_reader.rs                          167
       vector_lanes.rs                         35
-  stmt/                                     2163  (19 files)
+  stmt/                                     2204  (20 files)
     block.rs                                  91
     bulk_array.rs                             86
     kind.rs                                  345
     mod.rs                                   147
     select_diamond.rs                        182
-    effects/                                 357  (5 files)
-      mod.rs                                   8
+    effects/                                 388  (6 files)
+      mod.rs                                   9
       once_evaluated.rs                       68
       released_object.rs                     122
       scope_state.rs                          54
       side_effect.rs                         105
-    iteration/                               325  (4 files)
+      super_unwind.rs                         30
+    iteration/                               330  (4 files)
       bounds_precheck.rs                     118
       inclusive_step.rs                       49
-      loops.rs                               151
+      loops.rs                               156
       mod.rs                                   7
-    payloads/                                630  (5 files)
+    payloads/                                635  (5 files)
       arrays.rs                              110
-      control.rs                             261
+      control.rs                             266
       loops.rs                               212
       mod.rs                                  16
       release.rs                              31

@@ -77,17 +77,11 @@ Rule of thumb:
 | metadata  | `metadata/` | a specific instruction (load / store / br / switch / call) |
 | intrinsic | `intrinsics/` | a call to an `@llvm.*` symbol |
 
-The `intrinsics/` emitters (`assume`, `lifetime`, `memcpy_inline`)
-never spell the `@llvm.*` name inline — each forwards to a
-`labels::LL_INTR_*` constant (`LL_INTR_ASSUME`,
-`LL_INTR_LIFETIME_{START,END}`, `LL_INTR_MEMCPY_INLINE_I64`), so
-`labels/` is the one module answering "what LLVM intrinsics does codegen
-declare". `memcpy_inline` stamps the pointee alignment on its two
-pointer call-args through the LLVM kernel helper
-`axle_codegen_llvm_kernel::annotate::apply_call_param_align` rather than a local literal.
-The integer-valued attributes (`allocsize`, `memory`, `dereferenceable`,
-`align`) are the LLVM kernel's to spell; `optimization::attrs::names` holds only the
-free-form *string* key/value attribute `alloc-family`.
+The `intrinsics/` emitters (`assume`, `lifetime`, `memcpy_inline`, `memset_inline`) never spell the `@llvm.*` name inline — each forwards to a `labels::LL_INTR_*` constant (`LL_INTR_ASSUME`, `LL_INTR_LIFETIME_{START,END}`, `LL_INTR_MEMCPY_INLINE_I64`, `LL_INTR_MEMSET_INLINE_I64`), so `labels/` is the one module answering "what LLVM intrinsics does codegen declare".
+
+`memcpy_inline` stamps the pointee alignment on its two pointer call-args through the LLVM kernel helper `axle_codegen_llvm_kernel::annotate::apply_call_param_align` rather than a local literal.
+
+The integer-valued attributes (`allocsize`, `memory`, `dereferenceable`, `align`) are the LLVM kernel's to spell; `optimization::attrs::names` holds only the free-form *string* key/value attribute `alloc-family`.
 
 ## Sema → codegen contract
 
@@ -124,6 +118,8 @@ gone):
 | `-O3` | `default<O3>`, then the tail `function(loop-vectorize,instcombine,simplifycfg)` in the same pass-manager request | `Aggressive` |
 | `-Os` / `-Oz` | `default<Os>` / `default<Oz>` (size signal lives in the IR pipeline string) | `Default` (clang's approach) |
 
+From `-O2` up, the size levels included, the pipeline also runs `mergefunc` (`MachineLevel::merge_functions`): generics are monomorphised, so two instantiations often have identical bodies.
+
 `OptLevel` asks its questions apart, so a call site says which it means:
 `runs_ir_pipeline()` is "any IR pass runs" (`-O ≥ 1`), `runs_optimiser()` is "the
 LLVM optimiser runs" (`-O ≥ 2`), `runs_cost_model_inliner()` is "LLVM's inliner
@@ -140,132 +136,86 @@ small body into every caller.
 handful of passes is a floor nobody can reason about, and a truly pass-free `-O0`
 is the anchor a debug-info pass attaches to.
 
-The `-O3` tail (`MachineLevel::pass_pipeline_tail`, carried as `PassPipeline::tail`)
-re-runs the loop vectoriser once the spec has finished. A loop whose unit stride
-only becomes provable after the spec's own vectoriser slot (a rectangle fill
-through a 64-bit index into a raw plane) leaves the spec scalar; the second run
-vectorises it. It is `-O3`'s alone: `-O1` / `-O2` / `-Os` / `-Oz` take their spec
-as the whole request. A second full `default<O3>` is a different trade, not
-taken: it folds more (index guards, dead code) but grows some functions and
-multiplies the pipeline's own time. The guard is `rect_fill_revectorised_ir`.
+The `-O3` tail (`MachineLevel::pass_pipeline_tail`, carried as `PassPipeline::tail`) re-runs the loop vectoriser once the spec has finished.
 
-The `default<O…>` string covers mem2reg / instcombine / inlining /
-LICM / DSE / simplifycfg / GVN / loop-unroll / vectorisation in one
-shot. At `-O ≥ 2` the pass target machine carries the CPU/feature pair
-`Compiler::effective_cpu_attrs` answers and is shared between the pass run and
-object emission; the same pair is stamped as per-fn `"target-cpu"` /
-`"target-features"` attrs at **every** level, so `-O2` and `-O3` stamp the same
-CPU as the lower levels.
+A loop whose unit stride only becomes provable after the spec's own vectoriser slot (a rectangle fill through a 64-bit index into a raw plane) leaves the spec scalar; the second run vectorises it. It is `-O3`'s alone: `-O1` / `-O2` / `-Os` / `-Oz` take their spec as the whole request.
 
-That pair is the effective target's portable
-baseline (`x86-64-v2` / `generic`) by default; the host CPU only under an
-explicit `--target-cpu native` (`Compiler::with_native_tuning`). An explicit
-`--target-cpu` / `--target-features` names its own axis and wins over the
-default. Every machine is built through the one kernel constructor
-`axle_codegen_llvm_kernel::machine::build_machine` (reloc / code-model SSOT).
+A second full `default<O3>` is a different trade, not taken: it folds more (index guards, dead code) but grows some functions and multiplies the pipeline's own time. The guard is `rect_fill_revectorised_ir`.
 
-When stdlib bitcode was merged, `prepare_user_module` runs a
-**standalone `globaldce`** (`strip_dead_globals`, generic machine) after
-`internalize_post_link`, at every level: below `-O2` it is the only
-pass keeping the unreached stdlib out of object emit, and from `-O2` it
-keeps it out of the `default<O…>` pipeline, which would otherwise
-optimise it before its own `globaldce` dropped it. The fold itself
-already reads only what the program reaches
-([`../pipeline/bitcode-fold.md`](../pipeline/bitcode-fold.md)).
+The `default<O…>` string covers mem2reg / instcombine / inlining / LICM / DSE / simplifycfg / GVN / loop-unroll / vectorisation in one shot.
+
+At `-O ≥ 2` the pass target machine carries the CPU/feature pair `Compiler::effective_cpu_attrs` answers and is shared between the pass run and object emission; the same pair is stamped as per-fn `"target-cpu"` / `"target-features"` attrs at **every** level, so `-O2` and `-O3` stamp the same CPU as the lower levels.
+
+That pair is the effective target's portable baseline (`x86-64-v2` / `generic`) by default; the host CPU only under an explicit `--target-cpu native` (`Compiler::with_native_tuning`). An explicit `--target-cpu` / `--target-features` names its own axis and wins over the default.
+
+Every machine is built through the one kernel constructor `axle_codegen_llvm_kernel::machine::build_machine` (reloc / code-model SSOT).
+
+When stdlib bitcode was merged, `prepare_user_module` runs a **standalone `globaldce`** (`strip_dead_globals`, generic machine) after `internalize_post_link`, at every level: below `-O2` it is the only pass keeping the unreached stdlib out of object emit, and from `-O2` it keeps it out of the `default<O…>` pipeline, which would otherwise optimise it before its own `globaldce` dropped it.
+
+The fold itself already reads only what the program reaches ([`../pipeline/bitcode-fold.md`](../pipeline/bitcode-fold.md)).
 
 ## Inlining native runtime hot leaves (`available_externally`)
 
-A few native (Rust) runtime functions are genuinely called out-of-line by
-user code and live behind the opaque `libaxle_runtime.a` boundary, so LLVM
-cannot inline them by default. The leaves folded this way are
-`axle_shared_free`, `axle_shared_downgrade` and `axle_weak_upgrade` (the
-`Shared<T>` / `Weak<T>` lifecycle, co-located in one leaf), `axle_shared_alloc`
-(its OOM aborts rather than raising, so the body is `alloc` plus three stores),
-and `axle_string_free` (every owned-`string` drop). `axle_string_byte_at` (the
-bounds-checked byte read behind `String.byteAt`) is folded too.
-`axle_string_byte_len` is folded as well, but length reads normally lower to an
-inline header load, so no call to it is left for the fold to inline (see the
-Limits / Uncabled section).
+**A native runtime function sits behind the opaque `libaxle_runtime.a` boundary, so LLVM inlines it only if its body is folded into the user module.** Measurement picks the targets.
 
-The hottest primitives don't need this: `RefcountInc`/`Dec` and `ArenaAlloc`
-are already lowered inline as IR by `axle_codegen_lowering/src/alloc/refcount/` and
-`alloc/arena_inline.rs` / `alloc/arena_alloc.rs`. The container element
-acquisition `__string_clone` is lowered by `axle_codegen_lowering/src/builtins/string_clone.rs`
-too, and the stdlib collections inline through the merged `STDLIB_BITCODE`.
-Measurement picks the targets, not principle.
+| Leaf folded as `available_externally` | What it is | Source module |
+|---|---|---|
+| `axle_shared_alloc`, `axle_shared_free`, `axle_shared_downgrade`, `axle_weak_upgrade` | the `Shared<T>` / `Weak<T>` lifecycle; an allocation failure aborts rather than raising, so the body stays small | `src/mem/shared/shared_obj.rs` |
+| `axle_string_free` | every owned-`string` drop | `src/ffi/marshal/string_free.rs` |
+| `axle_string_byte_at` | the bounds-checked byte read behind `String.byteAt` | `src/ffi/marshal/byte_at.rs` |
+| `axle_string_byte_len` | folded, but no call is left to inline (see Limits) | `src/ffi/marshal/string_len.rs` |
 
-`__string_clone` is the one that could **not** be a native IR leaf: its
-allocation is the string-buffer recycler (`axle_string_pool_alloc`), which
-depends on the runtime's size classes, and its cold edges reach the
-`axle_string_clone` shim. It follows `arena_alloc`'s shape instead: the fast
-path (masked header read, pool allocation, `llvm.memcpy`, NUL) is emitted as
-IR, and the three cold edges (null source, payload past
-`STRING_MAX_PAYLOAD_BYTES`, allocation failing) converge on the shim, which
-keeps sole ownership of the out-of-memory contract.
+Primitives that are emitted as IR need no leaf:
 
-The pool call is declared
-with the allocator attributes (`noalias`), which is what lets LLVM see that the
-fresh buffer aliases nothing.
+| Primitive | Lowered by (`axle_codegen_lowering/src/`) |
+|---|---|
+| `RefcountInc` / `Dec`, `ArenaAlloc` | `alloc/refcount/`, `alloc/arena_inline.rs`, `alloc/arena_alloc.rs` |
+| `__string_clone`, the container element acquisition | `builtins/string_clone.rs` |
 
-As an opaque call the same copy costs several
-times as much, and on `hashmap_string_owned` — one acquisition per put — the
-inlined copy wins over the opaque call.
+### `__string_clone`
 
-For each such leaf, `axle_runtime`'s `build.rs` compiles a **self-contained**
-module (`src/mem/shared/shared_obj.rs`,
-`src/ffi/marshal/{string_free,string_len,byte_at}.rs`)
-to **textual** LLVM IR (textual because the LLVM kernel's `parse_ir` rejects rustc's
-*bitcode* encoding even at a matching LLVM version), and generates the
-`RUNTIME_NATIVE_IR: &[(&str, &[u8])]` array (`src/lib.rs` `include!`s it)
-pairing each leaf's name with its blob — declaring a leaf is a one-line edit
-to `build.rs`'s `NATIVE_IR_LEAVES` list; no second list, no hand-written
-`include_bytes!`. At `-O ≥ 2` on a host target with allocation counting off
-(`--alloc-stats` and profiling builds keep the leaves out of line, because an
-allocation inside an inlined leaf is invisible to the allocator redirect, and
-so does `NativeLeaves::OutOfLine`, for a module that must not depend on the
-build host),
-`Compiler::with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)` registers
-the whole batch on `axle_codegen_llvm_kernel::module::NativeIrRegistry`, and
-`Compiler::import_native_ir` folds it into the user module in one
-`NativeIrRegistry::fold_into` call through the LLVM kernel's
-`import_ir_as_available_externally`, which re-links every definition as
-**`available_externally`** with its `target-cpu` / `target-features`
-attributes stripped — so the `default<O…>` inliner pulls the body into the
-call site while emitting no competing symbol (the real definition stays in
-the `.a`, resolving any non-inlined call).
+It cannot be a native IR leaf: its allocation is the string-buffer recycler (`axle_string_pool_alloc`), which depends on the runtime's size classes. It follows the shape of the arena allocation instead.
 
-It is only inlining metadata: a
-non-host or `-O < 2` build keeps the plain cross-boundary call — a perf
-difference, never a correctness one. Single-sourcing (`refcount.rs` /
-`marshal` import the moved bodies + constants from the self-contained module,
-tied to `axle_common::limits` by `const` assertions) means the inlined fast
-path and the linked fallback are the same code — no drift.
+```text
+  masked header read ─► pool allocation ─► llvm.memcpy ─► NUL          fast path, emitted as IR
+        │ null source · payload past STRING_MAX_PAYLOAD_BYTES · allocation failed
+        ▼
+  axle_string_clone                        the cold edges; it alone owns the out-of-memory contract
+```
 
-The out-of-line leaf `axle_sdiv_magic` (the strength-reduction helper) is folded
-the same way but as `linkonce_odr`, so it keeps its call (see
-[`const-div.md`](const-div.md)).
+The pool call is declared with the allocator attributes (`noalias`), so LLVM sees that the fresh buffer aliases nothing. The stdlib collections reach this code through the merged `STDLIB_BITCODE`.
 
-A third folding, `LeafFolding::LateInline`, carries the `vmath` vector kernels
-(`RUNTIME_VECTOR_KERNEL_IR`, registered by `Compiler::with_vector_kernel_leaves`;
-`crates/3-codegen/axle_codegen/src/compiler/vector_kernels.rs`). They are
-`linkonce_odr`, folded only into a module that names one, and inlined after the
-optimiser's loop passes: a kernel has no caller until the loop vectoriser widens
-a math call, and an inline-only body would be discarded before that.
+### How a leaf travels
 
-`axle_weak_decrement` is the one lifecycle call that stays out-of-line by
-design. It is defined in `refcount.rs`, outside the `shared_obj` leaf. With
-debug assertions stripped its body is byte-identical to `axle_shared_free`'s,
-and folding both as `available_externally` would let `-O ≥ 2`'s `mergefunc`
-pass try to alias one definition to the other, which is invalid IR (an
-`available_externally` definition is not alias-able).
+`axle_runtime`'s build compiles each leaf as a **self-contained** module to **textual** LLVM IR, since the LLVM kernel's `parse_ir` rejects rustc's bitcode encoding. One table declares them: `NATIVE_IR_LEAVES` in `crates/4-runtime/axle_runtime/build/native_ir.rs`. The build generates the registries that `src/embedded.rs` includes.
 
-It keeps calling the
-linked staticlib body instead: correct, just not inlined. The IR-text guard
-`native_ir_inline.rs` pins that call count.
+| Folding (`LeafFolding`) | Registry | Linkage and effect |
+|---|---|---|
+| `Inline` | `RUNTIME_NATIVE_IR` | `available_externally`, `target-cpu` / `target-features` stripped: the inliner takes the body, the `.a` keeps the real symbol |
+| `OutOfLine` | `RUNTIME_LINKONCE_IR` | `linkonce_odr`: the call stays. Holds `axle_sdiv_magic` (see [`const-div.md`](const-div.md)) |
+| `LateInline` | `RUNTIME_VECTOR_KERNEL_IR` | `linkonce_odr`, only in a module that names one, inlined after the loop passes: a `vmath` kernel has no caller until the loop vectoriser widens a math call |
 
-`__string_concat` is the other lifecycle-adjacent call that stays a real call:
-a stdlib native rather than a runtime leaf, `malloc`-bound, so inlining the
-wrapper would only elide a call around the dominant allocation.
+The driver registers each array (`Compiler::with_native_ir_leaves`, `with_linkonce_ir_leaves`, `with_vector_kernel_leaves`) on an `axle_codegen_llvm_kernel::module::NativeIrRegistry`. Its `Inline` fold goes through the kernel's `import_ir_as_available_externally`.
+
+`Compiler::import_native_ir` (`axle_codegen/src/compiler/fold.rs`) folds them, only when `Compiler::folds_native_leaves` answers yes. All four must hold:
+
+| Condition | Otherwise |
+|---|---|
+| `-O ≥ 2` | nothing inlines a leaf |
+| the target is the host | the native IR carries the host's datalayout and triple |
+| allocations are not counted (`--alloc-stats`, profiling) | an allocation inside an inlined leaf is invisible to the allocator redirect |
+| not `NativeLeaves::OutOfLine` | a module that must not depend on the build host |
+
+A build that does not fold keeps the plain cross-boundary call: a performance difference, never a correctness one. `refcount.rs` and `marshal` import the moved bodies and constants from the self-contained modules, so the inlined path and the linked one are the same code; `const` assertions tie the constants to `axle_common::limits`.
+
+### Calls that stay calls
+
+| Function | Why |
+|---|---|
+| `axle_weak_decrement` | Defined in `refcount.rs`, outside `shared_obj`. With debug assertions stripped its body equals that of `axle_shared_free`, and `mergefunc` would alias two `available_externally` definitions, which is invalid IR |
+| `__string_concat` | A stdlib native bound by `malloc`: inlining the wrapper only removes a call around the allocation that dominates |
+
+Guard: `crates/6-tools/axle_cli/tests/integration/native_ir_inline.rs` pins these call counts.
 
 ## Why attach so much
 

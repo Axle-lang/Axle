@@ -19,22 +19,34 @@ An object's `strategy` field is not its tier. Sema sets `LibcUnzeroed` on every
 `HeapAlloc` and `StackAlloc` object, as a neutral default, so the variant is the
 only fact that says where an object lives.
 
+## In the code
+
+Files are under `crates/3-codegen/axle_codegen_lowering/src/`.
+
+| Step | File | Entry point |
+|---|---|---|
+| Object allocation per tier | `alloc/heap.rs` | `heap_alloc`, `stack_alloc`, `shared_alloc` |
+| Arena allocation | `alloc/arena_alloc.rs` | `emit_arena_alloc` |
+| Array buffers | `mem/new_array.rs` | `new_array` |
+| Buffer tier | `alloc/tier_resolver.rs` | `resolve_tier` |
+
 ## Allocation routing table
 
-```
+```text
 array site ──► HirAllocStrategy ──┬─ StackAlloca ─────► alloca (entry block)
                                   ├─ LibcUnzeroed ──────► malloc
                                   ├─ LibcZeroed ──────► calloc
                                   ├─ HugeUnzeroed/HugeZeroed ─► __axle_runtime_huge_*  (`new T[N]`: Calloc while zeroed)
                                   ├─ ArenaBump ───────► inline bump, axle_arena_alloc_slow
                                   ├─ SharedAlloc ─────► axle_shared_alloc
-                                  └─ StdlibFfiHandle ─► the class's native constructor
+                                  └─ StdlibFfiHandle ─► internal error (no runtime buffer)
 
 object site ───► HIR variant ─────┬─ HeapAlloc ───────► malloc (`emit_struct_malloc`)
                                   ├─ StackAlloc ──────► entry-block slot
                                   ├─ ArenaAlloc ──────► inline bump
                                   ├─ SharedAlloc ─────► axle_shared_alloc
-                                  └─ stdlib FFI class ► __axle_stdlib_<Class>_new
+                                  └─ HeapAlloc of a
+                                     handle class ────► __axle_stdlib_<module>_<Class>_new
 
 non-FFI object paths ──► constructor arguments ──► block ──► zero-init (requires_zero_init) ──► construct_into ──► call_ctor
 ```
@@ -54,7 +66,13 @@ not from literals in codegen.
 | `HugeUnzeroed` | `__axle_runtime_huge_alloc(size)` | none | `__axle_runtime_huge_free` |
 | `ArenaBump` | inline bump, `axle_arena_alloc_slow` on chunk exhaustion | none | frame reclaim |
 | `SharedAlloc` | `axle_shared_alloc` (16-byte refcount header) | yes | `axle_shared_free` |
-| `StdlibFfiHandle` | `__axle_stdlib_<Class>_new(args)` | depends on class | depends on class |
+| `StdlibFfiHandle` | none: `resolve_tier` refuses it with an internal error | none | none |
+
+### Stdlib handle classes are recognised by type, not by strategy
+
+A `new` of a stdlib **handle class** takes no allocator. `heap_alloc` asks `is_stdlib_handle` of the class and calls the class's native constructor (`stdlib_handle_new`), whose `i64` result is the instance.
+
+`HirAllocStrategy::StdlibFfiHandle` plays no part in this: `alloc_routing` never stamps it, and the array emitters and `resolve_tier` refuse it.
 
 ### Typed handles the emitters pass around
 
@@ -88,27 +106,19 @@ Object paths converge in `alloc/heap.rs`:
    (`concurrency/launch/spawn.rs`) reads the same door, so the two lowerers cannot
    answer differently for one site.
 
-The array-repeat path skips zero-init when sema stamped `fill_elision` as `Elided`. A `new T[n]`
-clears its data region only when `data_init` is `Zeroed` **and** the stamped tier
-does not hand over zeros itself (`HirAllocStrategy::zeroes_on_allocation`): a
-`HugeZeroed` buffer is allocated through `__axle_runtime_huge_calloc(1, total)`
-and left alone. A zeroed buffer on the libc tier is one `calloc(1, total)` for the same
-reason: one call to emit and to count, and the byte total stays the **last** operand,
-where it sits on a plain `malloc`, so a reader of the size operand sees the total and
-not the member count. The allocation's SSA value is named `%new.array`
-(`labels::LL_NEW_ARRAY`) whichever call made it, because it is the `new T[n]`, not the
-libc function, that the name reports.
+The array-repeat path skips zero-init when sema stamped `fill_elision` as `Elided`.
 
-When the constructor may throw, `call_ctor` runs
-`exceptions::emit_polled_unwind_check`
-(`axle_codegen_lowering/src/exceptions/post_call_check.rs`) with the allocation expression's
-own unwind edge. The owned locals live at `new C(…)` are then released if the
-constructor throws, and a heap or shared site also releases the block it obtained
-before the call (`emit_polled_unwind_check_abandoning`). `lower_alloc` reads which
-release from the edge, `UnwindReplay::abandoned`, which `hir_analyses::abandoned_release`
-stamps from the tier and the constructor's `HirFunction::unwind_owner`, and hands
-down an `AbandonedBlock` only when it names one (`AbandonedBlock::owed`); a constructor
-that parked `self` gets `Withheld` and leaks instead of dangling.
+A `new T[n]` clears its data region only when `data_init` is `Zeroed` **and** the stamped tier does not hand over zeros itself (`HirAllocStrategy::zeroes_on_allocation`): a `HugeZeroed` buffer is allocated through `__axle_runtime_huge_calloc(1, total)` and left alone.
+
+A zeroed buffer on the libc tier is one `calloc(1, total)` for the same reason: one call to emit and to count, and the byte total stays the **last** operand, where it sits on a plain `malloc`, so a reader of the size operand sees the total and not the member count.
+
+The allocation's SSA value is named `%new.array` (`labels::LL_NEW_ARRAY`) whichever call made it, because it is the `new T[n]`, not the libc function, that the name reports.
+
+When the constructor may throw, `call_ctor` runs `exceptions::emit_polled_unwind_check` (`axle_codegen_lowering/src/exceptions/post_call_check.rs`) with the allocation expression's own unwind edge.
+
+The owned locals live at `new C(…)` are then released if the constructor throws, and a heap or shared site also releases the block it obtained before the call (`emit_polled_unwind_check_abandoning`).
+
+`lower_alloc` reads which release from the edge, `UnwindReplay::abandoned`, which `hir_analyses::abandoned_release` stamps from the tier and the constructor's `HirFunction::unwind_owner`, and hands down an `AbandonedBlock` only when it names one (`AbandonedBlock::owed`); a constructor that parked `self` gets `Withheld` and leaks instead of dangling.
 
 Fields the constructor wrote before raising are released by the constructor's
 own raising paths, not by this edge. A constructor cannot carry the failure in
@@ -117,13 +127,9 @@ its return value, so the check reads the runtime slot instead. See
 
 ## Construct-in-place (stack-promoted objects)
 
-Escape analysis can turn a `HeapAlloc` into a `StackAlloc` when the object does
-not escape (`hir_passes::memory::escape::promote_stack_allocations`,
-`escape/promoter.rs`). The promoter has one exclusion: a stdlib handle class
-(`is_stdlib_handle`, whose instance is a native registry index) is never
-promoted and stays on the `StdlibFfiHandle` path. Every other class, user-defined
-or pure-Axle stdlib (`HashMap`, `ArrayList`, …), is promoted when it does not
-escape.
+Escape analysis can turn a `HeapAlloc` into a `StackAlloc` when the object does not escape (`hir_passes::memory::escape::promote_stack_allocations`, `escape/promoter.rs`).
+
+The promoter has one exclusion: a stdlib handle class (`is_stdlib_handle`, whose instance is a native registry index) is never promoted and stays on the native-constructor path of `heap_alloc`. Every other class, user-defined or pure-Axle stdlib (`HashMap`, `ArrayList`, …), is promoted when it does not escape.
 
 A promoted object goes through the same `construct_into` as a heap object:
 
@@ -138,6 +144,15 @@ No `free` is emitted. The frame reclaims the slot.
 Sema schedules a `HirStmtKind::StackDtor` at the frame's exit for a class with a
 stack-compatible destructor. `stmt/cleanup.rs::lower_stack_dtor` lowers it to a
 direct `__dtor` call on the slot.
+
+Guard: `crates/6-tools/axle_cli/tests/integration/alloc_family_ir.rs`, `alloc_balanced.rs`, `struct_alloc_size_ir.rs` and `unzeroed_array_ir.rs`.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Block of a throwing constructor that parked `self` | stamped `Withheld`, so it leaks | `hir_analyses::abandoned_release` |
+| Arguments of a constructor on a stack or arena site | the block itself is not released, by design | frame reclaim |
 
 ## See also
 

@@ -27,9 +27,15 @@ handles it, and which parts of that design the compiler already ships.
 in each thread, which costs a runtime call at every site that may raise and makes
 tasks, coroutines and foreign frames hard to reason about.
 
-**How to read.** "The question" and "What the polling transport costs" give the
-problem; "The model" gives the design; "Open decisions" lists what is still open;
-the Limits table lists what is not built.
+**How to read.** Start from the question:
+
+| Question | Section |
+|---|---|
+| What problem is solved? | [The question](#the-question), [What the polling transport costs](#what-the-polling-transport-costs) |
+| What is the design? | [The model](#the-model) |
+| Which functions carry the failure? | [2. Which functions carry it](#2-which-functions-carry-it-and-which-cannot) |
+| What is left undecided? | [Open decisions](#open-decisions-and-what-must-be-measured-first) |
+| What is not built? | [Limits / Uncabled](#limits--uncabled) |
 
 ## The question
 
@@ -40,7 +46,7 @@ Two things have to be decided, and only two:
 1. **What carries the failure** from the throw to the handler?
 2. **How is the handler chosen** among the `catch` clauses the call sits inside?
 
-Where the failure is *stored* is a third question. Today it is answered
+Where the failure is *stored* is a third question. The polling transport answers it
 "per thread, hidden", which is what makes the other two expensive.
 
 ## What the polling transport costs
@@ -94,7 +100,7 @@ throw E ──▶ payload into the record ──▶  %pair = call { i64, T } @f(
 The transport is a *signature* decision, so it reaches exactly the functions
 whose signature this program decides and whose callers can hand over an
 emplacement. Everything else keeps the plain signature, and a caller of one
-polls the slot as today:
+polls the per-thread slot:
 
 | The function | Why not |
 |---|---|
@@ -153,7 +159,7 @@ C code cannot carry an Axle failure. So a failure **does not cross a C frame**:
 a `throw` that would leave an Axle callback by unwinding through the C code
 that called it **aborts at the edge**, with a diagnostic naming the callback.
 
-This replaces today's behaviour, where such a failure rides the hidden slot and
+This replaces the polling behaviour, where such a failure rides the hidden slot and
 the C code resumes. The frames it crossed had their cleanups skipped, which is
 unsound, and the program continues after a throw, which is worse. A boundary
 that refuses is louder and true.

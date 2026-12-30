@@ -16,7 +16,7 @@ No code refuses a wait for where it stands: a body that waits in a loop, a
 `finally` or a `synchronized` block keeps a stack
 ([`spawn-backing.md`](../../concurrency/spawn-backing.md)).
 
-```
+```text
 spawn f(x)         ──►  Future<T> ──► await h     (task on a carrier)
 Thread::run(f, x)  ──►  Thread    ──► t.join()    (platform thread)
 ```
@@ -43,7 +43,7 @@ Each handle has one consumption verb. `await` consumes a `Future<T>`, `join()` c
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
 | E0719 | The wrong verb for the handle: `await` on a `Thread`, or `join()` on a `Future<T>` | `` `await` is not a method of `Thread` `` (and `` `join()` is not a method of `Future<T>` ``) | `error/msg/concurrency.rs` (`await_on_thread`, `join_on_future`) | `tests/samples/compile_fail/concurrency/await_on_thread.axle`, `tests/samples/compile_fail/concurrency/join_on_future.axle` |
-| E0728 | `await` on a non-`Future` operand, or a `.timeout(ms)` that is not the operand of an `await` | `` `await` needs a `Future<T>`, but this value is a `{found}` ``; `` `.timeout(ms)` does nothing without an `await` `` | `error/msg/concurrency.rs` (`await_non_future`, `timeout_without_await`), `hir_builder/expr/dispatch/concurrency.rs`, `calls/intrinsics/task_methods.rs` | `tests/samples/compile_fail/concurrency/await_non_future.axle`, `timeout_without_await.axle` |
+| E0728 | `await` on a non-`Future` operand, or a `.timeout(ms)` that is not the operand of an `await` | `` `await` needs a `Future<T>`, but this value is a `{found}` ``; `` `.timeout(ms)` does nothing without an `await` `` | `error/msg/concurrency.rs` (`await_non_future`, `timeout_without_await`), `hir_builder/expr/dispatch/concurrency.rs`, `calls/intrinsics/task_methods.rs` | `tests/samples/compile_fail/concurrency/await_non_future.axle`, `tests/samples/compile_fail/concurrency/timeout_without_await.axle` |
 | E0729 | A result type that cannot ride the uniform `i64` handle slot, or a `Future<T>` handed into a launch | `` `{verb}` of a `{found}` is not allowed: a task cannot give back this type ``; `` `{verb}` passes a `{found}` to another task, but a `Future<T>` cannot leave the task that created it `` | `error/msg/concurrency.rs` (`handle_type_not_portable`, `future_handle_crosses_launch`) | `tests/samples/compile_fail/concurrency/spawn_non_portable_return.axle`, `tests/samples/compile_fail/concurrency/future_handed_to_spawn_is_e0729.axle` |
 
 A second `await` of a handle that an earlier `await` consumed is a separate gate,
@@ -71,17 +71,17 @@ The gate sits in `hir_checks/concurrency/launch_check`, so codegen's
 type they cannot carry; a refusal that reached codegen would be an internal error
 (CONV-001).
 
-**It applies to a handle handed into a launch** too
-(`future_handle_crosses_launch`). A `Future<T>` is a key into the table of
-the task, thread or loop that minted it, and the key does not migrate: a
-launch operand — an argument of `spawn f(…)` / `Thread::run(f, …)`, the
-receiver of a launched method, an argument of `spawn new T(…)` — that holds
-a handle anywhere inside it is refused at the operand. "Inside" is the walk of
-`hir_checks/concurrency/type_reach.rs`: the handle itself, an array or tuple of
-them, and a field of a class or struct the operand reaches — through
-`Shared<T>`, a base class, an enum payload. Without the gate such a program ran
-on one carrier and raised *unknown or already-consumed handle* on several.
-Samples: `tests/samples/compile_fail/concurrency/future_handed_to_spawn_is_e0729.axle`,
+**It applies to a handle handed into a launch** too (`future_handle_crosses_launch`).
+
+A `Future<T>` is a key into the table of the task, thread or loop that minted it, and the key does
+not migrate: a launch operand — an argument of `spawn f(…)` / `Thread::run(f, …)`, the receiver of a
+launched method, an argument of `spawn new T(…)` — that holds a handle anywhere inside it is refused
+at the operand. "Inside" is the walk of `hir_checks/concurrency/type_reach.rs`: the handle itself,
+an array or tuple of them, and a field of a class or struct the operand reaches — through
+`Shared<T>`, a base class, an enum payload.
+
+Without the gate such a program ran on one carrier and raised *unknown or already-consumed handle*
+on several. Samples: `tests/samples/compile_fail/concurrency/future_handed_to_spawn_is_e0729.axle`,
 `tests/samples/compile_fail/concurrency/future_in_a_shared_field_handed_to_spawn_is_e0729.axle`.
 
 **Fix:** return a class wrapping the value, built with `new`, or consume the
@@ -93,12 +93,14 @@ A launch hands a value to a task that runs on another carrier. If the launching
 function keeps that value and the handle leaves the function, the task may read
 a freed local. E0769 refuses that shape.
 
-The check lives in `hir_checks/concurrency/launch_check/lent_launch.rs` and runs
-in any body. The escape pass decides, per launch argument, whether the task takes
-the argument over (`HirSpawn::handover`). A local it cannot take — the function
-still names it, or the target may hand back a value naming it
-(`fn child(h : Holder) : Node { return h.n; }`) — stays `Lent`: the function
-keeps it and owns it. That is sound while the function awaits the handle first.
+The check lives in `hir_checks/concurrency/launch_check/lent_launch.rs` and runs in any body. The
+escape pass decides, per launch argument, whether the task takes the argument over
+(`HirSpawn::handover`).
+
+A local it cannot take — the function still names it, or the target may hand back a value naming it
+(`fn child(h : Holder) : Node { return h.n; }`) — stays `Lent`: the function keeps it and owns it.
+That is sound while the function awaits the handle first.
+
 E0769 refuses the handle that **leaves** the function instead:
 
 - returned, or the body's tail;
@@ -130,16 +132,20 @@ One diagnostic per leaving site and lent local, at the leaving value.
 returning. Samples: `tests/samples/compile_fail/concurrency/task_borrowing_a_freed_local_returned_is_e0769.axle`
 and the passing twin `tests/samples/compile_pass/concurrency/task_borrowing_a_local_awaited_in_its_frame.axle`.
 
-E0769 refuses the handle that **dies with the function unread** as well: a local
-minted from such a launch which some path out — an early `return`, the end of the
-body, a `throw` outside every `try` — reaches without the binding being read since.
-Nobody joins the task, and the function releases the borrowed local on its way out
-while the task may still read it. The walk is the one E0510 runs, so its branches,
-loops and `try` are the same paths. Any reading settles the handle — an `await`, a
-hand-over to a callee, a copy, a store, a `return` — because each leaves it with
-someone who can join the task. What is refused is a handle nothing touches again.
-A borrowed local is named once per function, whichever way its task is lost.
-Passing twin: `tests/samples/compile_pass/concurrency/task_handle_awaited_on_every_exit_borrowing_a_local.axle`.
+E0769 refuses the handle that **dies with the function unread** as well: a local minted from such a
+launch which some path out — an early `return`, the end of the body, a `throw` outside every `try` —
+reaches without the binding being read since.
+
+Nobody joins the task, and the function releases the borrowed local on its way out while the task
+may still read it. The walk is the one E0510 runs, so its branches, loops and `try` are the same
+paths.
+
+Any reading settles the handle — an `await`, a hand-over to a callee, a copy, a store, a `return` —
+because each leaves it with someone who can join the task. What is refused is a handle nothing
+touches again.
+
+A borrowed local is named once per function, whichever way its task is lost. Passing twin:
+`tests/samples/compile_pass/concurrency/task_handle_awaited_on_every_exit_borrowing_a_local.axle`.
 
 Not refused:
 

@@ -10,15 +10,15 @@ surfaces are layered from the cheapest to the widest; a property belongs at the 
 | Layer | Where | Holds | A red means |
 |---|---|---|---|
 | Unit tests | `#[cfg(test)]` beside the code, `crates/*/tests/` | one function or module, over hand-built input; the kernels over toy lattices and toy graphs | the unit disagrees with its own contract |
-| Cross-pass invariants | `crates/2-sema/axle_sema/tests/invariants.rs`, `transform_independence.rs`, `node_id_uniqueness.rs` | the pass ordering, that every `Optimise` transform is removable with no diagnostic change, node-id uniqueness | a pass reads what another no longer writes, or a "optional" pass is mandatory |
+| Cross-pass invariants | `crates/2-sema/axle_sema/tests/invariants.rs`, `transform_independence.rs`, `node_id_uniqueness.rs`, and the `*_agreement.rs` tests beside them | the pass ordering, that every `Optimise` transform is removable with no diagnostic change, node-id uniqueness | a pass reads what another no longer writes, or a "optional" pass is mandatory |
 | The sample corpus | `tests/samples/{compile_pass, compile_fail, pending_features}` | the end-to-end **language contract**; in `compile_fail` the error code is part of it | the language changed — never adjust a sample to make it green without an explicit reason |
 | Compile-and-run | `crates/6-tools/axle_cli/tests/integration.rs` via `integration/samples.rs` | every `compile_pass` sample is compiled **and run**, and its exit code asserted | a miscompile or a double free (it shows as a wrong exit code or a SIGSEGV) |
-| IR guards | `integration/*_ir.rs`, `../codegen_emission_guards.rs` | a property of the emitted IR text: a guard present or absent, an attribute, a call and its operand, a count | codegen emitted something other than what sema stamped |
+| IR guards | `integration/*_ir.rs`, and `codegen_emission_guards.rs` beside `integration.rs` | a property of the emitted IR text: a guard present or absent, an attribute, a call and its operand, a count | codegen emitted something other than what sema stamped |
 | The IR floor | `integration/bench_ir_floor.rs`, `ir_floor_table.rs` | per shipped benchmark and level (O1, O2): bounds traps and instruction count, in **both** directions | a proof stopped holding (slower) or a gain was not ratcheted (stale row) |
 | The whole-corpus sweeps | `integration/{codegen_unit_equivalence, opt_floor_equivalence, alloc_balanced, check_build_agreement}.rs`, run with `-- --ignored` | the corpus rebuilt at several codegen-unit counts, optimisation floors, and allocation counting; and a generated type-shape × construct matrix lowered at `-O0` and `-O2` for every program `check` accepts, with a known-divergence table that fails when stale as well as when short | a result that changes with the build configuration, a leak, or a program `check` accepts and a build refuses |
 | Doc blocks | `integration/doc_blocks.rs` | every fenced `axle` block of `docs/public` that is a complete program compiles, and every block marked `✗ E0NNN` fails with that code | a public page teaches code that no longer compiles |
 | Gates | `tools/watchdogs/check_*.sh` with fixtures, `axle_internal_lint`, `axle_doccheck` | a property of text or of the tree (a file length, a layering edge, a comment's wording, a link) | a rule of the constitution is broken |
-| Fuzzing | `crates/7-dev/axle_fuzz/` | lexer, parser, sema, codegen → `module.verify()`, and the runtime's arena, refcount and exception paths | a panic, a sema-clean program codegen refuses, or verifier-rejected IR the real build would ship |
+| Fuzzing | `crates/7-dev/axle_fuzz/`, `crates/7-dev/axle_fuzz_kernel/` | lexer, parser, sema, codegen → `module.verify()`, the runtime's arena, refcount and exception paths, and the two kernels | a panic, a sema-clean program codegen refuses, or verifier-rejected IR the real build would ship |
 
 ## Samples and their headers
 
@@ -42,7 +42,7 @@ The harness fans samples out across a worker pool derived from the core count, b
 
 Each test exe is owned by an RAII scratch object that removes it on every exit path, panics included.
 
-The three whole-corpus sweeps are `#[ignore]`d so the default run stays quick. CI and the definition of done run them explicitly.
+The four whole-corpus sweeps are `#[ignore]`d so the default run stays quick. CI and the definition of done run them explicitly.
 
 Readers over the emitted IR (a basic block, a function body, a symbol's call sites) live in `integration/ir_text.rs` and are reached through `support`. An IR guard reads the module **raw** when the point is what codegen emitted, and **optimised** when the point is what survived.
 
@@ -69,7 +69,7 @@ A test is not trusted until it has been **seen red** without the fix; [`doctrine
 `cargo fmt --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test --workspace` (which includes
 `axle_doccheck` and `axle_internal_lint`); every `tools/watchdogs/check_*.sh` and `test_watchdogs.sh`;
 `cargo test -p axle_cli --test integration`; and the same with `-- --ignored`. The advisory `Stop` hook
-(`tools/hooks/before_done.sh`) reports format and lint after a turn that touched Rust; it replaces nothing above.
+(`tools/hooks/before_done.sh`) reports format, lint and the allocation balance of changed samples after a turn that touched Rust; it replaces nothing above.
 
 ## Limits / Uncabled
 

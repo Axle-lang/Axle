@@ -463,7 +463,7 @@ src/
     mod.rs                                    16
     termination.rs                            38
     tests.rs                                 148  [test]
-  expr/                                     4650  (28 files)
+  expr/                                     4657  (28 files)
     args.rs                                  353
     args_tests.rs                            379
     calls.rs                                 363
@@ -485,7 +485,7 @@ src/
     range_value.rs                           137
     rtti.rs                                  136
     strings.rs                               109
-    super_call.rs                             38
+    super_call.rs                             45
     trait_dispatch.rs                        155
     leaves/                                  330  (5 files)
       globals.rs                              42

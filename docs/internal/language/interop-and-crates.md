@@ -1,8 +1,16 @@
 # C interop, crates, and workspaces
 
-`extern "C" fn` / `@link(symbol = …)` / `ptr<T>` / `unsafe` at the C boundary, and how `axle.toml` packages a crate and resolves dependencies.
+**What.** The contract at the C boundary (`extern "C"`, `@link`, `ptr<T>`, `unsafe`), and how `axle.toml` packages a crate and resolves dependencies.
 
-**What it is.** The contract at the C boundary, and the packaging rules for crates. **Why it matters.** A boundary that guesses a convention or a layout fails silently at run time, so each form here states its ABI and its layout explicitly. **How to use it.** Write `extern "C"` on every foreign symbol, pin a record's layout when C reads it, and describe a project's dependencies in `axle.toml`.
+**Why.** A boundary that guesses a convention or a layout fails silently at run time, so each form states its ABI and its layout explicitly. **How to read it.** C interop first, crates and workspaces after.
+
+| Question | File | Entry point |
+|---|---|---|
+| The `extern "C"` marker and blocks | `crates/1-frontend/axle_parser/src/declarations/extern_marker.rs` | `parse_extern_marker`, `parse_extern_block` |
+| Layout and export checks | `crates/2-sema/axle_sema_passes/src/hir_checks/ffi/` | `extern_layout.rs` |
+| Where libraries to link come from | `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/` | `link_libs.rs` |
+| The crate graph | `crates/6-tools/axle_project/src/workspace/builder.rs` | `load_workspace` |
+| Manifest fields | `crates/6-tools/axle_project/src/manifest.rs` | `crate_kind`, `dependency_root` |
 
 ## C interop
 
@@ -29,15 +37,16 @@ extern "C" fn libc_strlen(s : ptr<i8>) : i64;   // symbol: "strlen"
 symbol only when it differs from the Axle-side name — writing it when the
 two coincide repeats the name for nothing.
 
-**A symbol the runtime declares has one signature.** `malloc`, `free`,
-`memcpy`, the `axle_*` primitives — every symbol with a row in `abi::runtime_fn` — are
-declared by codegen from that row, so a binding to one — or an export that
-defines one — must agree with it:
-same arity, and every parameter and the return of the machine shape the row
-names. A binding that contradicts it is **E0764** at the declaration
-(`hir_checks::ffi::catalogued_import`). The check judges only a type whose shape
-is certain (the catalogue's integer and float widths, a pointer or dynamic
-array, `bool`, `void`) and stays silent on the rest, where codegen's own
+**A symbol the runtime declares has one signature.** `malloc`, `free`, `memcpy`, the `axle_*`
+primitives — every symbol with a row in `abi::runtime_fn` — are declared by codegen from that row,
+so a binding to one — or an export that defines one — must agree with it: same arity, and every
+parameter and the return of the machine shape the row names.
+
+A binding that contradicts it is **E0764** at the declaration
+(`hir_checks::ffi::catalogued_import`).
+
+The check judges only a type whose shape is certain (the catalogue's integer and float widths, a
+pointer or dynamic array, `bool`, `void`) and stays silent on the rest, where codegen's own
 comparison remains the net.
 
 **One uncatalogued symbol, one binding per crate** (**E0778**):
@@ -61,12 +70,13 @@ reads them another, and no diagnostic anywhere reports it. `"C"` is the
 one implemented; any other spelling is refused at the declaration,
 where the reader can see it.
 
-An `extern "C"` **record** is a layout the compiler is told not to
-improve. `hir_analyses::layout::field_layout` packs an ordinary type by
-descending alignment — invisible to Axle, since every access is
-translated through the same table, and *not* invisible to C, which
-computes offsets from the declaration. The marker is what excludes the
-type from that packing, and from having a child folded into it
+An `extern "C"` **record** is a layout the compiler is told not to improve.
+
+`hir_analyses::layout::field_layout` packs an ordinary type by descending alignment — invisible to
+Axle, since every access is translated through the same table, and *not* invisible to C, which
+computes offsets from the declaration.
+
+The marker is what excludes the type from that packing, and from having a child folded into it
 (`field_inline`). See [`sema/analyses/object-layout.md`](../sema/analyses/object-layout.md).
 
 An `extern "C"` record can be measured, which is what lets a declaration
@@ -84,13 +94,14 @@ wc.cbSize = sizeof<WNDCLASSEXW>() as i32;
 let at = base + offsetof(MSG, message);
 ```
 
-`@layout(packed)` refuses the padding as well as the reordering; on a record with no
-marker it is **E0751** (nothing outside the program is reading those bytes).
-`sizeof<T>()` accepts the scalars, `ptr`, a static array of those, and a
-record that declared its layout; `offsetof(T, f)` accepts only the last.
-Anything else is **E0752** — an ordinary record is arranged for density by a
-heuristic the compiler is free to improve, so its size is a decision rather
-than a number a program may write into a file.
+`@layout(packed)` refuses the padding as well as the reordering; on a record with no marker it is
+**E0751** (nothing outside the program is reading those bytes).
+
+`sizeof<T>()` accepts the scalars, `ptr`, a static array of those, and a record that declared its
+layout; `offsetof(T, f)` accepts only the last.
+
+Anything else is **E0752** — an ordinary record is arranged for density by a heuristic the compiler
+is free to improve, so its size is a decision rather than a number a program may write into a file.
 
 ### Exporting
 
@@ -109,14 +120,13 @@ $ axle build lib.axle --emit=header -o lib.h
 $ cc main.c lib.o -laxle_runtime
 ```
 
-Which direction the marker means is read off the presence of a body, at
-the parser — the only place that can see it — and travels as one
-`ExternLink::{Import, Export}` so a declaration cannot be an import under
-one reading and an export under another. An export keeps external linkage
-and is exempt from the post-link internalisation every other function
-undergoes; `--emit=object` also stops requiring `fn main`, because an
-object file is linked into someone else's program and *that* program
-brings the entry point.
+Which direction the marker means is read off the presence of a body, at the parser — the only place
+that can see it — and travels as one `ExternLink::{Import, Export}` so a declaration cannot be an
+import under one reading and an export under another.
+
+An export keeps external linkage and is exempt from the post-link internalisation every other
+function undergoes; `--emit=object` also stops requiring `fn main`, because an object file is linked
+into someone else's program and *that* program brings the entry point.
 
 An exported signature must be one the other side can build and read:
 **E0753** otherwise. Two cases:
@@ -128,8 +138,7 @@ An exported signature must be one the other side can build and read:
   callee would read the wrong bytes and report nothing, so the fix is a
   `ptr<T>` parameter.
 
-`--emit=header` writes the `.h`: the exported functions and the `extern
-"C"` records their signatures reach, in dependency order. It writes **no
+`--emit=header` writes the `.h`: the exported functions and the `extern "C"` records their signatures reach, in dependency order. It writes **no
 offsets and no sizes** — those are the consumer's compiler's to compute
 from the declaration, which is the whole point of `extern "C"` on the
 record, and a second answer would be wrong the first time the two
@@ -144,71 +153,81 @@ extern "C" from "user32" {
 }
 ```
 
-Expands to exactly the declarations the long form produces — the same AST
-node, under the block's ABI, each member parsing its own annotations — plus
-the one thing the long form cannot say: which library the symbols come
-from. Each member records it in `FunctionDecl::extern_from`
-(`ExternBlockOrigin`: the library, how many of the member's leading
-annotations the block wrote, and the block's own span), and that is the library's
-only carrier for linking: a block with no member imports nothing and links
-nothing. Such a block is still listed on `Program::empty_extern_blocks`, which
-sema never reads — it exists so the formatter does not delete a block the author
-wrote. The count is what lets the formatter print the block's annotations on the
-block head, and the span is what groups exactly the members of one block.
+Expands to exactly the declarations the long form produces — the same AST node, under the block's
+ABI, each member parsing its own annotations — plus the one thing the long form cannot say: which
+library the symbols come from.
+
+Each member records it in `FunctionDecl::extern_from` (`ExternBlockOrigin`: the library, how many of
+the member's leading annotations the block wrote, and the block's own span), and that is the
+library's only carrier for linking: a block with no member imports nothing and links nothing.
+
+Such a block is still listed on `Program::empty_extern_blocks`, which sema never reads — it exists
+so the formatter does not delete a block the author wrote.
+
+The count is what lets the formatter print the block's annotations on the block head, and the span
+is what groups exactly the members of one block.
 
 The parser reads a declaration's annotations once, ahead of deciding whether
 a block follows (`Parser::parse_top_level_item`), and hands them to the block
 parser or the ordinary declaration parser — one reading of the annotation
 grammar for both.
 
-Annotations written on the block are written on every member, ahead of the
-member's own (`parse_extern_block`), and **`@target` is the only one a block
-admits**. A selection said of every member is what a block means; a binding —
-`@link(symbol = …)`, or any other annotation — names one declaration and would
-silently name them all, so on a block it is E0012. (`@wait`, which the stdlib
-alone may write, is refused on a block the same way; in a program it is not a
-known name at all, E0011.) The block layer is
-held to a site of its own (`Site::ExternBlock`) and the member's own
-annotations to the member's site, so the two layers are checked apart.
-`@target` on the block therefore selects the block: `target_filter` drops every
-member for another target. A member's own `@target` narrows the block's —
-`Selection::holds` requires every `@target` a declaration carries — and, being
-on a different layer, is not the same annotation written twice. Both
-`target_filter` and `annotation_check` report a malformed block annotation once,
-not once per member it was copied onto (`SemanticError::drop_repeats`: the same
-span and message is one finding).
+Annotations written on the block are written on every member, ahead of the member's own
+(`parse_extern_block`), and **`@target` is the only one a block admits**.
 
-The link line is derived from what survives that selection, once:
-`hir_builder::pre_passes::link_libs::named_by` reads the `extern_from.lib` of the
-filtered programs — first occurrence first, each library once — and the
-`axle_sema` entry point publishes it as `HirProgram::link_libs`
-(`with_link_libs` in `crates/2-sema/axle_sema/src/api.rs`, through the field's one write door
-`HirProgram::set_link_libs`, after the pass schedule, so no pass sees a
-half-written list). A library whose
-every declaration the target dropped is therefore absent. The driver reads that
-field and derives nothing
-(`PipelineOptions::spend_program_link_libs`), beside whatever `axle.toml`'s
-`[link]` and `--link-lib` already asked for.
+A selection said of every member is what a block means; a binding — `@link(symbol = …)`, or any
+other annotation — names one declaration and would silently name them all, so on a block it is
+E0012.
 
-The library is the **crate's**, and it travels with it: a dependency whose
-block names `gdi32` links `gdi32` into whatever binary uses that dependency,
-without the consumer's manifest repeating it. Every build path spends it — both
-single-crate entry points in `pipeline::emit` (`compile_to_binary_with_opts`
-for one source, `compile_emit_unit` for a resolved unit) and the workspace one
-in `pipeline::workspace`, whose one `HirProgram` was lowered from every member
-and so lists every member's — because the artefact is one binary and the linker
-is asked once. A path that lowers the block and does not append
-`HirProgram::link_libs` to the linker's options loses the answer silently: the
-only symptom is an `undefined symbol` at link time, with no dependency edge
-needed to reach it.
+(`@wait`, which the stdlib alone may write, is refused on a block the same way; in a program it is
+not a known name at all, E0011.) The block layer is held to a site of its own (`Site::ExternBlock`)
+and the member's own annotations to the member's site, so the two layers are checked apart.
+
+`@target` on the block therefore selects the block: `target_filter` drops every member for another
+target. A member's own `@target` narrows the block's — `Selection::holds` requires every `@target` a
+declaration carries — and, being on a different layer, is not the same annotation written twice.
+
+Both `target_filter` and `annotation_check` report a malformed block annotation once, not once per
+member it was copied onto (`SemanticError::drop_repeats`: the same span and message is one finding).
+
+The link line is derived once, from what survives that selection:
+
+```text
+filtered programs ──► link_libs::named_by ──► HirProgram::link_libs
+   (extern_from.lib)    first seen first,          │  set_link_libs, after
+                        each library once          │  the pass schedule
+                                                   ▼
+                       driver: spend_program_link_libs + [link] + --link-lib
+```
+
+`hir_builder::pre_passes::link_libs::named_by` reads the `extern_from.lib` of the filtered programs
+— first occurrence first, each library once — and the `axle_sema` entry point publishes it as
+`HirProgram::link_libs` (`with_link_libs` in `crates/2-sema/axle_sema/src/api.rs`, through the
+field's one write door `HirProgram::set_link_libs`, after the pass schedule, so no pass sees a
+half-written list).
+
+A library whose every declaration the target dropped is therefore absent. The driver reads that
+field and derives nothing (`PipelineOptions::spend_program_link_libs`), beside whatever
+`axle.toml`'s `[link]` and `--link-lib` already asked for.
+
+The library is the **crate's**, and it travels with it: a dependency whose block names `gdi32` links
+`gdi32` into whatever binary uses that dependency, without the consumer's manifest repeating it.
+
+Every build path spends it — both single-crate entry points in `pipeline::emit`
+(`compile_to_binary_with_opts` for one source, `compile_emit_unit` for a resolved unit) and the
+workspace one in `pipeline::workspace`, whose one `HirProgram` was lowered from every member and so
+lists every member's — because the artefact is one binary and the linker is asked once.
+
+A path that lowers the block and does not append `HirProgram::link_libs` to the linker's options
+loses the answer silently: the only symptom is an `undefined symbol` at link time, with no
+dependency edge needed to reach it.
 
 ### Callbacks
 
 An Axle function value is the fat `{ code, env }` pair, which is what lets a
 capturing lambda and a bare function share one indirect-call shape. A C
 caller stores one word and passes no environment, so the two are different
-representations, not one convention over one type — and `extern "C" (…) =>
-R` is the second one:
+representations, not one convention over one type — and `extern "C" (…) => R` is the second one:
 
 ```axle
 extern "C" fn qsort(base : ptr, n : i64, size : i64,
@@ -239,11 +258,13 @@ address was always there, and the fat pair is what codegen would otherwise
 have built around it. A lambda that captures nothing degrades too (sema
 hoists it to a top-level function first).
 
-Two things make one word impossible, and each is its own **E0748**
-message because each has a different fix: the function **captures**, or it
-**can throw** (the unwind would cross a frame the foreign caller owns). A value that merely *holds* a function — a binding, a
-field — is refused too: what is handed over is a function's own address, so
-it has to be one this program declares. That refusal is also **E0748**, worded for a value that names no function.
+Two things make one word impossible, and each is its own **E0748** message because each has a
+different fix: the function **captures**, or it **can throw** (the unwind would cross a frame the
+foreign caller owns).
+
+A value that merely *holds* a function — a binding, a field — is refused too: what is handed over is
+a function's own address, so it has to be one this program declares. That refusal is also **E0748**,
+worded for a value that names no function.
 
 A thin slot can also be left with **no** function. The bare `null` literal
 takes the thin type directly, "no function" being the zero word — the one
@@ -280,7 +301,17 @@ unsafe {
 it over. Both are **E0707** outside `unsafe` — the address may be null, may
 have another signature, may not point at code at all.
 
-`ptr<T>` is the FFI bridge and is **unchecked**. Three operations are only allowed inside an `unsafe { … }` block, each **E0707** otherwise: dereferencing a `ptr<T>`, casting `i64 ↔ ptr<T>`, and casting between a `ptr` and a thin C function pointer in either direction (`f as ptr` above, and the `addr as extern "C" (…) => …` beside it). The two bounds-guard-skipping intrinsics carry the sibling gate (**E0708**). The gate is on those operations and **not on the call**: a direct call to a top-level `extern "C" fn` — libc's `getpid()` from safe code — and a call through a function-pointer *value* both compile without `unsafe`. ABI names come from `axle_common::abi`.
+`ptr<T>` is the FFI bridge and is **unchecked**.
+
+Three operations are only allowed inside an `unsafe { … }` block, each **E0707** otherwise:
+dereferencing a `ptr<T>`, casting `i64 ↔ ptr<T>`, and casting between a `ptr` and a thin C function
+pointer in either direction (`f as ptr` above, and the `addr as extern "C" (…) => …` beside it).
+
+The two bounds-guard-skipping intrinsics carry the sibling gate (**E0708**). The gate is on those
+operations and **not on the call**: a direct call to a top-level `extern "C" fn` — libc's `getpid()`
+from safe code — and a call through a function-pointer *value* both compile without `unsafe`.
+
+ABI names come from `axle_common::abi`.
 
 ## Crates & workspaces
 
@@ -289,19 +320,23 @@ has `main`, the default) or a library (`lib` — exports `pub` items, entry
 `src/lib.axle`). The kind is `[package] kind = "bin"|"lib"` (inferred from
 whether `src/main.axle` or `src/lib.axle` exists when omitted).
 
-A crate in the graph has **one** entry, hence one kind — chosen by its role in
-the build (`workspace::builder::Reach`). A build links one program, the root's:
-the root is read from `Manifest::own_root`, so a crate holding both
-`src/main.axle` and `src/lib.axle` infers `bin` and builds its program. Every
-other crate — a dependency or a workspace member alike — is a library to that
-program and is read from `Manifest::dependency_root`: its `src/lib.axle` when
-it has one, so a dependent sees what the library root reaches and re-exports,
-never another program's `main`. Rooted at `main.axle`, it would hide every item
-its program happens not to call — a scalar oracle, a test helper — behind an
-`E0036` far from its cause. Deciding by role rather than by the first edge that
-reaches the crate keeps the answer independent of the order `[members]` lists
-the crates in; the one crate still read through its own root by a dependent is
-the root itself, when something depends on it.
+A crate in the graph has **one** entry, hence one kind — chosen by its role in the build
+(`workspace::builder::Reach`). A build links one program, the root's: the root is read from
+`Manifest::own_root`, so a crate holding both `src/main.axle` and `src/lib.axle` infers `bin` and
+builds its program.
+
+Every other crate — a dependency or a workspace member alike — is a library to that program and is
+read from `Manifest::dependency_root`: its `src/lib.axle` when it has one, so a dependent sees what
+the library root reaches and re-exports, never another program's `main`.
+
+An explicit `[package] entry` or `kind` overrules the `lib.axle` preference: the manifest is the author's answer.
+
+Rooted at `main.axle`, it would hide every item its program happens not to call — a scalar oracle, a
+test helper — behind an `E0036` far from its cause.
+
+Deciding by role rather than by the first edge that reaches the crate keeps the answer independent
+of the order `[members]` lists the crates in; the one crate still read through its own root by a
+dependent is the root itself, when something depends on it.
 
 ```toml
 # app/axle.toml
@@ -358,21 +393,22 @@ whole export surface is re-exports is a valid library:
 pub use corex::quadruple;
 ```
 
-A dependent then writes `use facade::quadruple;` and never names `corex`. The
-**alias** is what is exported (`pub use corex::add as plus;` offers `plus`),
-and a bare `use` exports nothing — it only brings a name into this file's
-scope. Every kind of item crosses the boundary — a function, a type with its
-`pub static` fields, a top-level constant — while a module leaf exports
-nothing. Full
-rules:
+A dependent then writes `use facade::quadruple;` and never names `corex`. The **alias** is what is
+exported (`pub use corex::add as plus;` offers `plus`), and a bare `use` exports nothing — it only
+brings a name into this file's scope.
+
+Every kind of item crosses the boundary — a function, a type with its `pub static` fields, a
+top-level constant — while a module leaf exports nothing. Full rules:
 [`modules-and-imports.md`](modules-and-imports.md#pub-use--re-exporting).
 
-`[workspace] members = ["app", "mathx"]` in a root manifest ties a set of
-member crates into one build. `axle build <dir>` compiles the whole crate
-graph (dependency-first, cycles rejected) into one binary; each
-dependency crate's symbols are mangled (`__axle_crate_<crate>_<item>`) so
-nothing clashes at link, while the entry bin's `main` stays `main`.
-Scaffold with `axle new <name>` (bin) or `axle new <name> --lib` (lib).
+`[workspace] members = ["app", "mathx"]` in a root manifest ties a set of member crates into one
+build.
+
+`axle build <dir>` compiles the whole crate graph (dependency-first, cycles rejected) into one
+binary; each dependency crate's symbols are mangled (`__axle_crate_<crate>_<item>`) so nothing
+clashes at link, while the entry bin's `main` stays `main`.
+
+Scaffold with `axle new <name>` (bin), `axle new <name> --lib` (lib) or `axle new <name> --workspace` (a binary root beside a `core` library).
 
 ## See also
 
@@ -402,9 +438,12 @@ a declaration carries to select the target.
 |---|---|---|---|
 | `extern "C" fn` binding a runtime symbol with another arity or width | the catalogue's one signature | E0764 | `compile_fail/ffi/catalogued_binding_arity.axle`, `compile_fail/ffi/catalogued_binding_return.axle` |
 | a second binding of one uncatalogued C symbol in one crate | one binding per symbol | E0778 | `compile_fail/ffi/duplicate_native_symbol.axle` |
-| `@layout(packed)` on a record that is not `extern "C"` | padding is not observable | E0751 | none located |
-| `sizeof` / `offsetof` on an ordinary record | layout is not promised | E0752 | none located |
+| a field of an `extern "C"` record the other side cannot declare | no C shape | E0749 | `compile_fail/ffi/extern_record_bounded_field.axle` |
+| an `extern "C" class` that something inherits from | the subclass word shifts every field | E0750 | `compile_fail/structs/extern_class_inherited.axle` |
+| `extern "Rust"` or a bare `extern` | unknown or missing ABI | parse error | `compile_fail/ffi/extern_unknown_abi.axle`, `compile_fail/ffi/extern_without_abi_string.axle` |
+| `@layout(packed)` on a record that is not `extern "C"` | padding is not observable | E0751 | `compile_fail/structs/packed_without_extern.axle` |
+| `sizeof` / `offsetof` on an ordinary record | layout is not promised | E0752 | `compile_fail/structs/sizeof_unpromised_layout.axle` |
 | an exported signature with a string, a class, or a record by value | no C representation | E0753 | `compile_fail/ffi/export_record_by_value.axle`, `compile_fail/ffi/export_signature_not_c.axle` |
-| a lambda or a throwing function as a C function pointer | one word cannot carry it | E0748 | `compile_fail/ffi/c_function_pointer_lambda.axle`, `compile_fail/ffi/c_function_pointer_throws.axle` |
+| a lambda or a throwing function as a C function pointer | one word cannot carry it | E0748 | `compile_fail/ffi/c_function_pointer_lambda.axle`, `compile_fail/ffi/c_function_pointer_throws.axle`, `compile_fail/ffi/c_function_pointer_not_a_named_fn.axle` |
 | a `ptr` cast to or from a thin function pointer outside `unsafe` | the address is unchecked | E0707 | `compile_fail/ffi/c_function_pointer_cast_outside_unsafe.axle` |
-| an annotation other than `@target` on an `extern "C" from` block | a binding names one member | E0012 | none located |
+| an annotation other than `@target` on an `extern "C" from` block | a binding names one member | E0012 | `compile_fail/annotations/link_on_an_extern_block.axle` |

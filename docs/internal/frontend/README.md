@@ -1,11 +1,28 @@
 # Front end — source text to AST
 
-**What.** `axle_lexer` turns bytes into tokens and `axle_parser` turns tokens into an
-[`axle_ast::program::Program`](/crates/0-base/axle_ast/README.md). **Why.** A phase that decides nothing about
-meaning can be total: it returns a tree and every error it found, never a panic, never a hang, and it
-leaves every semantic question to sema. **How.** A `logos` lexer that recovers, a recursive-descent
-parser with a Pratt table for expressions, a recovering driver, and a speculation primitive for the places
-a prefix does not decide the shape.
+**What.** `axle_lexer` turns bytes into tokens and `axle_parser` turns tokens into
+an [`axle_ast::program::Program`](/crates/0-base/axle_ast/README.md).
+**Why.** A phase that decides nothing about meaning can be total: a tree and every
+error, never a panic or a hang, every semantic question left to sema.
+**How to read it.** Start from the question, or follow the main path below.
+
+A `logos` lexer that recovers feeds a recursive-descent parser (with a Pratt table
+for expressions), a recovering driver, and a speculation primitive for the places
+where a prefix does not decide the shape.
+
+## Start from the question
+
+| Question | Where |
+|---|---|
+| Which stages does a source file cross? | [Main path](#main-path) |
+| Which file holds X? | [The pieces](#the-pieces) |
+| Is this word reserved? | [Reserved and contextual words](#reserved-and-contextual-words) |
+| How does it try two shapes? | [Speculation](#speculation) |
+| Why is a deep nest refused? | [Bounded depth](#bounded-depth) |
+| How does it continue after an error? | [Recovery](#recovery) |
+| What does an error carry, which spellings are refused by name? | [`parse-errors.md`](parse-errors.md) |
+| What does the grammar accept? | [`../language.md`](../language.md) |
+| Comments and extents for the formatter | [`../fmt/ast-trivia.md`](../fmt/ast-trivia.md) |
 
 ## Main path
 
@@ -25,24 +42,28 @@ axle_ast::program::Program  +  Vec<ParseError>        no semantic checks: sema s
 
 ## Entry and exit
 
-- **Entry:** `tokenize(source)` returns `Result<Vec<SpannedToken>, Vec<LexError>>`; the stream always ends in `Token::Eof`.
-- **Exit:** `parse_recovering(tokens)` returns the recovered `Program` **and** every accumulated `ParseError`,
-  unconditionally. `parse(tokens)` is the same with a verdict: `Ok(program)` only when no error was found.
-- **No semantic validation.** Name resolution, types and ownership are sema's. What comes out is the shape
-  that was written, right or wrong. A parser that starts answering semantic questions has to be re-run when an
-  answer changes.
-- Every node carries a span taken from the tokens it spans; declarations and members also carry their
-  **extent** (see [`../fmt/ast-trivia.md`](../fmt/ast-trivia.md)), which is what lets the formatter and the
-  language server address a whole declaration.
+| Door | Returns | Note |
+|---|---|---|
+| `tokenize(source)` | `Result<Vec<SpannedToken>, Vec<LexError>>` | the stream always ends in `Token::Eof` |
+| `tokenize_recovering` | the tokens **and** the errors | for the IDE |
+| `parse_recovering(tokens)` | the recovered `Program` **and** every `ParseError` | unconditionally |
+| `parse(tokens)` | `Ok(program)` only when no error was found | same parse, with a verdict |
+
+- **No semantic validation.** Name resolution, types and ownership are sema's. The
+  output is the shape that was written, right or wrong. A parser that answered
+  semantic questions would have to be re-run when an answer changes.
+- **Every node carries a span** taken from its tokens. Declarations and members
+  also carry their **extent** ([`../fmt/ast-trivia.md`](../fmt/ast-trivia.md)),
+  which lets the formatter and the language server address a whole declaration.
 
 ## The pieces
 
 | Piece | Role |
 |---|---|
-| `axle_lexer/src/lexer.rs` | the `logos` driver; tracks spans and recovers rather than stopping, so one bad escape still yields the tokens around it. It settles the one boundary a rule cannot see: `!is` before a byte that continues a name is `!` and that name (`!isnew`). A byte order mark at the start of the file is stepped over |
-| `axle_lexer/src/token.rs` | the token set, as one table with a row per spelling: the lexer's rule, the text a diagnostic quotes (`Token::spelling`) and the reserved words (`KEYWORDS`) all come from it |
+| `axle_lexer/src/lexer.rs` | the `logos` driver: tracks spans and recovers, so one bad escape still yields the tokens around it |
+| `axle_lexer/src/token.rs` | the token set, one row per spelling: rule, quoted text (`Token::spelling`), reserved words (`KEYWORDS`) |
 | `axle_lexer/src/refusal.rs` | why a rule refused what it matched, and on which bytes; the wording is in `axle_lexer/src/error.rs` ([the table](parse-errors.md#what-the-lexer-refuses)) |
-| `axle_lexer/src/literals/` | numbers (`number.rs`), what stands between quotes (`quoted.rs`), the holes of a string (`text.rs`) and escapes (`escape.rs`), the places bytes stop being themselves; also the encoder of the string alphabet (`escape_body`, `escape_string_body`), so the formatter re-quotes with the table the decoder reads |
+| `axle_lexer/src/literals/` | numbers (`number.rs`), quoted text (`quoted.rs`), string holes (`text.rs`), escapes (`escape.rs`) and the string encoder (`escape_body`, `escape_string_body`) the formatter re-quotes with |
 | `axle_lexer/src/brackets.rs` | bracket matching over tokens: `matching_close` (a refusal is a value) and `innermost_open_before` (stray closers tolerated), three families kept apart |
 | `axle_lexer/src/doc_scan.rs` | the documentation of a source, made of the comments `trivia.rs` noted down, for `axle_doc`, the stdlib build and the LSP |
 | `axle_parser/src/parser/` | the cursor (`cursor.rs`), the recovery primitives (`recovery.rs`), `parse_program` |
@@ -50,15 +71,26 @@ axle_ast::program::Program  +  Vec<ParseError>        no semantic checks: sema s
 | `axle_parser/src/operator.rs` | precedence and associativity, in one table (token-keyed; `axle_ast`'s `BinaryOp::binding_power` is the node-keyed twin a printer reads, and the two must agree) |
 | `axle_parser/src/error.rs`, `axle_parser/src/messages.rs` | an error's **shape** and its **wording**, split so a message is edited once |
 
+Two lexer details no rule can see:
+
+- `!is` before a byte that continues a name is `!` and that name (`!isnew`).
+- A byte order mark at the start of the file is stepped over.
+
 ## Reserved and contextual words
 
-A word is **reserved** only when it can never be a name. A modifier or verb that is a word only where the
-grammar needs it stays an ordinary identifier everywhere else — `share`, `unshare`, `downgrade`, `upgrade`
-and `copy` before an operand, and `unzeroed` between `new` and an array head. `drop` is not among them: it is a reserved word, listed in `KEYWORDS`.
-`own` is the exception among the verbs: it is reserved for the parameter prefix, so `own a` in an expression
-is read from its token and has no reading as a name. The guard is a
-negative test: a class, an element type or a variable of that name must keep working
-(`new unzeroed(1)` is a construction, `new unzeroed[4]` an array of `unzeroed`).
+**A word is reserved only when it can never be a name.** A modifier or verb that
+is a word only where the grammar needs it stays an ordinary identifier elsewhere.
+
+| Word | Status |
+|---|---|
+| `share`, `unshare`, `downgrade`, `upgrade`, `copy` | contextual: a verb before an operand |
+| `unzeroed` | contextual: between `new` and an array head |
+| `drop` | reserved, listed in `KEYWORDS` |
+| `own` | reserved for the parameter prefix, so `own a` in an expression has no reading as a name |
+
+The guard is a negative test: a class, an element type or a variable of a
+contextual name must keep working. `new unzeroed(1)` is a construction,
+`new unzeroed[4]` is an array of `unzeroed`.
 
 ## Speculation
 
@@ -74,10 +106,11 @@ Where a prefix does not decide the construct (`new T[n]` against `new T(args)`, 
 
 ## Bounded depth
 
-The parser is the one place that can refuse a tree before the readers that come after it meet it. Sema's lowering,
-the formatter and the language server each recurse once per level of what the parser built, and an overflow aborts
-the process instead of earning a diagnostic. So the parser bounds the **depth of the tree**, in three shapes, each
-with its own constant in `axle_common::limits`:
+**The parser bounds the depth of the tree**, because it is the one place that can refuse a tree before the readers
+after it meet it. Sema's lowering, the formatter and the language server each recurse once per level of what the
+parser built, and an overflow aborts the process instead of earning a diagnostic.
+
+The bound comes in three shapes, each with its own constant in `axle_common::limits`:
 
 | Shape | What deepens the tree | Bound | Where it is counted |
 |---|---|---|---|
@@ -85,16 +118,24 @@ with its own constant in `axle_common::limits`:
 | statements | a block inside a block, one more `else if` on a ladder, a `defer` of a `defer` | `MAX_STATEMENT_DEPTH` | `with_depth(Nesting::Statement, …)` around `parse_statement` and around each `else if` link |
 | chains | the operators of `a + b + c`, the calls and selectors of `a.b().c[0]`, the suffixes of `i32[][]` | `MAX_EXPRESSION_CHAIN` | `count_chain_link` in the Pratt loop and in `parse_array_suffix` |
 
-A chain needs its own bound because a loop builds it: the parser's recursion stays flat however long it is, and yet
-the tree is as deep as the chain is long. A statement nest needs its own because it never passes through an
-expression entry. The numbers sit below the depth at which the heaviest reader overflows the smallest shipped stack
-(a Windows main thread), with margin, and above anything the repository's own programs write; an `else if` ladder
-that long is a `match`, and the diagnostic says so.
+Why three bounds and not one:
 
-The bound is only worth its number if what it admits is readable, so a test in `axle_sema`
-(`crates/2-sema/axle_sema/tests/pipeline/nesting_limits.rs`) builds the deepest program the parser accepts in each shape, and all of them at once,
-and analyses it on a 1 MiB stack. A refusal is a signposted error that **discards the whole statement** it
-interrupted (see [`parse-errors.md`](parse-errors.md)), so one construct past a bound earns one error.
+- **Chains** are built by a loop. The parser's recursion stays flat however long
+  the chain is, yet the tree is as deep as the chain is long.
+- **Statement nests** never pass through an expression entry.
+
+The numbers sit below the depth at which the heaviest reader overflows the
+smallest shipped stack (a Windows main thread), with margin, and above anything
+the repository's own programs write. An `else if` ladder that long is a `match`,
+and the diagnostic says so.
+
+A refusal is a signposted error that **discards the whole statement** it
+interrupted ([`parse-errors.md`](parse-errors.md)), so one construct past a bound
+earns one error.
+
+Guard: `crates/2-sema/axle_sema/tests/pipeline/nesting_limits.rs` builds the
+deepest program the parser accepts in each shape, and all at once, and analyses
+it on a 1 MiB stack.
 
 ## Recovery
 
@@ -105,9 +146,16 @@ The stop set names every declaration head, `exception` included. It reaches `imp
 
 Inside a block the same idea is local:
 
-- `synchronize_in_block` drops the rest of the refused statement, up to its `;`, the next statement start or the block's own `}`. That `}` is **not consumed**, because consuming the closer would discard the whole function body.
-- `expect_semicolon_recovering` records a missing `;` at the end of the statement just parsed and keeps going.
-- Inside a type body, `skip_type_member_from` does the same for a member. Both close the brackets the construct has opened first, so what is left of a parameter list, a literal or a body is not read as something new.
+| Function | What it does |
+|---|---|
+| `synchronize_in_block` | drops the rest of the refused statement, up to its `;`, the next statement start or the block's `}` |
+| `expect_semicolon_recovering` | records a missing `;` at the end of the statement just parsed and keeps going |
+| `skip_type_member_from` | does the same for a member of a type body |
+
+- The block's `}` is **not consumed**: consuming the closer would discard the whole
+  function body.
+- The skips close the brackets the construct opened first, so what is left of a
+  parameter list, a literal or a body is not read as something new.
 
 Every recovery step makes forward progress. A loop that can call a failing production without consuming a token is a defect.
 
@@ -116,10 +164,16 @@ of other languages are refused at which word are in [`parse-errors.md`](parse-er
 
 ## Invariants
 
-- No panic on any input — the language server lexes and parses half-typed text continuously. The recursive entries (expressions, types, statements, `else if` links and expression chains) are each under a depth guard (see the Bounded depth section above).
-- One mistake earns **one** error. A refusal consumes what it refused so the rest of the function is not read as something else.
-- Infix and postfix precedence live in one table (`operator.rs`); the prefix and member binding powers are constants in `axle_ast`'s `expression/operators.rs`, and the postfix step is in `operator.rs`. None is restated per call site.
-- Literals are read back from their span; the AST never re-derives a spelling from a parsed value.
+- **No panic on any input.** The language server lexes and parses half-typed text
+  continuously. The recursive entries (expressions, types, statements, `else if`
+  links, expression chains) are each under a depth guard
+  ([Bounded depth](#bounded-depth)).
+- **One mistake earns one error.** A refusal consumes what it refused.
+- **Precedence lives in one place each.** Infix and postfix precedence in
+  `operator.rs`, the prefix and member binding powers as constants in
+  `axle_ast`'s `expression/operators.rs`. None is restated per call site.
+- **Literals are read back from their span**; the AST never re-derives a spelling
+  from a parsed value.
 
 ## Tests
 

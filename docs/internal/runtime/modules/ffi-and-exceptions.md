@@ -1,6 +1,10 @@
 # FFI, marshalling, and exception dispatch
 
-**What this page covers.** One section per seam, in this order:
+**What.** The C-ABI boundary of the runtime: how a `string` and an exception cross it, and which shims serve the filesystem, the environment and the diagnostics.
+
+**Why.** Foreign code knows nothing of Axle's layout, so every value that crosses is converted at the boundary, and an exception must not unwind into C.
+
+**How to read it.** One section per seam, in the order of the table. Each section header names its files under `crates/4-runtime/axle_runtime/src/`.
 
 | Section | Answers |
 |---|---|
@@ -11,15 +15,6 @@
 | `ffi/fs_shims/` | the filesystem |
 | `exception/` | the throw slot, dispatch and the terminal traps |
 | `diag.rs`, `stackfmt.rs` | diagnostics that never allocate |
-
-**What.** The C-ABI boundary of the runtime: how a `string` and an exception cross
-it, and which shims serve the filesystem, the environment and the diagnostics.
-
-**Why.** Foreign code knows nothing of Axle's layout, so every value that crosses
-the boundary is converted there, and an exception must not unwind into C.
-
-**How.** Each shim converts its arguments at the boundary. An exception is stashed
-and re-raised by the dispatcher on the Axle side.
 
 ## `ffi/os_time.rs`, `ffi/os_sleep.rs` and `ffi/win32.rs` — the two clocks, the thread sleep, and the Windows calls they share
 
@@ -55,13 +50,11 @@ calls only it makes); a call only one seam makes stays in that seam's own
 A timer wait the platform refuses (`WAIT_FAILED`) is not taken for a finished
 sleep: the sleep falls back to `Sleep` for the requested time.
 
-Three questions `std::time::SystemTime`, `std::time::Instant` and
-`std::thread::sleep` also answer, taken from the OS instead. Not for speed: the
-object holding this crate's `extern "C"` entry points names what it calls, so an
-undefined `std` symbol there is followed by the linker in **every** program —
-including one whose `main` is `return 0`, which then pays for a clock it never
-reads, and no byte moves until the last such edge is gone. `Duration` stays: it is `core`'s, pure
-arithmetic over two integers, and names no symbol the linker has to find.
+Three questions `std::time::SystemTime`, `std::time::Instant` and `std::thread::sleep` also answer, taken from the OS instead.
+
+Not for speed: the object holding this crate's `extern "C"` entry points names what it calls, so an undefined `std` symbol there is followed by the linker in **every** program — including one whose `main` is `return 0`, which then pays for a clock it never reads, and no byte moves until the last such edge is gone.
+
+`Duration` stays: it is `core`'s, pure arithmetic over two integers, and names no symbol the linker has to find.
 
 | Answer | Platform call | Failure answer |
 |---|---|---|
@@ -70,14 +63,9 @@ arithmetic over two integers, and names no symbol the linker has to find.
 | `monotonic_nanos` — the same reading clamped into `i64` | as above | `i64::MAX`, the same direction |
 | `sleep_millis` / `sleep_at_least` — block the caller | `nanosleep`, resuming on `EINTR` with the reported remainder, / `Sleep` | a non-positive duration is a no-op |
 
-**This module is the whole of the answer, on both surfaces.** `__axle_now` /
-`__axle_sleep` are its C-ABI entry points; the stdlib's `std::sys::now` and
-`nanoTime` natives call `os_time::wall_clock_millis` and
-`os_time::monotonic_nanos` directly, and its `sleep` native calls
-`__axle_sleep`. One implementation, one platform seam — and the seam
-is the guarded one, since `check_platform_cross.sh` compiles this crate for
-both targets. A second clock inside `axle_stdlib` would be a second thing to
-keep right and a second origin for `nanoTime` to be anchored at.
+**This module is the whole of the answer, on both surfaces.** `__axle_now` / `__axle_sleep` are its C-ABI entry points; the stdlib's `std::sys::now` and `nanoTime` natives call `os_time::wall_clock_millis` and `os_time::monotonic_nanos` directly, and its `sleep` native calls `__axle_sleep`.
+
+One implementation, one platform seam — and the seam is the guarded one, since `check_platform_cross.sh` compiles this crate for both targets. A second clock inside `axle_stdlib` would be a second thing to keep right and a second origin for `nanoTime` to be anchored at.
 
 `__axle_now` has no Axle caller of its own; `__axle_sleep` is what the stdlib's
 `sleep` (`axle/sys/sys.axle`) reaches, and the terminal demos under `examples/` bind it with
@@ -102,14 +90,11 @@ a panic crossing the C-ABI boundary (CONV-023). The platform lives in the two
 `sys` blocks and nowhere else, the shape `os_thread` and `io_poller`'s
 raw-handle trio already follow, so `check_platform_cross.sh` holds the line.
 
-**`Monotonic`** is an eight-byte `Copy` reading in nanoseconds from an origin
-the platform picks and never restates. Only differences between two readings
-mean anything, which is what the event loop asks of it — order two deadlines,
-park until the nearest, decide whether one has passed — and the unspecified
-origin is also why it is the right clock for that job: the wall clock jumps when
-the machine is re-synchronised, and a deadline that moved backwards with it
-would fire late by however far the correction went. It is the `BTreeMap` key of
-`task_table`'s deadline index, so it carries `Ord`.
+**`Monotonic`** is an eight-byte `Copy` reading in nanoseconds from an origin the platform picks and never restates.
+
+Only differences between two readings mean anything, which is what the event loop asks of it — order two deadlines, park until the nearest, decide whether one has passed — and the unspecified origin is also why it is the right clock for that job: the wall clock jumps when the machine is re-synchronised, and a deadline that moved backwards with it would fire late by however far the correction went.
+
+It is the `BTreeMap` key of `task_table`'s deadline index, so it carries `Ord`.
 
 Two directions the type states rather than assumes:
 
@@ -133,13 +118,9 @@ for the whole crate rather than a lookup beside each caller, so the platform
 split has one place to be right (`getenv` on unix, `GetEnvironmentVariableW` on
 Windows).
 
-What each `std` entry point costs is not its panic but its **link edge**: the
-object holding the runtime's `extern "C"` entry points names it as an undefined
-symbol, so the linker pulls `std`'s codegen unit into every program, and with it
-the panic hook, the backtrace printer and the symbol demangler. Removing all but
-the last such edge buys nothing — that one still drags the unit — which is why
-each of them is worth a seam of its own. A second copy of this seam would be a
-second place for the platform split to drift.
+What each `std` entry point costs is not its panic but its **link edge**: the object holding the runtime's `extern "C"` entry points names it as an undefined symbol, so the linker pulls `std`'s codegen unit into every program, and with it the panic hook, the backtrace printer and the symbol demangler.
+
+Removing all but the last such edge buys nothing — that one still drags the unit — which is why each of them is worth a seam of its own. A second copy of this seam would be a second place for the platform split to drift.
 
 Entry is an **ASCII** variable name, always a `const` of the reader's own module,
 so the restriction is on names that do not exist rather than on a caller's data.
@@ -170,28 +151,19 @@ Two answers, because they are not the same question:
   value nobody meant* — it forfeits telling a mis-set variable from an unset
   one, a distinction this runtime offers for neither.
 
-Both queries are private to `os_env`. The only way in is a cache type the
-reader declares as a `static` of its own — `Cached` for an answer that fits a
-word (`is_set`, or `decoded` with the reader's parser), `CachedText<T>` for one
-that is a value (`fill` once, `with_cached` to read it back) — so a reader cannot
-be written that re-queries the environment: the door it would need is not open.
-`axle_internal_lint` `env-read-is-not-primed` holds the two halves of that shape
-(the seam offers no bare read; a cache is built in a `static` and nowhere else —
-not a local, a field, a `const`, nor a `thread_local!`, whose cache is empty
-again on every new thread). It also holds the call sites: a third caller elsewhere
-in the runtime would read the environment at some unpredictable later point, from
-whichever thread got there first, and nothing in the seam could tell.
+Both queries are private to `os_env`.
 
-**When the environment is read, and why only then.** Both queries run before the
-process has a second thread, and never again. `getenv` and the unix `environ` walk
-hand back a pointer *into* the environment table; `setenv` / `putenv` /
-`unsetenv` free the string they replace and may reallocate the table itself.
-`std::env::set_var` takes an internal lock for exactly that reason, and this seam
-joins no lock — nor could it, since the writer is `libc`'s and takes none either.
-A read racing a write is a use-after-free. So the race is removed rather than
-guarded: `os_thread::spawn` forces every reader to its cached answer before it
-creates a thread, so every query in the process happens while there is exactly
-one.
+The only way in is a cache type the reader declares as a `static` of its own — `Cached` for an answer that fits a word (`is_set`, or `decoded` with the reader's parser), `CachedText<T>` for one that is a value (`fill` once, `with_cached` to read it back) — so a reader cannot be written that re-queries the environment: the door it would need is not open.
+
+`axle_internal_lint` `env-read-is-not-primed` holds the two halves of that shape (the seam offers no bare read; a cache is built in a `static` and nowhere else — not a local, a field, a `const`, nor a `thread_local!`, whose cache is empty again on every new thread).
+
+It also holds the call sites: a third caller elsewhere in the runtime would read the environment at some unpredictable later point, from whichever thread got there first, and nothing in the seam could tell.
+
+**When the environment is read, and why only then.** Both queries run before the process has a second thread, and never again. `getenv` and the unix `environ` walk hand back a pointer *into* the environment table; `setenv` / `putenv` / `unsetenv` free the string they replace and may reallocate the table itself.
+
+`std::env::set_var` takes an internal lock for exactly that reason, and this seam joins no lock — nor could it, since the writer is `libc`'s and takes none either. A read racing a write is a use-after-free.
+
+So the race is removed rather than guarded: `os_thread::spawn` forces every reader to its cached answer before it creates a thread, so every query in the process happens while there is exactly one.
 
 Callers: `host/llc.rs` (`AXLE_LLC_BYTES`), `host/cpu_count.rs` (the carrier
 pool's size override), `exception/verbose.rs` (`AXLE_VERBOSE`) and
@@ -200,13 +172,9 @@ pool's size override), `exception/verbose.rs` (`AXLE_VERBOSE`) and
 
 ## `ffi/process_env/` — the environment as the *language* exposes it
 
-The second environment seam, and the split is deliberate. `os_env` above serves
-the runtime's **own** tuning knobs: names it declares itself, ASCII, bounded,
-read before a second thread exists. `std/sys/process`'s `getEnv` / `setEnv` fit
-none of that — the name is the user's, the value is unbounded, the call happens
-whenever the program says so, and there is a **writer**. Routing them through
-`os_env` would not widen that seam; it would void the precondition
-`axle_internal_lint` `env-read-is-not-primed` exists to keep.
+The second environment seam, and the split is deliberate. `os_env` above serves the runtime's **own** tuning knobs: names it declares itself, ASCII, bounded, read before a second thread exists. `std/sys/process`'s `getEnv` / `setEnv` fit none of that — the name is the user's, the value is unbounded, the call happens whenever the program says so, and there is a **writer**.
+
+Routing them through `os_env` would not widen that seam; it would void the precondition `axle_internal_lint` `env-read-is-not-primed` exists to keep.
 
 `mod.rs` holds the policy and the two platform seams; `abi.rs` holds the four
 `extern "C"` entry points `std/env` and `std/sys/process` bind to —
@@ -214,14 +182,9 @@ whenever the program says so, and there is a **writer**. Routing them through
 `axle_rt_env_is_set` (exact, including for a variable set to the empty string),
 `axle_rt_env_set` and `axle_rt_env_unset` (`0`, or a refusal code).
 
-**Why a Rust seam rather than an Axle `@link(symbol = …)` on `getenv`.** Windows keeps
-its environment as UTF-16 and only the **W** entry points read it without loss:
-the narrow view libc offers is that same table rendered through the process ANSI
-code page, so a value holding any character outside it comes back mangled — a
-home directory under an accented user name, most commonly. Axle has no UTF-16
-marshalling, so an `LPWSTR`-shaped API cannot be bound from `.axle`. Everything
-above the four symbols — which variable carries which convention, the
-empty-is-unset rule, the joins — is Axle.
+**Why a Rust seam rather than an Axle `@link(symbol = …)` on `getenv`.** Windows keeps its environment as UTF-16 and only the **W** entry points read it without loss: the narrow view libc offers is that same table rendered through the process ANSI code page, so a value holding any character outside it comes back mangled — a home directory under an accented user name, most commonly.
+
+Axle has no UTF-16 marshalling, so an `LPWSTR`-shaped API cannot be bound from `.axle`. Everything above the four symbols — which variable carries which convention, the empty-is-unset rule, the joins — is Axle.
 
 **What makes an unlocked read sound is the write latch, not a mutex.** `getenv`
 hands back a pointer *into* the environment table, and `setenv` frees the string
@@ -234,14 +197,9 @@ write is a silent use-after-free. Three answers were available:
 | A snapshot taken at startup | removes the race by answering from a copy | *diverges* from the OS (a variable a linked library sets is invisible) — a new wrong answer in place of a rare crash — and still needs a lock for the writer's overlay |
 | **Refusing the write once a thread exists** | the write window is single-threaded by construction, so no reader can hold a freed pointer | a program cannot set a variable after spawning; it is told so rather than corrupting a reader |
 
-The third is what ships: `set` / `unset` answer `WriteRefused::ThreadsExist`
-once `spawn_latch::threads_spawned()` reports a thread was created. It is the same
-property `os_env` obtains by priming, stated as a refusal instead of as a
-call-site rule — which is why it can serve an arbitrary caller where `os_env`
-cannot. **Which way it runs**: conservative against this language's reader
-racing this language's writer, which it closes completely; it does *not* guard a
-`setenv` issued by foreign C code on another thread, and nothing in the process
-could short of never reading the environment.
+The third is what ships: `set` / `unset` answer `WriteRefused::ThreadsExist` once `spawn_latch::threads_spawned()` reports a thread was created. It is the same property `os_env` obtains by priming, stated as a refusal instead of as a call-site rule — which is why it can serve an arbitrary caller where `os_env` cannot.
+
+**Which way it runs**: conservative against this language's reader racing this language's writer, which it closes completely; it does *not* guard a `setenv` issued by foreign C code on another thread, and nothing in the process could short of never reading the environment.
 
 A name or value carrying a NUL is refused (`WriteRefused::EmbeddedNul`) rather
 than cut at it — a cut would write a *different* variable, or a different value.
@@ -267,17 +225,11 @@ observationally a live one.
 | Other unix | nothing — an empty command line, the same refusal `fs_shims::current_exe` makes rather than guessing from `argv[0]` |
 | Windows | `GetCommandLineW`, split here |
 
-Windows hands a process one string, not a vector, so the split is the seam's
-own. It follows the rules `CommandLineToArgvW` is specified by and does not
-**call** it: that entry point lives in `shell32`, and naming it from the object
-every compiled program links would put a `shell32` import in each of their
-import tables. `argv[0]` is parsed by its own rules — up to the first separator,
-or to the closing quote when the line opens with one, with **no** backslash
-escaping — which is exactly where an installed path ending in a backslash before
-the closing quote would otherwise be mangled. An argument that is not
-well-formed is dropped rather than replaced, on both platforms: a mangled
-argument still matches a flag name and could be acted on, where an absent one is
-simply not found.
+Windows hands a process one string, not a vector, so the split is the seam's own. It follows the rules `CommandLineToArgvW` is specified by and does not **call** it: that entry point lives in `shell32`, and naming it from the object every compiled program links would put a `shell32` import in each of their import tables.
+
+`argv[0]` is parsed by its own rules — up to the first separator, or to the closing quote when the line opens with one, with **no** backslash escaping — which is exactly where an installed path ending in a backslash before the closing quote would otherwise be mangled.
+
+An argument that is not well-formed is dropped rather than replaced, on both platforms: a mangled argument still matches a flag name and could be acted on, where an absent one is simply not found.
 
 ## `ffi/ffi.rs`, `ffi/marshal/` — the C calling convention and string layout
 
@@ -297,13 +249,17 @@ one-liner over libc with a fixed argument shape, and the family is what makes
 the variadic boundary well-defined — see
 [`../console.md`](../console.md).
 
-**String layout**: Every runtime-produced string goes through `marshal::alloc_string`, which writes the length-prefixed `[ i64 len | bytes | NUL ]` format.
+### String layout
+
+Every runtime-produced string goes through `marshal::alloc_string`, which writes the length-prefixed `[ i64 len | bytes | NUL ]` format.
 
 | Operation | Via | Complexity |
 |---|---|---|
 | Get byte length | `marshal::string_len::axle_string_byte_len` | O(1) header read |
 | Get byte at index | `marshal::byte_at::axle_string_byte_at` | Bounds-checked |
 | Get char count | `marshal::char_count::axle_string_char_count_prefix` | UTF-8 scan from header |
+| Copy | `marshal::string_clone::axle_string_clone` | Allocates |
+| Concatenate | `marshal::string_concat::axle_string_concat_n` | One allocation for all parts |
 | Free | `axle_string_free(ptr)` — the data pointer; the function subtracts the header itself | Returns the buffer to the string-buffer recycler (`axle_string_pool_free`), never libc `free`; a static-literal buffer (`STATIC_LEN_TAG` set) is left alone |
 
 See the "String representation" section of
@@ -325,13 +281,9 @@ it whole.
 
 ## Shared spellings and codes
 
-The `axle_rt_*` entries (`ffi/fs_shims`, `ffi/process_env`, `ffi/process_args`),
-the `axle_libc_std*` accessors and the `axle_reactor_*` entries are `#[no_mangle]`
-or `extern` declarations that cannot take their name from a constant. Each
-spelling lives once in `axle_common::abi::{runtime_ffi_symbol, reactor_symbol}`,
-together with the numeric codes the `.axle` half mirrors (`ENV_UNSET`,
-`PATH_*`, `OPEN_*`, the write refusals, `ARG_*`, the reactor's watch verdicts).
-Three tests hold the other copies to it:
+The `axle_rt_*` entries (`ffi/fs_shims`, `ffi/process_env`, `ffi/process_args`), the `axle_libc_std*` accessors and the `axle_reactor_*` entries are `#[no_mangle]` or `extern` declarations that cannot take their name from a constant.
+
+Each spelling lives once in `axle_common::abi::{runtime_ffi_symbol, reactor_symbol}`, together with the numeric codes the `.axle` half mirrors (`ENV_UNSET`, `PATH_*`, `OPEN_*`, the write refusals, `ARG_*`, the reactor's watch verdicts). Three tests hold the other copies to it:
 
 | Test | Holds |
 |---|---|
@@ -358,18 +310,11 @@ follows.
 
 Paths cross the boundary as NUL-terminated `i8*`. Bound Axle-side exactly once in `crates/5-stdlib/axle_stdlib/axle/ffi/path.axle`.
 
-**The layers.** `path.rs` is the conversion seam — every path becomes one
-bounded, NUL-terminated `CPath` on entry, extended and cut back in place so the
-recursive remove walks a tree with a single buffer. `abi.rs` holds the nine
-entry points; `tree.rs` the portable policy they delegate to (the ancestor
-walk of `mkdirs`, the classification and depth bound of the remove). `sys_unix/` and
-`sys_windows/` hold the platform calls **and nothing else**, the shape
-`os_time` / `os_env` already follow, so `check_platform_cross.sh` can hold the
-line. The separator policy lives there too — `SEPARATOR`, what a child path is
-built with, and `is_separator`, what is read back as one — because it is a
-platform fact and a `cfg!` in the portable layer is the same fact stated in a
-second place. `push` uses both, and a seam whose two answers disagreed would
-append a second separator to a path that already ended in one.
+**The layers.** `path.rs` is the conversion seam — every path becomes one bounded, NUL-terminated `CPath` on entry, extended and cut back in place so the recursive remove walks a tree with a single buffer. `abi.rs` holds the nine entry points; `tree.rs` the portable policy they delegate to (the ancestor walk of `mkdirs`, the classification and depth bound of the remove).
+
+`sys_unix/` and `sys_windows/` hold the platform calls **and nothing else**, the shape `os_time` / `os_env` already follow, so `check_platform_cross.sh` can hold the line.
+
+The separator policy lives there too — `SEPARATOR`, what a child path is built with, and `is_separator`, what is read back as one — because it is a platform fact and a `cfg!` in the portable layer is the same fact stated in a second place. `push` uses both, and a seam whose two answers disagreed would append a second separator to a path that already ended in one.
 
 Neither `sys` block reads an errno slot: every failure comes off the call's own
 return value.
@@ -383,7 +328,7 @@ return value.
 | `read_dir` | `opendir` / `readdir` / `closedir` | `FindFirstFileW` / `FindNextFileW` / `FindClose` |
 | `current_dir` / `current_exe` | `getcwd` / `readlink("/proc/self/exe")`, then `_NSGetExecutablePath` | `GetCurrentDirectoryW` / `GetModuleFileNameW` |
 
-**Three refusals**, each a reported failure rather than a best-effort
+**Refusals**, each a reported failure rather than a best-effort
 continuation:
 
 - **A path query that answers nothing says which refusal it was.**
@@ -477,8 +422,10 @@ compiled caller polls the slot right after the call:
 | `__axle_throw` | Arms the thread's slot with an exception object and its class id (`slot.rs`) |
 | `axle_has_exception` / `axle_take_exception` / `axle_current_exception_class_id` | The post-call poll and the read-and-clear of the slot (`slot.rs`) |
 | `axle_native_throw` | Raise by class *name*: the registry resolves the id, so a class minted in another module keeps its identity (`native_throw.rs`) |
+| `axle_register_exception_classes` | Codegen's startup call: the program's class names and ids, one table (`registry.rs`); `axle_register_exception_class` is the one-row form for Rust callers |
+| `axle_raise_timeout` | The raise of a `.timeout()` whose deadline passed (`native_throw.rs`) |
 | `axle_exception_free` | Release of a caught exception object at the end of a catch handler (`free.rs`) |
-| `axle_unhandled_exception` | An exception reached `main` uncaught: report it, free the object, `arena_free_all`, exit 1 |
+| `axle_unhandled_exception` | An exception reached `main` uncaught: report it, free the object, `axle_arena_free_all`, exit 1 |
 
 **Trap helpers** (codegen-emitted, exit instead of unwind):
 
@@ -495,14 +442,9 @@ printer, so naming it is a link edge every compiled program follows — includin
 one that never traps. Every write through `axle_printf_*` has already flushed,
 so nothing is lost by leaving through libc.
 
-`exception/stash.rs` holds `StashedException`, the raise captured off one
-context's slot and carried to the context that consumes it — a machine's
-completion to its awaiter, a task's end to its carrier, a worker's end to its
-joiner, a borrowed task's result to its owner. It lives with the slot it is
-captured from and re-stashed onto, so the layers that carry it (the task block,
-the coroutine engine, a carrier's inbox) name the exception runtime and not one
-another. Built by the capture, which leaves the throwing slot empty; consumed
-exactly once, by `restash` or `discard`.
+`exception/stash.rs` holds `StashedException`, the raise captured off one context's slot and carried to the context that consumes it — a machine's completion to its awaiter, a task's end to its carrier, a worker's end to its joiner, a borrowed task's result to its owner.
+
+It lives with the slot it is captured from and re-stashed onto, so the layers that carry it (the task block, the coroutine engine, a carrier's inbox) name the exception runtime and not one another. Built by the capture, which leaves the throwing slot empty; consumed exactly once, by `restash` or `discard`.
 
 `exception/verbose.rs` holds the `AXLE_VERBOSE` gate the throw diagnostics
 read: one `os_env::Cached::is_set` lookup, held in an atomic so the per-throw path is
@@ -512,33 +454,29 @@ two threads racing both read the same environment and store the same answer.
 
 ## `Object`, `Exception` and `Console` have no native shim
 
-The root types of `axle/lang.axle` are plain data: `Object` is a handle, `Exception` a message field the unwinder reads by offset. `Console` has no native module either — its `static fn`s lower to libc (`puts` / `fputs` / `fflush`) directly. The typed print path is separate: the `print` / `println` / `eprint` / `eprintln` builtins lower onto the `axle_printf_*` / `axle_eprintf_*` families in `ffi/printf.rs` ([`../console.md`](../console.md)).
+The root types of `axle/lang.axle` are plain data: `Object` is a handle, `Exception` a message field the unwinder reads by offset. `Console` has no native module either — its `static fn`s lower to libc (`puts` / `fputs` / `fflush`) directly.
+
+The typed print path is separate: the `print` / `println` / `eprint` / `eprintln` builtins lower onto the `axle_printf_*` / `axle_eprintf_*` families in `ffi/printf.rs` ([`../console.md`](../console.md)).
 
 ## `diag.rs` — diagnostics at the C-ABI boundary
 
 Shared runtime-diagnostic primitives for `extern "C"` entry points: `diag_eprint` (a best-effort stderr write that never panics or unwinds across the C-ABI boundary) and `abort_with_diag` (that write followed by an unconditional `libc::abort`) — the shape for an unrecoverable failure reached off a C-ABI entry point (CONV-023).
 
-`abort_with_diag` writes `RUNTIME_LINE_PREFIX` (`axle: `) ahead of the line itself, so
-a caller passes the sentence alone. The prefix is what tells the runtime's own
-stop apart from whatever the program printed before it, and it is spelled once
-so that every abort reads the same way — a sentence carrying its own prefix is
-a second spelling waiting to happen. The rule covers every line the runtime
-writes on its own account: `abort_from_fault`, the fault handler's variant,
-prepends it too (composed on the stack like the rest, so the fault path still
-allocates nothing), and `report` is the same prefixed line without the stop —
-the uncaught-exception report, the `axle_panic_*` traps, and the throw paths'
-registry-miss and `AXLE_VERBOSE` narration. `diag_eprint` alone adds nothing:
-its callers are the `--alloc-stats` report lines, which a harness parses under
-their own `axle-alloc-stats:` prefix.
+`abort_with_diag` writes `RUNTIME_LINE_PREFIX` (`axle: `) ahead of the line itself, so a caller passes the sentence alone. The prefix is what tells the runtime's own stop apart from whatever the program printed before it, and it is spelled once so that every abort reads the same way — a sentence carrying its own prefix is a second spelling waiting to happen.
 
-It is also the crate's **one** writer to stderr: `eprint_bytes` is `pub`, and
-`axle_stdlib`'s leveled logger takes it in place of `std::io::stderr()` — std's
-handle is reached through a thread-local with a destructor the linker keeps as a
-root into the panic printer. `eprint_bytes` writes the bytes **as given**: no
-bound, no terminator, no formatting, so a caller composing its own line loses
-nothing. The bounded, marked truncation is `diag_eprint`'s, not the writer's.
+The rule covers every line the runtime writes on its own account: `abort_from_fault`, the fault handler's variant, prepends it too (composed on the stack like the rest, so the fault path still allocates nothing), and `report` is the same prefixed line without the stop — the uncaught-exception report, the `axle_panic_*` traps, and the throw paths' registry-miss and `AXLE_VERBOSE` narration.
 
-**Nothing on this path allocates**, and that is a link-time property. A diagnostic that builds a `String` names the allocator; the allocator's module carries a thread-local whose destructor the linker keeps as a root; that root reaches `std`'s panic hook, its backtrace printer and the demangler — in every binary, because the edge is followed at link time whether or not the diagnostic is ever written. `diag_eprint` formats into a fixed stack buffer (`DIAG_LINE_BYTES`) through `core::fmt::Write`, truncating on a character boundary and marking the cut, so the chain ends at `core::fmt`.
+`diag_eprint` alone adds nothing: its callers are the `--alloc-stats` report lines, which a harness parses under their own `axle-alloc-stats:` prefix.
+
+It is also the crate's **one** writer to stderr: `eprint_bytes` is `pub`, and `axle_stdlib`'s leveled logger takes it in place of `std::io::stderr()` — std's handle is reached through a thread-local with a destructor the linker keeps as a root into the panic printer.
+
+`eprint_bytes` writes the bytes **as given**: no bound, no terminator, no formatting, so a caller composing its own line loses nothing. The bounded, marked truncation is `diag_eprint`'s, not the writer's.
+
+**Nothing on this path allocates**, and that is a link-time property.
+
+A diagnostic that builds a `String` names the allocator; the allocator's module carries a thread-local whose destructor the linker keeps as a root; that root reaches `std`'s panic hook, its backtrace printer and the demangler — in every binary, because the edge is followed at link time whether or not the diagnostic is ever written.
+
+`diag_eprint` formats into a fixed stack buffer (`DIAG_LINE_BYTES`) through `core::fmt::Write`, truncating on a character boundary and marking the cut, so the chain ends at `core::fmt`.
 
 The second reason is the one the module was written for. This is the path an
 unrecoverable failure takes, and a report that needs the heap may not be
@@ -552,13 +490,9 @@ object holding this crate's `extern "C"` entry points, and the linker follows it
 into `alloc` and `std` in every program — a runtime guard cannot help, because
 the edge is followed whether or not the call is reached.
 
-`StackStr<N>` is a `core::fmt::Write` sink over an `N`-byte stack array. It
-never fails and never allocates: past `N` it drops what does not fit, cutting on
-a character boundary so the kept prefix is still text, and reports the cut
-through `truncated()`. `mark_truncated(marker)` stamps the marker **over** the
-tail rather than after it — a sink that dropped bytes is by definition full, so
-an appended marker would itself be dropped and the clipped text would read as
-complete.
+`StackStr<N>` is a `core::fmt::Write` sink over an `N`-byte stack array. It never fails and never allocates: past `N` it drops what does not fit, cutting on a character boundary so the kept prefix is still text, and reports the cut through `truncated()`.
+
+`mark_truncated(marker)` stamps the marker **over** the tail rather than after it — a sink that dropped bytes is by definition full, so an appended marker would itself be dropped and the clipped text would read as complete.
 
 The bound belongs to the caller, in a named constant beside the call: it is what
 that caller is willing to put on a frame. The three are `DIAG_LINE_BYTES`

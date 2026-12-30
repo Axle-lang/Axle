@@ -1,17 +1,16 @@
 # Native-IR-leaf fold — inlining hot Rust leaves into user code
 
-**What.** A small set of `axle_runtime` functions is compiled to standalone LLVM
-IR and merged into every user module, so LLVM can inline them at the call site.
+**What.** A small set of `axle_runtime` functions is compiled to standalone LLVM IR and merged into every user module, so LLVM can inline them at the call site.
 
-**Why.** `libaxle_runtime.a` is an opaque boundary: a call into it is a real call
-that the optimiser cannot inline. Refcount updates, string length reads and byte
-reads are one line of work, so the call costs more than the work.
+**Why.** `libaxle_runtime.a` is an opaque boundary: a call into it is a real call that the optimiser cannot inline. A `Shared<T>` retain or a string length read is one line of work, so the call costs more than the work.
 
-**How.** `build.rs` (its steps live in `build/`: `native_ir`, `registry`, `pipeline`, `metadata`) turns each leaf into an IR blob and generates a registry.
+**How to read it.** The diagram is the pipeline, then the list of leaves, what stays out, and when the fold runs.
 
-Codegen imports the blobs at `-O2` and above. Each leaf is either inlined or imported as a discardable symbol.
-
-The staticlib keeps the real definition for any call that is not inlined.
+| Step | File (under `crates/`) | Entry point |
+|---|---|---|
+| Choose the leaves | `4-runtime/axle_runtime/build.rs` + `build/` (`native_ir`, `registry`, `pipeline`, `metadata`) | `NATIVE_IR_LEAVES` |
+| Carry the blobs | `4-runtime/axle_runtime/src/embedded.rs` | `RUNTIME_NATIVE_IR` |
+| Fold into a module | `3-codegen/axle_codegen/src/compiler/builder.rs`, `vector_kernels.rs` | `Compiler::with_native_ir_leaves`, `fold_vector_kernels` |
 
 ```text
 build.rs  NATIVE_IR_LEAVES row
@@ -31,19 +30,30 @@ default<OX> pipeline inlines the leaf at its call site
 linker (lld)
 ```
 
-`libaxle_runtime.a` is an opaque staticlib boundary: a call from generated user code into it is a real `call`, and the ordinary pass pipeline does not inline across it.
+## The leaves
 
-A handful of one-line-of-work leaves pay that call overhead on every `Shared<T>` retain/release and every string length read. So `axle_runtime::RUNTIME_NATIVE_IR` (`crates/4-runtime/axle_runtime/src/embedded.rs`, `include!`d from `$OUT_DIR/native_ir_registry.rs`) carries each one's name paired with a standalone textual-LLVM-IR blob.
+`build.rs` compiles each listed file with `rustc --emit=llvm-ir -O -C panic=abort -C debug-assertions=no` for the host target:
 
-`build.rs` generates the blobs from its `NATIVE_IR_LEAVES` list via `rustc --emit=llvm-ir -O -C panic=abort -C debug-assertions=no` for the host target:
+| Leaf | File | Note |
+|---|---|---|
+| `axle_shared_alloc`, `axle_shared_free`, `axle_shared_dealloc`, `axle_shared_downgrade`, `axle_weak_upgrade` | `mem/shared/shared_obj.rs` | the block-cache calls they make stay external declarations; `restamp_folded` re-applies their `runtime_attrs` rows |
+| `axle_string_free` | `ffi/marshal/string_free.rs` | |
+| `axle_string_byte_len` | `ffi/marshal/string_len.rs` | |
+| `axle_string_byte_at` | `ffi/marshal/byte_at.rs` | bounds-checked, backs `String.byteAt` |
+| strength-reduction helper | `src/strength_reduce.rs` | `LeafFolding::OutOfLine`, carried in `RUNTIME_LINKONCE_IR` |
+| vector math kernels | `src/simd_dispatch/vmath.rs` | `LeafFolding::LateInline`, carried in `RUNTIME_VECTOR_KERNEL_IR` |
 
-- `axle_shared_alloc`, `axle_shared_free`, `axle_shared_dealloc`, `axle_shared_downgrade`, `axle_weak_upgrade` (`mem/shared/shared_obj.rs`, folded as one file)
-  — the block-cache calls they make (`axle_shared_cache_alloc` / `axle_shared_cache_free`) stay external declarations that resolve against the staticlib. `compiler/fold.rs` (`restamp_folded`) re-applies their `runtime_attrs` rows, since the fold replaces codegen's own declaration with rustc's.
-- `axle_string_free` (`ffi/marshal/string_free.rs`)
-- `axle_string_byte_len` (`ffi/marshal/string_len.rs`)
-- `axle_string_byte_at` (`ffi/marshal/byte_at.rs`) — bounds-checked byte read, backing `String.byteAt`
-- the strength-reduction helper in `src/strength_reduce.rs` (`LeafFolding::OutOfLine`) — carried in `RUNTIME_LINKONCE_IR` and folded as `linkonce_odr`, not `available_externally`
-- the vector math kernels in `src/simd_dispatch/vmath.rs` (`LeafFolding::LateInline`) — carried in `RUNTIME_VECTOR_KERNEL_IR`. Neither of the two modes above fits a kernel: it has no caller until the loop vectoriser makes one, so an `available_externally` body is discarded before it could be inlined, and the inliner has run by the time the call exists. `Compiler::fold_vector_kernels` folds the leaf only into a module that names a kernel, as private bodies (`NativeIrRegistry::fold_into_internal`), holds the named ones external through the pipeline, inlines them in the pipeline's tail and sweeps what is left. The whole path is [`../../simd/cpu-dispatch.md`](../../simd/cpu-dispatch.md#how-a-loop-reaches-a-kernel).
+### The three folding modes
+
+| `LeafFolding` | Imported as | Effect |
+|---|---|---|
+| `Inline` | `available_externally`, target features stripped | inlined; emits no competing symbol |
+| `OutOfLine` | `linkonce_odr` | kept as a call that LICM may hoist |
+| `LateInline` | `internal`, only when the module names it | for kernels |
+
+A kernel has no caller until the loop vectoriser makes one: an `available_externally` body would be discarded first, and the inliner has already run. So `Compiler::fold_vector_kernels` folds it only into a module that names one (`NativeIrRegistry::fold_into_internal`), holds it external through the pipeline, inlines in the pipeline's tail and sweeps the rest ([how a loop reaches a kernel](../../simd/cpu-dispatch.md#how-a-loop-reaches-a-kernel)).
+
+## What is not folded
 
 Not folded, deliberately: `axle_string_char_count_prefix`
 (`ffi/marshal/char_count.rs`, backing `String.length`) is a scan over the bytes
@@ -51,20 +61,13 @@ rather than a one-line leaf, so the call it pays is not the cost folding it
 would save — the same reason `axle_weak_decrement` stays out. It crosses the
 staticlib boundary as a real call.
 
-`axle_codegen::Compiler::with_native_ir_leaves` folds each entry into the user module.
+## When the fold runs
 
-- An entry marked `LeafFolding::Inline` is imported as `available_externally` (target-features stripped).
-- An entry marked `LeafFolding::OutOfLine` is imported as `linkonce_odr`, which is how the strength-reduction helper in `src/strength_reduce.rs` is folded.
+- Only at `-O >= 2` (`OptLevel::runs_optimiser()`, the full `default<OX>` pipeline) and on a host target, because the leaf's IR carries the host data layout.
+- A caller can keep every leaf out of line with `Compiler::with_native_leaves(NativeLeaves::OutOfLine)` (`PipelineOptions::native_leaves`). The module then holds only what Axle emitted, the same text whatever machine built the compiler; the benchmark IR floor (`bench_ir_floor`) measures this way.
+- The staticlib keeps the real definition, so a call the pass manager does not inline resolves against it. Both bodies compile from one Rust source, so they cannot drift.
 
-The fold is gated to `-O ≥ 2` on a host target, because the leaf's IR carries the host data layout.
-
-A caller can also keep every leaf out of line with `Compiler::with_native_leaves(NativeLeaves::OutOfLine)` (`PipelineOptions::native_leaves`). The module then holds only what Axle emitted, the same text for one target whatever machine built the compiler. This is how the benchmark IR floor (`bench_ir_floor`) measures.
-
-The fold is gated on `OptLevel::runs_optimiser()`, the full `default<OX>` pipeline (`-O ≥ 2`). Folding a body in is only worth anything where that pass manager runs to inline it.
-
-LLVM then **inlines** each leaf at its call site instead of crossing the `libaxle_runtime.a` boundary. The staticlib still carries the real definition, so a call the pass manager does not inline resolves against it normally. The `available_externally` import emits no competing symbol.
-
-Because both the folded IR and the linked staticlib body compile from the same Rust source, the inlined fast path and the linked fallback can never drift apart.
+## Why `axle_weak_decrement` stays out
 
 `axle_weak_decrement` (`mem/shared/refcount.rs`) is deliberately **excluded**
 from this fold: with debug assertions off, its body reduces to the exact
@@ -75,6 +78,8 @@ pass would then try to replace one with a `GlobalAlias` pointing at the
 other — which the verifier rejects (`available_externally` is not a
 definition an alias may target). `axle_weak_decrement` keeps calling the
 linked staticlib body instead — correct, just not inlined.
+
+## Not link-time optimisation
 
 This fold is **not** link-time optimisation: it merges standalone
 per-function IR blobs one function at a time before the single

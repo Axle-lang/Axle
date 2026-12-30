@@ -22,7 +22,7 @@
 
 ## The pipeline of a memory decision
 
-```
+```text
 HirExpr / HirStmt (sema-stamped)
         ├─ HirAllocStrategy ──┐
         ├─ HirIndexExpr.check ├─ codegen reads, emits no IR
@@ -43,7 +43,7 @@ does not re-derive it (CONV-001).
 
 ## The life of an allocation
 
-```
+```text
 site ──► allocation           tier from HirAllocStrategy or the HIR variant
           (allocation.md)     zero-init when requires_zero_init says so
    │
@@ -64,7 +64,7 @@ release ──► free / drop       the release shape sema stamped
 
 | item | state | where it would plug in |
 |---|---|---|
-| release of locals a `try` withholds on an exception edge | built for a call site and a `throw` statement in a synchronous body. An allocation, an `await` and a machine still leave the withheld locals unreleased when the exception leaves the frame | [`exceptions.md`](exceptions.md) |
+| release of locals a `try` withholds on an exception edge | built for a call site and a `throw` statement in a synchronous body. An allocation, an `await` and a machine still leave the withheld locals unreleased when the exception leaves the frame. A throwing constructor does release the locals live above the `try` floor at `new C(…)` (`call_ctor`, `alloc/heap.rs`) | [`exceptions.md`](exceptions.md) |
 | remaining allocation gaps | listed at the end of the page | [`memory/allocation.md`](memory/allocation.md) |
 | remaining lifecycle gaps | listed at the end of the page | [`memory/lifecycle.md`](memory/lifecycle.md) |
 
@@ -74,9 +74,3 @@ release ──► free / drop       the release shape sema stamped
 - [`../../memory/runtime/allocator-routing.md`](../../memory/runtime/allocator-routing.md) — runtime allocator design
 - [`../../memory/tiers/heap.md`](../../memory/tiers/heap.md) — tier semantics
 - [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md) — what sema stamps
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Limits row: an allocation still leaves a `try`'s withheld locals unreleased when the exception leaves the frame | a throwing constructor releases the locals live at `new C(…)`: `call_ctor` runs `emit_polled_unwind_check` on the allocation's unwind edge | contradiction (`exceptions.md`, `memory/allocation.md`) | `docs/internal/codegen/lowering/exceptions.md` ("Unwind-edge cleanups"); `docs/internal/codegen/lowering/memory/allocation.md` ("Common tail"); `crates/3-codegen/axle_codegen_lowering/src/alloc/heap.rs` (`call_ctor`) |

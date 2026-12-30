@@ -6,33 +6,51 @@
 
 **How.** `SpawnDoor::of` maps the stamped `SpawnRuntime` to one of three entries, or to the machine door for a spawn that needs no stack. Each door that can refuse a launch is followed by an unwind poll, and a refusal calls a reclaim function before it raises.
 
+## In the code
+
+Files are under `crates/3-codegen/axle_codegen_lowering/src/concurrency/`.
+
+| Step | File | Entry point |
+|---|---|---|
+| Lower the `HirExprKind::Spawn` node | `launch/spawn.rs` | `spawn_expr`, `resolve_target` |
+| Pick the door | `launch/spawn_door.rs` | `SpawnDoor::of` |
+| Argument block | `launch/args_plan.rs`, `launch/args_block.rs` | `SpawnArgsPlan`, `ArgsBlock` |
+| Worker thunk | `launch/thunk.rs` | `build_thunk` |
+| Machine launch | `launch/machine_launch.rs` | `door_args` |
+| Reclaim function | `launch/refused_launch.rs` | `reclaim_address` |
+
+```text
+ spawn_expr: resolve target ─► evaluate args ─► raise co-owned counts
+      ─► SpawnDoor::of(spawn.runtime) ─► [thunk + args block | machine frame]
+      ─► call the door ─► polled unwind check
+```
+
+| `SpawnRuntime` | Runtime symbol | Arguments | Result pair |
+|---|---|---|---|
+| `Task` | `axle_task_spawn_releasing` | thunk, block, kind, destructor, reclaim | yes |
+| `OsThread` | `axle_thread_spawn` | thunk, block, reclaim | no |
+| `OsThreadCreated` | `axle_thread_create` | thunk, block, reclaim | no |
+| `Coroutine` | `axle_coro_launch` | machine frame (see below) | yes |
+
 ## Four doors — `spawn` with and without a stack, `Thread::run`, `Thread::create`
 
-`Thread::run(f, args…)` and `Thread::create(f, args…)` mint the **same**
-`HirExprKind::Spawn` node, with `SpawnRuntime::OsThread` /
-`SpawnRuntime::OsThreadCreated` stamped on it where `spawn` leaves
-`SpawnRuntime::Task`. Steps 1–2 of [the spawn lowering](concurrency.md#task-world--spawn-lowering) are the same code on the same node: the
-args are evaluated in the caller, packed, and the thunk built by
-`thunk::build_thunk` for the identical `SpawnKind`. Only that section's step 3 entry differs
-— `axle_task_spawn_releasing`, `axle_thread_spawn`, `axle_thread_create` — and
-`SpawnDoor::of` reads which one off the stamp, together with whether the door
-takes a result's release pair (`WorkerResult`); the node's shape does not say,
-and must not be asked (CONV-001). A `Thread` launch also carries
-`SpawnResult::Discarded`, which `HirSpawn::launch` seeds for an OS-thread
-runtime and sema's `thread_result_release` analysis refines with the release
-the value is owed.
+`Thread::run(f, args…)` and `Thread::create(f, args…)` mint the **same** `HirExprKind::Spawn` node, with `SpawnRuntime::OsThread` / `SpawnRuntime::OsThreadCreated` stamped on it where `spawn` leaves `SpawnRuntime::Task`.
+
+Steps 1–2 of [the spawn lowering](concurrency.md#task-world--spawn-lowering) are the same code on the same node: the args are evaluated in the caller, packed, and the thunk built by `thunk::build_thunk` for the identical `SpawnKind`.
+
+Only that section's step 3 entry differs — `axle_task_spawn_releasing`, `axle_thread_spawn`, `axle_thread_create` — and `SpawnDoor::of` reads which one off the stamp, together with whether the door takes a result's release pair (`WorkerResult`); the node's shape does not say, and must not be asked (CONV-001).
+
+A `Thread` launch also carries `SpawnResult::Discarded`, which `HirSpawn::launch` seeds for an OS-thread runtime and sema's `thread_result_release` analysis refines with the release the value is owed.
 
 The fourth stamp, `SpawnRuntime::Coroutine`, is a `spawn` that needs no stack.
 Its door, `axle_coro_launch`, runs no thunk (`DoorEntry::Machine`): see
 [below](#a-spawn-without-a-stack--machine_launchrs).
 
-This is the one place the stamp is load-bearing rather than descriptive. The
-two thread entries are `(fn, arg, reclaim)` and the task entry adds the result
-kind and destructor before the reclaim, so a site that reached the wrong one could compile, link
-and run; a `Thread::run` launched onto
-the pooled task carrier is a silent loss of a genuine OS thread. The match is
-therefore exhaustive, and the symbol and the call-site label leave `SpawnDoor::of`
-together so an IR dump can say which backing a handle came from.
+This is the one place the stamp is load-bearing rather than descriptive.
+
+The two thread entries are `(fn, arg, reclaim)` and the task entry adds the result kind and destructor before the reclaim, so a site that reached the wrong one could compile, link and run; a `Thread::run` launched onto the pooled task carrier is a silent loss of a genuine OS thread.
+
+The match is therefore exhaustive, and the symbol and the call-site label leave `SpawnDoor::of` together so an IR dump can say which backing a handle came from.
 
 Every door goes through `RuntimeCall` and is followed by the post-call unwind
 poll. The two `spawn` doors and `Thread::run`'s can raise `IllegalStateException` on a platform refusal.
@@ -47,13 +65,9 @@ transferred value and published the argument block, all for a worker that will
 release them — and there is none. The runtime cannot give them back by itself:
 only codegen knows the block's size and what each field owes.
 
-So every door takes, as its last argument, a **reclaim function**
-(`concurrency/launch/refused_launch.rs`), `__axle_spawn_reclaim_N(ptr block)`: the
-worker thunk with its target taken out. It unpacks the block, frees it, and
-releases the arguments, so a refused launch releases exactly what a launch
-whose target returned at once would have. The door calls it on every path
-where it refuses, before it raises (`LaunchReclaim::refuse` in the runtime's
-`concurrency/refusal.rs`, the one way a launch door refuses).
+So every door takes, as its last argument, a **reclaim function** (`concurrency/launch/refused_launch.rs`), `__axle_spawn_reclaim_N(ptr block)`: the worker thunk with its target taken out.
+
+It unpacks the block, frees it, and releases the arguments, so a refused launch releases exactly what a launch whose target returned at once would have. The door calls it on every path where it refuses, before it raises (`LaunchReclaim::refuse` in the runtime's `concurrency/refusal.rs`, the one way a launch door refuses).
 
 - **Handed to the door, not called by the frame.** A test of the handle after
   each launch would put a compare and a branch on the path of every launch
@@ -116,13 +130,17 @@ The launch builds the machine's frame itself and hands it over:
 
 ## What a `Thread` launch's node is typed
 
-The node is typed `User(Thread)`, never `Future<T>`. `Thread` is a stdlib **handle
-class** — a native instance surface plus a `handle : i64` field — so a reference
-to it lowers to the bare `i64` the runtime answered with, which is the same
-value the class's `run` / `join` / `isAlive` shims take as their receiver.
-Nothing narrows it and nothing boxes it. The handle is waited on with `join()`
-— a stdlib native over `axle_thread_await`, which codegen never calls — and
-`await` on one is E0719, the mirror of `.join()` on a `Future<T>`.
+The node is typed `User(Thread)`, never `Future<T>`. `Thread` is a stdlib **handle class** — a native instance surface plus a `handle : i64` field — so a reference to it lowers to the bare `i64` the runtime answered with, which is the same value the class's `run` / `join` / `isAlive` shims take as their receiver.
+
+Nothing narrows it and nothing boxes it. The handle is waited on with `join()` — a stdlib native over `axle_thread_await`, which codegen never calls — and `await` on one is E0719, the mirror of `.join()` on a `Future<T>`.
+
+Guard: `crates/3-codegen/axle_codegen_lowering/src/concurrency/contract_tests.rs` (door and label per runtime), `launch/handover_tests.rs` and `crates/6-tools/axle_cli/tests/integration/launch_argument_ir.rs`.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| A thread prepared by `Thread::create` and never run | its block and arguments leak | the drop of the runtime's thread table entry |
 
 ## See also
 

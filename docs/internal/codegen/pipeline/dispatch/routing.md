@@ -65,7 +65,7 @@ The module is re-exported to the rest of the crate as `dispatch_stmt`.
 
 Sibling files under `stmt/`:
 - `if_stmt.rs`, `var_decl.rs`, `return_stmt.rs`, `break_continue.rs`
-- `cleanup.rs` (StringFree, MutexDestroy, CloseStdlibHandle, CancelFutureHandle, StackDtor — emitted by sema's `drop_insertion`)
+- `cleanup.rs` (StringFree, CloseStdlibHandle, CancelFutureHandle, StackDtor — emitted by sema's `drop_insertion`; MutexDestroy, which no pass emits)
 - `drop_enum.rs`
 
 Free/FreeArray/drop statements route into `alloc/{free,array_free}.rs`; loops and
@@ -172,23 +172,17 @@ goes through the registry: `lower_builtin_call` checks the argument count
 against the registered arity (`check_arity`), and an unregistered id surfaces
 as a typed `internal_err`.
 
-`codegen_builtins` (`builtins/table.rs`) carries **24 rows**, one per wired builtin, and its `; N`
-length is compiler-checked — a new row that forgets to bump it reddens here.
-A row whose reserved name, or whose id's arity, is absent from the `BUILTINS`
-table is name/spec drift: dispatcher construction refuses it with a typed
-`internal_err` rather than dropping it, so a builtin can never vanish from the
-router in silence.
-Adding a builtin is one row plus its lowering fn, plus the L1 `BUILTINS` spec
-sema reads for name / arity / return type.
+`codegen_builtins` (`builtins/table.rs`) carries **24 rows**, one per wired builtin, and its `; N` length is compiler-checked — a new row that forgets to bump it reddens here.
+
+A row whose reserved name, or whose id's arity, is absent from the `BUILTINS` table is name/spec drift: dispatcher construction refuses it with a typed `internal_err` rather than dropping it, so a builtin can never vanish from the router in silence.
+
+Adding a builtin is one row plus its lowering fn, plus the L1 `BUILTINS` spec sema reads for name / arity / return type.
 
 #### The print family
 
-Four rows are the bare prelude vocabulary — `print`, `println`, `eprint`,
-`eprintln`. All four funnel into one variadic lowering, `print::lower_print`
-in `builtins/print/lower.rs`, which takes a `LineEnding` and a `PrintStream`. The four
-dispatcher entries in `builtins/print/entries.rs` are thin free fns that fix those two
-values, so the dispatcher's `fn(&mut C, &[A])` shape is satisfied without a
-runtime branch on the stream.
+Four rows are the bare prelude vocabulary — `print`, `println`, `eprint`, `eprintln`. All four funnel into one variadic lowering, `print::lower_print` in `builtins/print/lower.rs`, which takes a `LineEnding` and a `PrintStream`.
+
+The four dispatcher entries in `builtins/print/entries.rs` are thin free fns that fix those two values, so the dispatcher's `fn(&mut C, &[A])` shape is satisfied without a runtime branch on the stream.
 
 `PrintStream::Stdout` selects the `axle_printf_*` family and
 `PrintStream::Stderr` the `axle_eprintf_*` one — two parallel spec tables in
@@ -202,14 +196,9 @@ narrow widths `zext` to `i64` (so `u32(4000000000)` prints positive), `bool`
 (an `i1`) `zext`s to the `i32` the `%b` directive reads, and `f32` `fpext`s to
 `f64`.
 
-The directive, not only the wrapper, decides how a slot renders: `%c` and `%b`
-share `axle_printf_d` with `%d` — a `char` is an `i32` code point and a `bool` an
-`i32` too at the ABI, so the value alone cannot say which rendering the program
-asked for. Sema refuses an argument whose type has none — `HirType::print_rendering`
-returns `None` — and codegen matches only the `PrintRendering` that method returns,
-so a `struct` value is E0775 at the call rather than an internal error here. Full
-surface:
-[`../../../runtime/console.md`](../../../runtime/console.md).
+The directive, not only the wrapper, decides how a slot renders: `%c` and `%b` share `axle_printf_d` with `%d` — a `char` is an `i32` code point and a `bool` an `i32` too at the ABI, so the value alone cannot say which rendering the program asked for.
+
+Sema refuses an argument whose type has none — `HirType::print_rendering` returns `None` — and codegen matches only the `PrintRendering` that method returns, so a `struct` value is E0775 at the call rather than an internal error here. Full surface: [`../../../runtime/console.md`](../../../runtime/console.md).
 
 #### Bit intrinsic lowerings
 
@@ -230,12 +219,9 @@ that pair into the LLVM symbol, the integer type the signature is built at, and
 the operand shape (only widths 32 and 64 resolve; `bitreverse`, `rotl` and `rotr` are registered at 64 only, `bswap` at both) — *one* decision, so the symbol cannot name one width while
 the signature is built at another.
 
-The symbol itself is a **stem plus a width**, joined by the LLVM kernel's
-`module::int_intrinsic_symbol`: `labels` names `llvm.cttz` once (CONV-006) and
-LLVM's overload-mangling rule appends `.i32`. `BitIntrinsicRow::family_of` is
-then the single place a family constant is named at all — the row lookup reads
-it, and so does the refusal below, which is why the two cannot come to disagree
-about what `FSHR` is.
+The symbol itself is a **stem plus a width**, joined by the LLVM kernel's `module::int_intrinsic_symbol`: `labels` names `llvm.cttz` once (CONV-006) and LLVM's overload-mangling rule appends `.i32`.
+
+`BitIntrinsicRow::family_of` is then the single place a family constant is named at all — the row lookup reads it, and so does the refusal below, which is why the two cannot come to disagree about what `FSHR` is.
 
 Const generics rather than data because a dispatcher row is a plain `fn`
 pointer with nowhere to carry a value: `lower_bit_intrinsic::<CTTZ, 32>` is one,
@@ -243,22 +229,13 @@ a closure over `(CTTZ, 32)` is not. The cost is a `u8` where an enum belongs
 (`adt_const_params` is unstable), and `family`'s named constants are what a row
 spells instead of a number.
 
-**Both matches are total.** An unnamed width and an unnamed family leave with no
-row rather than falling into a default — the bug that shape invites, and the one
-the two `_ => None` arms exist for: a `_ => i64_type()` width default mints
-`llvm.cttz.i16` against a 64-bit signature, an intrinsic LLVM reports only at
-`module.verify()`, far from the row that asked for it. The refusal names the
-family by its LLVM stem (`llvm.cttz`) when the constant is one the table
-declares, and reports the constant itself when it is not — those are the two
-different faults.
+**Both matches are total.** An unnamed width and an unnamed family leave with no row rather than falling into a default — the bug that shape invites, and the one the two `_ => None` arms exist for: a `_ => i64_type()` width default mints `llvm.cttz.i16` against a 64-bit signature, an intrinsic LLVM reports only at `module.verify()`, far from the row that asked for it.
 
-The rotates lower through the funnel-shift intrinsics with the value repeated
-on both operands (`rotl(x, n) = fshl(x, x, n)`); the `i32` rotate count is
-zero-extended to the `i64` value width, and the intrinsic's mod-width reduction
-reproduces the wrappers' `n & 63` semantics (including `n = 0` / `n = 64`).
-Routing through the builtin reclaims the one-instruction lowering the pure-Axle
-bodies lose at `-O0` / `-O1` (and that the bit-reverse loop loses even at `-O3`,
-where LLVM auto-vectorises it into an AVX-512 `or`-reduction tree).
+The refusal names the family by its LLVM stem (`llvm.cttz`) when the constant is one the table declares, and reports the constant itself when it is not — those are the two different faults.
+
+The rotates lower through the funnel-shift intrinsics with the value repeated on both operands (`rotl(x, n) = fshl(x, x, n)`); the `i32` rotate count is zero-extended to the `i64` value width, and the intrinsic's mod-width reduction reproduces the wrappers' `n & 63` semantics (including `n = 0` / `n = 64`).
+
+Routing through the builtin reclaims the one-instruction lowering the pure-Axle bodies lose at `-O0` / `-O1` (and that the bit-reverse loop loses even at `-O3`, where LLVM auto-vectorises it into an AVX-512 `or`-reduction tree).
 
 ### Faithful-libm intrinsic redirect
 
@@ -267,31 +244,23 @@ the callee's `intrinsic` field through `read::function::intrinsic`, a
 bounds-checked lookup: an id the program does not hold answers `None` and falls
 through to the normal call path.
 
-The `intrinsic` field is stamped by sema's `intrinsic_lowering`. When
-`Some(kind)`, it routes to `ops::float_intrinsic`, which emits `@llvm.<stem>.f<width>`
-(`sqrt` / `fabs` / `floor` / `ceil` / `trunc` on `f64`, `floor` / `ceil` on
-`f32`) on the single float argument instead of a `call @<sym>` into libm — one native `sqrtsd` / `vroundsd` in the
-hot loop. Codegen reads the stamped fact, never the symbol name (CONV-001).
+The `intrinsic` field is stamped by sema's `intrinsic_lowering`.
+
+When `Some(kind)`, it routes to `ops::float_intrinsic`, which emits `@llvm.<stem>.f<width>` (`sqrt` / `fabs` / `floor` / `ceil` / `trunc` on `f64`, `floor` / `ceil` on `f32`) on the single float argument instead of a `call @<sym>` into libm — one native `sqrtsd` / `vroundsd` in the hot loop.
+
+Codegen reads the stamped fact, never the symbol name (CONV-001).
 
 ### Atomic-cell redirect
 
-`AtomicI32`, `AtomicI64` and `AtomicBoolean` keep their value in a boxed cell
-whose address is the handle the object carries, so each method is one hardware
-atomic on that address. Sema's `atomic_lowering` stamps
-`HirFunction::atomic_lowering` on the method's `extern "C"` stub, and the call
-lowerer reads it **in both arms that can reach a callee**: `Function`, and
-`Method`, which is the arm a class method arrives through — a read in `Function`
-alone would never fire for a stdlib class.
+`AtomicI32`, `AtomicI64` and `AtomicBoolean` keep their value in a boxed cell whose address is the handle the object carries, so each method is one hardware atomic on that address.
 
-`ops::atomic` emits the instruction in place of the call, behind a null guard
-because the shim answers `0` / `false` (and a store does nothing) for a
-default-constructed object. Each access carries the ordering sema stamped on
-the callee: sequentially consistent unless the method's name states a weaker
-one. A counter step answers the new value derived from the old with a plain
-wrapping add or sub, and a flag cell is one byte, widened on the way in and
-narrowed on the way out because LLVM has no atomic `i1`. The stamp is a sibling of `intrinsic`, not a
-variant of it: the pure-call whitelist is derived from the intrinsic table, which
-an operation on shared memory must not join.
+Sema's `atomic_lowering` stamps `HirFunction::atomic_lowering` on the method's `extern "C"` stub, and the call lowerer reads it **in both arms that can reach a callee**: `Function`, and `Method`, which is the arm a class method arrives through — a read in `Function` alone would never fire for a stdlib class.
+
+`ops::atomic` emits the instruction in place of the call, behind a null guard because the shim answers `0` / `false` (and a store does nothing) for a default-constructed object. Each access carries the ordering sema stamped on the callee: sequentially consistent unless the method's name states a weaker one.
+
+A counter step answers the new value derived from the old with a plain wrapping add or sub, and a flag cell is one byte, widened on the way in and narrowed on the way out because LLVM has no atomic `i1`.
+
+The stamp is a sibling of `intrinsic`, not a variant of it: the pure-call whitelist is derived from the intrinsic table, which an operation on shared memory must not join.
 
 ### A primitive method is an ordinary `Function` call
 
@@ -314,51 +283,32 @@ Sema typed the receiver as the trait and resolved the call to the `method_index`
 slot of the trait contract; the concrete body is selected here at runtime by the
 receiver's `__type_id`.
 
-**One switch per `(trait, method)`, not per site.** Sema's blocking-phase
-`shared_trait_call` rewrites every non-applied call to a call of a synthesized
-`__axle_trait_call$<Trait>$<method>` function whose body is the one
-`TraitMethod` node this lowerer expands (`@inline(never)`, so the arms are not
-copied back into the sites). The node therefore reaches codegen from that body,
-and the switch below is emitted once. Two shapes keep the inline switch because
-their dispatcher would be instantiation specific: a **trait application**
-(`Source<i32>`) and a **generic trait used bare**. The stdlib build skips the
-rewrite, so a carried body re-instantiated without a table keeps the inline
-shape too. The dispatcher declares the contract's `!` set, so the exception
-coverage check charges every call by the same set the site carried before the
-rewrite.
+**One switch per `(trait, method)`, not per site.** Sema's blocking-phase `shared_trait_call` rewrites every non-applied call to a call of a synthesized `__trait_call$<Trait>$<method>` function whose body is the one `TraitMethod` node this lowerer expands (`@inline(never)`, so the arms are not copied back into the sites).
 
-The receiver is a plain object pointer (no fat pointer, zero ABI change): sema's
-E0609 gate forbids an exception from implementing a trait, so every declarer
-is a normal (header) class whose tag is the **leading** word at offset 0 (a
-throwable would prepend its exception header and shift the tag). That claim is
-`rtti_tag::header_tag_ptr`'s, stated there once instead of at each site that
-would otherwise spell the width beside a raw load.
+The node therefore reaches codegen from that body, and the switch below is emitted once. Two shapes keep the inline switch because their dispatcher would be instantiation specific: a **trait application** (`Source<i32>`) and a **generic trait used bare**.
 
-`trait_dispatch::lower` loads that tag and emits a `switch` with one case block
-per class that declares the trait, keyed by the class's **runtime tag**. The case *order*
-is `read::class::trait_dispatch_rows`', sorted by `TypeId` for a
-bit-reproducible build — an ordering, not the key. The *key* is
-`abi::rtti::tag_for_name` of the class's
-qualified name, minted in one place (`rtti_tag::rtti_tag_const`) for both the
-allocation that stamps it and the `switch` that tests it — as a constant of the
-declared width, so the label and the stamped word cannot differ in the number or
-in the bytes it occupies. A `TypeId` cannot key
-it: the object may have been built by another compilation — `openRead` allocates
-inside `std/io`'s blob while the `switch` is emitted where the call is written —
-and a `TypeId` is a dense index minted in registration order *within* one
-compilation, so the two units would hold different numbers for one class and
-every case would miss. See [`../../types/rtti-tag.md`](../../types/rtti-tag.md)
-for the slot and the value it holds. Each case calls the concrete `FunctionId` read from
-`program.trait_dispatch_rows[(trait, class)][method_index]` (filled by sema's
-`trait_dispatch_rows` analysis); a non-Unit result funnels through a stack slot
-the cases store into and the merge reads back.
+The stdlib build skips the rewrite, so a carried body re-instantiated without a table keeps the inline shape too. The dispatcher declares the contract's `!` set, so the exception coverage check charges every call by the same set the site carried before the rewrite.
+
+The receiver is a plain object pointer (no fat pointer, zero ABI change): sema's E0609 gate forbids an exception from implementing a trait, so every declarer is a normal (header) class whose tag is the **leading** word at offset 0 (a throwable would prepend its exception header and shift the tag).
+
+That claim is `rtti_tag::header_tag_ptr`'s, stated there once instead of at each site that would otherwise spell the width beside a raw load.
+
+`trait_dispatch::lower` loads that tag and emits a `switch` with one case block per class that declares the trait, keyed by the class's **runtime tag**. The case *order* is `read::class::trait_dispatch_rows`', sorted by `TypeId` for a bit-reproducible build — an ordering, not the key.
+
+The *key* is `abi::rtti::tag_for_name` of the class's qualified name, minted in one place (`rtti_tag::rtti_tag_const`) for both the allocation that stamps it and the `switch` that tests it — as a constant of the declared width, so the label and the stamped word cannot differ in the number or in the bytes it occupies.
+
+A `TypeId` cannot key it: the object may have been built by another compilation — `openRead` allocates inside `std/io`'s blob while the `switch` is emitted where the call is written — and a `TypeId` is a dense index minted in registration order *within* one compilation, so the two units would hold different numbers for one class and every case would miss.
+
+See [`../../types/rtti-tag.md`](../../types/rtti-tag.md) for the slot and the value it holds.
+
+Each case calls the concrete `FunctionId` read from `program.trait_dispatch_rows[(trait, class)][method_index]` (filled by sema's `trait_dispatch_rows` analysis); a non-Unit result funnels through a stack slot the cases store into and the merge reads back.
 
 After the merge, `exceptions::emit_polled_unwind_check` (the runtime-slot poll, fed
 `effect.unwind_replay()`) polls once for an
 exception a case body may have stashed. The poll is emitted only when some case
 callee carries a `may_throw` stamp.
 
-```
+```text
 receiver.m(args)
         │
    load i32 __type_id  (offset 0 — never shifted; E0609 bars a throwable
@@ -376,17 +326,9 @@ receiver.m(args)
    emit_polled_unwind_check      (one poll, after the merge — not per case)
 ```
 
-Case order follows `TypeId` (reproducibility only); the `switch` key is the
-FNV-1a name tag as `rtti_tag::rtti_tag_const` mints it — the constant form of
-the number `rtti_tag_value` resolves — so the allocation site and this
-`switch` carry the same number — never the `TypeId` itself, since the
-declarer may have been compiled into a different bitcode blob than the
-call site. `hir_checks::traits::trait_conformance` makes the declarer set
-exhaustive — a class that declares the trait without a body, own or
-grafted, for every contract method is a compile error (E0026), never a pair
-silently absent from `trait_dispatch_rows` — so the `default` arm is
-reachable only on a `trait_dispatch_rows` ↔ live-class-set drift, not on
-ordinary input.
+Case order follows `TypeId` (reproducibility only); the `switch` key is the FNV-1a name tag as `rtti_tag::rtti_tag_const` mints it — the constant form of the number `rtti_tag_value` resolves — so the allocation site and this `switch` carry the same number — never the `TypeId` itself, since the declarer may have been compiled into a different bitcode blob than the call site.
+
+`hir_checks::traits::trait_conformance` makes the declarer set exhaustive — a class that declares the trait without a body, own or grafted, for every contract method is a compile error (E0026), never a pair silently absent from `trait_dispatch_rows` — so the `default` arm is reachable only on a `trait_dispatch_rows` ↔ live-class-set drift, not on ordinary input.
 
 #### Trait-object arrays (`Trait[]`)
 
@@ -407,16 +349,9 @@ conservatively leaked, the same escaping-box residual the docs record.
 
 #### Drift safeguard
 
-Conformance (`hir_checks::traits::trait_conformance`) makes the declarer set exhaustive:
-a concrete declarer with no body for a contract method, own or grafted from a
-trait default, is refused at compile time, so no live tag reaches the `switch`
-default arm. (A generic class instance is judged by its template and is the one
-shape the guarantee does not yet cover.) Should `trait_dispatch_rows` ever
-drift from the live class set, the default arm aborts through
-`call_builder::emit_panic_msg` (message `msg::TRAIT_DISPATCH_NO_MATCH_PANIC`,
-label `LL_TRAIT_DISPATCH_ABORT`) rather than a bare `build_unreachable` (silent
-UB). Two internal-error guards precede the `switch`: an empty declarer table
-and a receiver that did not lower to a pointer.
+Conformance (`hir_checks::traits::trait_conformance`) makes the declarer set exhaustive: a concrete declarer with no body for a contract method, own or grafted from a trait default, is refused at compile time, so no live tag reaches the `switch` default arm. (A generic class instance is judged by its template and is the one shape the guarantee does not yet cover.) Should `trait_dispatch_rows` ever drift from the live class set, the default arm aborts through `call_builder::emit_panic_msg` (message `msg::TRAIT_DISPATCH_NO_MATCH_PANIC`, label `LL_TRAIT_DISPATCH_ABORT`) rather than a bare `build_unreachable` (silent UB).
+
+Two internal-error guards precede the `switch`: an empty declarer table and a receiver that did not lower to a pointer.
 
 ## See also
 

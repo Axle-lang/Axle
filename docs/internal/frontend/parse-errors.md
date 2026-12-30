@@ -1,9 +1,19 @@
 # Parse errors — what one carries, and when it names the fault
 
 **What.** A `ParseError` is a message, a span, an optional **hint**, and optional labelled secondary spans.
-**Why.** The first thing a user reads about a mistake is the parser's sentence; it must point at the word that
-is wrong, once, and say what to write. **How.** An error is *signposted* when it carries a hint; a signposted
-error is a claim that the author wrote something wrongly, which changes how speculation and recovery treat it.
+**Why.** The first thing a user reads about a mistake is the parser's sentence: it must point at the wrong word,
+once, and say what to write.
+**How to read it.** A **signposted** error is one that carries a hint. It claims the author wrote something
+wrongly, which changes how speculation and recovery treat it.
+
+| Question | Section |
+|---|---|
+| What fields does an error carry? | [The error](#the-error) |
+| Why did the parser not try another shape? | [Signposted against "did not fit"](#signposted-against-did-not-fit) |
+| `switch`, `loop`, `elif`, `native`, `async` … | [Constructs refused by name](#constructs-of-another-language) |
+| Why did a whole statement vanish after one error? | [A refusal of the whole statement](#a-refusal-of-the-whole-statement) |
+| What does the lexer refuse? | [What the lexer refuses](#what-the-lexer-refuses) |
+| How do I add a refusal? | [Adding a refusal](#adding-a-refusal) |
 
 ## The error
 
@@ -35,15 +45,26 @@ speculative attempt (with_speculation)
 
 ## A refusal consumes what it refused
 
-A refusal that stops at the wrong word leaves the rest of the construct to be parsed as something else:
-`loop { i = i + 1; }` read as a name followed by a struct literal fails at the first `.`, and recovery then reads the
-function body as class members. So the refusal **consumes the construct it introduced** (`skip_head_and_block`: a
-head of balanced parentheses, a signature or a type, then the `{ … }` block; for `elif` and `unless` also a trailing
-`else` chain) and parsing resumes after it. One mistake earns one error.
+A refusal that stops at the wrong word leaves the rest to be parsed as something else. `loop { i = i + 1; }`
+read as a name followed by a struct literal fails at the first `.`, and recovery then reads the function body as
+class members.
+
+So the refusal **consumes the construct it introduced** (`skip_head_and_block`):
+
+- a head of balanced parentheses, a signature or a type, then the `{ … }` block;
+- for `elif` and `unless`, also a trailing `else` chain.
+
+Parsing resumes after it, and one mistake earns one error.
 
 ## Constructs of another language
 
-Refused at the word that is wrong, **only in the shape that cannot be anything else**. Most rows are refused in `statements/foreign.rs`; the word operators (`and`, `or`, `not`) and `println!` are refused in `expressions/`, and a stray `}` by the top-level declaration arm in `declarations/mod.rs`:
+Refused at the word that is wrong, **only in the shape that cannot be anything else**.
+
+| Refused in | Rows |
+|---|---|
+| `statements/foreign.rs` | most rows of the table below |
+| `expressions/` | the word operators (`and`, `or`, `not`), `println!`, `.` on a primitive type |
+| `declarations/mod.rs` | a stray `}` (top-level arm) |
 
 | Written | Shape that triggers it | Span | Hint names |
 |---|---|---|---|
@@ -60,19 +81,33 @@ Refused at the word that is wrong, **only in the shape that cannot be anything e
 | `new shared C(…)` | `new` followed by `shared` and then a second identifier | `shared` | `share new C(…)` |
 | a stray `}` | a closer with no block open | the brace | an earlier `}` already closed it, or a `{` is missing above |
 
-Because none of these words is reserved, the guard is the negative case: a function named `switch`, a variable
-named `loop`, `def` or `and`, and a function named `not` called with parentheses keep working. Each refusal is
-pinned by tests that assert **one** error, a span on exactly the word, a hint naming the correct form, and the
-lookalike identifier still parsing (`statements/foreign_tests.rs`).
+None of these words is reserved, so the guard is the **negative case**: a function named `switch`, a variable
+named `loop`, `def` or `and`, and a function named `not` called with parentheses keep working.
+
+Guard: `statements/foreign_tests.rs` asserts, for each refusal, **one** error, a span on exactly the word, a hint
+naming the correct form, and the lookalike identifier still parsing.
+
+### Other spellings refused by name
+
+| Written | Where | Hint names |
+|---|---|---|
+| `native fn`, `native struct`, `native class` | `declarations/retired_spelling.rs` | `extern "C"` |
+| `async` before a declaration, `fn` or `impl` | `declarations/retired_spelling.rs` | `spawn f(…)`, or remove `async` |
+| `i32.member` (a static of a primitive) | `expressions/primitive_type.rs` | `i32::member` |
+| `unzeroed` not before an array head | `expressions/alloc.rs` | an array allocation |
+| a class method with no receiver | `declarations/structs/class.rs` | both receiver spellings |
+
+`native` and `async` are refused only ahead of a declaration keyword, so a variable or field of that name keeps
+working.
 
 ## A refusal of the whole statement
 
-Most errors leave the cursor in the middle of the statement, and resynchronising from there
-(`synchronize_in_block`: skip to the next token that can start a statement) is the right guess. A refusal of the
-**shape** of a statement is different: a nest or a chain past its bound
-([`README.md`](README.md#bounded-depth)) stops the parser deep inside the construct, where every token left still
-looks like the start of a statement, and resynchronising would read them one by one, each earning an error of its
-own for one mistake.
+Most errors leave the cursor mid-statement, and resynchronising from there (`synchronize_in_block`: skip to the
+next token that can start a statement) is the right guess.
+
+A refusal of the **shape** of a statement is different. A nest or a chain past its bound
+([`README.md`](README.md#bounded-depth)) stops the parser deep inside the construct, where every token left looks
+like the start of a statement. Resynchronising would give one error per token for one mistake.
 
 So such an error carries `Recovery::DiscardStatement` (`ParseError::discarding_statement`). The block loop that
 catches it returns to where the statement began and consumes all of it (`discard_statement_from`).
@@ -117,13 +152,13 @@ rule for the closed form fails.
 
 1. Name the shape that cannot be anything else; write the **negative** test first.
 2. Put the message and the hint in `messages.rs` as constants (CONV-008).
-3. Consume the construct (`skip_head_and_block`) so no cascade follows, and mark the error
-   `ParseError::already_consumed`: the block, the type body and the top level skip a token before they scan for the
-   next item, so a refusal that already consumed its construct would otherwise lose the first token of what
-   follows (`Recovery::AlreadyConsumed`, read through `ParseError::resynchronises`).
-4. Assert in a test: error count is one, the span covers exactly the word, the hint names the form, and the
+3. Consume the construct (`skip_head_and_block`) so no cascade follows.
+4. Mark the error `ParseError::already_consumed` (`Recovery::AlreadyConsumed`, read through
+   `ParseError::resynchronises`). The block, the type body and the top level skip a token before they scan for the
+   next item, so an unmarked refusal loses the first token of what follows.
+5. Assert in a test: error count is one, the span covers exactly the word, the hint names the form, and the
    lookalike name still parses.
-5. Update the public table in `docs/public/errors/errors.md` ("A construct from another language").
+6. Update the public table in `docs/public/errors/errors.md` ("A construct from another language").
 
 ## Limits / Uncabled
 

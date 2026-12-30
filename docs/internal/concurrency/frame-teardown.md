@@ -15,15 +15,26 @@
  nulls its slot      ────────────────────────────────────────► └─ then the block ─► frame_pool
 ```
 
+## In the code
+
+| Step | File | Entry point |
+|---|---|---|
+| Name the fields a frame owns | `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/machine_lowering/frame/release_nulling.rs` | `handed_on_fields`, `FrameSlots::copies_in` |
+| Emit the descriptor | `crates/3-codegen/axle_codegen_lowering/src/concurrency/frame/drop_table.rs` | `axle.frame.drops.<resume>` |
+| Walk it at teardown | `crates/4-runtime/axle_runtime/src/concurrency/` | `teardown_coro_frame` |
+
 ## The one door
 
-On completion or exception, the scheduler calls `CoroFrame::teardown`,
-which goes through `spawn_args::teardown_coro_frame`. It releases every owned
-field the codegen-emitted descriptor names (each slot by the `SlotDrop` its
-`kind` names), then returns the frame block to `frame_pool`. A launched
-machine's handed arguments are released after that. This is the SSOT for
-frame cleanup: it runs on every exit path, so an owned value built inside a
-machine is never leaked.
+On completion or exception the scheduler calls `CoroFrame::teardown`, which goes
+through `spawn_args::teardown_coro_frame`, in three steps:
+
+1. Release every owned field the codegen-emitted descriptor names, each slot by
+   the `SlotDrop` its `kind` names.
+2. Return the frame block to `frame_pool`.
+3. Release a launched machine's handed arguments.
+
+This is the SSOT for frame cleanup: it runs on every exit path, so an owned value
+built inside a machine is never leaked.
 
 ## A heap-owned local live across a suspension
 
@@ -45,12 +56,14 @@ and `owned_local_freed_when_a_wait_throws.axle`.
 
 ## A frame's owned fields are released on every teardown path
 
-`HirFunction::frame_drops` names each field the coroutine is the last
-owner of, and the release it needs. Codegen turns it into the
-`{offset, kind, dtor}` descriptor `axle_coro_create` hands the runtime, and
-`teardown_coro_frame` walks it on completion and on an exception. A
-timed-out task is abandoned and runs to its end, so its frame is never torn down
-mid-suspend; the one frame that is belongs to a [join](join-all.md).
+`HirFunction::frame_drops` names each field the coroutine is the last owner of,
+and the release it needs.
+
+- Codegen turns it into the `{offset, kind, dtor}` descriptor that
+  `axle_coro_create` hands the runtime.
+- `teardown_coro_frame` walks it on completion and on an exception.
+- A timed-out task is abandoned and runs to its end, so its frame is never torn
+  down mid-suspend. The one frame that is belongs to a [join](join-all.md).
 
 A wait that raises leaves the state-machine arms before their drop statements, so
 that walk frees what the frame still holds there.
@@ -82,15 +95,21 @@ owned local frees it and leaves the pointer for the teardown to free again.
 
 ### A field handed on, and a copy
 
-**A field handed on is kept off the descriptor.** A release is evidence for the
-paths that run it. A field the body also reads as a whole value — `return p` on
-one path, `drop` on the other — leaves the frame on a path with no release and
-no null, and an entry would have the teardown release what the caller now
-holds. `release_nulling::handed_on_fields` names every field read that way
-outside its releases (a projection `p.a` does not count), and those stay off
-the descriptor: the body's own releases are the only ones, never a double free. For a `T[]` field the
-projections are `buf[i]` and `buf.length`; a `for … of buf` or passing `buf` on
-reads it whole.
+**A field handed on is kept off the descriptor.** A release is evidence only for
+the paths that run it.
+
+A field the body also reads as a whole value (`return p` on one path, `drop` on
+the other) leaves the frame on a path with no release and no null. An entry would
+have the teardown release what the caller then holds.
+
+`release_nulling::handed_on_fields` names every field read that way outside its
+releases, and those stay off the descriptor: the body's own releases are the only
+ones, never a double free.
+
+| Field | Counts as a projection (stays an entry) | Reads it whole |
+|---|---|---|
+| object | `p.a` | `return p`, passing `p` on |
+| `T[]` | `buf[i]`, `buf.length` | `for … of buf`, passing `buf` on |
 
 **A copy between two frame fields widens the payload's component.** `q = p`
 puts one payload in two slots; a store of one frame field into another is not a
@@ -140,18 +159,22 @@ Every refusal leaves the value to the body's own releases, never to two of them.
 ### An array field
 
 **An owned `T[]` field is released by a function codegen emits for it.** The
-runtime has no primitive for an array (the element walk and the buffer's
-header and allocator tier are the compiler's), so the entry is
-`FrameArrayDrop` (the function's `frame_array_drops`), carrying the body's own `FreeArray` / `DropArray`, and
-the descriptor's destructor word points at the emitted function
-(`SLOT_DROP_ARRAY`). A result or a join element of array type goes through the
-same function, its release being a `ValueRelease::Array`
-([`task-and-thread-results.md`](../memory/runtime/task-and-thread-results.md#an-array-nobody-awaits)).
-A field two statements release differently (a hand `drop` on one path, the scope's
-slot walk on another) is filed once, as the slot walk, when the hand `drop` is one
-the walk repeats: a buffer with a header and a tier that tracks no size. The walk
-then frees the same buffer from the same pointer and also releases what the slots
-own (`frame_release::FieldRelease::preferred`).
+runtime has no primitive for an array: the element walk and the buffer's header
+and allocator tier are the compiler's.
+
+- The entry is a `FrameArrayDrop` (the function's `frame_array_drops`), carrying
+  the body's own `FreeArray` / `DropArray`.
+- The descriptor's destructor word points at the emitted function
+  (`SLOT_DROP_ARRAY`).
+- A result or a join element of array type goes through the same function, its
+  release being a `ValueRelease::Array`
+  ([`task-and-thread-results.md`](../memory/runtime/task-and-thread-results.md#an-array-nobody-awaits)).
+
+**Two different releases on one field.** A hand `drop` on one path and the
+scope's slot walk on another are filed once, as the slot walk, when the hand
+`drop` is one the walk repeats (a buffer with a header and a tier that tracks no
+size). The walk frees the same buffer from the same pointer and also releases
+what the slots own (`frame_release::FieldRelease::preferred`).
 
 - A headerless or size-tracked buffer is not covered by the walk, so neither
   release is filed: a leak, never a buffer freed from the wrong pointer.
@@ -164,15 +187,18 @@ Guards: `tests/samples/compile_pass/concurrency/timeout_releases_an_array_frame_
 
 ### A field handed to a `throw`
 
-**A field handed to a `throw` is the exception's, and its slot is cleared —
-not omitted.** `throw E(field)` is the one hand-off the frame survives: the
-teardown still runs, so dropping the entry would leak the buffer on the path
-that returns instead. `release_nulling::ThrownFields::null_in` hoists the
-read into a temp and nulls the field after the exception is built — the throw
-reads the temp, so the exception stays whole — and the descriptor keeps its
-entry for the paths that do not throw. The FFI-string
-analysis keeps a machine's candidate flagged for the same reason: the
-frame owns the release, not a function-exit free.
+**A field handed to a `throw` is the exception's: its slot is cleared, not
+omitted.**
+
+- `throw E(field)` is the one hand-off the frame survives. The teardown still
+  runs, so dropping the entry would leak the buffer on the path that returns.
+- `release_nulling::ThrownFields::null_in` hoists the read into a temp and nulls
+  the field after the exception is built. The throw reads the temp, so the
+  exception stays whole.
+- The descriptor keeps its entry for the paths that do not throw.
+
+The FFI-string analysis keeps a machine's candidate flagged for the same reason:
+the frame owns the release, not a function-exit free.
 Guard: `tests/samples/compile_pass/concurrency/task_string_thrown_other_path_released.axle`.
 
 Guards:

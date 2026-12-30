@@ -9,8 +9,8 @@ Failure lives in the return type. How an error set is declared, how a throw prop
 Exception types are declared with the `exception` keyword, using the **same
 grammar as a class** — fields, constructors named after the exception, and methods in the body. An
 exception implicitly derives `Exception`, so it inherits `message : string`;
-declare only the fields it adds. An optional `:` supertype targets another
-exception type:
+declare only the fields it adds. An optional `extends` names another exception
+type as the base, and a `: Trait` clause after it declares traits:
 
 ```axle
 exception NotFound {
@@ -38,8 +38,8 @@ exception Timeout {
 ```
 
 `exception X` is its own declaration, deriving `Exception` (or the explicit
-`:` supertype). It shares a class's body grammar and nothing else: no type
-parameters, no `when` groups, no `extern` layout.
+`extends` base). It shares a class's body grammar and nothing else: no type
+parameters (`exception Box<T>` is **E0001**), no `when` groups, no `extern` layout.
 
 A plain `class` may **not** subclass `Exception` or any of its subclasses.
 Sema rejects it (E0001) and points at the `exception` form. A derived
@@ -57,14 +57,15 @@ fn lookup(path : string) : i32 ! NotFound {
 }
 ```
 
-`throw e` also rethrows an existing exception value. A body that throws (or
-calls something that throws) an exception must list it in the enclosing `!`
-error set or catch it — **every** family, including `RuntimeException`,
-otherwise E0005. A constructor declares its error set the same way:
-`Name(...) ! E { … }`, `Name` being the exception, and constructing it (`throw X(...)`) propagates
-`E` to its caller like any call. For unrecoverable bugs you don't want to
-declare, hard-abort with `std::ffi::panic::panicMsg` (outside the `!`
-contract — there is no `panic` keyword).
+`throw e` also rethrows an existing exception value. A body that throws (or calls something that
+throws) an exception must list it in the enclosing `!` error set or catch it — **every** family,
+including `RuntimeException`, otherwise E0005.
+
+A constructor declares its error set the same way: `Name(...) ! E { … }`, `Name` being the
+exception, and constructing it (`throw X(...)`) propagates `E` to its caller like any call.
+
+For unrecoverable bugs you don't want to declare, hard-abort with `std::ffi::panic::panicMsg`
+(outside the `!` contract — there is no `panic` keyword).
 
 **Catching.** The binding is name-first (`catch e : Type`, like `let x : T`),
 never the C-style `catch (Type e)`. A clause may union several types with `|`,
@@ -99,13 +100,13 @@ of a multi-catch union must derive from `Exception` (E0001).
 - When a `catch` clause does not match, the `finally` still runs on the
   rethrow path, and a non-throwing `finally` preserves the in-flight
   exception (message included) for the next handler up.
-- `finally` is **per-construct** (it fires when its `try` exits); `defer` is
-  **per-block** (it fires when the block that registered it exits — at the top
-  level of a function body, that is function exit). One exit that leaves
-  several blocks finishes the **innermost first**: a `defer` written inside the
-  `try`, then the `finally`, then a `defer` written around the `try`. A normal
-  end, a `return`, a jump and an exception all follow it. Pinned by
-  `tests/samples/compile_pass/control_flow/finally_runs_before_the_defer_around_it.axle`.
+- `finally` is **per-construct** (it fires when its `try` exits); `defer` is **per-block** (it fires
+  when the block that registered it exits — at the top level of a function body, that is function
+  exit).
+  - One exit that leaves several blocks finishes the **innermost first**: a `defer` written inside
+    the `try`, then the `finally`, then a `defer` written around the `try`.
+  - A normal end, a `return`, a jump and an exception all follow it. Pinned by
+    `tests/samples/compile_pass/control_flow/finally_runs_before_the_defer_around_it.axle`.
 - A `finally` or a `defer` that leaves by itself (`return`, `break`, `throw`)
   **replaces** the exit it was running for, and what that exit held is
   released: the exception in flight, or the object the `return` had made.
@@ -142,13 +143,14 @@ not a value that family can produce. It leaves the frame. Marking the site would
 also be a second declaration of what the signature already says, which is why
 the surface has none.
 
-An inline `expr catch e { … }` handles a single fallible expression in value
-position: it yields `expr`'s value on success, or binds the exception and runs
-the handler, which supplies a value of the expected type or exits on every path
-(`return` / `throw`, a never-returning call, or any statement `HirBlock::terminates`
-accepts: an `if` / `else` returning on both sides, `while (true)`, a `try` / `finally`
-that exits). `catch _ { … }` discards the binding. It desugars to a
-block wrapping a `try`/`catch`, reusing the exception machinery unchanged:
+An inline `expr catch e { … }` handles a single fallible expression in value position: it yields
+`expr`'s value on success, or binds the exception and runs the handler, which supplies a value of
+the expected type or exits on every path (`return` / `throw`, a never-returning call, or any
+statement `HirBlock::terminates` accepts: an `if` / `else` returning on both sides, `while (true)`,
+a `try` / `finally` that exits).
+
+`catch _ { … }` discards the binding. It desugars to a block wrapping a `try`/`catch`, reusing the
+exception machinery unchanged:
 
 ```axle
 let cfg : Config = load("app.toml") catch e {
@@ -176,13 +178,15 @@ toggle, so a stdlib function that can raise says so. For an unrecoverable bug
 you don't want to surface, hard-abort with `std::ffi::panic::panicMsg`
 instead of `throw`.
 
-Hierarchy: `Exception` is the root and derives nothing. `Exception` →
-`RuntimeException` / `IOException` / `ParseException` / `InterruptedException` /
-`TimeoutException`. The `RuntimeException` family is *conceptually* bugs
-(panic-like) but, when thrown, is still witnessed in user code. See
-[`../runtime/lang.md`](../runtime/lang.md) + [`../stdlib/lang.md`](../stdlib/lang.md) for
-the full cascade, and [`../memory/ownership/keywords.md`](../memory/ownership/keywords.md)
-for ownership rules around throw paths.
+Hierarchy: `Exception` is the root and derives nothing. `Exception` → `RuntimeException` /
+`IOException` / `ParseException` / `InterruptedException` / `TimeoutException`.
+
+The `RuntimeException` family is *conceptually* bugs (panic-like) but, when thrown, is still
+witnessed in user code.
+
+See [`../runtime/lang.md`](../runtime/lang.md) + [`../stdlib/lang.md`](../stdlib/lang.md) for the
+full cascade, and [`../memory/ownership/keywords.md`](../memory/ownership/keywords.md) for ownership
+rules around throw paths.
 
 ## Diagnostics at a glance
 

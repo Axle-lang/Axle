@@ -1,6 +1,6 @@
 # Concurrency — the carrier loop and the task table
 
-**Answers.** What a carrier does on each turn of its loop, what the two
+**What.** What a carrier does on each turn of its loop, what the two
 `extern "C"` entries a program reaches (`axle_task_spawn_releasing`,
 `axle_await`) do, how a `spawn` with no stack is launched, and where a thread
 keeps the rows of the tasks it owns.
@@ -13,6 +13,32 @@ The loop's phases are the same for a stackful task and for a coroutine. The
 stackful half of a step is `run_one_task` below; the coroutine half is
 [`coroutines-and-blocking.md`](coroutines-and-blocking.md).
 
+## In the code
+
+| Step or question | File (under `crates/4-runtime/axle_runtime/src/concurrency/`) | Entry point |
+|---|---|---|
+| One turn of the loop | `carrier/step.rs` | `run_step`, `run_one_task` |
+| Inbox drains | `carrier/drain.rs` | `wake_round`, `settle_round` |
+| `spawn` with a stack | `carrier/spawn.rs` | `axle_task_spawn_releasing` |
+| `spawn` without one | `carrier/launch.rs` | `axle_coro_launch` |
+| `await`, timed waits, driving | `carrier/drive.rs` | `wait_consumed`, `drive_until` |
+| Where an idle carrier blocks | `coro/idle_park.rs` | `park_idle` |
+| Rows of a thread's tasks | `task/table.rs` | `TaskTable`, `TaskEntry` |
+
+## On this page
+
+- [One step runs every phase](#one-step-runs-every-phase)
+  - [The three drains are skipped on an idle step](#the-three-drains-are-skipped-on-an-idle-step)
+  - [Why not "skip when starved"](#why-not-skip-when-starved)
+  - [A busy step still looks at the reactor](#a-busy-step-still-looks-at-the-reactor)
+  - [The task half runs under the task's own scheduler state](#the-task-half-runs-under-the-tasks-own-scheduler-state)
+- [`concurrency/carrier/` — the loop and its two `extern "C"` entries](#concurrencycarrier--the-loop-and-its-two-extern-c-entries)
+  - [`axle_task_spawn_releasing(entry, arg, result_kind, result_dtor, reclaim) -> i64`](#axle_task_spawn_releasingentry-arg-result_kind-result_dtor-reclaim---i64)
+  - [`axle_await(handle) -> i64`](#axle_awaithandle---i64)
+  - [`run_one_task`](#run_one_task)
+  - [`axle_coro_launch`](#axle_coro_launch)
+- [`concurrency/task/table.rs` — the per-thread registry](#concurrencytasktablers--the-per-thread-registry)
+
 ## One step runs every phase
 
 `run_step` (`concurrency/carrier/step.rs`) runs **five phases** every step,
@@ -23,8 +49,24 @@ rather than the next only when the previous found nothing:
 2. the handoff drain;
 3. the loans come back;
 4. a coroutine round;
-5. one task: a stackful one, or the first segment of a machine taken from the
-   injector.
+5. one task.
+
+```text
+run_step
+  │
+  ├─ inbox::take_posted ─yes─► wake_round ► settle_round ► loan::settle_round
+  │                                   │
+  ├─ look_at_reactor_on_budget ◄──────┘   (also reached when nothing was posted)
+  ├─ coro_round::run_one_round
+  └─ run_one_task
+        own runnable stackful ─► injector::take ─► injector::reclaim
+                                 (a peer's)        (our own, unclaimed)
+  any phase progressed? ─no─► the caller parks (park_idle)
+```
+
+The fifth phase takes this thread's runnable stackful task first, then a task a
+peer published, and last a task of its own that no peer took within
+`RECLAIM_AFTER`. An injected coroutine frame runs its first segment here.
 
 ### The three drains are skipped on an idle step
 
@@ -54,14 +96,9 @@ a park: the park's test under the lock finds the push and returns.
 
 ### A busy step still looks at the reactor
 
-The idle park is the only other place readiness is harvested, and a thread
-reaches it only once a step makes no progress. A thread whose coroutines resolve
-eagerly, or whose tasks never park, makes progress every step, so a socket armed
-beside them would never be told it is ready. `run_step` therefore takes a
-non-blocking look at the reactor every `STEPS_BETWEEN_REACTOR_LOOKS` steps while
-a socket is armed (`coro_scheduler::look_at_reactor_on_budget`), filling `READY`
-for the round's `advance_io_round`. A thread with nothing armed pays a counter
-update per step and one reactor query per budget.
+The idle park is the only other place readiness is harvested, and a thread reaches it only once a step makes no progress. A thread whose coroutines resolve eagerly, or whose tasks never park, makes progress every step, so a socket armed beside them would never be told it is ready.
+
+`run_step` therefore takes a non-blocking look at the reactor every `STEPS_BETWEEN_REACTOR_LOOKS` steps while a socket is armed (`coro_scheduler::look_at_reactor_on_budget`), filling `READY` for the round's `advance_io_round`. A thread with nothing armed pays a counter update per step and one reactor query per budget.
 
 ### The task half runs under the task's own scheduler state
 
@@ -88,29 +125,25 @@ A peer carrier (`carrier/serve.rs`) runs the same `run_step` loop. When a step
 advances nothing it takes the idle park (`park_idle`), which waits on the
 carrier's inbox until at most the nearest timer.
 
-> **Unverified:** the booting carrier's frame parking no later than the moment
-> a task it published becomes its to take back. The park path was not traced to
-> confirm the bound.
+A park is also capped at the moment a task this carrier published becomes its to
+take back (`injector::own_reclaim_in`, read by `park_with_cap` in
+`coro/idle_park.rs`), and never exceeds `MAX_PARK`.
 
 ### `axle_task_spawn_releasing(entry, arg, result_kind, result_dtor, reclaim) -> i64`
 
-The task door: every `spawn` lowers to it. `result_kind` / `result_dtor` are
-the release pair of the task's result — an `SLOT_DROP_*` discriminant and a
-class destructor, the shape `axle_coro_create` takes — run on a result nobody
-consumes (a `.timeout` that gave up, a handle dropped unawaited). Sema names a
-release only for a target proven to hand its caller ownership of the value
-(`SpawnResult::Handed { unclaimed }`); for any other the pair says none, and the
-result is left to whoever owns it. `reclaim` is what the entry calls on `arg` when the platform refuses the task, null for a launch with no argument. `axle_task_spawn(entry, arg)` is the same
-spawn naming no release, whose unconsumed owned result leaks; nothing the
-compiler emits calls it.
+The task door: every `spawn` lowers to it. `result_kind` / `result_dtor` are the release pair of the task's result — an `SLOT_DROP_*` discriminant and a class destructor, the shape `axle_coro_create` takes — run on a result nobody consumes (a `.timeout` that gave up, a handle dropped unawaited).
+
+Sema names a release only for a target proven to hand its caller ownership of the value (`SpawnResult::Handed { unclaimed }`); for any other the pair says none, and the result is left to whoever owns it. `reclaim` is what the entry calls on `arg` when the platform refuses the task, null for a launch with no argument.
+
+`axle_task_spawn(entry, arg)` is the same spawn naming no release, whose unconsumed owned result leaks; nothing the compiler emits calls it.
 
 In order:
 
 1. arms this thread's stack-fault path (`arm_once`, once per thread);
 2. decides where the task will run (`carrier_registry::lend_target`, in [`carrier-registry.md`](carrier-registry.md));
-3. mints a handle **that carries the carrier owning its row in its own bits** —
+3. takes a stack from the per-carrier `StackPool` (`stack::pool::take_idle`);
+4. mints a handle **that carries the carrier owning its row in its own bits** —
    unbound when the spawning thread is no carrier (`handle_bind::mint_handle`);
-4. takes a stack from the per-carrier `StackPool` (`stack::pool::take_idle`);
 5. prepares the block, handing it the task side's resume entry, and stamps the
    release pair on it (`TaskControlBlock::set_result_release`) — the block
    carries it to wherever the task finishes, and a loan carries it home;
@@ -128,15 +161,11 @@ It raises `IllegalStateException` and answers `0` on four refusals:
 Codegen polls the exception slot right after the call, so the raise lands on
 the `catch` around the `spawn`.
 
-The handle is minted once the stack is in hand, so a refused spawn spends no
-sequence number. Each refusal's message is `refusal::raise(Door::Spawn, …)`'s — `spawn: the
-platform refused to reserve a stack` — as every refusal of this runtime is:
-`concurrency/refusal.rs` holds one sentence per reason and one spelling per
-construct, so `await`, `Future::all`, `.timeout()`, `.join()` and the rest report
-the same reason in the same words. The door is the caller's to name, because a
-symbol can serve two constructs: `axle_await` and `axle_coro_await` both answer
-for `await`, and the thread launch both `Thread::run` and a created thread's
-`.run()` reach is handed its door by whichever called it.
+The handle is minted once the stack is in hand, so a refused spawn spends no sequence number.
+
+Each refusal's message is `refusal::raise(Door::Spawn, …)`'s — `spawn: the platform refused to reserve a stack` — as every refusal of this runtime is: `concurrency/refusal.rs` holds one sentence per reason and one spelling per construct, so `await`, `Future::all`, `.timeout()`, `.join()` and the rest report the same reason in the same words.
+
+The door is the caller's to name, because a symbol can serve two constructs: `axle_await` and `axle_coro_await` both answer for `await`, and the thread launch both `Thread::run` and a created thread's `.run()` reach is handed its door by whichever called it.
 
 ### `axle_await(handle) -> i64`
 
@@ -257,7 +286,11 @@ Registry of the in-flight tasks **of one thread**. The instance lives in
 a lock.
 
 `TaskEntry` — `Stackful` / `Thread` / `Coro` / `Done` / `Timer` / `Io` /
-`Offload` / `Handoff` / `OnLoan`.
+`PrimitiveWait` / `Offload` / `Handoff` / `OnLoan`.
+
+`PrimitiveWait` is a machine's wait on a lock, a permit, a latch, a channel or a
+thread's end. The loop never settles it: the machine's guard does
+(`coro/primitive_wait.rs`).
 
 **`OnLoan`** is the marker a carrier leaves where a lent task's block was: the
 handle stays *pending* rather than absent, so an `await` on it waits and
@@ -298,7 +331,7 @@ consumption is the correctness check, never a precise-removal invariant. The
 | `wake_handle` | the wake decision for a single handle |
 | `wake_waiters` | the same for every waiter of a settled dependency — a handle whose entry is gone rides onto the over-complete queue exactly as a stale coroutine id does |
 | `park_waiting` | files a suspended block back with **no queue entry at all**, for a dependency this table holds no row for: the primitive that keeps the waiter is what makes it runnable again, through `wake_handle` |
-| `insert_coro`, `insert_stackful`, `insert_io`, `insert_timer`, `insert_plain` | add entries. `insert_plain` is a no-scheduling-index entry — `Thread` / `Offload` / `Handoff` |
+| `insert_coro`, `insert_stackful`, `insert_io`, `insert_timer`, `insert_plain` | add entries. `insert_plain` files a row with no scheduling index, such as `Offload` or `PrimitiveWait` |
 | `insert_settled`, `insert_done` | transition an entry to `Done`, waking its waiters — or, for an abandoned task, hand its outcome to the deferred release |
 | `park_stackful`, `park` | file a parked task, or a yielded coroutine, back against its dependency through the one classification both share (`owe_wake_on`): a waiter edge, a deadline wake, or a settle watch; queued to look now only when the dependency already has an answer |
 | `take_stackful` | removes and returns the next runnable block, so it is absent from the map for as long as the carrier runs it |

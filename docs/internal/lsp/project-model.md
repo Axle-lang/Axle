@@ -88,7 +88,14 @@ The entry file and its kind are inferred from the layout when they are not writt
 | `src/main.axle` present | `bin` | `src/main.axle` |
 | only `src/lib.axle` | `lib` | `src/lib.axle` |
 
-`entry_path` returns an explicit `entry` if there is one, or the default for the kind. `dependency_roots` yields `(name, <dep>/src)` for each path dependency.
+`entry_path` returns an explicit `entry` if there is one, or the default for the kind.
+
+A dependency's root is asked in two ways:
+
+| Caller | Function | Root |
+|---|---|---|
+| CLI workspace builder | `Manifest::dependency_root` | `src/lib.axle` when present, so a dependency is read as a library |
+| LSP discovery | `Manifest::dependency_roots` | `(name, <dep>/src)` for each path dependency |
 
 ## `workspace` — the crate graph
 
@@ -103,6 +110,10 @@ The builder follows `[dependencies]` edges and the `[workspace]` members. It loa
 With no manifest at all, `fallback` takes the nearest ancestor `src/` as the root, and its `main.axle` as the entry when that file exists. If there is no `src/` ancestor, the file's own directory becomes the root and the file itself the entry. A loose folder still resolves its sibling imports this way.
 
 `ProjectModel { root, entry, deps, fmt, ports }` is cheap to clone. The LSP rediscovers it on every re-analysis inside `server/reanalysis.rs`; nothing caches it across edits (see [Limits](#limits--uncabled)).
+
+A save, and a watched-file change on disk, ask for a new analysis of every open
+document (`Reanalysis::disk_changed`), so a sibling edited outside the editor
+reaches the open files. The documents of one project share one analysis.
 
 ## `unit` — the compilation unit, one file at a time
 
@@ -133,16 +144,3 @@ Tests: `crates/6-tools/axle_lsp/tests/project.rs` (LSP side), plus the crate's o
 | Item | State | Where it would plug in |
 |---|---|---|
 | `ProjectModel` caching | Not cached across edits. Discovery reruns on each re-analysis. | `reports_covering` in `server/reanalysis.rs`, where `axle_project::model::discover` is called. |
-| Doc of `ProjectModel` says the LSP caches it | The struct's own doc comment claims caching that the LSP does not perform. | `crates/6-tools/axle_project/src/model.rs`, the `ProjectModel` doc comment. |
-
-A save, and a watched-file change on disk, ask for a new analysis of every open
-document (`Reanalysis::disk_changed`), so a sibling edited outside the editor
-reaches the open files. The documents of one project share one analysis.
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Limits row: the `ProjectModel` doc comment claims the LSP caches it. | The `ProjectModel` doc comment says only "Cheap to clone."; it makes no caching claim. | wrong | `crates/6-tools/axle_project/src/model.rs` (`ProjectModel`) |
-| Dependencies are described only through `dependency_roots` (`<dep>/src`). | `Manifest::dependency_root` roots a dependency at its `src/lib.axle` when present. The CLI workspace builder uses it (`Reach::Library`); the LSP discovery uses `dependency_roots`. | missing | `crates/6-tools/axle_project/src/manifest.rs` (`dependency_root`), `crates/6-tools/axle_project/src/workspace/builder.rs` (`Reach`) |
-

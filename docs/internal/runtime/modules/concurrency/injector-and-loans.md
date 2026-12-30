@@ -1,6 +1,6 @@
 # Concurrency — the injector, loans and the origin of a borrowed task
 
-**Answers.** How a task crosses to a peer carrier, how a publish wakes the one
+**What.** How a task crosses to a peer carrier, how a publish wakes the one
 carrier it is for, how a borrowed task's result returns to its owner, and what
 keeps a borrowed task's origin across a park.
 
@@ -11,6 +11,23 @@ A task is placed once, so where it is first taken decides where it runs for its
 life. The owner of a handle keeps its row; the carrier that runs the task is a
 borrower and never touches a foreign table.
 
+## In the code
+
+| Step or question | File (under `crates/4-runtime/axle_runtime/src/concurrency/`) | Entry point |
+|---|---|---|
+| Publish, take, reclaim | `distribute/injector/route.rs` | `publish`, `take`, `reclaim`, `withdraw` |
+| Picking the carrier to wake | `carrier/load.rs`, `carrier/deference.rs` | `wake_a_taker`, `defers` |
+| Sending a task out | `distribute/loan.rs` | `lend`, `take_back` |
+| Sending the result home | `distribute/loan.rs`, `inbox/messages.rs` | `post_completed`, `settle_round`, `Loan` |
+
+## On this page
+
+  - [The injector (`distribute/injector/`)](#the-injector-distributeinjector)
+  - [The loan (`distribute/loan.rs`)](#the-loan-distributeloanrs)
+  - [Why a marker row and not a hole](#why-a-marker-row-and-not-a-hole)
+  - [What keeps the origin across a park](#what-keeps-the-origin-across-a-park)
+  - [What a unit test sees](#what-a-unit-test-sees)
+
 ### The injector (`distribute/injector/`)
 
 Where a task crosses: a `Mutex<Queues>` whose queue holds `InjectedTask`s. Each
@@ -18,13 +35,9 @@ one is the work (`SendTask`) and the owner of its row, a carrier or
 `HandleOwner::Unbound` for a thread outside the pool. Every carrier may take an unbound task and none
 may reclaim it. The injector has no condvar, because nobody sleeps on the queue.
 
-Beside the lock sits `queued`, the queue's length written under the lock after
-every push and removal and read without it, so a step that would find the
-queue empty — `take`, `reclaim`, the owner's own reclaim deadline — skips the
-lock every carrier contends on. It is a hint, and only the take paths read it:
-a stale zero costs one step's look, which the next step makes up for. The look
-a carrier takes before it parks, `has_work_for_me`, always takes the lock,
-since that look is what keeps a publish from being missed.
+Beside the lock sits `queued`, the queue's length written under the lock after every push and removal and read without it, so a step that would find the queue empty — `take`, `reclaim`, the owner's own reclaim deadline — skips the lock every carrier contends on. It is a hint, and only the take paths read it: a stale zero costs one step's look, which the next step makes up for.
+
+The look a carrier takes before it parks, `has_work_for_me`, always takes the lock, since that look is what keeps a publish from being missed.
 
 #### What crosses: a block or a frame
 
@@ -69,11 +82,12 @@ wake_a_taker(skip O)
   │  least_loaded_taker: Starting | Waiting, lowest held
   │  CAS Starting|Waiting → Claimed, then nudge its inbox
   ▼
-carrier C wakes ─▶ take()
-                     ├─ its own table first?  → spend the claim (pass_on_claim)
-                     ├─ owner O's task?       → skip it (O waits for its result)
-                     ├─ a less loaded peer?   → defer, wake a taker for it
-                     └─ takeable left behind? → wake_a_taker before running
+carrier C wakes ─► next_task()
+                     ├─ a task of its own table ─► pass_on_claim, run it
+                     └─ else take()
+                          ├─ only C's own entries ──► nothing to take
+                          ├─ a less loaded peer ────► defer, wake a taker
+                          └─ take it; more left ────► wake_a_taker first
 ```
 
 **The claim is what makes a burst spread.** A nudge is a flag: ten of them
@@ -121,13 +135,9 @@ could take back its own publish would win that race every time, and the
 distribution would be a name for code that never runs concurrently. The owner
 waits for the result its `await` is for instead.
 
-**The awaiter's take-back** is the exception, and it is not a race the owner
-wins by looking: an `await` on the very handle a still-queued task carries
-removes that one task under the queue's lock (`injector::withdraw`), so a peer
-either took it first or never sees it, and a peer a publish claimed for it
-finds the queue without it and waits again, as after a reclaim. The awaiter
-would otherwise sit idle until a peer arrived. Tasks nobody awaits yet are
-untouched, so a burst still spreads.
+**The awaiter's take-back** is the exception, and it is not a race the owner wins by looking: an `await` on the very handle a still-queued task carries removes that one task under the queue's lock (`injector::withdraw`), so a peer either took it first or never sees it, and a peer a publish claimed for it finds the queue without it and waits again, as after a reclaim.
+
+The awaiter would otherwise sit idle until a peer arrived. Tasks nobody awaits yet are untouched, so a burst still spreads.
 
 **The reclaim.** The owner takes the task back after `RECLAIM_AFTER` only when
 no peer may still take it (`carrier_registry::a_peer_may_take`: none waiting,
@@ -201,12 +211,9 @@ rather than being named by it.
 | **returns** | `Loan { handle, result, exception, result_drop }` to the owner's inbox; the owner's next `settle_round` files the same `Done` row a local finish would have written, with the release its spawn named |
 | **parks** | nothing — see `concurrency/distribute/settle.rs` |
 
-The exception travels because it must: it was captured on the borrower's thread,
-whose slot dies before the owner can read it. The release travels because the
-block it was stamped on stays with the borrower, and the owner may have
-abandoned the handle meanwhile. A loan whose owner cannot be found is discarded
-rather than guessed at: the loan's own `discard` releases the result through that release
-pair, where a misdelivered one could be a use-after-free.
+The exception travels because it must: it was captured on the borrower's thread, whose slot dies before the owner can read it. The release travels because the block it was stamped on stays with the borrower, and the owner may have abandoned the handle meanwhile.
+
+A loan whose owner cannot be found is discarded rather than guessed at: the loan's own `discard` releases the result through that release pair, where a misdelivered one could be a use-after-free.
 
 **The owner's inbox** is found two ways. A carrier's comes from the registry,
 by the owner tag the handle carries. A thread outside the pool has no row

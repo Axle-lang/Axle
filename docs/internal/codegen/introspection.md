@@ -46,14 +46,9 @@ span and its decisions.
 
 ### Where the observation happens
 
-The observation point is the expression dispatcher
-(`crates/3-codegen/axle_codegen_lowering/src/expr/dispatcher.rs`), which
-CONV-002 already declares as a router. `lower` notes the builder's
-position, calls `lower_kind`, and reads what appeared. No lowerer is touched.
-The statement dispatcher
-(`crates/3-codegen/axle_codegen_lowering/src/stmt/dispatcher.rs`) does not call `note`, so a
-value emitted by a statement lowerer itself is filed only when an enclosing
-expression lowering ends in the same block.
+The observation point is the expression dispatcher (`crates/3-codegen/axle_codegen_lowering/src/expr/dispatcher.rs`), which CONV-002 already declares as a router. `lower` notes the builder's position, calls `lower_kind`, and reads what appeared. No lowerer is touched.
+
+The statement dispatcher (`crates/3-codegen/axle_codegen_lowering/src/stmt/dispatcher.rs`) does not call `note`, so a value emitted by a statement lowerer itself is filed only when an enclosing expression lowering ends in the same block.
 
 Records with no named value are not filed. Value-less instructions (`store`,
 `br`) carry no name and are left out of `values`.
@@ -79,13 +74,9 @@ reading `expr.id` to file a record is not deriving one, because no emitted
 instruction depends on it. Turning the recorder on and off cannot change the
 program.
 
-That second claim is the licence for the whole facility, so it is a test rather
-than an assertion in prose: `attribution_observes_without_changing_the_module`
-(`crates/6-tools/axle_cli/tests/integration/attribution_ir.rs`) compiles a sample
-twice, once with a recorder live, and requires the two modules to be
-**byte-identical**. Byte-identity alone would also hold for a recorder that
-observed nothing, so the same test requires the log to be non-empty and requires
-an SSA name taken out of the emitted text to resolve back to a HIR node.
+That second claim is the licence for the whole facility, so it is a test rather than an assertion in prose: `attribution_observes_without_changing_the_module` (`crates/6-tools/axle_cli/tests/integration/attribution_ir.rs`) compiles a sample twice, once with a recorder live, and requires the two modules to be **byte-identical**.
+
+Byte-identity alone would also hold for a recorder that observed nothing, so the same test requires the log to be non-empty and requires an SSA name taken out of the emitted text to resolve back to a HIR node.
 
 ## The recording mechanism
 
@@ -95,15 +86,9 @@ One thread-local log, opt-in, refusing to nest.
 
 ## Boundary
 
-The `axle_why` introspection tool (`crates/7-dev/axle_mcp/src/introspect/why.rs`)
-resolves `ir:<ssa-name>`, and it compiles at `-O0` by construction
-(`compile_recording_attribution`) with the compiler of the analysed unit, so a
-requested CPU or feature list shapes what is attributed; a busy recorder and a
-program that does not lower are told apart. The recorder files the names the lowerers
-mint; the LLVM pipeline renames or removes values, so a name read out of an
-optimised dump may have no node to resolve to. The LLVM
-pipeline's own decisions are outside this record entirely — what is recorded is
-what *Axle* decided.
+The `axle_why` introspection tool (`crates/7-dev/axle_mcp/src/introspect/why.rs`) resolves `ir:<ssa-name>`, and it compiles at `-O0` by construction (`compile_recording_attribution`) with the compiler of the analysed unit, so a requested CPU or feature list shapes what is attributed; a busy recorder and a program that does not lower are told apart.
+
+The recorder files the names the lowerers mint; the LLVM pipeline renames or removes values, so a name read out of an optimised dump may have no node to resolve to. The LLVM pipeline's own decisions are outside this record entirely — what is recorded is what *Axle* decided.
 
 ## Limits / Uncabled
 

@@ -37,7 +37,7 @@ agree.
 - **Args**: each `Vec<elem, lanes>`.
 - **Sema**: `vector_builtins/instance.rs::build_compare` (`check_vec_operands`);
   result type from `VectorOp::result_type`.
-- **Codegen**: `vector_builtins/cmp.rs::lower_compare`:
+- **Codegen**: `vector_builtins/comparison/cmp.rs::lower_compare`:
   - float lanes: `fcmp oeq` (**o**rdered — both operands non-NaN) → `<N x i1>`;
   - integer lanes: `icmp eq` → `<N x i1>`;
   - then `sext <N x i1>` to the integer-mask lane width. A float shape lands in
@@ -59,7 +59,7 @@ Lane-wise `<` and `>`, with `Eq`'s result: `-1` where the relation holds and
   **E0714**.
 - **Sema**: `vector_builtins/instance.rs::build_compare`, in the same arm as
   `Eq`.
-- **Codegen**: `vector_builtins/cmp.rs::lower_compare` with
+- **Codegen**: `vector_builtins/comparison/cmp.rs::lower_compare` with
   `LaneRelation::{Less, Greater}`, the lowering `Eq` shares:
   - integer lanes: `icmp` ordered by the lane's own signedness,
     `IntCmp::ordered(OrderRel::{Lt, Gt}, Signedness::from_signed(shape.elem.is_signed()))`
@@ -94,13 +94,13 @@ bitmap of a JPEG block (`u8x64` / two `i16x32` compares).
 - **Args**: the receiver alone. **Integer lanes only**: a float-lane receiver is
   **E0718** (`vector_op_requires_integer`), because codegen's MSB pack
   (`icmp slt v, 0`) has no float sign-bit bitcast. No lane count is refused:
-  the widest shape, `u8x64`, fills the `i64` word exactly, so E0727 is not
-  used. Float-lane support is not built; see Limits / Uncabled.
+  the widest shape, `u8x64`, fills the `i64` word exactly. Float-lane support is not built; see Limits / Uncabled.
 - **Sema**: `vector_builtins/mask.rs::build_movemask`, whose
   `check_movemask_shape` holds the lane rule; a refusal recovers with a node of
   the mask word's type. The restriction is enforced there, not through
-  `VectorOp::requires_float()` (that predicate names only `Fma`).
-- **Codegen**: `vector_builtins/mask.rs::lower_movemask`, then the shared
+  `VectorOp::requires_float()`, which names the float-only ops: `Fma` and the
+  rounding family.
+- **Codegen**: `vector_builtins/comparison/mask.rs::lower_movemask`, then the shared
   `pack_lane_bits`:
   1. `icmp slt v, 0` → `<lanes x i1>` (bit set ⇔ lane MSB set);
   2. `bitcast <lanes x i1>` → `i<lanes>`;
@@ -125,7 +125,7 @@ accepts any integer-lane vector, so it recovers a `<lanes x i1>` with
 - **Integer lanes only.** A float `Eq` reports its mask in the bit-equivalent
   integer shape, so one node cannot carry both the compare shape and the pack
   shape; those pairs keep the two-node form.
-- **Codegen**: `vector_builtins/mask.rs::lower_eq_movemask` — `icmp eq` then
+- **Codegen**: `vector_builtins/comparison/mask.rs::lower_eq_movemask` — `icmp eq` then
   the shared `pack_lane_bits`. The pair never widens the compare to the mask
   shape and narrows it back, which is the cost that matters in a SwissTable
   probe loop.
@@ -144,7 +144,7 @@ otherwise from `b`.
   - `a`, `b : Vec<elem, lanes>` — **E0716** tagged `"select (a)"` /
     `"select (b)"` for per-operand attribution.
 - **Sema**: `vector_builtins/blend.rs::build_select`.
-- **Codegen**: `vector_builtins/blend.rs::lower_select`:
+- **Codegen**: `vector_builtins/lanes/blend.rs::lower_select`:
   1. `icmp ne <mask>, 0` → collapses the integer mask to `<lanes x i1>`;
   2. `select <N x i1>, <N x T> a, <N x T> b`.
 - LLVM lowers to `blendv*` / `vpblendvb` on x86, masked moves on AVX-512,
@@ -178,7 +178,7 @@ Permutes the lanes of `v` by a compile-time `i32[lanes]` index array.
   a fresh `VectorBuiltin { shape: i32xL, op: LiteralConstruct }` that replaces
   the source array before the call is built. The mask that reaches codegen is
   always a `VectorBuiltin` call, never the literal array HIR.
-- **Codegen**: `vector_builtins/blend.rs::lower_shuffle` —
+- **Codegen**: `vector_builtins/lanes/blend.rs::lower_shuffle` —
   `shufflevector v, poison, <indices>`. LLVM requires a **constant**
   `<lanes x i32>` mask. The `LiteralConstruct` mask lowers through
   `splat::lower_literal_construct`, whose `insertelement` chain over literal
@@ -208,7 +208,7 @@ function of `(shape, op)` and codegen never reads an argument type to learn it.
   transpose).
 - **HIR args**: `[a, mask]` or `[a, b, mask]`, the mask the same materialised
   `LiteralConstruct` of `i32` lanes `Shuffle` uses, of the result's length.
-- **Codegen**: `vector_builtins/blend.rs::lower_permute` —
+- **Codegen**: `vector_builtins/lanes/blend.rs::lower_permute` —
   `shufflevector a, b, <mask>` (one source: `a`'s own `poison` as `b`, which the
   index bound never reaches). x86 selects `vpunpck*`, `vpermt2w` / `vpermi2w`,
   `vperm2i128` and friends, as `simd_isel_asm` holds.
@@ -225,4 +225,4 @@ Fixtures: `tests/samples/compile_pass/simd/shuffle_two_sources.axle`,
 
 | item | state | where it would plug in |
 |---|---|---|
-| `movemask` on float lanes | not built; sema refuses it with E0718 | a sign-bit bitcast to the integer-lane shape before the compare, in `vector_builtins/mask.rs::lower_movemask`, with the sema refusal in `check_movemask_shape` lifted for float lanes |
+| `movemask` on float lanes | not built; sema refuses it with E0718 | a sign-bit bitcast to the integer-lane shape before the compare, in `vector_builtins/comparison/mask.rs::lower_movemask`, with the sema refusal in `check_movemask_shape` lifted for float lanes |

@@ -2,6 +2,13 @@
 
 **What it is.** How `/** … */` and `///` comments reach hover and completion, for user code and for the shipped stdlib. **Why it matters.** The stdlib docs are read at build time, so the editor shows them without parsing the stdlib at run time. **How to use it.** Read the shared primitive first, then the consumer that matches your case.
 
+| Step | File | Entry point |
+|---|---|---|
+| Recover blocks from a source | `crates/1-frontend/axle_lexer/src/doc_scan.rs` | `scan_doc_blocks` |
+| Bind and render for the open document | `crates/6-tools/axle_lsp/src/hover/doc_comments.rs` | `DocComments`, `render_doc_text` |
+| Tag vocabulary | `crates/6-tools/axle_lsp/src/hover/doc_tags.rs` | `DOC_TAGS` |
+| Bind for the shipped stdlib | `crates/5-stdlib/axle_stdlib/build_modules/doc_index.rs` | `doc_before`, `ModuleDocs` |
+
 The lexer does not carry documentation to the HIR:
 
 - A `/** … */` block is skipped as an ordinary block comment, so it never reaches the token stream.
@@ -98,11 +105,11 @@ The raw doc text (description plus `@tag` lines, joined with `\n`) is stored on 
 | `HirTypeExport` | `doc: Option<String>` |
 | `HirClassExport` | `doc: Option<String>`, `method_docs: Vec<Option<String>>` (index-aligned with `methods`), and `ctor_doc` |
 
-`method_docs` is keyed by position, so a method's doc sits at the same index as its name in `methods`. The doc fields carry `#[serde(default)]`, so a blob that predates them still decodes, with `None`.
+`method_docs` is keyed by position, so a method's doc sits at the same index as its name in `methods`.
 
 ### The version gate
 
-The blob's `schema_version` is the hard gate. Every change to a metadata shape bumps `CURRENT_SCHEMA_VERSION` (defined in `axle_hir_exports::types`), and `StdlibMetadata::decode_checked` rejects any blob whose version differs from the running compiler's. The rejection is a typed `SchemaMismatch`, which a loader reports as a corrupt-binary, reinstall error. It is not a bincode panic.
+The blob's `schema_version` is the hard gate, and the encoding is positional, so a field's `#[serde(default)]` does not let an older blob decode. Every change to a metadata shape bumps `CURRENT_SCHEMA_VERSION` (defined in `axle_hir_exports::types`), and `StdlibMetadata::decode_checked` rejects any blob whose version differs from the running compiler's. The rejection is a typed `SchemaMismatch`, which a loader reports as a corrupt-binary, reinstall error. It is not a bincode panic.
 
 At request time, `doc_comments::render_doc_text(raw)` turns the stored text back into Markdown. It is the same renderer `DocComments` uses for live source, so stdlib and user docs render alike.
 

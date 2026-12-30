@@ -22,6 +22,7 @@ then the dependence rule, then the plan.
 | `mask` | which nodes hold a mask, how many the loop computes, and where a mask may be read | a mask read as a number is `MaskUsedAsValue`, a non-mask where a mask is expected is `MaskExpected`, masks agree by width alone | masks are only comparisons, joins, negations and temporaries bound to them | `check`, `Plan::is_mask`, `Plan::masks_computed` |
 | `check` | every reason a loop stays scalar | the first reason found, as a `Refusal` variant | the `Target`'s float contract is the function's | `plan` |
 | `plan` | `Target` in; `Plan` out: lanes, remainder (`Tail`), accumulators, cleanup, fused multiply-adds, guards owed | total — every description gets a `Verdict`; `#[must_use]` | the target's register widths are the code's, not the compiling machine's | `axle_sema_passes::hir_passes::loops::auto_vectorize::leave` |
+| `floor` | `TripEvidence` (`Exact` or `Ceiling`): is a loop too short for a floor in iterations | one answer for every reader | what was proven about the count | the plan, the `loop_unroll` directive ladder, the `short_trip` refinement |
 | `refusal` | one `Refusal` variant per reason | no text: the consumer words each in its own journal, behind an exhaustive `match` | — | `auto_vectorize/refusal.rs` |
 
 `AccessShape` is one element per iteration at an offset, or one *member* of a record of 2 to `MAX_INTERLEAVE_STRIDE` elements.
@@ -40,6 +41,8 @@ A vector iteration loads a whole chunk before it stores one, so a lane may read
 what a *later* lane stores, never what an *earlier* one does. For every load at
 offset `k` and every store, in body order, whose buffers may overlap (every pair
 the caller has not proven distinct, and a buffer with itself):
+
+A member of a record read at a stride counts as carried against any aliasing store.
 
 | Load | Store | Verdict |
 |---|---|---|
@@ -123,13 +126,15 @@ first `let`, and the statement checks refuse the second.
 ## Bounded walks
 
 Every walk over the description's expression tree stops at one visit budget,
-`EXPANSION_LIMIT` (`crates/2-sema/axle_sema_kernel/src/vectorize/legality/loads.rs`), and
-answers `Refusal::TooLarge` past it: the load walk of a statement (a chain of joined tests included: each clause is
-a few nodes of the budget) and the
-uniformity walk of a shift count (`check.rs::is_uniform`). A shared operand is
-visited once per path to it, so a description built as layered sharing is
-exponential in its depth; the budget makes the cost and the stack independent of
-the description.
+`EXPANSION_LIMIT`
+(`crates/2-sema/axle_sema_kernel/src/vectorize/legality/loads.rs`), and answers
+`Refusal::TooLarge` past it: the load walk of a statement (a chain of joined
+tests included: each clause is a few nodes of the budget) and the uniformity
+walk of a shift count (`check.rs::is_uniform`).
+
+A shared operand is visited once per path to it, so a description built as
+layered sharing is exponential in its depth; the budget makes the cost and the
+stack independent of the description.
 
 ## The claim about a lane index
 
@@ -195,12 +200,13 @@ A float negation flips the sign bit of every lane, so it is lane-for-lane the sc
 - [`../kernels.md`](../kernels.md) — the L0 kernels overview
 - [`induction.md`](induction.md) — the `Recurrence` an access index is
 - [`../../simd/auto-vectorize.md`](../../simd/auto-vectorize.md) — the pass around the engine
-- `crates/2-sema/axle_sema_kernel/src/vectorize/` — `description.rs`, `operators.rs`, `access.rs`, `lane.rs`, `check.rs` (with `statements.rs`, `loads.rs` and `interleave.rs`), `mask.rs`, `floor.rs`, `exact.rs`, `plan.rs`, `refusal.rs`, `tests.rs` and `mask_tests.rs`
+- `crates/2-sema/axle_sema_kernel/src/vectorize/` — `vocabulary/` (`description.rs`, `operators.rs`, `access.rs`, `lane.rs`), `legality/` (`check.rs` with `statements.rs`, `loads.rs`, `interleave.rs` and `mask.rs`), `verdict/` (`plan.rs`, `exact.rs`, `floor.rs`, `refusal.rs`)
+- Guard: `crates/2-sema/axle_sema_kernel/src/vectorize/tests.rs` and `mask_tests.rs` beside it
 
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| A shift whose count differs per lane, a remainder over floats, a float into an integer, a 64-bit integer into a float | refused (`ShiftCountVaries`, `RemainderOnFloat`, `ConversionWithoutPackedForm`) | a per-lane count rule in `check.rs::is_uniform`; a target that has the packed instruction (AVX-512DQ `vcvtqq2pd`) in `Lane::has_packed_conversion_to` |
+| A shift whose count differs per lane, a remainder over floats, a float into an integer, a 64-bit integer into a float | refused (`ShiftCountVaries`, `RemainderOnFloat`, `ConversionWithoutPackedForm`) | a per-lane count rule in `legality/check.rs::is_uniform`; a target that has the packed instruction (AVX-512DQ `vcvtqq2pd`) in `Lane::has_packed_conversion_to` |
 | A store at an offset from the induction | refused (`StoreNotAtInduction`) | an offset on `Stmt::Store` and the matching dependence rows |
 | Loops with more than one induction level | not describable (one `INDUCTION_LEVEL`) | a nest description over the `Recurrence`'s other levels |

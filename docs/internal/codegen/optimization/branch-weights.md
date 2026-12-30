@@ -45,22 +45,15 @@ downstream and keep `1:1000`. The guard is
 
 ## `!unpredictable` — a branch no predictor can learn
 
-`optimization/metadata/unpredictable_md.rs` — on the conditional `br` of an `if`
-that sema stamped as a data-dependent choice
-(`HirProgram::unpredictable_branches`, read through
-`read::program::branch_predictability` as a `BranchPredictability`; the stamp is
-[`hir_analyses::loops::unpredictable_branch`](../../sema/analyses/lowering-stamps/loops-and-calls.md#unpredictable_branch)).
-The node is `!{}`: its presence is the claim. It is stamped through
-`MdBuilder::stamp` with no operands, which is the whole of the LLVM kernel door.
+`optimization/metadata/unpredictable_md.rs` — on the conditional `br` of an `if` that sema stamped as a data-dependent choice (`HirProgram::unpredictable_branches`, read through `read::program::branch_predictability` as a `BranchPredictability`; the stamp is [`hir_analyses::loops::unpredictable_branch`](../../sema/analyses/lowering-stamps/loops-and-calls.md#unpredictable_branch)).
 
-LLVM reads it in two places, and both matter. `SimplifyCFG` folds a diamond of
-cheap arms into a `select` and spends a larger speculation budget on a branch
-carrying it, copying the node from the `br` onto the `select` it builds. The x86
-conditional-move converter then keeps that `select` a `cmov` instead of turning
-it back into a branch, which it prefers when the value sits on a loop-carried
-chain. Neither step ever sees the claim unless the lowerer made it on the `br`,
-because the `if` reaches LLVM as `br` plus a store into the local's slot and
-only becomes a `select` after `mem2reg`.
+The node is `!{}`: its presence is the claim. It is stamped through `MdBuilder::stamp` with no operands, which is the whole of the LLVM kernel door.
+
+LLVM reads it in two places, and both matter. `SimplifyCFG` folds a diamond of cheap arms into a `select` and spends a larger speculation budget on a branch carrying it, copying the node from the `br` onto the `select` it builds.
+
+The x86 conditional-move converter then keeps that `select` a `cmov` instead of turning it back into a branch, which it prefers when the value sits on a loop-carried chain.
+
+Neither step ever sees the claim unless the lowerer made it on the `br`, because the `if` reaches LLVM as `br` plus a store into the local's slot and only becomes a `select` after `mem2reg`.
 
 A hint, never an obligation: on a branch that is in fact predictable it costs a
 conditional move where a predicted branch was cheaper, and nothing else. It is
@@ -71,12 +64,9 @@ that leaves the function is not a cheap assignment.
 `LoopContinuation` (threaded via `HirLoopBuilder::with_trip_count` /
 `RangeLoopPlan::trip_count`). All others are codegen-owned.
 
-**LoopContinuation details.** Sema proves two shapes through
-`hir_analyses::trip_count`: a literal-bounded `for-of` (exact), a `while` whose
-counter steps by a literal against a literal limit (an upper bound, since a `break`
-shortens it), and a capacity-doubling `while` behind a positivity floor (a loose
-approximation). An unproven bound falls back to `UNKNOWN_LOOP_BACKEDGE_WEIGHT` (1024). That value is
-a heuristic default, not a claim.
+**LoopContinuation details.** Sema proves two shapes through `hir_analyses::trip_count`: a literal-bounded `for-of` (exact), a `while` whose counter steps by a literal against a literal limit (an upper bound, since a `break` shortens it), and a capacity-doubling `while` behind a positivity floor (a loose approximation).
+
+An unproven bound falls back to `UNKNOWN_LOOP_BACKEDGE_WEIGHT` (1024). That value is a heuristic default, not a claim.
 
 A proven bound saturates at the same 1024, so a
 proven loop is never weighted worse than an unproven one. The constant is

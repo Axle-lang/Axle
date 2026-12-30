@@ -20,6 +20,18 @@ monomorphic    [ user field 0 | user field 1 | … ]                          no
 struct / enum / coroutine frame                                             no slot
 ```
 
+## In the code
+
+Files are under `crates/3-codegen/axle_codegen_lowering/src/`.
+
+| Step | File | Entry point |
+|---|---|---|
+| Slot reservation | `types/decl_types.rs` | `declare_all`, `refuse_colliding_rtti_tags` |
+| Slot, constant, stamp | `types/rtti_tag.rs` | `tag_slot_ptr`, `header_tag_ptr`, `rtti_tag_const`, `stamp_tag` |
+| Stamp at `new` / launch | `alloc/heap.rs`, `concurrency/launch/constructor_launch.rs` | `construct_into`, the spawn thunk |
+| `is` test | `expr/rtti.rs` | `type_check` |
+| Trait dispatch and release | `expr/trait_dispatch.rs`, `alloc/trait_drop.rs` | the tag `switch` |
+
 ## The doors
 
 | door | answers |
@@ -28,34 +40,23 @@ struct / enum / coroutine frame                                             no s
 | `header_tag_ptr` | the slot of a receiver known only through a trait or a base — the object's own address, since every such receiver is a header class (E0609) |
 | `rtti_tag_const` | the number, as a constant of the declared width |
 
-`stamp_tag` (the write, `types/rtti_tag.rs`) and `tag_pointer` (the read,
-`expr/rtti.rs`) both go through them. The write sites are `alloc::heap::construct_into`
-(a direct `new`, through `construct_into`) and the spawn thunk in
-`concurrency/launch/constructor_launch.rs`. The read sites are `expr::rtti::type_check` and trait
-dispatch (`expr/trait_dispatch.rs`). Trait-typed owned values are released by the
-same tag dispatch (`alloc/trait_drop.rs`).
+`stamp_tag` (the write, `types/rtti_tag.rs`) and `tag_pointer` (the read, `expr/rtti.rs`) both go through them. The write sites are `alloc::heap::construct_into` (a direct `new`, through `construct_into`) and the spawn thunk in `concurrency/launch/constructor_launch.rs`.
+
+The read sites are `expr::rtti::type_check` and trait dispatch (`expr/trait_dispatch.rs`). Trait-typed owned values are released by the same tag dispatch (`alloc/trait_drop.rs`).
 
 ## Width
 
-The width is `abi::rtti::TAG_KIND`, a `u32`, named beside `tag_for_name` in
-`axle_common` and asserted to be that function's own width. A throwable class's
-trailing slot answers to a different contract and takes
-`abi::EXCEPTION_CLASS_ID_KIND`: it holds the id the runtime's registry hands back,
-not a name-derived tag. The two kinds happen to share a width, which is why each
-placement reads its own constant. One spelling for both would be the reader's
-word for it rather than either contract's.
+The width is `abi::rtti::TAG_KIND`, a `u32`, named beside `tag_for_name` in `axle_common` and asserted to be that function's own width. A throwable class's trailing slot answers to a different contract and takes `abi::EXCEPTION_CLASS_ID_KIND`: it holds the id the runtime's registry hands back, not a name-derived tag.
+
+The two kinds happen to share a width, which is why each placement reads its own constant. One spelling for both would be the reader's word for it rather than either contract's.
 
 ## Value
 
-The value is `axle_common::abi::rtti::tag_for_name`: FNV-1a over the class's
-qualified name (`"std/io.FileInputStream"`), with `0` reserved so zeroed memory is
-an instance of nothing (`NO_TAG`). It is **not** the class's `TypeId`. An object
-can be built by one compilation and dispatched by another: the standard library
-compiles each module to its own bitcode blob, and a `TypeId` is a dense index
-minted in registration order *within* one compilation, so two units would mean
-different numbers by the same header. The qualified name is the identity that
-survives leaving a compilation. It is the same key the TBAA type nodes are built
-from, for the same reason (`tools/watchdogs/check_no_local_id_in_metadata_label.sh`).
+The value is `axle_common::abi::rtti::tag_for_name`: FNV-1a over the class's qualified name (`"std/io.FileInputStream"`), with `0` reserved so zeroed memory is an instance of nothing (`NO_TAG`). It is **not** the class's `TypeId`.
+
+An object can be built by one compilation and dispatched by another: the standard library compiles each module to its own bitcode blob, and a `TypeId` is a dense index minted in registration order *within* one compilation, so two units would mean different numbers by the same header.
+
+The qualified name is the identity that survives leaving a compilation. It is the same key the TBAA type nodes are built from, for the same reason (`tools/watchdogs/check_no_local_id_in_metadata_label.sh`).
 
 The algorithm is written out in `axle_common` rather than taken from a library
 because it is part of the ABI. A blob built by one compiler must dispatch against
@@ -77,21 +78,15 @@ A throwable class keeps its `TypeId` in the trailing slot instead. The contract:
 
 ## Ordering at allocation
 
-The tag is stamped before the constructor runs (`construct_into`). The
-constructor body can observe the tag through an `is` check, or by passing `self`
-to a trait-typed parameter whose dispatch switches on it. A later write would be
-read as uninitialised, or as zero after the memset. The stamp names the
-most-derived class, and a `super(...)` chain writes no tag, so one store before
-the chain is final and a base constructor sees the object's real class.
+The tag is stamped before the constructor runs (`construct_into`). The constructor body can observe the tag through an `is` check, or by passing `self` to a trait-typed parameter whose dispatch switches on it. A later write would be read as uninitialised, or as zero after the memset.
+
+The stamp names the most-derived class, and a `super(...)` chain writes no tag, so one store before the chain is final and a base constructor sees the object's real class.
 
 ## Collisions
 
-A hash is not an injection. `decl_types::refuse_colliding_rtti_tags` checks the
-program's tagged classes for two names landing on one tag, and refuses to build
-with an internal error naming both classes. Classes stamped `Tagless` have no slot
-and cannot collide. Throwable and normal classes are pooled into one comparison,
-which errs towards refusing a program that would have run, because separating the
-pools would turn a reader that spans them into a silent wrong dispatch.
+A hash is not an injection. `decl_types::refuse_colliding_rtti_tags` checks the program's tagged classes for two names landing on one tag, and refuses to build with an internal error naming both classes. Classes stamped `Tagless` have no slot and cannot collide.
+
+Throwable and normal classes are pooled into one comparison, which errs towards refusing a program that would have run, because separating the pools would turn a reader that spans them into a silent wrong dispatch.
 
 ## Guards
 

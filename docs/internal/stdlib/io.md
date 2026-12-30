@@ -149,13 +149,14 @@ Whether the thing at the path can be *read* is
 | `static fromFile(file)` | `(File) : FileOutputStream` (truncate) | `IOException` |
 | `write` / `writeBytes` / `flush` / `close` | (the `OutputStream` contract) | `IOException` |
 
-`write` raises when the byte was not accepted. `flush` and `close` (and the
-same two on `BufferedWriter` and `PrintWriter`) raise when the buffered bytes
-could not be written or the descriptor could not be closed; `close` releases the
-handle first, so a failed flush leaves nothing open. The `drop` that runs when an
-object dies still open has no caller to tell and ignores both. `FileInputStream.skip`
-answers the bytes actually skipped, never past the end, and `available` answers 0 on
-a descriptor that cannot seek.
+`write` raises when the byte was not accepted. `flush` and `close` (and the same two on
+`BufferedWriter` and `PrintWriter`) raise when the buffered bytes could not be written or the
+descriptor could not be closed; `close` releases the handle first, so a failed flush leaves nothing
+open.
+
+The `drop` that runs when an object dies still open has no caller to tell and ignores both.
+`FileInputStream.skip` answers the bytes actually skipped, never past the end, and `available`
+answers 0 on a descriptor that cannot seek.
 
 ## `enum FileOpenMode as i32`
 
@@ -202,14 +203,16 @@ intermediate array.
 
 ## Closing
 
-`close()` is the contract: it is idempotent, it gives the descriptor back, and a
-program may call it as often as it likes. The five `FILE*`-backed classes
-(`FileInputStream`, `FileOutputStream`, `BufferedReader`, `BufferedWriter`,
-`PrintWriter`) also declare a `drop()` that gives the descriptor back when the
-object dies still open (writers flush first), so an object kept in a field and
-abandoned without `close()` does not leak it. The E0511 check keeps enforcing
-the explicit `close()` for a local. `Scanner` owns no descriptor: it wraps the
-process-wide stdin.
+`close()` is the contract: it is idempotent, it gives the descriptor back, and a program may call it
+as often as it likes.
+
+The five `FILE*`-backed classes (`FileInputStream`, `FileOutputStream`, `BufferedReader`,
+`BufferedWriter`, `PrintWriter`) also declare a `drop()` that gives the descriptor back when the
+object dies still open (writers flush first), so an object kept in a field and abandoned without
+`close()` does not leak it.
+
+The E0511 check keeps enforcing the explicit `close()` for a local. `Scanner` owns no descriptor: it
+wraps the process-wide stdin.
 
 A class that declares its own `drop()` is bound by the user program to the
 destructor compiled into `stdlib.bc` (`HirClassExport::has_destructor`,
@@ -228,15 +231,13 @@ holds it as an `i64`.
 own buffer and scans lines in memory, so the cross-boundary read is paid once
 per block rather than once per byte.
 
-- `BufferedReader(input : FileInputStream)` or `BufferedReader.open(path)` —
-  `readLine() : string` (strips a trailing `\r?\n`; "" at EOF, an
-  `IOException` when the read fails),
-  `hasMoreLines() : bool` (drains-checked against the block — no pushback
-  needed now that the lookahead is in memory), `close()`. A `\r` not followed
-  by `\n` is line content, as is a `\r` that ends the file — so a lone-CR
-  file round-trips its CRs rather than losing them. `hasMoreLines` answers
-  `true` for a read that failed, so a loop over it reaches the `readLine` that
-  raises instead of ending as if the file did.
+- `BufferedReader(input : FileInputStream)` or `BufferedReader.open(path)` — `readLine() : string`
+  (strips a trailing `\r?\n`; "" at EOF, an `IOException` when the read fails), `hasMoreLines() : bool` (drains-checked against the block — no pushback needed now that the lookahead is in memory),
+  `close()`.
+  - A `\r` not followed by `\n` is line content, as is a `\r` that ends the file — so a lone-CR file
+    round-trips its CRs rather than losing them.
+  - `hasMoreLines` answers `true` for a read that failed, so a loop over it reaches the `readLine`
+    that raises instead of ending as if the file did.
 - `BufferedWriter(output : FileOutputStream)` — `write(content)`,
   `writeLine(content)`, `flush()`, `close()`.
 - `PrintWriter(output : FileOutputStream)` — `print` / `println` / `printf`
@@ -268,13 +269,13 @@ A regular file answers at once. A pipe, a FIFO or a terminal answers when somebo
 
 ## `class Scanner : Closeable`
 
-Stdin reader over the libc stdin `FILE*` (bound via the `axle_libc_stdin`
-runtime shim). Its text arrives a line at a time into a buffer of its own, so
-`hasNextLine` keeps the line it found for the read that follows, and nothing past
-that line is taken from stdin. `nextI32` / `nextI64` / `nextF64` read a line and
-parse it via `std::text::{parseI32, parseI64, parseF64}`. Every reading method
-advances the buffer, so each declares `mut self`; a `let` binding of a `Scanner`
-calls them, as for any object.
+Stdin reader over the libc stdin `FILE*` (bound via the `axle_libc_stdin` runtime shim). Its text
+arrives a line at a time into a buffer of its own, so `hasNextLine` keeps the line it found for the
+read that follows, and nothing past that line is taken from stdin.
+
+`nextI32` / `nextI64` / `nextF64` read a line and parse it via
+`std::text::{parseI32, parseI64, parseF64}`. Every reading method advances the buffer, so each
+declares `mut self`; a `let` binding of a `Scanner` calls them, as for any object.
 
 | Method | Signature | Throws |
 |---|---|---|
@@ -288,13 +289,9 @@ calls them, as for any object.
 
 These await front-end / runtime work and are intentionally absent:
 
-- **Stream waits a launched function awaits** (`FileInputStream` /
-  `FileOutputStream`, via the `Offload` worker). The architecture is settled —
-  the wait lives on the concrete file streams, never on `File` — and no
-  implementation exists: neither the twins nor their native shims are written.
-  The one open question is marshalling an `i8[]` buffer to an instance
-  `extern "C" fn` on a handle class, a shape the socket futures (scalars and
-  strings only) have not exercised.
+- **An awaitable verb over a regular file.** There is no `Future`-returning file read or write: a
+  regular file runs in place, holding its carrier until the call returns (see
+  [Which calls wait](#which-calls-wait) for pipes and terminals).
 - **Polymorphic buffering** (`BufferedInputStream` / `BufferedOutputStream`
   wrapping any `InputStream` / `OutputStream`). Blocked on a trait-typed field
   owning its declarer, which sema refuses (E0709) for lack of a class to release it. The text wrappers above are the file-only alternative.
@@ -328,6 +325,6 @@ desugar via the zero-arg ctor.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Marshalling an `i8[]` buffer to an instance `extern "C" fn` on a handle class | Not exercised by any binding; the socket futures only carry scalars and strings. | The FFI marshalling layer in `axle_runtime`. |
+| Awaitable read / write of a regular file | Not provided: the call runs in place on its carrier. | The blocking pool, through the `BlockingCall` the pipe verbs use. |
 | `BufferedInputStream` / `BufferedOutputStream` over any stream | Not implemented. Needs a trait-typed field that owns its declarer (refused today, E0709). | The release of a trait-typed field's object. |
 

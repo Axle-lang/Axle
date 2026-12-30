@@ -20,15 +20,11 @@ one list, `search_directories`, that the set rule and the per-archive search
 both read, so a layout is added in one place and the diagnostic names it from
 the same row.
 
-The four archives are resolved **as a set**: the first directory below that
-holds all of them answers for all of them. Resolved one at a time, a tree
-predating the newest archive — any dev or install tree built before it — has
-three of four beside the executable and takes the fourth from `AXLE_LIB_DIR`,
-linking a stdlib and a runtime from one build against a TLS or a reactor from
-another, with nothing downstream able to tell. The per-archive search below is
-the fallback when no directory holds the set, and it is what produces the
-diagnostic; a full-path override (`AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS` /
-`AXLE_REACTOR`) is a deliberate mix and stands the set rule down.
+The four archives are resolved **as a set**: the first directory below that holds all of them answers for all of them.
+
+Resolved one at a time, a tree predating the newest archive — any dev or install tree built before it — has three of four beside the executable and takes the fourth from `AXLE_LIB_DIR`, linking a stdlib and a runtime from one build against a TLS or a reactor from another, with nothing downstream able to tell.
+
+The per-archive search below is the fallback when no directory holds the set, and it is what produces the diagnostic; a full-path override (`AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS` / `AXLE_REACTOR`) is a deliberate mix and stands the set rule down.
 
 1. `AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS` / `AXLE_REACTOR` env —
    explicit full-path override, one per archive. First, because it is the
@@ -48,7 +44,7 @@ diagnostic; a full-path override (`AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS` /
 ```
                 resolve {stdlib, runtime, tls, reactor} archives
                               │
-        does one directory among 1..4 hold all four?  ── yes ──▶ that directory
+        does one directory of steps 2..6 hold all four?  ── yes ──▶ that directory
                               │                                    answers for all four
                               │ no
                               ▼
@@ -98,14 +94,14 @@ cc driver), ten `/DEFAULTLIB:` entries on Windows, found in a sysroot or by
 lld-link's own search ([`system-libs.md`](system-libs.md)). See
 [`linker.md`](linker.md) for both lists and the glibc/musl caveat.
 
-## See also
-
-- [`linker.md`](linker.md) — lld invocation consuming these paths
-- [`target.md`](target.md) — the target dictates the suffix shape
-- `crates/5-stdlib/axle_stdlib/build.rs` — produces `libaxle_stdlib.a`
-
 ## Limits / Uncabled
 
 | item | state | where it would plug in |
 |---|---|---|
 | Same-build check across the four archives | the set rule tests presence in one directory, not that the four were built together; a hand-assembled directory passes | a build stamp carried by each archive and compared in `lib_lookup` before the set is accepted |
+
+## See also
+
+- [`linker.md`](linker.md) — lld invocation consuming these paths
+- [`target.md`](target.md) — the target dictates the suffix shape
+- [`/crates/5-stdlib/axle_stdlib/README.md`](/crates/5-stdlib/axle_stdlib/README.md) — the crate whose build is the stdlib archive

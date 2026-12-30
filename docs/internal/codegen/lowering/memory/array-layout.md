@@ -6,9 +6,20 @@
 
 **How.** `aggregates/array/layout.rs` answers the size and the alignment from sema's own storage size. `aggregates/array/heap_init.rs` and `init.rs` build literals. `alloc/array_free.rs` and the length readers use the header offsets.
 
+## In the code
+
+Files are under `crates/3-codegen/axle_codegen_lowering/src/`.
+
+| Step | File | Entry point |
+|---|---|---|
+| Element size and alignment | `aggregates/array/layout.rs` | `elem_size_bytes`, `elem_alignment` |
+| Array literal | `aggregates/array/init.rs` | `array_init` |
+| `[v; n]` | `aggregates/array/repeat.rs` | `array_repeat` |
+| Buffer allocation | `aggregates/array/alloc.rs` | `new_array_buffer` |
+
 ## The header
 
-```
+```text
 user pointer
    │
    ▼
@@ -46,18 +57,14 @@ and `unnamed_addr`, and `unnamed_addr` is what lets the linker fold two equal
 runs. Runs are numbered (`.arr.const.<n>`) rather than named from their contents,
 so two unequal runs never share a symbol.
 
-The fold is an optimisation, never a correctness gate. `const_array` declines an
-element kind it will not fold (a pointer, an array or a vector) and a value that is
-not a constant of exactly the element type (an `i32` in an `i64` run), and a composite
-whose extent is not a literal at the site declines too. A declined literal falls
-through to the slot loop. The fold is the default shape because a literal such as
-`[0, 0, 2, 0x7d]` otherwise costs an address computation and a store per element,
-in every caller of the function that builds it.
+The fold is an optimisation, never a correctness gate. `const_array` declines an element kind it will not fold (a pointer, an array or a vector) and a value that is not a constant of exactly the element type (an `i32` in an `i64` run), and a composite whose extent is not a literal at the site declines too.
+
+A declined literal falls through to the slot loop. The fold is the default shape because a literal such as `[0, 0, 2, 0x7d]` otherwise costs an address computation and a store per element, in every caller of the function that builds it.
 
 A `T[N]`-targeted literal folds further. `array/init.rs` returns the constant
 array itself, so no buffer is materialised at all.
 
-```
+```text
 literal elements
    │
    ├─ all constant ──► global [N x T] ──► memcpy into the buffer
@@ -78,23 +85,17 @@ attribute all come from it.
 count `alloc_routing` sized the tier with. A folded request therefore cannot
 disagree with the tier chosen for it.
 
-Codegen keeps no parallel size table, and classifies the LLVM type for one case only:
-`elem_size_bytes` tests the storage type with `as_pointer()` to take the pointer-shaped path. The
-pointer-shaped element types (`string`, `own<T>`, `Shared<T>`, a class element)
-are the one case sema leaves unsized. Sema routes each of them to the plain libc
-tier, so no size-driven decision was taken for them. Their width is read off the
-module's pinned data layout (`AbiLayout::abi_size`), so the extent still folds to a
-literal, instead of a symbolic `ptrtoint sizeof` constant expression that survives
-below `-O1`.
+Codegen keeps no parallel size table, and classifies the LLVM type for one case only: `elem_size_bytes` tests the storage type with `as_pointer()` to take the pointer-shaped path. The pointer-shaped element types (`string`, `own<T>`, `Shared<T>`, a class element) are the one case sema leaves unsized.
+
+Sema routes each of them to the plain libc tier, so no size-driven decision was taken for them. Their width is read off the module's pinned data layout (`AbiLayout::abi_size`), so the extent still folds to a literal, instead of a symbolic `ptrtoint sizeof` constant expression that survives below `-O1`.
 
 ## The element alignment
 
-`elem_alignment` is the element's **ABI alignment**, clamped to `ALLOCATION_ALIGN`, read off its LLVM type with
-`AbiLayout::abi_alignment`. The clamp holds because a buffer from `malloc` cannot back a wider claim (an `f64x4` element is 32-aligned). It is not derived from the size, because a composite's
-alignment does not equal its size. Three `i32` fields are twelve bytes and
-four-aligned. Deriving the alignment from the size would claim `align 1` for them.
-`UNNAMED_ELEMENT_ALIGN` (`1`, in `axle_common::limits`) is the answer only when the
-element's LLVM type cannot be named at all.
+`elem_alignment` is the element's **ABI alignment**, clamped to `ALLOCATION_ALIGN`, read off its LLVM type with `AbiLayout::abi_alignment`. The clamp holds because a buffer from `malloc` cannot back a wider claim (an `f64x4` element is 32-aligned).
+
+It is not derived from the size, because a composite's alignment does not equal its size. Three `i32` fields are twelve bytes and four-aligned. Deriving the alignment from the size would claim `align 1` for them.
+
+`UNNAMED_ELEMENT_ALIGN` (`1`, in `axle_common::limits`) is the answer only when the element's LLVM type cannot be named at all.
 
 The same alignment operand reaches the allocation, the memset and every memcpy
 through the buffer, so the three agree by construction.

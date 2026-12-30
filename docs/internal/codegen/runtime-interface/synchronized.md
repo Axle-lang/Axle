@@ -21,6 +21,14 @@
                      (return / break / throw emit the same unlock first)
 ```
 
+## In the code
+
+Files are under `crates/3-codegen/axle_codegen_lowering/src/`.
+
+| Step | File | Entry point |
+|---|---|---|
+| `synchronized` statement | `stmt/synchronized.rs` | `lower_synchronized` |
+
 ## The block
 
 ```axle
@@ -69,13 +77,9 @@ codegen reads it:
 | `Observable` (default) | `axle_mutex_lock` / `axle_mutex_unlock` around the body, with the `Cleanup::MutexUnlock` frame |
 | `Vacuous` | the body alone — no call, no cleanup frame |
 
-`Vacuous` is proved for a monitor whose **operand names an allocation confined
-to the frame that made it** (`AllocEscape::Confined`) and whose **binding is
-`SlotClass::Direct`**, so it cannot be re-pointed between its declaration and
-the block. Nothing outside the frame can name that address — no thread, task or
-coroutine — so the two FFI calls around the body bought nothing. The verdict is
-per *site*, so a program that spawns threads still elides its frame-local
-monitors and keeps the lock on anything shared.
+`Vacuous` is proved for a monitor whose **operand names an allocation confined to the frame that made it** (`AllocEscape::Confined`) and whose **binding is `SlotClass::Direct`**, so it cannot be re-pointed between its declaration and the block.
+
+Nothing outside the frame can name that address — no thread, task or coroutine — so the two FFI calls around the body bought nothing. The verdict is per *site*, so a program that spawns threads still elides its frame-local monitors and keeps the lock on anything shared.
 
 Only a bare local operand is stamped. A field, an index or a receiver keeps
 `Observable`, because proving that such an operand names no shared object is a
@@ -98,17 +102,13 @@ call void @axle_mutex_unlock(ptr %m_ptr)
 which `crates/4-runtime/axle_runtime/src/lib.rs` mounts as `pub(crate) mod mutex`. Each live key holds
 one `Arc<wait::TaskLock>` in the registry.
 
-**The lock is re-entrant, and its owner is the running task** — or, outside
-any task, the thread's own frame (`coro::Holder`). The owner re-acquires it
-without deadlocking against itself: `TaskLock` records the owner and a depth,
-`lock` by the owner bumps the depth, `unlock` decrements it, and the lock is
-released only when the depth drops back to zero. Another holder — a sibling
-task on the same carrier included — waits: a task parks and hands its carrier
-on, a plain frame drives its loop. The Rust-side tests
-`reentrant_from_same_thread_does_not_deadlock` and
-`test_synchronized_excludes_a_sibling_task_while_the_owner_is_parked` pin this
-contract. An unlock by a holder that does not own the key — another task, or a
-double unlock — raises `IllegalStateException` and releases nothing.
+**The lock is re-entrant, and its owner is the running task** — or, outside any task, the thread's own frame (`coro::Holder`).
+
+The owner re-acquires it without deadlocking against itself: `TaskLock` records the owner and a depth, `lock` by the owner bumps the depth, `unlock` decrements it, and the lock is released only when the depth drops back to zero.
+
+Another holder — a sibling task on the same carrier included — waits: a task parks and hands its carrier on, a plain frame drives its loop. The Rust-side tests `reentrant_from_same_thread_does_not_deadlock` and `test_synchronized_excludes_a_sibling_task_while_the_owner_is_parked` pin this contract.
+
+An unlock by a holder that does not own the key — another task, or a double unlock — raises `IllegalStateException` and releases nothing.
 
 **`axle_mutex_destroy(lock_ptr)`** is a third FFI symbol: it removes a registry
 entry only when its liveness count is zero. An entry still held is kept, and
@@ -116,17 +116,11 @@ its holder's unlock evicts it; an unknown key is a silent no-op. Codegen carries
 `lower_mutex_destroy`), but no sema pass produces that statement, so it is
 never emitted at scope exit.
 
-**The registry is self-evicting.** Each entry carries a `refs` liveness count
-(the `lock` calls not balanced by an `unlock`) and is evicted when the
-final `unlock` drops it to zero. The registry is therefore bounded by the
-concurrent lock count, not by the total of distinct addresses — a long-running
-program that mints fresh monitors does not leak it (pinned by
-`lock_then_unlock_self_evicts_entry` and
-`test_mutex_fresh_address_loop_stays_bounded`). An evicted lock that is free and
-unshared is kept in a per-shard spare pool, so an uncontended block reuses it
-rather than allocating. The registry is sharded into 16 independent maps, with a
-debug-only assertion at 64 Ki live entries per shard as a runaway-concurrent-fan-out
-tripwire.
+**The registry is self-evicting.** Each entry carries a `refs` liveness count (the `lock` calls not balanced by an `unlock`) and is evicted when the final `unlock` drops it to zero.
+
+The registry is therefore bounded by the concurrent lock count, not by the total of distinct addresses — a long-running program that mints fresh monitors does not leak it (pinned by `lock_then_unlock_self_evicts_entry` and `test_mutex_fresh_address_loop_stays_bounded`).
+
+An evicted lock that is free and unshared is kept in a per-shard spare pool, so an uncontended block reuses it rather than allocating. The registry is sharded into 16 independent maps, with a debug-only assertion at 64 Ki live entries per shard as a runaway-concurrent-fan-out tripwire.
 
 ## Exception safety
 

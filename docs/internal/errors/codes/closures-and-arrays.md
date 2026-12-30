@@ -2,13 +2,15 @@
 
 Lambda capture restrictions, the array spread / concat element-ownership rules, and the `Future::all` join surface.
 
-A lambda in Axle is a first-class function value. Its capture rules are
-deliberately narrow in this stage: a capturing lambda may hold only by-value
-scalars, and its environment must not outlive the frame that made it. Array
-spread and concatenation copy elements, so they may copy only values that have
-no owner to duplicate. `Future::all` joins a set of futures into one handle.
-Each code below refuses one of those contracts, and each one names the fix
-that keeps the program inside it.
+A lambda in Axle is a first-class function value. Its capture rules are deliberately narrow in this
+stage: a capturing lambda may hold only by-value scalars, and its environment must not outlive the
+frame that made it.
+
+Array spread and concatenation copy elements, so they may copy only values that have no owner to
+duplicate. `Future::all` joins a set of futures into one handle.
+
+Each code below refuses one of those contracts, and each one names the fix that keeps the program
+inside it.
 
 The codes group by the mistake a user makes:
 
@@ -51,13 +53,14 @@ owning value would need an owner of its own, and a write to a captured binding
 would change a copy the caller never sees. Fix: pass the value as a parameter,
 and return the result instead of assigning to an outer variable.
 
-**E0734.** A capturing closure's environment lives in the frame that created the
-closure. A task launched by `spawn`, or a handle held across an `await`, can run
-after that frame has returned. A bare function value carries no environment and
-is not refused: a named function, or a lambda that captures nothing. A launch
-operand that holds a function value inside a class, struct, tuple or array is
-refused at the operand (`function_value_in_launch_operand`), because the closure
-crosses inside the value.
+**E0734.** A capturing closure's environment lives in the frame that created the closure. A task
+launched by `spawn`, or a handle held across an `await`, can run after that frame has returned.
+
+A bare function value carries no environment and is not refused: a named function, or a lambda that
+captures nothing.
+
+A launch operand that holds a function value inside a class, struct, tuple or array is refused at
+the operand (`function_value_in_launch_operand`), because the closure crosses inside the value.
 
 Reserved and retired slots in this family are listed under
 [Limits / Uncabled](#limits--uncabled).
@@ -135,13 +138,15 @@ that lists it in its header, or by a primitive or value type equipped by an
 `impl` block. Having the methods is not enough: a class that never declares the
 trait is refused.
 
-**E0604.** Each element of a carried-body collection is stored without a
-per-element refcount increment, so an owned element would be leaked. `Shared<U>`
-and `string` elements are not refused: the per-instance element-ownership pass
-balances co-owned `Shared<U>` stores, and the synthesised destructor frees the
-owned `string` slots. An enum, a number, a struct or a class that owns nothing are
-accepted too. Fix: `Shared<U>` elements, added with `share new U(…)`; a struct that
-owns something becomes a class first, because only a class is shared.
+**E0604.** Each element of a carried-body collection is stored without a per-element refcount
+increment, so an owned element would be leaked.
+
+`Shared<U>` and `string` elements are not refused: the per-instance element-ownership pass balances
+co-owned `Shared<U>` stores, and the synthesised destructor frees the owned `string` slots. An enum,
+a number, a struct or a class that owns nothing are accepted too.
+
+Fix: `Shared<U>` elements, added with `share new U(…)`; a struct that owns something becomes a class
+first, because only a class is shared.
 
 **E0790.** `hash_key` has no lowering for a float: `NaN != NaN` breaks the equality a
 probe ends on, and a float's identity is its rounding. The key is the first type
@@ -155,13 +160,14 @@ tagged `{ present, value }` pair, and `V | null` over it has no representation t
 keeps a stored null apart from an absent entry. Fix: hold the element itself and
 track presence separately, or declare the element a `class`.
 
-**E0605 and E0610.** Trait dispatch selects a body by the receiver's runtime
-type id, reading a row from the trait's dispatch table. A trait with no row has
-nowhere to dispatch (E0605). A stdlib handle class has no leading header for
-that switch to read, because its value is an `i64` handle, the address of a native box (E0610). The
-E0610 gate reads the pair, a dispatched trait and a handle declarer, not the
-declaration, so a class that only declares `: Closeable` and is never dispatched
-through is accepted.
+**E0605 and E0610.** Trait dispatch selects a body by the receiver's runtime type id, reading a row
+from the trait's dispatch table. A trait with no row has nowhere to dispatch (E0605).
+
+A stdlib handle class has no leading header for that switch to read, because its value is an `i64`
+handle, the address of a native box (E0610).
+
+The E0610 gate reads the pair, a dispatched trait and a handle declarer, not the declaration, so a
+class that only declares `: Closeable` and is never dispatched through is accepted.
 
 **E0609.** A throwable carries its `__type_id` tag in a trailing slot, while
 trait dispatch reads the tag from the leading header. The combination would read

@@ -12,7 +12,7 @@ textDocument/completion (uri, line, character)
         ▼
 completion::items(doc, pos, snippets)
         │
-        ├─ context::detect_context(rope, pos)   rope scan, no re-lex, no re-parse
+        ├─ CompletionContext::detect(rope, pos)  line scan; the lexer answers for comments
         │        │
         │        ▼
         │   CompletionContext
@@ -35,7 +35,11 @@ completion::items(doc, pos, snippets)
 | Module | Serves |
 |---|---|
 | `mod.rs` | The dispatch (`items`), the ordering enum `CompletionRank`, label dedup, doc markup, and the two **analysis selectors**: `names_analysis` (current **or** last-good, so names stay valid across a broken edit) and `current_analysis` (current only, required for offset-sensitive queries). |
-| `context.rs` | `detect_context`, the rope scan that classifies the cursor. |
+| `context.rs` | `CompletionContext::detect`, which classifies the cursor from the text of its line. |
+| `lexical_state.rs` | Whether the cursor sits inside a comment, asked of the lexer. |
+| `receiver.rs` | `ReceiverSite::declared_type_of`, the by-name receiver lookup of a half-written `receiver.`. |
+| `enclosing.rs` | `ExtentTrust::function_at`, how far a function's extent is believed. |
+| `doc_tags.rs` | `at_items` (`@`): doc-comment tags and annotation names. |
 | `members.rs` | `member_items` (`receiver.\|`), the receiver-type walk and the built-in properties. |
 | `scoped.rs` | `scoped_items` (`Namespace::\|`). |
 | `import.rs` | `import_items`: `use a::b::\|` stdlib paths and local project modules (through `axle_project`). |
@@ -48,7 +52,14 @@ completion::items(doc, pos, snippets)
 The two selectors encode the policy that the table above depends on:
 
 - **Name-level** producers (`Namespace::`, import, type and `new` positions, and the user and stdlib names of bare completion) read `names_analysis`. A name still resolves after a broken edit because the last good analysis answers.
-- **Offset-sensitive** reads (the receiver of `.`, the in-scope locals of bare completion) read `current_analysis` only. A byte offset taken from a stale analysis would resolve the wrong receiver, so these never use the last good analysis. Member access falls back to a receiver lookup by name in `names_analysis` when the current analysis does not resolve the receiver (see [Receiver type resolution](#receiver-type-resolution-afterdot)); in-scope locals are omitted while the file does not compile.
+- **Offset-sensitive** reads (the receiver of `.`, the in-scope locals of bare completion) read
+  `current_analysis` only.
+  - A byte offset taken from a stale analysis would resolve the wrong receiver, so these never use
+    the last good analysis.
+  - Member access falls back to a receiver lookup by name in `names_analysis` when the current
+    analysis does not resolve the receiver (see [Receiver type
+    resolution](#receiver-type-resolution-afterdot)); in-scope locals are omitted while the file
+    does not compile.
 
 ## Trigger characters
 
@@ -76,7 +87,7 @@ trigger_characters: Some(vec![".".into(), ":".into()])
 | `InComment` | a `//` line comment before the cursor | `[]` (no completion). |
 | `DeclaringName` | whitespace after a keyword that introduces a name | `[]`: the declared name is the author's to choose. |
 
-`detect_context` checks in this order:
+`detect` checks in this order:
 
 1. string
 2. `@`
@@ -211,10 +222,3 @@ Every context in the table is implemented. Two points constrain them:
 | Item | State | Where it would plug in |
 |---|---|---|
 | Built-in array methods | Not in the member-items producer. Only the built-in properties (`arr.length`) are offered. | `members::items_for_type`, next to the `builtin_properties` call. |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Module decomposition has no row for the `@` completion module. | `completion/doc_tags.rs` serves the `AfterAt` context through `at_items`; `completion/mod.rs` declares it as `mod doc_tags`. | missing | `crates/6-tools/axle_lsp/src/completion/doc_tags.rs` (`at_items`) |
-

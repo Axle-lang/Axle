@@ -46,7 +46,7 @@ The order is `Tok::ALL` in `legend.rs`; a `tok_all_in_discriminant_order` test e
 | 10 | `interface` | standard | `trait` types, same sites |
 | 11 | `enum` | standard | `enum` types and their scoped-path namespace, same sites |
 | 12 | `enumMember` | standard | a variant declaration; a scoped-path leaf when the namespace is an enum |
-| 13 | `namespace` | standard | Reserved for `use std::…` path tokens. Not emitted (see limits). |
+| 13 | `namespace` | standard | a `use` path segment followed by `::` (lexical layer) |
 | 14 | `typeParameter` | standard | the declaration `T` of `fn id<T>` / `class Box<T>` (HIR layer, with `declaration`); every other spelling of `T` in the document (lexical layer) |
 | 15 | `struct` | standard | `struct` types, same sites as `class` |
 | 16 | `decorator` | standard | an annotation, `@` included: `@float(fast)` paints `@float` |
@@ -133,7 +133,7 @@ The match is exhaustive, so a new `HirTypeDef` variant must be given a colour. A
 | a parameter | `HirParameter::ownership` is `OwnershipKind::Mutable` (`mut`) | `mutable` |
 | `self` | not tracked: it has its own type, `selfKeyword` | none |
 
-A local is found through the declaration that binds it, never by position in `HirFunction::locals`, which has holes. The set is rebuilt for each function. A lambda body gets an empty set, because its locals are not tracked, so a `var` inside a lambda is not marked.
+A local is found through the declaration that binds it, never by position in `HirFunction::locals`, which has holes. The set is rebuilt for each function. A lambda has no case of its own: the walk rebuilds the set at each `HirFunction` it visits.
 
 ## The lexical layer
 
@@ -154,6 +154,8 @@ A local is found through the declaration that binds it, never by position in `Hi
 | the `is` of `!is` | `keyword` |
 | an identifier equal to a registered type's bare name | the type's kind (`Tok::of_type_def`) |
 | an identifier equal to a generic parameter declared in this document | `typeParameter` |
+| a `use` path segment followed by `::` | `namespace` |
+| an imported name, read off its spelling: `CONSTANT_CASE`, `PascalCase`, `camelCase` | `variable` + `readonly`, `class`, `function` |
 
 A keyword added to the lexer and not to `keyword_kind` is caught by a test that feeds every `KEYWORDS` entry to it.
 
@@ -187,7 +189,13 @@ The LSP delta-encoded format can't span multiple lines per token. `TokenCollecto
 
 `TokenCollector::encode`:
 
-1. Resolves each `RawToken { span, ty, mods }` to `(line, character, length, type)` via `SourceMap::span_to_lsp_range`, the one UTF-16-aware conversion the diagnostics path already uses. A line containing multi-byte characters before (or inside) a token shifts neither its column nor its length: the wire counts UTF-16 code units, not bytes. Tokens whose start and end land on different lines are dropped, and zero-length tokens are skipped.
+1. Resolves each `RawToken { span, ty, mods }` to `(line, character, length, type)` via
+   `SourceMap::span_to_lsp_range`, the one UTF-16-aware conversion the diagnostics path already
+   uses.
+   - A line containing multi-byte characters before (or inside) a token shifts neither its column
+     nor its length: the wire counts UTF-16 code units, not bytes.
+   - Tokens whose start and end land on different lines are dropped, and zero-length tokens are
+     skipped.
 2. For a `range` request, keeps only tokens on a line inside the requested window.
 3. Sorts stably by `(line, character)` and drops duplicate tokens (same line, column and length), keeping the first.
 4. Emits deltas. The first token's `deltaLine` / `deltaStart` are absolute; subsequent ones are relative to the previous token.
@@ -210,7 +218,5 @@ Implemented for the legend above. `semanticTokens/range` is served (`range: Some
 | Operator tokens | Not started | `crates/6-tools/axle_lsp/src/semantic_tokens/lexical.rs` (`keyword_kind` returns `None` for every operator). |
 | Analysis absent | Not finished | `crates/6-tools/axle_lsp/src/semantic_tokens/mod.rs` (`build` returns the empty result before the lexical layer runs). |
 | `semanticTokens/full/delta` | Not started | `crates/6-tools/axle_lsp/src/server/capabilities.rs` (`range: Some(true)` is the only token option; no delta option). |
-| `namespace` tokens for `use std::…` path segments | Unwired | `crates/6-tools/axle_lsp/src/semantic_tokens/legend.rs` (`Tok::Namespace` appears in `Tok::ALL` and `lsp_type` only). |
-| Lambda locals | Not finished | `crates/6-tools/axle_lsp/src/semantic_tokens/collector.rs` (`visit_lambda` sets `Bindings::default()`). |
 | Multi-line tokens | Not finished | `crates/6-tools/axle_lsp/src/semantic_tokens/encode.rs` (a token spanning two lines is skipped). |
 | Overlapping tokens of different length at one start | Not finished | `crates/6-tools/axle_lsp/src/semantic_tokens/encode.rs` (`dedup_by_key` compares line, column and length only). |

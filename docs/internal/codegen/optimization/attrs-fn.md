@@ -10,15 +10,9 @@
 `inlinehint`) + `functions/declare.rs` — attach LLVM attributes on fn
 `declare` / `define`.
 
-Every attribute a declaration earns is **filed into one `FnAttrPlan` and
-attached in one go**: `declare.rs` builds it through the `DeclaredAttrs`
-extension trait (`.with_target` / `.with_inline_hint` / `.with_unwind` /
-`.with_purity` / `.with_cold` / `.with_call_conv` / `.with_return` /
-`.with_params`) and hands it to `annotate::apply_fn_plan`. Two things follow:
-the plan is screened whole before its first attribute lands, so a declaration
-is never half-attributed by a derivation that failed after the second one; and
-what each *position* carries is a value a test can compare, which an IR
-substring search cannot answer.
+Every attribute a declaration earns is **filed into one `FnAttrPlan` and attached in one go**: `declare.rs` builds it through the `DeclaredAttrs` extension trait (`.with_target` / `.with_inline_hint` / `.with_unwind` / `.with_purity` / `.with_cold` / `.with_call_conv` / `.with_return` / `.with_params`) and hands it to `annotate::apply_fn_plan`.
+
+Two things follow: the plan is screened whole before its first attribute lands, so a declaration is never half-attributed by a derivation that failed after the second one; and what each *position* carries is a value a test can compare, which an IR substring search cannot answer.
 
 ```text
 sema stamps on HirFunction / HirProgram      codegen                              finished module
@@ -70,7 +64,7 @@ and is not a pointer claim; its conditions, and the parameter half, are in
 | `"probe-stack"="inline-asm"` | every **defined** function, on a target whose task stacks grow on a fault — stamped on the finished module, not by the plan | `Target::probes_its_own_stack` — a target fact, not a sema one |
 | `uwtable` | every **defined** function, on every target — stamped on the finished module, not by the plan | a policy fact of the back end (a walkable stack); no sema input |
 | `fastcc` | `read::function::call_convention(f)` is `CallConvention::Fast` (sema's `hir_analyses::abi::call_convention`) **and** the body has internal linkage (`with_call_conv`) | `optimization/attrs/call_conv.rs` (`decl_conv`, `is_fastcc_eligible`); every direct call site reads the same predicate |
-| `"target-cpu"`, `"target-features"` | the build options name them; absent at `-O0` (`with_target`) | `functions/declare.rs`, from `cg.opts` |
+| `"target-cpu"`, `"target-features"` | every level: the pair of `Compiler::effective_cpu_attrs`, the explicit `--target-cpu` / `--target-features` or the target's baseline (`with_target` stamps whichever half is set) | `functions/declare.rs`, from `cg.opts` |
 
 ### What a size-derived `Always` earns
 
@@ -126,23 +120,19 @@ folded stdlib bodies were compiled for the host. Neither goes through the plan.
 
 ### `uwtable`
 
-`post_link::stamp_unwind_tables` stamps every definition of every target, as
-clang and Rust do. The table lets a stack walk step through an Axle frame: a
-crash dump naming the calls that led there, and a C++ exception unwinding
-across an `extern "C"` boundary into Axle code.
+`post_link::stamp_unwind_tables` stamps every definition of every target. The
+table lets a stack walk step through an Axle frame: a crash dump naming the
+calls that led there, and a foreign exception unwinding across an `extern "C"`
+boundary into Axle code.
 
 It is idempotent, for the same reason as the probe: synthesised thunks and
 folded blob bodies never met the declaration plan.
 
 ### The `memory(...)` attribute
 
-`.with_purity` projects the sema `MemoryEffect` onto LLVM's **typed**
-`memory(...)` attribute via `memory_effect::memory_effect_spec`, which maps the
-sema effect onto the LLVM kernel's `MemoryEffectSpec` and files it as a field of the
-plan — so it lands through `apply_fn_plan` like everything else rather than
-through a stamping call of its own. The single-bit `readnone` /
-`readonly` / `writeonly` fn-level enums are rejected by the LLVM
-verifier from version 16 onwards, so they are never emitted.
+`.with_purity` projects the sema `MemoryEffect` onto LLVM's **typed** `memory(...)` attribute via `memory_effect::memory_effect_spec`, which maps the sema effect onto the LLVM kernel's `MemoryEffectSpec` and files it as a field of the plan — so it lands through `apply_fn_plan` like everything else rather than through a stamping call of its own.
+
+The single-bit `readnone` / `readonly` / `writeonly` fn-level enums are rejected by the LLVM verifier from version 16 onwards, so they are never emitted.
 
 The packed value mirrors LLVM's `MemoryEffects::toIntValue`: four locations,
 each a 2-bit access kind at bit `2 * loc`.
@@ -167,12 +157,9 @@ is full read-write everywhere. `InaccessibleMem` is not the default: it attaches
 
 ## Invariants re-asserted on the finished module
 
-Two facts hold whatever a derivation produced, and LLVM's own `default<O…>`
-pipeline is the last stage that can contradict either — the function-attribute
-inference derives attributes from a body's control flow, and on a Windows target
-`WinEHPrepare` can attach a personality function to a body no Axle stage gave an
-EH edge. `post_link::normalize_module_attrs` therefore runs at the end of `run_pipeline`, on the pipeline's
-output, after the fold, and re-asserts them for every defined function.
+Two facts hold whatever a derivation produced, and LLVM's own `default<O…>` pipeline is the last stage that can contradict either — the function-attribute inference derives attributes from a body's control flow, and on a Windows target `WinEHPrepare` can attach a personality function to a body no Axle stage gave an EH edge.
+
+`post_link::normalize_module_attrs` therefore runs at the end of `run_pipeline`, on the pipeline's output, after the fold, and re-asserts them for every defined function.
 
 `run_pipeline`
 returns early when the level runs no IR pipeline (`-O0`), so the pass never runs there:
@@ -193,17 +180,11 @@ returns early when the level runs no IR pipeline (`-O0`), so the pass never runs
   survive. Declarations are skipped: a body-less attribute describes another
   module's definition.
 
-**`noreturn` is never stripped — not from a value-returning body, not from
-`main`.** The attribute says "this call does not come back", a fact about the
-**body**: a `fn f() : i32` whose every path throws or exits through a
-never-returning call carries a true `noreturn` however non-void its declared
-type, and LLVM's inference is right to add it. Stripping it would cost every
-caller the knowledge that the call ends control flow — a pessimisation, not a
-correction. The declared return type says nothing about whether a call returns;
-only the body does. `main` is the same fact: Axle lowers every valued `main`
-return to `call __axle_exit(v); unreachable`, so no `ret i32` survives and the
-inferred `noreturn` describes the IR emitted — the only wrong attribute there
-is `cold`.
+**`noreturn` is never stripped — not from a value-returning body, not from `main`.** The attribute says "this call does not come back", a fact about the **body**: a `fn f() : i32` whose every path throws or exits through a never-returning call carries a true `noreturn` however non-void its declared type, and LLVM's inference is right to add it.
+
+Stripping it would cost every caller the knowledge that the call ends control flow — a pessimisation, not a correction. The declared return type says nothing about whether a call returns; only the body does.
+
+`main` is the same fact: Axle lowers every valued `main` return to `call __axle_exit(v); unreachable`, so no `ret i32` survives and the inferred `noreturn` describes the IR emitted — the only wrong attribute there is `cold`.
 
 The declaration plan and this pass hold the same three facts from the two ends
 they are reachable from — the plan before the pipeline, where a derivation
@@ -233,24 +214,17 @@ Two sources do stamp `willreturn`: the runtime catalogue
 (`optimization/attrs/runtime_attrs/catalogue.rs`) on rows whose callee provably
 returns, and `allocator_plan` on an allocator declaration.
 
-`allocator_plan` (`axle_codegen_llvm_kernel/src/annotate/attr_plan.rs`) files `allocsize(0)`,
-`noalias` on the return, `nounwind`, `nofree` and `willreturn`.
-`apply_allocator_attrs` refuses a callee that does not return a pointer or whose
-parameter 0 is not an integer, and `builtins/string_clone.rs` applies it to the
-string-clone pool allocator. `allockind` and `alloc-family` are left to a caller
-that knows its release path.
+`allocator_plan` (`axle_codegen_llvm_kernel/src/annotate/attr_plan.rs`) files `allocsize(0)`, `noalias` on the return, `nounwind`, `nofree` and `willreturn`.
+
+`apply_allocator_attrs` refuses a callee that does not return a pointer or whose parameter 0 is not an integer, and `builtins/string_clone.rs` applies it to the string-clone pool allocator. `allockind` and `alloc-family` are left to a caller that knows its release path.
 
 `mustprogress` reaches the same place by another road: on a function declared
 `memory(read)` or `memory(none)`, LLVM takes `mustprogress` for `willreturn`
 without looking at what the body calls.
 
-The `memory` attribute is sema's claim
-that nothing is written, and the abort on a guard's error path is not counted in
-it, so the pair let LLVM delete a call whose result was dead and the trap with
-it (the same sample at `-O2`, when its callee is left unfolded into the
-caller). A function that writes no memory therefore carries no `mustprogress`;
-the cost is the attribute on pure and read-only bodies, nothing on a body that
-writes.
+The `memory` attribute is sema's claim that nothing is written, and the abort on a guard's error path is not counted in it, so the pair let LLVM delete a call whose result was dead and the trap with it (the same sample at `-O2`, when its callee is left unfolded into the caller).
+
+A function that writes no memory therefore carries no `mustprogress`; the cost is the attribute on pure and read-only bodies, nothing on a body that writes.
 
 ## Limits / Uncabled
 

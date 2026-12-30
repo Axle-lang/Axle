@@ -1,6 +1,6 @@
 # Concurrency — OS threads, the synchronized registry, locks and teardown
 
-**Answers.** What `Thread::run` and `Thread::create` launch and join, what the
+**What.** What `Thread::run` and `Thread::create` launch and join, what the
 `synchronized` registry and the runtime's platform locks are, the order a
 thread's caches are released in, and why some process-wide structures are built
 lazily and others are plain statics.
@@ -12,6 +12,35 @@ the lazy statics in `concurrency/coro/offload/gate.rs` and
 
 A `Thread` is an OS thread and is not a carrier: a `Thread::run` body is never
 carrier 0, see [`carrier-registry.md`](carrier-registry.md).
+
+## In the code
+
+| Step or question | File (under `crates/4-runtime/axle_runtime/src/`) | Entry point |
+|---|---|---|
+| Launch and join an OS thread | `concurrency/thread/os_pair.rs` | `axle_thread_spawn`, `axle_thread_await` |
+| The platform thread itself | `concurrency/thread/os_thread.rs` | `spawn_then` |
+| What a body's end wakes | `concurrency/thread/finish.rs` | `ThreadHandle::wait_finished` |
+| `synchronized` | `concurrency/synchronized/` | `axle_mutex_lock`, `axle_mutex_unlock` |
+| Platform locks | `concurrency/sync/` | `Mutex`, `RwLock`, `Condvar`, `PublishOnce` |
+| End of a thread | `thread_teardown.rs` | `run` |
+
+## On this page
+
+- [`concurrency/thread/` — the OS-thread pair and the registry](#concurrencythread--the-os-thread-pair-and-the-registry)
+  - [`axle_thread_spawn` / `axle_thread_await`](#axle_thread_spawn--axle_thread_await)
+  - [`thread/os_thread.rs` — the platform thread seam is a leaf](#threados_threadrs--the-platform-thread-seam-is-a-leaf)
+  - [Also here](#also-here)
+  - [Handle ownership](#handle-ownership)
+- [`concurrency/thread/spawn_args.rs` — the block that crosses the boundary](#concurrencythreadspawn_argsrs--the-block-that-crosses-the-boundary)
+- [`concurrency/synchronized.rs` — the `synchronized` registry](#concurrencysynchronizedrs--the-synchronized-registry)
+- [`concurrency/sync/` — the locks the runtime and the stdlib are built on](#concurrencysync--the-locks-the-runtime-and-the-stdlib-are-built-on)
+  - [Why the runtime owns them rather than borrowing a locking crate](#why-the-runtime-owns-them-rather-than-borrowing-a-locking-crate)
+  - [The four properties](#the-four-properties)
+- [Thread teardown: what can still run user code goes first](#thread-teardown-what-can-still-run-user-code-goes-first)
+- [Lazy statics: only where the initialisation costs something](#lazy-statics-only-where-the-initialisation-costs-something)
+  - [Only a submission starts the pool](#only-a-submission-starts-the-pool)
+- [Locks and thread-locals: `with_tasks` and `with_poller` answer `Option`](#locks-and-thread-locals-with_tasks-and-with_poller-answer-option)
+  - [The absence that matters is an unwatched fd, and it is not silent](#the-absence-that-matters-is-an-unwatched-fd-and-it-is-not-silent)
 
 ## `concurrency/thread/` — the OS-thread pair and the registry
 
@@ -65,17 +94,11 @@ not the table row.
 
 ### `thread/os_thread.rs` — the platform thread seam is a leaf
 
-`os_thread` (`concurrency/thread/os_thread.rs`, with `os_sys_windows.rs` and
-`os_sys_unix.rs` holding the platform calls) runs a closure on a new OS thread,
-publishes its value, and runs a caller's hook once the end is published
-(`spawn_then`; `spawn` is the same with no hook). **Invariant: it imports nothing
-from `crate::{wait, blocker, inbox, carrier*, task*, handle_bind}`.** The runtime's own
-waiting rests on the threads made here, so an edge back into it is a cycle
-(`os_thread → wait → carrier → carrier_registry → os_thread`). What a body's end
-owes — a wake for a waiter, a nudge for the thread that filed it — is the hook,
-and `thread/finish.rs` (`ThreadHandle`, wrapping `JoinHandle` and owning the
-finish lock) is the one caller that supplies it. The hook also runs after a body
-that panicked, so a waiter is never left for a thread that is gone.
+`os_thread` (`concurrency/thread/os_thread.rs`, with `os_sys_windows.rs` and `os_sys_unix.rs` holding the platform calls) runs a closure on a new OS thread, publishes its value, and runs a caller's hook once the end is published (`spawn_then`; `spawn` is the same with no hook).
+
+**Invariant: it imports nothing from `crate::{wait, blocker, inbox, carrier*, task*, handle_bind}`.** The runtime's own waiting rests on the threads made here, so an edge back into it is a cycle (`os_thread → wait → carrier → carrier_registry → os_thread`).
+
+What a body's end owes — a wake for a waiter, a nudge for the thread that filed it — is the hook, and `thread/finish.rs` (`ThreadHandle`, wrapping `JoinHandle` and owning the finish lock) is the one caller that supplies it. The hook also runs after a body that panicked, so a waiter is never left for a thread that is gone.
 
 The Windows seams take the kernel32 calls and constants they name in common
 from one module, `ffi/win32.rs`: `os_sys_windows.rs` and the sleep's
@@ -84,13 +107,11 @@ high-resolution timer in `ffi/os_sleep.rs` take `WaitForSingleObject`,
 file shims take `CloseHandle`, and the abort path's unbuffered write
 (`win32::write_stderr_unbuffered`) lives there too.
 
-**No `spawn` site lowers to the pair**: the language's `spawn` reaches
-`axle_task_spawn`. What lowers to it is `Thread::run` (`axle_thread_spawn`) and
-`Thread::create` (`axle_thread_create`, which files the prepared entry and its
-argument block without asking the platform for anything, so it never raises;
-the stdlib's `Thread.run` native starts it through `start_created_thread`,
-which refuses a second start). `Thread.join` is the stdlib native calling
-`axle_thread_await` as a Rust function: codegen emits no call to it.
+**No `spawn` site lowers to the pair**: the language's `spawn` reaches `axle_task_spawn`.
+
+What lowers to it is `Thread::run` (`axle_thread_spawn`) and `Thread::create` (`axle_thread_create`, which files the prepared entry and its argument block without asking the platform for anything, so it never raises; the stdlib's `Thread.run` native starts it through `start_created_thread`, which refuses a second start).
+
+`Thread.join` is the stdlib native calling `axle_thread_await` as a Rust function: codegen emits no call to it.
 
 ### Also here
 
@@ -163,14 +184,9 @@ multiplying by an odd constant carries entropy *upwards* only, so an aligned
 address keeps its zero low bits all the way to the bucket index a table picks
 with them, and every monitor in a shard would probe from bucket 0.
 
-The shard lock is held to find or insert the key's `Arc` and to try the lock;
-only a contended entry leaves with a share and waits, on the `TaskLock`, outside
-it. An unlock releases the `TaskLock` and moves the key's liveness count in one
-section of the shard lock — the order the acquire takes the two in — and wakes
-the waiter it owes after leaving it. An evicted lock that is free and unshared
-goes to the shard's few spares (`SPARE_LOCKS_PER_SHARD`), which the next new key
-takes, so an uncontended `synchronized` neither allocates on entry nor frees on
-exit, while the registry stays bounded by the locks held concurrently.
+The shard lock is held to find or insert the key's `Arc` and to try the lock; only a contended entry leaves with a share and waits, on the `TaskLock`, outside it. An unlock releases the `TaskLock` and moves the key's liveness count in one section of the shard lock — the order the acquire takes the two in — and wakes the waiter it owes after leaving it.
+
+An evicted lock that is free and unshared goes to the shard's few spares (`SPARE_LOCKS_PER_SHARD`), which the next new key takes, so an uncontended `synchronized` neither allocates on entry nor frees on exit, while the registry stays bounded by the locks held concurrently.
 
 The C entries are `axle_mutex_lock`, `axle_mutex_unlock` and `axle_mutex_destroy`.
 They live in `synchronized/entries.rs`; the shards, spares and debug counters in
@@ -273,6 +289,16 @@ releases at the end of every thread the runtime spawns. The order runs one way:
 whatever can still run user code goes first, and a participant that releases
 *into* another's cache goes before that cache.
 
+```text
+thread_teardown::run
+  carrier_registry::retire      no peer defers, lends or posts here
+  thread::teardown              parked blocks drop: user code may run
+  arena finalizers              user code may run
+  exception, scheduler, reactor, posted loans, stacks, inbox,
+  fault stack, sleep object, arena, frame pool
+  shared_cache, string_cache    last: earlier steps release into them
+```
+
 1. **The carrier row** (`carrier_registry::retire`), so no peer defers to the
    thread, leaves it a task or posts it a result while its table is destroyed.
    On a thread that is no carrier it does nothing.
@@ -308,16 +334,11 @@ question is whether each one needs a first-call gate at all.
 | `coro::offload::gate::POOL` | **yes** | starting it spawns `OFFLOAD_POOL_SIZE` OS threads, which a program that never offloads must not pay for. |
 | `carrier_registry::REGISTRY` | **yes** | booting the pool creates OS threads, which a program that never spawns a task must not pay for — and it latches `spawn_latch::mark_threads_spawned` for the same reason the offload pool does. |
 
-**Both gates are one type.** `sync::PublishOnce<T>` is a const-constructed
-`sync::Mutex<()>` beside an `AtomicPtr<T>`. `get_or_build` reads the published
-pointer first and returns it without the lock; only while nothing is published
-does it take the lock, read the pointer again under it, and build — the lock
-held **across** the construction is what makes two racing first callers start
-one pool instead of two, where a loser discarding its own would leave workers
-parked on a queue nobody can reach. `get` is the lock-free peek that never
-builds. The readers are hot — every spawn asks for the registry, every idle
-park probes the offload pool — and a lock taken on each of those asks would
-serialise the threads they run on.
+**Both gates are one type.** `sync::PublishOnce<T>` is a const-constructed `sync::Mutex<()>` beside an `AtomicPtr<T>`.
+
+`get_or_build` reads the published pointer first and returns it without the lock; only while nothing is published does it take the lock, read the pointer again under it, and build — the lock held **across** the construction is what makes two racing first callers start one pool instead of two, where a loser discarding its own would leave workers parked on a queue nobody can reach.
+
+`get` is the lock-free peek that never builds. The readers are hot — every spawn asks for the registry, every idle park probes the offload pool — and a lock taken on each of those asks would serialise the threads they run on.
 
 - The cell's racing and lock-free properties are pinned beside it
   (`sync/primitives/publish_once.rs`) on a value cheap enough to build more

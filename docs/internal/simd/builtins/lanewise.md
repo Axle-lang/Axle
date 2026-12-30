@@ -29,7 +29,7 @@ the bit length of a coefficient.
 - Sema: `vector_builtins/lanewise.rs::build_lanewise`, whose
   `lane_kind_admits` holds the lane-kind rules. The operand count comes from
   `VectorOp::lanewise_operands`, the one table sema and codegen both read.
-  Codegen: `vector_builtins/lanewise.rs` for integer lanes and
+  Codegen: `vector_builtins/arithmetic/lanewise.rs` for integer lanes and
   `vector_builtins/arithmetic/float_lanes.rs` for float lanes, routed op by
   op from `vector_builtins/mod.rs::lower` by the lane kind of the shape sema
   built the call on — `LaneIntrinsic` / `FloatLane` for the ops that are one
@@ -63,15 +63,11 @@ On float lanes, every row is the scalar method's rule:
 
 ## Why `mulHigh` and `dotPairs` are patterns, not intrinsics
 
-LLVM has no target-free intrinsic for either. Written as the arithmetic they
-compute, they select the one instruction on x86 and expand to the same value on
-every other target. The cost is that the pattern is only as durable as what the
-optimiser does to it before selection: InstCombine rewrites `trunc (lshr x, W)`
-into a shuffle of a `bitcast` when only some lanes of the result are read,
-after which no multiply-high is recognised. A real kernel reads every lane, and
-so keeps the pattern; `tests/samples/compile_pass/simd/integer_kernel_isel.axle` is written the same way — every
-output read back whole, through loops whose trip count is only known at run
-time — so the guard measures the shape a kernel has, not a folded remnant.
+LLVM has no target-free intrinsic for either. Written as the arithmetic they compute, they select the one instruction on x86 and expand to the same value on every other target.
+
+The cost is that the pattern is only as durable as what the optimiser does to it before selection: InstCombine rewrites `trunc (lshr x, W)` into a shuffle of a `bitcast` when only some lanes of the result are read, after which no multiply-high is recognised.
+
+A real kernel reads every lane, and so keeps the pattern; `tests/samples/compile_pass/simd/integer_kernel_isel.axle` is written the same way — every output read back whole, through loops whose trip count is only known at run time — so the guard measures the shape a kernel has, not a folded remnant.
 
 `dotPairs`' sum wraps rather than saturates: `pmaddwd` wraps (only
 `(-32768)² + (-32768)²` overflows), and a saturating pair sum would select

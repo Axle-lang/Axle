@@ -1,6 +1,6 @@
 # Concurrency — limits and what is not cabled
 
-**Answers.** The limits a program can meet at run time (a task's stack, the
+**What.** The limits a program can meet at run time (a task's stack, the
 carrier count, the offload pool's cap, a blocking call's duration) and the pieces
 of the design that have no route in the code yet.
 
@@ -8,6 +8,13 @@ of the design that have no route in the code yet.
 `concurrency/coro/offload/pool.rs`, `concurrency/stack/block.rs`.
 
 ## Limits
+
+| Limit | Bound | What happens past it |
+|---|---|---|
+| Carriers | `carrier_count()`, or `AXLE_CARRIERS` | tasks share the carriers |
+| A task's stack | `StackLayout::DEFAULT` | the program aborts with a diagnostic |
+| Offload workers | `OFFLOAD_POOL_MAX` | the next blocking call queues |
+| A blocking call's duration | none | it holds its worker until the kernel returns |
 
 - **One event loop per thread.** A `Future<T>` handle is consumed where its row
   lives; on any other thread the row is absent and the consume raises
@@ -73,9 +80,9 @@ of the design that have no route in the code yet.
   index** — both under `concurrency/task/table.rs`, see [`carrier-loop.md`](carrier-loop.md).
 - **A task that outgrows its reservation aborts, naming the task by its handle
   — every spawned task shares the name `task`, the spawn knowing an entry
-  address and no source name — and the reservation's size.** The reservation is a `StackLayout`
-  parameter and not a baked constant, so a program may size it; the default is
-  a megabyte, the same order as a native thread's stack. The failure is a
+  address and no source name — and the reservation's size.** The reservation is
+  `StackLayout::DEFAULT` (`concurrency/stack/block.rs`), a megabyte, which a
+  program has no way to change. The failure is a
   diagnostic rather than a write into the neighbouring stack. This is the
   ceiling a stackful task inherits from every OS thread — not one the runtime
   adds.

@@ -49,6 +49,17 @@ An offload operation has no descriptor to watch, so a worker thread runs it.
 
 ---
 
+## In the code
+
+| Step | File | Entry point |
+|---|---|---|
+| Reactor IO row | `crates/4-runtime/axle_runtime/src/concurrency/coro/io.rs` | `register_io`, `register_io_eager` |
+| Runtime side of the queue | `crates/4-runtime/axle_runtime/src/concurrency/coro/io_poller.rs` | `arm`, `rearm`, `wait_ready` |
+| The queue itself | `crates/4-runtime/axle_reactor/` | `axle_reactor_*` |
+| Settle one round | `crates/4-runtime/axle_runtime/src/concurrency/coro/scheduler/reactor_advance.rs` | `advance_io_round` |
+| Close from another thread | `crates/4-runtime/axle_runtime/src/concurrency/coro/io_abandon.rs` | `axle_io_abandon_socket` |
+| Offload workers | `crates/4-runtime/axle_runtime/src/concurrency/coro/offload/` | `register_offload` |
+
 ## Reactor IO (`IoPollable`)
 
 ```rust
@@ -221,26 +232,30 @@ can be told about.
 
 ### A close from another thread (`io_abandon`)
 
-A pending IO future lives in the task table of the carrier that armed it, and
-its key on that carrier's queue, so only that carrier may drop the registration
-or settle the future. A `close()` runs wherever the program calls it — a
-sibling task on another carrier — and so does neither. The stdlib seam calls
-`axle_io_abandon_socket` when another holder still shares the descriptor, and
-the runtime posts the socket to every event-loop thread's mailbox
-(`coro/io_abandon.rs`, a child of `io_poller`) and ends each thread's wait
-through its notifier. A thread's next `wait_ready` takes its own keys for that
-socket off a per-thread socket → keys index, drops its registration and answers
-those keys as ready before anything else, without blocking. The round attempts
-each future, which finds its socket closed and settles with the raise its
-awaiter catches.
+**Only the carrier that armed a pending IO future may drop its registration or
+settle it**: the future lives in that carrier's task table, its key on that
+carrier's queue. A `close()` runs wherever the program calls it, so it does
+neither.
 
-The index exists because the reactor answers a descriptor's keys only once it
-has dropped the registration on its own, which here it has not. A mailbox is
-minted at a thread's first watched arm — the queue, and so a notifier, exists
-from then on — and the process-wide list holds it weakly, so a thread's
-teardown retires its entry. A close does not know which threads armed its
-socket, so it posts to all of them, and a thread that armed nothing on it finds
-no keys and drops the notice.
+1. The stdlib seam calls `axle_io_abandon_socket` when another holder still
+   shares the descriptor.
+2. The runtime posts the socket to every event-loop thread's mailbox
+   (`coro/io_abandon.rs`, a child of `io_poller`) and ends each thread's wait
+   through its notifier.
+3. A thread's next `wait_ready` takes its own keys for that socket off a
+   per-thread socket → keys index, drops its registration and answers those keys
+   as ready first, without blocking.
+4. The round attempts each future, which finds its socket closed and settles with
+   the raise its awaiter catches.
+
+The index exists because the reactor answers a descriptor's keys only once it has
+dropped the registration itself, which here it has not.
+
+A mailbox is minted at a thread's first watched arm (the queue, and so a
+notifier, exists from then on). The process-wide list holds it weakly, so a
+thread's teardown retires its entry. A close does not know which threads armed
+its socket, so it posts to all of them; a thread that armed nothing drops the
+notice.
 
 **A close posted before a thread has a mailbox is not lost.** A thread's
 mailbox exists from its first watched arm, so a sibling closing the socket
@@ -307,33 +322,31 @@ set the last park filled (empty ⇒ no-op, the common case during a progress
 burst) and, for each ready handle:
 1. `remove_io(id)` from the table (one `with_tasks` borrow; a stale id —
    settled/cancelled since the park — is skipped).
-2. `settle_io` → `try_complete` **outside** the table borrow, since the
-   completion syscall and the `epoll_ctl` re-arm must not serialise behind
-   it. Then:
-   - `Some(result)` → `disarm_key(id, fd)`, settle to `Done` (wakes waiters);
-     a sibling armed on the same handle keeps its registration;
-   - `None` (spurious / partial) → `rearm(fd)`, reinsert as `Io`;
-   - re-arm refused (`Armed::Unwatched`) → the queue dropped the whole
-     descriptor, so `forget_dropped(fd)` hands back every key it still held,
-     and each of those is settled `Done` too — an orphan no later event can
-     name would park for good otherwise.
+2. `settle_io` runs `try_complete` **outside** the table borrow, so the
+   completion syscall and the `epoll_ctl` re-arm do not serialise behind it:
 
-     Each gets **a raise of its own**: `capture_done` drains the thread's
-     exception slot on every call, so one raise shared by the set would be
-     claimed by the first key and leave its siblings with a plain success — a
-     null `string` an awaiter dereferences for a `read`, a silent "all
-     written" for a `write`.
-3. A second `with_tasks` borrow takes those forgotten keys out of the table, and
-   they are settled `Done` — one raise-and-capture pair per key, outside the
-   borrow that took them out.
-4. A third `with_tasks` borrow files every outcome of the round at once, except
-   a pending `Io` whose key the queue does not watch (`is_armed`): that one is
-   settled `Done` with a raise of its own instead. Readiness is the only thing
-   that attempts a pending `Io` and an event names a descriptor the queue holds,
-   so a key it dropped is one no later round can be told about, and filing it
-   back parks it for good. The guard asks the queue rather than tracking how a
-   key left, so whichever order the round reached two keys of one descriptor in,
-   a sibling whose re-arm succeeded is caught too.
+   | Outcome | Action |
+   |---|---|
+   | `Some(result)` | `disarm_key(id, fd)`, settle `Done` (wakes waiters); siblings stay armed |
+   | `None` (spurious or partial) | `rearm(fd)`, reinsert as `Io` |
+   | re-arm refused (`Armed::Unwatched`) | the queue dropped the descriptor: `forget_dropped(fd)` hands back every key it held, each settled `Done` |
+
+3. A second `with_tasks` borrow takes the forgotten keys out of the table. They
+   are settled `Done` outside that borrow, one raise-and-capture pair per key.
+4. A third `with_tasks` borrow files every outcome of the round at once. A pending
+   `Io` whose key the queue does not watch (`is_armed`) is settled `Done` with a
+   raise of its own instead of being filed back.
+
+Why those two rules:
+
+- **One raise per key.** `capture_done` drains the thread's exception slot on
+  every call. A shared raise would be claimed by the first key and leave siblings
+  with a plain success: a null `string` for a `read`, a silent "all written" for a
+  `write`.
+- **`is_armed` before filing back.** Only readiness attempts a pending `Io`, and
+  an event names a descriptor the queue holds. A dropped key filed back would park
+  for good. Asking the queue, rather than tracking how a key left, also catches a
+  sibling whose re-arm succeeded.
 
 `settle_io` is the single attempt→entry transition, shared with
 `register_io_eager`'s fast path, and it wraps `try_complete` in

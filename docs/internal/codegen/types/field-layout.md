@@ -17,12 +17,23 @@ access maps its source index through one function, `phys_field_index`.
 |---|---|---|
 | `field_slots: HashMap<TypeId, Vec<u32>>` | `hir_analyses::layout::field_layout` (`hir_analyses/layout/field_layout/mod.rs`) | `ProgramCodegen::phys_field_index`, the one translation point |
 | `inline_fields: HashMap<TypeId, HashSet<FieldIndex>>` | `hir_analyses::layout::field_inline` | `read::class::inlined_child`, the one reader |
-| `layout_repr: HashMap<TypeId, LayoutRepr>` | `hir_builder::type_def::layout_decl`, from `extern "<abi>"` | both passes: it is the author's refusal of each |
+| `layout_repr: HashMap<TypeId, LayoutRepr>` | `hir_builder::type_def::layout_decl`, from `extern "<abi>"` and `@layout(packed)` | both passes, as the author's refusal; `decl_types`, for packing |
 
 Absence is the identity in both directions. A type with no `field_slots` entry is
 laid out in declaration order. A `(type, field)` pair absent from `inline_fields`
 is a pointer field allocated separately. An un-run pass therefore reads as the
 unoptimised answer, never as a wrong one.
+
+```text
+ hir_builder ──► layout_repr ──┐
+                               ▼
+ field_inline ──► inline_fields ──► decl_types::map_field_types ─► field types
+ field_layout ──► field_slots ────► decl_types::permute ─────────► field order
+                       │
+                       └──────────► phys_field_index ◄── every field access
+```
+
+**`extern "C"` keeps declaration order; `@layout(packed)` beside it also removes padding.** `decl_types` sets the LLVM body packed when `read::class::layout_repr` says so. `@layout(packed)` without `extern` is **E0751**.
 
 ```
 struct M { a : i8; b : i64; c : i8; }
@@ -42,7 +53,7 @@ Three properties hold this together:
 
 - **One translation point.** `HirFieldExpr.index` is a `FieldIndex`, and counts in
   declaration order everywhere: sema, the synthesised destructor, the stdlib metadata.
-  `ProgramCodegen::phys_field_index` is the single place it becomes a slot. It
+  `ProgramCodegen::phys_field_index` (`types/rtti_tag.rs`) is the single place it becomes a slot. It
   composes two independent displacements: sema's permutation among the user
   fields, then the `__type_id` header in front of all of them
   ([`rtti-tag.md`](rtti-tag.md)). `class_header_slots` answers the header count as
@@ -69,6 +80,8 @@ Three properties hold this together:
   layout that is merely less dense, because codegen emits whatever order the slots
   say and every access maps through the same table. No ranking makes a program
   wrong, only fatter. See [`../../sema/analyses/object-layout.md`](../../sema/analyses/object-layout.md).
+
+Guard: `test_phys_field_index_applies_the_permutation_before_the_header_shift` (`types/rtti_tag_tests.rs`), `read/class/layout_tests.rs`.
 
 ## Inline children
 

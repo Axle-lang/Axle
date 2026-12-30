@@ -1,13 +1,17 @@
 # Migrating the runtime and the native stdlib to Axle
 
-**What.** A verdict per Rust file or group in `crates/4-runtime/` and
-`crates/5-stdlib/axle_stdlib/native/`: written in Axle now, in Axle once a named
-language feature exists, or kept in Rust and why. **Why.** Every Rust native is
-a seam the compiler cannot see through and a `std` edge the linker may keep;
-moving pure logic to Axle shrinks both, and leaves a small OS seam. **How.** The
-verdicts below are read from each file's role and dependencies; a batch is
-confirmed by the test that ports its Rust tests to compile-and-run samples
-before the file moves.
+**What.** A verdict per Rust file or group in `crates/4-runtime/` and `crates/5-stdlib/axle_stdlib/native/`: written in Axle now, in Axle once a named language feature exists, or kept in Rust and why.
+
+**Why.** Every Rust native is a seam the compiler cannot see through and a `std` edge the linker may keep. Moving pure logic to Axle shrinks both and leaves a small OS seam.
+
+**How to read it.** The verdicts come from each file's role and dependencies. A batch is confirmed by porting its Rust tests to compile-and-run samples before the file moves.
+
+| Question | Section |
+|---|---|
+| Can this file convert? | [The rule](#the-rule-that-decides-a-verdict), [verdicts](#verdict-per-file-or-group) |
+| What blocks it? | [Missing language features](#missing-language-features) |
+| Which `std` edges remain? | [Reducing `std::`](#reducing-std-to-core-and-alloc) |
+| What goes first? | [Order of migration](#order-of-migration) |
 
 ## The rule that decides a verdict
 
@@ -66,11 +70,12 @@ inlines the hot leaves today.
 |---|---|---|---|
 | UUID formatting | `native/text/uuid.rs` | Now | hex loop over 16 bytes; the draw stays native behind one entropy door, which does not exist yet: `uuid.rs`, `random.rs` and the hash key each hold their own fallback |
 | PRNG arithmetic | `native/numeric/random.rs` | Now for the math, after mutable global for the shared generator | wrapping `u64` |
-| Decimal text | `native/text/text.rs` `__txtFormatDecimal` | Delete | `StringBuilder._writeI64` already formats an `i64` in Axle, `i64::MIN` included; `i64ToString` routes through it |
+| Decimal text | `native/text/text.rs` `__txtFormatDecimal` | Delete after rerouting | `StringBuilder._writeI64` already formats an `i64` in Axle, `i64::MIN` included, but `i64ToString`, `__i64ToString` and `__i32ToString` still call the native |
 | Text formatting | `native/text/text.rs`: repeat, `parseBool` | Now | repeat wants a string build-in-place primitive to keep its copy count |
 | Integer parsing | `native/text/text.rs`: `parseI32/I64/U32/U64` | After checked arithmetic | overflow refusal; the refusal text moves to one factory and echoes a bounded prefix of the input |
 | Address text | `native/net/addr.rs` IPv6 group parse and format | Now | byte arithmetic over `u8[]`; the port range check converts with it, the socket calls stay |
-| Property table | `native/sys/sys.rs` property table | After mutable global | a process-wide table; the surface cannot tell an unset key from an empty value || Float text | `native/text/text.rs` `parseF64`, `__f64ToString`, `native/text/json.rs` | Stays | correct rounding and shortest round-trip |
+| Property table | `native/sys/sys.rs` property table | After mutable global | a process-wide table; the surface cannot tell an unset key from an empty value |
+| Float text | `native/text/text.rs` `parseF64`, `__f64ToString`, `native/text/json.rs` | Stays | correct rounding and shortest round-trip |
 | Regex | `native/text/regex.rs` | Stays (engine) | the wrapper could move once a matcher owns its engine |
 | Handles | `native/handles.rs` | Stays | the box-address scheme needs the generation design first |
 | Logging | `native/system/log.rs` | Now for formatting, after mutable global for the level cell | one native write door |
@@ -120,21 +125,20 @@ the one `std::sync::Mutex` in `mem/heap/mmap_registry.rs` and `Arc` in
 
 | Spelled in `std` | Becomes | Where, for example |
 |---|---|---|
-| `std::cell`, `std::ptr`, `std::mem`, `std::slice`, `std::str` | `core::` | `lazy_slot.rs`, `mem/heap/global_alloc.rs`, `ffi/marshal/mod.rs`, `exception/slot.rs` |
-| `std::alloc::{GlobalAlloc, Layout}` | `core::alloc` | `mem/heap/global_alloc.rs`, `mem/shared/shared_obj.rs` |
-| `std::ffi::{CStr, c_char, c_int, c_void}`, `std::os::raw` | `core::ffi` | `exception/native_throw.rs`, `ffi/printf.rs` |
-| `std::fmt`, `std::sync::atomic`, `std::time::Duration` | `core::` | `native/handles.rs`, `native/net/socket_wait.rs`, `native/net/connect.rs` |
+| `std::cell`, `std::ptr`, `std::mem`, `std::slice`, `std::str` | `core::` | `mem/heap/memory.rs`, `mem/heap/huge_pages.rs`, `concurrency/thread/os_sys_unix.rs` |
+| `std::alloc::{GlobalAlloc, Layout}` | `core::alloc` | `mem/heap/global_alloc.rs`, `mem/arena/legacy.rs` |
+| `std::ffi::{CStr, c_char, c_int, c_void}`, `std::os::raw` | `core::ffi` | `mem/heap/global_alloc.rs`, `native/net/sys/mod.rs`, `native/sys/subprocess/spawn/sys_unix/` |
+| `std::fmt`, `std::sync::atomic`, `std::time::Duration` | `core::` | `native/net/loopback.rs` |
 | `std::mem::offset_of!` | `core::mem::offset_of!` | `exception/payload.rs` |
-| `std::sync::{Arc, Weak}` | `alloc::sync` | `native/concurrent/`, `native/net/`, `concurrency/synchronized/registry.rs` |
+| `std::sync::{Arc, Weak}` | `alloc::sync` | `native/concurrent/`, `native/net/` |
 | `std::collections::{BTreeMap, VecDeque}` | `alloc::collections` | `native/sys/sys.rs`, `concurrency/wait/list.rs` |
-| `std::borrow::Cow`, `std::ffi::CString` | `alloc::` | `ffi/printf.rs`, `native/sys/subprocess/spawn/` |
+| `std::borrow::Cow`, `std::ffi::CString` | `alloc::` | `native/sys/subprocess/spawn/sys_unix/` |
 | `std::sync::{Mutex, OnceLock}` | the runtime's `sync::Mutex` over a `static` | `native/sys/subprocess/spawn/sys_windows.rs` |
-| `std::time::Instant` | the runtime's monotonic clock seam | `native/net/sys/blocking_wait.rs` |
+| `std::time::Instant` | the runtime's monotonic clock seam | `native/net/sys/blocking_wait.rs`, `native/net/connect.rs` |
 | `std::collections::HashMap` (diagnostic tables) | `alloc::collections::BTreeMap` where an address key is enough | `mem/stats/alloc_track.rs` |
 | `std::collections::HashMap` with an explicit hasher | `hashbrown` (`no_std`), or `BTreeMap` where order is never hashed | `exception/registry.rs`, `concurrency/synchronized/registry.rs`, `concurrency/coro/io_abandon.rs`, `concurrency/distribute/loan.rs`, `axle_reactor/src/waiters.rs` |
 | `std::panic::AssertUnwindSafe` | `core::panic::AssertUnwindSafe` | the three catch boundaries below |
 | `std::panic::catch_unwind` | none: no `core` equivalent | thread and carrier entry points |
-| `std::sync::RwLock` | a runtime read-write lock over `sync::Mutex` | `exception/registry.rs` |
 
 `axle_tls` is a leaf over `rustls` and keeps `std` by design; its handle table
 still pays an entropy read and SipHash per map for keys that are sequential

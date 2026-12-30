@@ -40,29 +40,17 @@ matches the layout reconstructed from the class's facts:
 
 Offsets come from the same `TargetData` oracle the field GEPs use.
 
-Every
-descriptor is written at the slot the layout **placed** its field in, through
-`ProgramCodegen::phys_field_index`, the one logical-to-physical door the field
-GEPs also go through. The layout packs a type's fields by descending alignment,
-so placement is a permutation of the declaration order. The two lists differ the
-moment a field moves. Pairing a physical offset with the declaration-order field
-would tag a slot with a type that is not there, and LLVM would then prove a read
-disjoint from the very write it aliases.
+Every descriptor is written at the slot the layout **placed** its field in, through `ProgramCodegen::phys_field_index`, the one logical-to-physical door the field GEPs also go through. The layout packs a type's fields by descending alignment, so placement is a permutation of the declaration order.
 
-Any inline-aggregate field (SIMD `Vec`, static array, tuple, `Range`, tagged
-`Nullable<scalar>`, inline user struct) makes the whole struct opt back to the
-flat scheme. A whole-aggregate access is therefore never falsely disjoined from
-a field access. Value structs are held in SSA (`insertvalue` / `extractvalue`),
-so path tags fire on heap, arena and borrowed receivers. The field node label
-`TBAA_STRUCT_PREFIX` lives in `axle_common::abi::llvm_md`, and the name factory
-is `labels::ll_tbaa_struct_node`.
+The two lists differ the moment a field moves. Pairing a physical offset with the declaration-order field would tag a slot with a type that is not there, and LLVM would then prove a read disjoint from the very write it aliases.
 
-**The node's identity is the declaring module plus the declared name.** This is
-load-bearing. A `TypeId` is minted in registration order *within one
-compilation*, and this metadata outlives one. The stdlib compiles each `.axle`
-module to its own bitcode blob and the blobs are merged, at which point LLVM
-unifies TBAA type nodes **by name**. Keyed on the id, `axle_struct.7` named one
-class in one module and a different class in another.
+Any inline-aggregate field (SIMD `Vec`, static array, tuple, `Range`, tagged `Nullable<scalar>`, inline user struct) makes the whole struct opt back to the flat scheme. A whole-aggregate access is therefore never falsely disjoined from a field access.
+
+Value structs are held in SSA (`insertvalue` / `extractvalue`), so path tags fire on heap, arena and borrowed receivers. The field node label `TBAA_STRUCT_PREFIX` lives in `axle_common::abi::llvm_md`, and the name factory is `labels::ll_tbaa_struct_node`.
+
+**The node's identity is the declaring module plus the declared name.** This is load-bearing. A `TypeId` is minted in registration order *within one compilation*, and this metadata outlives one.
+
+The stdlib compiles each `.axle` module to its own bitcode blob and the blobs are merged, at which point LLVM unifies TBAA type nodes **by name**. Keyed on the id, `axle_struct.7` named one class in one module and a different class in another.
 
 The merged module then
 declared two unrelated accesses to be the same type, and every optimisation
@@ -76,22 +64,15 @@ mistake unwritable. The check
 holds both halves: no metadata-node factory takes an integer, and the prefix has
 one producer.
 
-A bare name is unique only by coincidence. Within one compilation the
-coincidence is refereed: `TbaaTree::struct_node` refuses a name already bound to
-a different field list, and the second type falls back to the flat scheme,
-losing an optimisation rather than asserting a falsehood. Across the merge there
-is no referee, so the label carries the module that **declares** the type:
-`axle_struct.std/net/httpbody.HttpBody`.
+A bare name is unique only by coincidence. Within one compilation the coincidence is refereed: `TbaaTree::struct_node` refuses a name already bound to a different field list, and the second type falls back to the flat scheme, losing an optimisation rather than asserting a falsehood.
 
-The module is the declaring one, never the compiling one. A class declared in
-`std/net` and named from `std/io` is synthesised into the HIR of the module that
-*uses* it. Keying on the compiling module would give one type two labels, a
-false disjointness and the worse of the two errors. Sema stamps the fact
-(`HirProgram::type_modules`, written from the metadata's own module for a
-synthesised class and from the compiled source's module for a declared one).
-Codegen reads it through `read::class::qualified_name` and derives nothing. A
-type sema left unstamped keeps its bare name, which is what a user program's own
-classes do: one compilation, one referee.
+Across the merge there is no referee, so the label carries the module that **declares** the type: `axle_struct.std/net/httpbody.HttpBody`.
+
+The module is the declaring one, never the compiling one. A class declared in `std/net` and named from `std/io` is synthesised into the HIR of the module that *uses* it. Keying on the compiling module would give one type two labels, a false disjointness and the worse of the two errors.
+
+Sema stamps the fact (`HirProgram::type_modules`, written from the metadata's own module for a synthesised class and from the compiled source's module for a declared one). Codegen reads it through `read::class::qualified_name` and derives nothing.
+
+A type sema left unstamped keeps its bare name, which is what a user program's own classes do: one compilation, one referee.
 
 Two guards hold this. `tbaa_type_identity_ir.rs` reads the raw `-O0` module of
 the chunked loopback sample and refuses any struct node spelled with a stdlib

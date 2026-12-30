@@ -20,7 +20,10 @@ usable NVIDIA-only system (the NVIDIA path); phase 6 broadens the matrix.
 
 ## Phases
 
-1. **`@gpu` annotation recognition.** The generic `@<name>` annotation slot on AST declarations already exists (`axle_parser::declarations::annotations`, consumed by `@link`), and sema refuses `@gpu` as an unknown name (E0011). This phase teaches the closed vocabulary in `hir_builder::annotation` to recognise `@gpu` specifically and carry it, with the kernel id, onto the relevant `HirFunction`, so later phases have a marker to dispatch on.
+1. **`@gpu` annotation recognition.**
+   - The generic `@<name>` annotation slot on AST declarations exists (`axle_parser::declarations::annotations`, consumed by `@link`).
+   - Sema refuses `@gpu` as an unknown name (E0011).
+   - This phase teaches the closed vocabulary in `hir_builder::annotation` to recognise `@gpu` and carry it, with the kernel id, onto the `HirFunction`, so later phases have a marker to dispatch on.
 2. **Sema restrictions.** Every restriction listed in [`kernel-restrictions.md`](kernel-restrictions.md), each with a dedicated diagnostic allocated from the catalogue's next free block at that point. No code is reserved before then.
 3. **PTX codegen path.** A second `EmitState`, an NVPTX target machine, and kernel blob embedding in the host binary. It needs the NVPTX LLVM target linked into the compiler (see Toolchain gap in [`fat-binary.md`](fat-binary.md)).
 4. **NVIDIA driver runtime loader.** `axle_gpu_enqueue_v1`, `axle_gpu_await_v1` and the handle table, backed by the CUDA driver API.

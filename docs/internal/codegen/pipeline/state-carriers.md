@@ -11,6 +11,16 @@ compile, the second for one module, the third for one function body.
 **How.** `ProgramCodegen` owns a `ModuleCg` and an `EmitState`. Lowerers receive
 `&mut ProgramCodegen` and reach LLVM only through `cg.ir()`.
 
+```text
+ ProgramCodegen                 one compile
+   ├─ mcg: ModuleCg             one LLVM module   (module, builder, function table, caches of symbols)
+   ├─ state: EmitState          one function body
+   │    ├─ bindings             LocalId / ParamId ─► slot
+   │    ├─ scopes               loop, try, cleanup stacks
+   │    └─ caches               per-block and per-function value reuse
+   └─ hir, indices, opts, builtins
+```
+
 | Carrier | Lifetime | Reset | Reached through |
 |---|---|---|---|
 | `ProgramCodegen` | one `compile` | never | the `&mut` every lowerer receives |
@@ -47,7 +57,7 @@ LLVM resources mutated during emission, in `axle_codegen_lowering/src/ctx/module
 | `builder` | the LLVM IR builder. Lowerers never drive it raw: block / branch / φ / slot plumbing goes through `cg.ir()`, a guarded `axle_codegen_llvm_kernel::ir::FnBuilder` over this builder (every instruction written at the end of a block is open-block-checked, the guard riding the three emission doors `emit` / `emit_named` / `emit_at` — the terminators and the `gep`s name themselves in the refusal, the rest answer for a family; `PhiSeal` type-state for φ incomings; `slot_in_entry` as the entry-block alloca door). An excursion elsewhere in the function (`slot_in_entry`, `with_position_before` / `with_position_after`) leaves this builder's insertion point untouched. Gated by `axle_internal_lint`'s `raw-builder-in-codegen`. |
 | `type_mapper: HirTypeMapper<'ctx>` | HirType → LLVM type cache |
 | `functions: Vec<Function<'ctx>>` (private) | LLVM user-function table indexed by `FunctionId`. Write-once by mechanism, not convention: the field is private to `module_cg`, `declare_function` is its only writer, `function(id)` its only reader, and `freeze()` locks it at the pass 2/3 boundary. Runtime externs and spawn thunks deliberately bypass this Vec — they're addressed by symbol name, not by `FunctionId`. |
-| `frozen: bool` (private) | mirrors `IdTable::frozen` on the sema side; flipped by `freeze()`, asserted by `declare_function` |
+| `function_table: FunctionTableWindow` (private) | `Building`, then `Frozen` once `freeze()` runs; `declare_function` asserts it is still `Building` |
 | `string_globals: Vec<Option<Global<'ctx>>>` | lazily-allocated string-literal globals, indexed by `StringId` |
 | `arena_globals: Option<ArenaGlobals<'ctx>>` | lazily-allocated thread-local globals backing the inlined arena fast-path. Each of the five is an `Addr` — the address *and* the type it holds — so a read at the wrong width, which opaque pointers make silent, stops compiling instead |
 | `thunk_counter: u32` | monotonic counter for `__axle_spawn_thunk_<n>` |
@@ -127,13 +137,9 @@ the `HirFunction` it names through `ProgramCodegen::current_fn()` /
 
 ### Functions the compiler invents get a state of their own
 
-A `SynthFn` is opened in the middle of some frame's body — the spawn thunk, the
-join-resume machine, a closure adapter, the four arena-handoff operations — and
-the `EmitState` installed at that moment is that frame's: its arena cursor
-slot, load caches, entry block and lifetime slots all name values of another
-function. A runtime call emitted against them (the call door flushes the cursor
-slot before a call) loads from an `alloca` the synthesised function does not
-own, and `module.verify()` refuses the module.
+A `SynthFn` is opened in the middle of some frame's body — the spawn thunk, the join-resume machine, a closure adapter, the four arena-handoff operations — and the `EmitState` installed at that moment is that frame's: its arena cursor slot, load caches, entry block and lifetime slots all name values of another function.
+
+A runtime call emitted against them (the call door flushes the cursor slot before a call) loads from an `alloca` the synthesised function does not own, and `module.verify()` refuses the module.
 
 `ProgramCodegen::emit_under_fresh_state` is the one door: it swaps in an empty
 `EmitState`, runs the closure that opens and fills the `SynthFn`, and puts the
@@ -177,27 +183,17 @@ re-introduction of these names.
 
 ### `scopes: ScopeStacks<'ctx>`
 
-Per-function scope stacks. Empty on entry and exit of every function;
-`assert_clean` catches leaks at the function boundary with a live `assert!`,
-not a `debug_assert!` — a leaked frame is the *next* body routing a `break` or
-an unwind against a block of the previous function, a miscompile with no
-diagnostic, so the check cannot be a debug-only convenience (the same
-discipline CONV-027 gives the id tables). `assert_clean` deliberately
-skips `owned_ffi_strings` — multi-`return` bodies emit each exit from a
-non-draining walk — and `lifetime_slots`, whose `@llvm.lifetime.end` is
-best-effort on throw paths; both are cleared by the between-functions
-reset.
+Per-function scope stacks.
 
-The opposite imbalance is the one `assert_clean` cannot see, because it
-surfaces on the pop itself: a pop with no matching push, a scope removed one
-time too many. Every stack is therefore popped through a typed door on
-`ScopeStacks` (`pop_loop`, `close_try`, `pop_finally`, `pop_cleanup`,
-`pop_caught_exception_owner`), each returning `Result<Frame, CodegenError>`
-(`close_try` returns `Result<Vec<ExitRelease>, _>`, the releases its sites
-registered) and raising an `Internal` error naming the stack and the lowering
-that closed it when the stack is empty. A bare `Vec::pop` would return `None` in silence, and the
-imbalance would read downstream as a fact that was never established rather than
-as a fault.
+Empty on entry and exit of every function; `assert_clean` catches leaks at the function boundary with a live `assert!`, not a `debug_assert!` — a leaked frame is the *next* body routing a `break` or an unwind against a block of the previous function, a miscompile with no diagnostic, so the check cannot be a debug-only convenience (the same discipline CONV-027 gives the id tables).
+
+`assert_clean` deliberately skips `owned_ffi_strings` — multi-`return` bodies emit each exit from a non-draining walk — and `lifetime_slots`, whose `@llvm.lifetime.end` is best-effort on throw paths; both are cleared by the between-functions reset.
+
+The opposite imbalance is the one `assert_clean` cannot see, because it surfaces on the pop itself: a pop with no matching push, a scope removed one time too many.
+
+Every stack is therefore popped through a typed door on `ScopeStacks` (`pop_loop`, `close_try`, `pop_cleanup`, `pop_caught_exception_owner`), each returning `Result<Frame, CodegenError>` (`close_try` returns `Result<Vec<ExitRelease>, _>`, the releases its sites registered) and raising an `Internal` error naming the stack and the lowering that closed it when the stack is empty.
+
+A bare `Vec::pop` would return `None` in silence, and the imbalance would read downstream as a fact that was never established rather than as a fault.
 
 - `loop_stack: Vec<LoopContext<'ctx>>` — break/continue targets. Each
   frame snapshots the `cleanup_stack` / `owned_ffi_strings` depths at loop
@@ -243,22 +239,15 @@ as a fault.
 
 ### `caches: BlockCaches<'ctx>`
 
-Per-block + per-function caches that mirror what mem2reg / GVN do at -O2+. The
-shape lives in `ctx/cache/block_cache_state.rs`, and **no invalidation point
-enumerates it**. Each field states its own scope in its type — `BlockScoped<_>`
-or `FnScoped<_>` — `BlockCaches::scoped` registers the whole set once beside
-those declarations, and `ctx/cache/block_caches.rs`'s two entry points ask that
-set:
-`rotate_for_new_block` empties the block-scoped half, `clear_for_alias_leaking_call`
-both halves.
+Per-block + per-function caches that mirror what mem2reg / GVN do at -O2+. The shape lives in `ctx/cache/block_cache_state.rs`, and **no invalidation point enumerates it**.
 
-The failure a hand-kept list of caches invites is silent: a field added to the
-struct and forgotten in the list is a stale entry served into a
-dominator-disjoint block — a miscompile with no diagnostic. The single
-registration is **countable** instead: `ScopedCacheSet::live_entries` says how
-many entries are held, so a cache left out of it is still full after an
-invalidation and the test fails on a number. `ScopedCacheSet::registered` pins the other half — that
-the seeding in the tests fills exactly what the registration carries.
+Each field states its own scope in its type — `BlockScoped<_>` or `FnScoped<_>` — `BlockCaches::scoped` registers the whole set once beside those declarations, and `ctx/cache/block_caches.rs`'s two entry points ask that set: `rotate_for_new_block` empties the block-scoped half, `clear_for_alias_leaking_call` both halves.
+
+The failure a hand-kept list of caches invites is silent: a field added to the struct and forgotten in the list is a stale entry served into a dominator-disjoint block — a miscompile with no diagnostic.
+
+The single registration is **countable** instead: `ScopedCacheSet::live_entries` says how many entries are held, so a cache left out of it is still full after an invalidation and the test fails on a number.
+
+`ScopedCacheSet::registered` pins the other half — that the seeding in the tests fills exactly what the registration carries.
 
 - `local_load_cache: BlockScoped<HashMap<LocalId, Value<'ctx>>>` — `Local` reads.
 - `heap_ptr_cache: BlockScoped<HashMap<HeapPtrSlot, Pointer<'ctx>>>` — the
@@ -271,7 +260,7 @@ the seeding in the tests fills exactly what the registration carries.
   to the binding, on `&x`, and on a call sema stamped `CallerBuffers::MayMove`.
 - `load_cache_block: Option<Block<'ctx>>` — current-BB marker for
   invalidation. Not a cache, which is why it carries no scope wrapper.
-- `llc_bytes: FnScoped<Option<Int<'ctx>>>` — the host cache-size query,
+- `last_level_cache_bytes: FnScoped<Option<Int<'ctx>>>` — the host cache-size query,
   asked once per function.
 - `gep_cache: BlockScoped<HashMap<GepCacheKey, Pointer<'ctx>>>` — GEP CSE.
   The key is `{ base, index: GepIndex, elem_ty: LlvmTypeId, shape: GepShape, bounds: GepBounds }`:
@@ -307,28 +296,21 @@ the seeding in the tests fills exactly what the registration carries.
   the block an arm lives in, so it sits outside `scoped()`, and the function
   boundary clears it with the rest of `EmitState`.
 
-No cache is keyed on a `HirNodeId`. A node id is not an identity: synthesised
-nodes share the zero placeholder, and a transform may clone a pure subtree
-without renumbering it. A memo keyed on it serves one node's value for another
-that happens to carry the same id, and skips an evaluation the program wrote.
-Every key above is an SSA identity (`SsaId`), a slot, or a local's own id.
-`expr::args::array_arg_pointer` therefore spills each computed static-array
-argument for itself, with no memo.
+No cache is keyed on a `HirNodeId`. A node id is not an identity: synthesised nodes share the zero placeholder, and a transform may clone a pure subtree without renumbering it. A memo keyed on it serves one node's value for another that happens to carry the same id, and skips an evaluation the program wrote.
+
+Every key above is an SSA identity (`SsaId`), a slot, or a local's own id. `expr::args::array_arg_pointer` therefore spills each computed static-array argument for itself, with no memo.
 
 ## Block-scoped cache invalidation
 
-The block-scoped caches must be cleared whenever the builder moves to a new block.
-Otherwise cached reads would survive across a BB boundary that makes them
-invalid. `load_cache_block` tracks the current BB, and
-`ctx::cache::block_caches::BlockCacheRegistry::rotate_for_new_block()` is the one
-entry point — it asks `BlockCaches::scoped()`, so the membership is the
-wrappers' and not a list this function keeps.
+The block-scoped caches must be cleared whenever the builder moves to a new block. Otherwise cached reads would survive across a BB boundary that makes them invalid.
+
+`load_cache_block` tracks the current BB, and `ctx::cache::block_caches::BlockCacheRegistry::rotate_for_new_block()` is the one entry point — it asks `BlockCaches::scoped()`, so the membership is the wrappers' and not a list this function keeps.
 
 `ProgramCodegen::clear_local_load_cache` — the alias-leaking-call invalidation
 (`cg.clear_local_load_cache()` after a call that could `realloc` or write
 through an aliased pointer) — reaches `clear_for_alias_leaking_call()`, which
 asks the same set for **both** scopes: a callee may have moved a buffer behind
-any pointer the block still holds, and `llc_bytes` goes with the rest.
+any pointer the block still holds, and `last_level_cache_bytes` goes with the rest.
 
 ### The two doors a cache is reached through
 
@@ -367,14 +349,11 @@ A `Local` write whose slot is an LLVM array or struct also calls
 
 ## Function return-type promotion — no whole-function clone
 
-`functions::return_policy::signature_return_type` reads sema's
-pre-stamped `HirFunction::effective_return_type` (`Cow::Borrowed`). The
-only fallback — a test fixture that bypassed `main_signature::run` and
-left the field at its `Unit` default — calls the canonical promoter
-`HirFunction::promoted_effective_return_type()` (`Cow::Owned`), which
-recomputes the promoted type from the signature fields alone. There is
-no whole-`HirFunction` clone on this path; the promotion rule lives in
-exactly one place on `HirFunction` and codegen only reads it.
+`functions::return_policy::signature_return_type` reads sema's pre-stamped `HirFunction::effective_return_type` (`Cow::Borrowed`).
+
+The only fallback — a test fixture that bypassed `main_signature::run` and left the field at its `Unit` default — calls the canonical promoter `HirFunction::promoted_effective_return_type()` (`Cow::Owned`), which recomputes the promoted type from the signature fields alone.
+
+There is no whole-`HirFunction` clone on this path; the promotion rule lives in exactly one place on `HirFunction` and codegen only reads it.
 
 ## See also
 
