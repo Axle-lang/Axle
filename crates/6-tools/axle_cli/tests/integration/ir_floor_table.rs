@@ -87,6 +87,12 @@
 //! remainder stand where one loop stood. That is code, not a lost proof, and the
 //! run time of the three benchmarks held against the previous compiler does not
 //! move.
+//!
+//! The same collections grow once the probe has found the key absent, and an
+//! insertion that grew probes the new table for its slot: every bench that fills
+//! one carries that second probe, on the path of a growth alone. The growth is a
+//! method, which the inliner leaves out of the loops of `rabin_karp_multi` and
+//! `word_freq_topk`: the loops are shorter, and the module holds one more function.
 
 /// What one optimisation level may emit for one benchmark.
 pub(super) struct Level {
@@ -140,18 +146,18 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "gap_dda", o1: Level { traps: 11, instructions: 1145 }, o2: Level { traps: 3, instructions: 1163 } },
     Budget { bench: "gather_sweep", o1: Level { traps: 1, instructions: 78 }, o2: Level { traps: 0, instructions: 97 } },
     Budget { bench: "ggx_brdf", o1: Level { traps: 0, instructions: 362 }, o2: Level { traps: 0, instructions: 358 } },
-    Budget { bench: "graph_bfs_hashset", o1: Level { traps: 5, instructions: 615 }, o2: Level { traps: 5, instructions: 581 } },
-    Budget { bench: "hashmap_int", o1: Level { traps: 0, instructions: 461 }, o2: Level { traps: 0, instructions: 386 } },
-    Budget { bench: "hashmap_mixed", o1: Level { traps: 0, instructions: 635 }, o2: Level { traps: 0, instructions: 587 } },
-    Budget { bench: "hashmap_string", o1: Level { traps: 2, instructions: 794 }, o2: Level { traps: 0, instructions: 692 } },
-    Budget { bench: "hashmap_string_owned", o1: Level { traps: 1, instructions: 779 }, o2: Level { traps: 1, instructions: 684 } },
-    Budget { bench: "hashset_intensive", o1: Level { traps: 0, instructions: 534 }, o2: Level { traps: 0, instructions: 466 } },
+    Budget { bench: "graph_bfs_hashset", o1: Level { traps: 5, instructions: 644 }, o2: Level { traps: 5, instructions: 607 } },
+    Budget { bench: "hashmap_int", o1: Level { traps: 0, instructions: 483 }, o2: Level { traps: 0, instructions: 403 } },
+    Budget { bench: "hashmap_mixed", o1: Level { traps: 0, instructions: 650 }, o2: Level { traps: 0, instructions: 615 } },
+    Budget { bench: "hashmap_string", o1: Level { traps: 2, instructions: 814 }, o2: Level { traps: 0, instructions: 721 } },
+    Budget { bench: "hashmap_string_owned", o1: Level { traps: 1, instructions: 799 }, o2: Level { traps: 1, instructions: 712 } },
+    Budget { bench: "hashset_intensive", o1: Level { traps: 0, instructions: 566 }, o2: Level { traps: 0, instructions: 492 } },
     Budget { bench: "hit_record", o1: Level { traps: 0, instructions: 455 }, o2: Level { traps: 0, instructions: 356 } },
     Budget { bench: "idle_tasks", o1: Level { traps: 1, instructions: 291 }, o2: Level { traps: 1, instructions: 272 } },
     Budget { bench: "int_format", o1: Level { traps: 5, instructions: 182 }, o2: Level { traps: 5, instructions: 179 } },
     Budget { bench: "licm_hoist", o1: Level { traps: 0, instructions: 18 }, o2: Level { traps: 0, instructions: 49 } },
-    Budget { bench: "lru_cache", o1: Level { traps: 7, instructions: 657 }, o2: Level { traps: 7, instructions: 568 } },
-    Budget { bench: "lzw_compress", o1: Level { traps: 0, instructions: 517 }, o2: Level { traps: 0, instructions: 442 } },
+    Budget { bench: "lru_cache", o1: Level { traps: 7, instructions: 682 }, o2: Level { traps: 6, instructions: 597 } },
+    Budget { bench: "lzw_compress", o1: Level { traps: 0, instructions: 539 }, o2: Level { traps: 0, instructions: 442 } },
     Budget { bench: "mandelbrot", o1: Level { traps: 1, instructions: 234 }, o2: Level { traps: 1, instructions: 259 } },
     Budget { bench: "mat4_chain", o1: Level { traps: 0, instructions: 735 }, o2: Level { traps: 0, instructions: 609 } },
     Budget { bench: "math_intensive", o1: Level { traps: 0, instructions: 118 }, o2: Level { traps: 0, instructions: 110 } },
@@ -161,13 +167,13 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "pcg_montecarlo", o1: Level { traps: 0, instructions: 167 }, o2: Level { traps: 0, instructions: 142 } },
     Budget { bench: "probe_trilinear", o1: Level { traps: 8, instructions: 321 }, o2: Level { traps: 8, instructions: 296 } },
     Budget { bench: "quat_slerp", o1: Level { traps: 0, instructions: 472 }, o2: Level { traps: 0, instructions: 457 } },
-    Budget { bench: "rabin_karp_multi", o1: Level { traps: 0, instructions: 529 }, o2: Level { traps: 0, instructions: 517 } },
-    Budget { bench: "set_jaccard", o1: Level { traps: 0, instructions: 611 }, o2: Level { traps: 0, instructions: 498 } },
+    Budget { bench: "rabin_karp_multi", o1: Level { traps: 0, instructions: 616 }, o2: Level { traps: 0, instructions: 549 } },
+    Budget { bench: "set_jaccard", o1: Level { traps: 0, instructions: 639 }, o2: Level { traps: 0, instructions: 524 } },
     Budget { bench: "sh9_irradiance", o1: Level { traps: 0, instructions: 398 }, o2: Level { traps: 0, instructions: 501 } },
     Budget { bench: "shaft_march", o1: Level { traps: 8, instructions: 553 }, o2: Level { traps: 4, instructions: 593 } },
     Budget { bench: "shared_rc_micro", o1: Level { traps: 0, instructions: 71 }, o2: Level { traps: 0, instructions: 73 } },
     Budget { bench: "simd_sort", o1: Level { traps: 3, instructions: 155 }, o2: Level { traps: 3, instructions: 195 } },
-    Budget { bench: "sliding_window_distinct", o1: Level { traps: 3, instructions: 699 }, o2: Level { traps: 2, instructions: 570 } },
+    Budget { bench: "sliding_window_distinct", o1: Level { traps: 3, instructions: 721 }, o2: Level { traps: 2, instructions: 599 } },
     Budget { bench: "sort_int", o1: Level { traps: 2, instructions: 328 }, o2: Level { traps: 1, instructions: 363 } },
     Budget { bench: "sparse_fill", o1: Level { traps: 31, instructions: 769 }, o2: Level { traps: 31, instructions: 737 } },
     Budget { bench: "spawn_await_throughput", o1: Level { traps: 0, instructions: 33 }, o2: Level { traps: 0, instructions: 30 } },
@@ -177,5 +183,5 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "trig_poly", o1: Level { traps: 0, instructions: 249 }, o2: Level { traps: 0, instructions: 227 } },
     Budget { bench: "voxel_dda", o1: Level { traps: 1, instructions: 373 }, o2: Level { traps: 1, instructions: 764 } },
     Budget { bench: "wake_hops", o1: Level { traps: 7, instructions: 991 }, o2: Level { traps: 3, instructions: 914 } },
-    Budget { bench: "word_freq_topk", o1: Level { traps: 5, instructions: 963 }, o2: Level { traps: 4, instructions: 877 } },
+    Budget { bench: "word_freq_topk", o1: Level { traps: 5, instructions: 983 }, o2: Level { traps: 4, instructions: 877 } },
 ];

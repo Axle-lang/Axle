@@ -39,7 +39,7 @@ Any type argument works (primitives, strings, user classes, nested generics), bo
 
 The implementations sit one per file beside it. Class resolution is by bare name, so `use std::collections::ArrayList;` (and `HashSet` / `HashMap`) resolves whichever file holds the class.
 
-**Where growth lives.** `HashMap.__rehashInto` is declared `@heat(cold)`: `branch_outline` splits a region only when it allocates *directly*, and `put` reaches the allocation through a call, so it would not fire. Declared cold, the helper answers `Never` to the inline decision and every inlined `put` keeps the capacity test and a call.
+**Where growth lives.** `__grow` picks the step and `HashMap.__rehashInto` moves the entries; both are declared `@heat(cold)`: `branch_outline` splits a region only when it allocates *directly*, and `put` reaches the allocation through a call, so it would not fire. Declared cold, the helper answers `Never` to the inline decision and every inlined `put` keeps the capacity test and a call.
 
 `ArrayList.__growTo` is deliberately *not* cold. A helper that takes `self` by address pins a stack-promoted list in memory, since an `alloca` whose address reaches a call cannot be split into registers, so every `add` would reload `cap` and store `len`. Folded in, the list stays in registers and the growth is one `realloc` on the rare path. Guard: `collection_growth_ir` in `axle_cli`'s integration tests.
 
@@ -174,7 +174,7 @@ A lookup hashes the key once. The hash picks a starting slot, and the probe read
 
 The low 7 bits of the hash (`h2`) are compared against all 16 control bytes in one SIMD operation. Only the lanes that match are checked with `==` on the real key. The probe stops at the first group holding an empty byte.
 
-Growth runs when `(len + tombstones) * 8 >= cap * 7`, a 7/8 load factor. The capacity grows by **4** while it is below 65 536 slots and by **2** above that.
+Growth runs when `(len + tombstones) * 8 >= cap * 7`, a 7/8 load factor. The capacity grows by **4** while it is below 65 536 slots and by **2** above that: quadrupling spares a short-lived table most of its rehashes, doubling keeps a large one from holding slots it never fills. The test runs once the probe has found the key absent, so an overwrite never rehashes; after a growth, the new key takes the first empty slot of its chain in the new table.
 
 When live entries fill at most half the table, the rehash keeps the capacity and only evicts tombstones. Otherwise a steady put/remove stream would grow the table without bound.
 

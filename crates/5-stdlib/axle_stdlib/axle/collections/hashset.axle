@@ -149,9 +149,14 @@ class HashSet<T> {
     /**
      * Insert `value` if absent. Returns `true` when it was newly
      * inserted, `false` when an equal element was already present.
-     * Grows past the 7/8 load factor first, then SIMD-probes for the
-     * element (already present → no-op) or the first hole (insert,
-     * reclaiming a tombstone slot when one is chosen).
+     * SIMD-probes for the element (already present → no-op) or the first
+     * hole (insert, reclaiming a tombstone slot when one is chosen). A new
+     * element grows the table past the 7/8 load factor.
+     *
+     * `add` takes the value it is handed, so a duplicate is stored too: the store
+     * releases the equal element it displaces, where a path that did neither would
+     * lose one value per duplicate. Both are the set's own by then, since the
+     * compiler copied the argument at the call unless its source was dying.
      *
      * @param value  element to insert; `==` equality decides the slot
      */
@@ -162,40 +167,6 @@ class HashSet<T> {
         let MIRROR_WIDTH : i64 = 16;
         let CTRL_EMPTY : i8 = -128 as i8;
         let CTRL_EMPTY_I : i32 = -128;
-
-        let LOAD_NUM : i64 = 7;
-        let LOAD_DEN : i64 = 8;
-        let occupied : i64 = self.len + self.tombstones;
-        if ((occupied * LOAD_DEN) >= (self.cap * LOAD_NUM)) {
-            // Growth is **4× while the table is small, 2× once it is large**, and
-            // the two halves answer two different costs.
-            //
-            // A table that grows from one group to N slots rehashes
-            // `log(N)` times, and each rehash is a fresh allocation, a full
-            // re-placement of every live entry, and a release of the old buffer.
-            // Doubling pays that toll twice as often as quadrupling, which is
-            // most of the cost of a **short-lived** map — one built, filled and
-            // dropped — and the gap widens with the table size.
-            //
-            // But quadrupling all the way costs a **long-lived** map up to twice
-            // the table it needs, since the final capacity can overshoot by one
-            // whole step: slower *and* more resident. Past this limit the step
-            // goes back to
-            // doubling, which recovers it exactly (that same map is then within
-            // noise of doubling throughout, at identical RSS) while keeping the
-            // churn win, because a map that rehashes many times does most of
-            // those rehashes while it is still small.
-            //
-            // Neither applies when tombstones, not live elements, tripped the
-            // trigger: a table at most half full of live elements needs its
-            // tombstones evicted, not more room, and growing it on every trigger
-            // is what makes a steady add/remove stream balloon without bound.
-            let FAST_GROWTH_LIMIT : i64 = 65536;
-            var factor : i64 = 2;
-            if (self.cap < FAST_GROWTH_LIMIT) { factor = 4; }
-            if (self.len * 2 <= self.cap) { factor = 1; }
-            self.__rehashInto(self.cap * factor);
-        }
 
         let h : i64 = hash_key(value);
         let h2Bits : i32 = (h & H2_MASK) as i32;
@@ -220,13 +191,6 @@ class HashSet<T> {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & self.mask;
                 if (self.keys[slot] == value) {
-                    // The duplicate path stores too — `add` takes the value it
-                    // is handed, so returning without storing *or* releasing
-                    // drops it, one value per duplicate add.
-                    // The store fires the element
-                    // reclaim on the displaced value; both are the set's own,
-                    // since the compiler copied the argument
-                    // at the call site unless its source was already dying.
                     self.keys[slot] = value;
                     return false;
                 }
@@ -242,28 +206,38 @@ class HashSet<T> {
                 }
             }
 
-            let emptyMask : i32 = group.eq(emptyNeedle).movemask();
-            if (emptyMask != 0) {
-                // A semantic no-op — `claimedSlot` already lies in `[0, mask]` —
-                // that makes the ceiling manifest *here*. The relational domain
-                // proves the floor across the loop's conditional assignment but
-                // not the ceiling, so without it every store below keeps a check.
-                let slot : i64 = claimedSlot & self.mask;
-                let prior : i8 = self.meta[slot];
-                if ((prior as i32) != CTRL_EMPTY_I) {
-                    self.tombstones = self.tombstones - 1;
-                }
-                self.meta[slot] = h2;
-                if (slot < MIRROR_WIDTH) {
-                    self.meta[slot + self.cap] = h2;
-                }
-                self.keys[slot] = value;
-                self.len = self.len + 1;
-                return true;
+            if (group.eq(emptyNeedle).movemask() != 0) {
+                break;
             }
 
             pos = (pos + GROUP_WIDTH) & self.mask;
         }
+
+        // Asked of a new element only: a duplicate takes no slot.
+        let LOAD_NUM : i64 = 7;
+        let LOAD_DEN : i64 = 8;
+        let occupied : i64 = self.len + self.tombstones;
+        if ((occupied * LOAD_DEN) >= (self.cap * LOAD_NUM)) {
+            self.__grow();
+            claimedSlot = self.__firstEmpty(h1);
+        }
+
+        // A semantic no-op — `claimedSlot` already lies in `[0, mask]` —
+        // that makes the ceiling manifest *here*. The relational domain
+        // proves the floor across the loop's conditional assignment but
+        // not the ceiling, so without it every store below keeps a check.
+        let slot : i64 = claimedSlot & self.mask;
+        let prior : i8 = self.meta[slot];
+        if ((prior as i32) != CTRL_EMPTY_I) {
+            self.tombstones = self.tombstones - 1;
+        }
+        self.meta[slot] = h2;
+        if (slot < MIRROR_WIDTH) {
+            self.meta[slot + self.cap] = h2;
+        }
+        self.keys[slot] = value;
+        self.len = self.len + 1;
+        return true;
     }
 
     /**
@@ -276,34 +250,54 @@ class HashSet<T> {
     fn __insertRaw(mut self, value : T, h : i64) : void {
         let H2_MASK : i64 = 0x7F;
         let H2_SHIFT : i64 = 7;
-        let GROUP_WIDTH : i64 = 16;
         let MIRROR_WIDTH : i64 = 16;
-        let CTRL_EMPTY : i8 = -128 as i8;
 
         let h2Bits : i32 = (h & H2_MASK) as i32;
         let h2 : i8 = h2Bits as i8;
-        let h1 : i64 = h >> H2_SHIFT;
+        let slot : i64 = self.__firstEmpty(h >> H2_SHIFT) & self.mask;
+
+        self.meta[slot] = h2;
+        if (slot < MIRROR_WIDTH) {
+            self.meta[slot + self.cap] = h2;
+        }
+        self.keys[slot] = value;
+        self.len = self.len + 1;
+    }
+
+    /**
+     * The first empty slot on the probe chain of `h1`, in a table just rehashed:
+     * it holds no tombstone, and has room.
+     *
+     * @param h1  the high bits of the entry's hash, which start its chain
+     */
+    fn __firstEmpty(self, h1 : i64) : i64 {
+        let GROUP_WIDTH : i64 = 16;
+        let emptyNeedle : i8x16 = i8x16::splat(-128 as i8);
+
         var pos : i64 = h1 & self.mask;
-
-        let emptyNeedle : i8x16 = i8x16::splat(CTRL_EMPTY);
-
         while (true) {
-            let group : i8x16 = i8x16::load(self.meta, pos);
-            let emptyMask : i32 = group.eq(emptyNeedle).movemask();
+            let emptyMask : i32 = i8x16::load(self.meta, pos).eq(emptyNeedle).movemask();
             if (emptyMask != 0) {
-                let lane : i64 = cttz_i32(emptyMask) as i64;
-                let slot : i64 = (pos + lane) & self.mask;
-                self.meta[slot] = h2;
-                if (slot < MIRROR_WIDTH) {
-                    self.meta[slot + self.cap] = h2;
-                }
-                self.keys[slot] = value;
-                self.len = self.len + 1;
-                return;
+                return (pos + cttz_i32(emptyMask) as i64) & self.mask;
             }
-
             pos = (pos + GROUP_WIDTH) & self.mask;
         }
+    }
+
+    /**
+     * Make room for one more element. A small table grows by 4, which spares a short-lived
+     * one most of its rehashes; a large one grows by 2, which bounds the slots it wastes.
+     *
+     * A table at most half full of live elements keeps its size: evicting its tombstones is
+     * enough, and growing instead would let a steady add/remove stream balloon.
+     */
+    @heat(cold)
+    fn __grow(mut self) : void {
+        let FAST_GROWTH_LIMIT : i64 = 65536;
+        var factor : i64 = 2;
+        if (self.cap < FAST_GROWTH_LIMIT) { factor = 4; }
+        if (self.len * 2 <= self.cap) { factor = 1; }
+        self.__rehashInto(self.cap * factor);
     }
 
     /**

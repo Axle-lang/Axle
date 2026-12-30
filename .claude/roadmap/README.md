@@ -525,7 +525,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§954` | The arena freelist keeps at most 8 chunks: a loop over a larger scope re-allocates the excess every iteration | [`perf.md`](perf.md) |
 | `§956` | `synchronized` re-entrance pays the registry round trip; the lock word should live in the object | [`perf.md`](perf.md) |
 | `§957` | `StringBuilder`: a float and a boolean go through throw-away strings, and there is no capacity constructor | [`perf.md`](perf.md) |
-| `§958` | The map's growth check runs before the key probe, so an overwrite at the load threshold grows the table for nothing | [`perf.md`](perf.md) |
 | `§959` | A new `HashMap` allocates three arrays at construction, even when it stays empty | [`perf.md`](perf.md) |
 | `§960` | The SIMD probe loop is copied in seven methods of the map; a shared helper is blocked by a memory-ownership rule | [`perf.md`](perf.md) |
 | `§961` | The MCP envelope publishes no deterministic fingerprint, so the anti-loop guard and the content-addressed cache cannot exist | [`tooling.md`](tooling.md) |

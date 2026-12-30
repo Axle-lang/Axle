@@ -143,7 +143,6 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 954 | The arena freelist keeps at most 8 chunks: a loop over a larger scope re-allocates the excess every iteration | 🟢 | Open items consolidated from the audits |
 | 956 | `synchronized` re-entrance pays the registry round trip; the lock word should live in the object | 🟡 | Open items consolidated from the audits |
 | 957 | `StringBuilder`: a float and a boolean go through throw-away strings, and there is no capacity constructor | 🟡 | Open items consolidated from the audits |
-| 958 | The map's growth check runs before the key probe, so an overwrite at the load threshold grows the table for nothing | 🟡 | Open items consolidated from the audits |
 | 959 | A new `HashMap` allocates three arrays at construction, even when it stays empty | 🟢 | Open items consolidated from the audits |
 | 960 | The SIMD probe loop is copied in seven methods of the map; a shared helper is blocked by a memory-ownership rule | 🟢 | Open items consolidated from the audits |
 | 973 | Design targets without a measurement: per-task memory ceiling, carrier local queues | 🟢 | Open items consolidated from the audits |
@@ -3275,20 +3274,6 @@ Repro: `var sb = new StringBuilder(); for (i of 0..1000000) sb.appendF64(i as f6
 **Size**: S (for `appendBool`, `appendChar`, constructor); M (for the `__writeF64Into` shim)
 
 **Source**: `.claude/audit/perf/runtime/PERF_RUNTIME_STRING_BUILDER_2026-07-13.md` (S2 and the three S3/S4 items).
-
-### §958 — The map's growth check runs before the key probe, so an overwrite at the load threshold grows the table for nothing 🟡
-
-`put` in `axle/collections/hashmap.axle` tests the load factor and rehashes before it probes for the key. A `put` of an existing key is an overwrite, which adds no entry, yet at the 7/8 threshold it triggers a rehash that doubles or quadruples the table (×4 below `FAST_GROWTH_LIMIT`). A workload that rewrites the same keys in a full table (counters, `map[k] = f(map[k])`) pays an O(capacity) rehash per crossing for an operation that should be an in-place store. The fix probes for the overwrite first and runs the growth check only on the real insertion path, re-probing after a rehash if one happened.
-
-Repro: a map filled to the threshold, then a loop `m.put(k, m.getOrDefault(k, 0) + 1)` over existing keys: the capacity grows once at the threshold although `len` never changes.
-
-**Guard**: a test that a put of an existing key at the threshold leaves `cap` and the allocation count unchanged; the existing tombstone test of the map stays green.
-
-**Where**: `crates/5-stdlib/axle_stdlib/axle/collections/hashmap.axle` (`put`, the growth block before the probe loop).
-
-**Size**: S
-
-**Source**: `.claude/audit/perf/runtime/PERF_RUNTIME_HASHMAP_2026-07-13.md` (finding S2 overwrite).
 
 ### §959 — A new `HashMap` allocates three arrays at construction, even when it stays empty 🟢
 
