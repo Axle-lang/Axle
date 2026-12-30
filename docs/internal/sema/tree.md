@@ -1302,7 +1302,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              79475  (478 files)
+  hir_passes/                              79495  (479 files)
     config.rs                                295
     mod.rs                                    64
     temp_local.rs                            151
@@ -1363,13 +1363,14 @@ src/
           waiting_loops/                     374  (2 files)
             for_of.rs                        147
             mod.rs                           227
-    dispatch/                               3952  (21 files)
-      bound_dispatch.rs                      250
-      mod.rs                                  12
+    dispatch/                               3972  (22 files)
+      bound_dispatch.rs                      249
+      mod.rs                                  13
       shared_trait_call.rs                   310
       shared_trait_destroy.rs                236
-      sole_class_bodies.rs                   104
-      value_type_bodies.rs                    61
+      sole_class_bodies.rs                    93
+      trait_slot.rs                           44
+      value_type_bodies.rs                    48
       ctor_inline/                           499  (2 files)
         mod.rs                               426
         substitute.rs                         73

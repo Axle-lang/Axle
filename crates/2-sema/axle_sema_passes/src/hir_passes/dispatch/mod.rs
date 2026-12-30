@@ -9,4 +9,5 @@ pub mod param_passing;
 pub mod shared_trait_call;
 pub mod shared_trait_destroy;
 mod sole_class_bodies;
+mod trait_slot;
 mod value_type_bodies;
