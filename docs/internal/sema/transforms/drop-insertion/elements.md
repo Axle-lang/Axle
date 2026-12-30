@@ -76,7 +76,9 @@ so `elements/element_reclaim.rs` admits a buffer only when its slots are
   `arr[i].buf.length`): the buffer's address is used and dropped inside the
   expression;
 - the whole array lent to a parameter proven to keep nothing, when its slots
-  hold values (`OwnershipFacts::slots_hold_values`);
+  hold values (`OwnershipFacts::slots_hold_values`) and the call's result cannot name
+  one of its objects: after `let n = first(arr)`, a store into the slot would release
+  what `n` names;
 - a statement-position `arr[i] = <fresh unique owner>`, at an index that reads
   the same twice — a name, a literal, or arithmetic over those;
 - for a field, a whole-field store of a fresh, slot-owning buffer (`new T[n]`,
@@ -169,8 +171,10 @@ allowlist.
 | Bare candidate in any position | disqualifies | the buffer leaves the scope, as argument, cast operand, field or returned value |
 | Element read outside a cleared position | disqualifies | the object goes somewhere the walk cannot follow; the alias `k` gets the same verdict |
 | `arr.length` | cleared | reads the header, never a slot |
-| `arr[i].f`, `k.f`, `arr[i].f = v` | cleared | the object stays in its slot and one field is read or written; an owned field value belongs to the object, released by its destructor when the per-slot walk runs it |
-| `arr[i][j]`, `arr[i].length`, `arr[i][j] = v` (and `+=`) of a `T[][]`, the scalar unable to carry storage | cleared | the inner buffer's address is used and dropped inside the expression, so the slot keeps its one name (`elements/elem_disqualifier/through_slot.rs`); an object read out of an inner buffer, or written into one, disqualifies |
+| A **part** looked at: `arr[i].f`, `arr[i].f.g`, `arr[i][j]`, `arr[i].f.length`, `pick(arr[i]).v`, `arr[i].f == null` | cleared | the value is used and dropped inside the expression; see [A part of an element](#a-part-of-an-element) |
+| A part written into: `arr[i].f = v`, `arr[i].f.g = v`, and `arr[i][j] = v` for a scalar | cleared | the object stays in its slot; an object written into an inner buffer disqualifies |
+| A part given away: `h.f = arr[i].f`, `h.f = pick(arr[i])`, `return pick(arr[i])` | disqualifies | the walk releases the part with its element, and the new holder would release it again |
+| `let k = arr[i].f`, `let k = pick(arr[i])` | cleared, `k` a second name | every use of `k` is then judged by these same rows |
 | Argument `arr[i]` to a non-retaining parameter | cleared | the callee borrows the object for the call; without this row `arr[i].play()` and `println(arr[i].name)` would disqualify every real program, a method receiver being argument 0 |
 | Compound store `arr[i] += x` | disqualifies | reads the old slot before storing, an element read in an unexamined position |
 | Statement-position `arr = <buffer acquired here>` on a candidate not filled by a store | cleared | every value the name holds is judged by the same rows, and the displaced one is released at the store with its slots; refused afterwards if any `let k = arr[i]` names one of its objects, which would outlive that mid-scope release |
@@ -181,6 +185,38 @@ allowlist.
 | `let k = arr[i]`, under `OwnArgs::HandOver` | disqualifies | the second name outlives the hand-over, and the callee releases the object it names |
 | `return arr[i]` at a stable object slot of an array the body names (`names_a_slot_of_a_binding`) | cleared | the walk takes the object out of its slot before the teardown ([A returned element](#a-returned-element)); any other spelling of the slot is an element read |
 | `let b = arr`, `b` immutable | cleared, `b` a candidate too | a second name of the buffer, which `b` alone reaches once `arr` is re-bound ([A second name](#a-second-name)); the two names are judged as one group, so a refusal of either refuses both |
+
+## A part of an element
+
+An object read out of an element belongs to that element, whose destructor releases
+it. `Disqualifier::arrays_behind` (`elements/elem_disqualifier/parts.rs`) says which
+arrays a value may come from, and one rule covers every way to reach it:
+
+```
+ arr ──► slot ──► Cell ──► item          arrays_behind = { arr } for all of:
+                                           arr[i]            the element
+                                           arr[i].item       a field, at any depth
+                                           pick(arr[i])      a call that may hand it back
+                                           k                 a name bound to one of them
+                                           n                 match arr[i].slot { Full(n) => … }
+
+ looked at  ─► arr[i].item.v, same(arr[i].item)     the walk stays the one release
+ given away ─► h.n = arr[i].item, return pick(…)    the walk stands back: a leak,
+                                                    never a second release
+```
+
+The walk asks two questions, one file each. `parts.rs` says which arrays a value comes
+out of, and refuses nothing. `looks.rs` says what a position does with it:
+
+```
+ visit_expr   the value goes on     ─► a part disqualifies its array ─┐
+ look_at      the value is dropped  ─► a part is left where it is ────┤
+                                                                      ▼
+                                       visit_operands: one row per kind of expression
+```
+
+A number carries no owner, and a `string` or a counted handle has its owners settled
+elsewhere, so none of them is a part (`OwnershipFacts::names_an_object`).
 
 ## An `own` array parameter
 

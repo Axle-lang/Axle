@@ -6,8 +6,10 @@
 
 use axle_hir_core::ids::LocalId;
 
-use axle_hir::expr::{HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, SlotFill};
-use axle_hir::visitor::HirVisit;
+use axle_hir::expr::{
+    HirAssignExpr, HirCallExpr, HirCompoundExpr, HirExpr, HirExprKind, HirLValue, SlotFill,
+};
+use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
 use super::Disqualifier;
 
@@ -51,16 +53,51 @@ impl Disqualifier<'_> {
         }
     }
 
-    /// `true` when `arg` lends a candidate's whole buffer to a callee that keeps
-    /// nothing (`CalleeReturns::lends_buffer_of`).
-    pub(super) fn lends_the_whole_array(
-        &self,
-        arg: &HirExpr,
-        target: &HirCallTarget,
-        position: usize,
-    ) -> bool {
-        self.bare_candidate(arg).is_some()
-            && self.callees.lends_buffer_of(&arg.ty, target, position)
+    /// `true` when argument `position` of `call` is a candidate handed over whole to an
+    /// `own` parameter ([`Disqualifier::own_args`]).
+    pub(super) fn takes_over(&self, call: &HirCallExpr, position: usize) -> bool {
+        let given = call.args.get(position);
+        given.is_some_and(|arg| self.bare_candidate(arg).is_some())
+            && self.own_args.hands_over(&call.target, position)
+    }
+
+    /// `true` when argument `position` of `call` lends a candidate's whole buffer to a
+    /// callee that keeps nothing (`CalleeReturns::lends_buffer_of`).
+    pub(super) fn lends_the_whole_array(&self, call: &HirCallExpr, position: usize) -> bool {
+        call.args.get(position).is_some_and(|arg| {
+            self.bare_candidate(arg).is_some()
+                && self
+                    .callees
+                    .lends_buffer_of(&arg.ty, &call.target, position)
+        })
+    }
+
+    /// `expr`, the store `store`, in value position: a block tail, a `return`, an
+    /// operand. Its value is the pointer it just parked in the slot, so whatever
+    /// consumes it is a second owner.
+    ///
+    /// `all = list();` on a binding declared without a value is where the buffer
+    /// arrives, and its value is judged as an initialiser is.
+    pub(super) fn visit_store_used_as_a_value(&mut self, expr: &HirExpr, store: &HirAssignExpr) {
+        if let HirLValue::Local(id) = &store.target {
+            if self.deferred.contains(id) && (self.acquires)(&store.value) {
+                self.judge_taken_over(*id, &store.value);
+                return;
+            }
+        }
+        if let Some((array, _)) = self.element_store(expr) {
+            self.disqualify([array]);
+        }
+        walk_hir_expr(self, expr);
+    }
+
+    /// `arr[i] += x` reads the old slot before storing, an element read in an
+    /// unexamined position however the result is used.
+    pub(super) fn visit_compound_store(&mut self, expr: &HirExpr, update: &HirCompoundExpr) {
+        if let HirLValue::Index { receiver, .. } = &update.target {
+            self.disqualify(self.bare_candidate(receiver));
+        }
+        walk_hir_expr(self, expr);
     }
 
     /// The candidate `e` re-binds, in statement position, to a buffer this

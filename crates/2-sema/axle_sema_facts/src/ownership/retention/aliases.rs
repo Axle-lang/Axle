@@ -72,13 +72,10 @@ impl OwnershipFacts {
         call: &'e HirCallExpr,
         result_ty: &HirType,
     ) -> Vec<&'e HirExpr> {
-        let value = result_ty.peel_nullable();
-        let decided_elsewhere = matches!(value, HirType::String) || value.is_strong_refcounted();
-        let names_nothing = !value.can_carry_storage() || self.names_no_storage(value);
-        if names_nothing || decided_elsewhere {
-            return Vec::new();
+        match self.names_an_object(result_ty) {
+            true => self.arguments_behind_result(call),
+            false => Vec::new(),
         }
-        self.arguments_behind_result(call)
     }
 
     /// The container `read` projects out of, when what it yields may name storage the
@@ -104,6 +101,15 @@ impl OwnershipFacts {
             HirExprKind::Index(index) => Some(&index.receiver),
             _ => None,
         }
+    }
+
+    /// `true` when a value of type `ty` names storage one owner releases: an object,
+    /// an array, or a struct or an enum holding one. A `string` and a counted handle
+    /// answer `false`: other passes settle who releases them.
+    pub fn names_an_object(&self, ty: &HirType) -> bool {
+        let value = ty.peel_nullable();
+        let decided_elsewhere = matches!(value, HirType::String) || value.is_strong_refcounted();
+        value.can_carry_storage() && !self.names_no_storage(value) && !decided_elsewhere
     }
 
     /// The arguments whose text `value` may be, or may hold: what the pass that

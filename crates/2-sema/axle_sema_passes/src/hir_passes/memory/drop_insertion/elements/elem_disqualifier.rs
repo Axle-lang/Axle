@@ -3,10 +3,9 @@
 //!
 //! Deny by default: every appearance of a candidate disqualifies it unless it
 //! is a statement-position `arr[i] = <fresh object>` store, an `arr.length`
-//! read, an `arr[i]` field-receiver — read or written through — a scalar read
-//! or written through the buffer an `arr[i]` of a `T[][]` holds, an `arr[i]`
-//! argument of a proven non-retaining parameter, or an array of structs lent
-//! whole to one (a `let k = arr[i]` is a second *name*, never a second owner).
+//! read, an element or something inside one that is only looked at or written into
+//! ([`looks`]), or an array of structs lent whole to a parameter that keeps nothing
+//! (a `let k = arr[i]` is a second *name*, never a second owner).
 //! Enumerating the leaking positions instead fails open on the position nobody
 //! thought of, silently; asked this way round, a `return arr[i]` at an
 //! unstable index, an `obj.f = arr[i]`, a `spawn take(arr)`, a future variant's
@@ -20,8 +19,9 @@
 //! the author wrote it. Exit: the candidates disqualified — the complement is
 //! the set whose slots this teardown alone releases.
 
+mod looks;
+mod parts;
 mod stores;
-mod through_slot;
 
 #[cfg(test)]
 mod tests;
@@ -33,9 +33,7 @@ use axle_hir_core::ids::LocalId;
 use axle_hir::expr::{HirExpr, HirExprKind, HirIndexExpr, HirLValue};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
-use axle_hir::visitor::{
-    walk_hir_expr, walk_hir_function, walk_hir_lvalue, walk_hir_stmt, HirVisit,
-};
+use axle_hir::visitor::{walk_hir_function, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
@@ -43,7 +41,7 @@ use super::appearance_modes::{OwnArgs, Returns};
 use super::array_aliases::ArrayAliases;
 use super::elem_ownership::ElementFacts;
 use super::taken_element::TakenElement;
-use super::unrowed_kinds::{expr_kinds_without_row, stmt_kinds_without_row};
+use super::unrowed_kinds::stmt_kinds_without_row;
 
 /// What the appearance walk of one body is asked, named so the sets of one
 /// type cannot be swapped at the call.
@@ -78,8 +76,9 @@ impl DisqualifyInputs<'_, '_, '_> {
         } = self;
         let acquires = |value: &HirExpr| facts.acquires_a_fresh_buffer(value);
         let fresh_by_shape = |value: &HirExpr| facts.stores_fresh_object_shape(value);
-        let mut d = Disqualifier {
+        let mut walk = Disqualifier {
             candidates,
+            function: f,
             callees: facts.callees,
             // The same question the candidate set asks: a `null` binding filled by
             // a store the producer verdict clears is an acquisition, not a
@@ -92,23 +91,19 @@ impl DisqualifyInputs<'_, '_, '_> {
             own_args,
             aliases,
             out: HashSet::new(),
-            elem_alias: HashMap::new(),
+            part_names: HashMap::new(),
             rebound: HashSet::new(),
         };
-        walk_hir_function(&mut d, f);
-        // The displaced buffer is released at the store, mid-scope: an element's
-        // second name would outlive it.
-        for arr in d.elem_alias.values() {
-            if d.rebound.contains(arr) {
-                d.out.insert(*arr);
-            }
-        }
-        d.out
+        walk_hir_function(&mut walk, f);
+        walk.disqualify_rebound_under_a_name();
+        walk.out
     }
 }
 
 struct Disqualifier<'a> {
     candidates: &'a HashSet<LocalId>,
+    /// The body, for what its locals are declared as.
+    function: &'a HirFunction,
     /// What a call hands the caller, and the callee conventions behind it.
     callees: CalleeReturns<'a>,
     /// The bindings whose value arrives by a store — the acquisition is not a
@@ -130,10 +125,10 @@ struct Disqualifier<'a> {
     /// The second names of candidates (`let b = a`), judged with their source.
     aliases: &'a ArrayAliases,
     out: HashSet<LocalId>,
-    /// Locals bound to a candidate's element read (`let k = arr[i]`) → the
-    /// array whose object they name. A second name, never a second owner: every
-    /// appearance of the alias is judged by the same rows as `arr[i]` itself.
-    elem_alias: HashMap<LocalId, LocalId>,
+    /// Locals bound to a part of a candidate ([`parts`]), and the arrays it may come
+    /// from. A second name, never a second owner: every appearance of the name is
+    /// judged by the same rows as `arr[i]` itself.
+    part_names: HashMap<LocalId, Vec<LocalId>>,
     /// Candidates re-bound in statement position to a buffer this scope
     /// acquired ([`Disqualifier::rebinds_to_acquired`]).
     rebound: HashSet<LocalId>,
@@ -142,6 +137,19 @@ struct Disqualifier<'a> {
 impl Disqualifier<'_> {
     fn is_candidate(&self, id: LocalId) -> bool {
         self.candidates.contains(&id)
+    }
+
+    /// Refuse `arrays`: one of their objects may have acquired a second owner.
+    fn disqualify(&mut self, arrays: impl IntoIterator<Item = LocalId>) {
+        self.out.extend(arrays);
+    }
+
+    /// Refuse an array re-bound while a local names one of its objects: the displaced
+    /// buffer is released at the store, mid-scope, and the name would outlive it.
+    fn disqualify_rebound_under_a_name(&mut self) {
+        let named = self.part_names.values().flatten().copied();
+        let rebound = named.filter(|array| self.rebound.contains(array));
+        self.out.extend(rebound);
     }
 
     /// The candidate a bare `Local` names, if any.
@@ -182,15 +190,6 @@ impl Disqualifier<'_> {
         }
     }
 
-    /// The candidate a bare `Local` names an *object* of, through a laundering
-    /// binding registered by [`HirVisit::visit_stmt`].
-    fn alias_array(&self, e: &HirExpr) -> Option<LocalId> {
-        match e.kind {
-            HirExprKind::Local(id) => self.elem_alias.get(&id).copied(),
-            _ => None,
-        }
-    }
-
     /// The slot a `return arr[i]` takes its object out of, `arr` a candidate:
     /// the walk empties the slot before the teardown (`walk::return_exit`), so
     /// the caller receives the object's one name.
@@ -200,76 +199,86 @@ impl Disqualifier<'_> {
         Some(taken.slot)
     }
 
-    /// An element read the walk has cleared: only its index is examined, since
-    /// the index may itself read another candidate (`a[b[0]]`).
-    fn accept_borrowed_element(&mut self, idx: &HirExpr) {
-        self.visit_expr(idx);
+    /// Judge what a `return` hands out.
+    ///
+    /// The whole array leaves with its slots, and the caller's own proof is what the
+    /// producer verdict asks about. One stable object slot is taken out of the buffer
+    /// before the teardown. Any other element handed out disqualifies.
+    fn visit_returned(&mut self, value: &HirExpr) {
+        if let Some(slot) = self.taken_out_slot(value) {
+            self.visit_expr(&slot.idx);
+            return;
+        }
+        let leaves_whole =
+            self.returns == Returns::HandOver && self.bare_candidate(value).is_some();
+        match leaves_whole {
+            true => self.visit_ahead_of_name(value),
+            false => self.visit_expr(value),
+        }
+    }
+
+    /// Judge an expression whose value the statement drops: a store moves its object
+    /// into the slot and nowhere else, and a call's result is only looked at.
+    fn visit_discarded(&mut self, value: &HirExpr) {
+        if let Some((array, store)) = self.element_store(value) {
+            self.note_discarded_store(array, store);
+            return;
+        }
+        if let Some((array, buffer)) = self.rebinds_to_acquired(value) {
+            self.rebound.insert(array);
+            self.judge_taken_over(array, buffer);
+            return;
+        }
+        self.look_at(value);
+    }
+
+    /// Judge `let local = init`. A part gets a second name, which is no exposure: what
+    /// the name is then used for goes through the same rows.
+    fn visit_initialiser(&mut self, local: LocalId, init: &HirExpr) {
+        let arrays = self.arrays_behind(init);
+        if arrays.is_empty() {
+            self.judge_taken_over(local, init);
+            return;
+        }
+        // A second name outlives a hand-over, and the callee then releases the object
+        // it names.
+        if self.own_args.may_hand_over() {
+            self.disqualify(arrays.iter().copied());
+        }
+        self.part_names.insert(local, arrays);
+        self.look_at(init);
+    }
+
+    /// `local = …` makes an array's name, or a part's, stand for storage this walk
+    /// never examined.
+    fn disqualify_rebound_name(&mut self, local: LocalId) {
+        if self.is_candidate(local) {
+            self.disqualify([local]);
+        }
+        if let Some(arrays) = self.part_names.get(&local) {
+            self.out.extend(arrays.iter().copied());
+        }
     }
 }
 
 impl HirVisit for Disqualifier<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        // A `return <candidate>` hands the walk's subject to the caller whole:
-        // the buffer and the slots it holds leave together, and the caller's
-        // own proof is what the producer verdict asks about. Every other return
-        // expression is walked, so an element handed out through it still
-        // disqualifies — except one stable object slot, which the walk takes
-        // out of the buffer before the teardown.
-        if let HirStmtKind::Return(Some(value)) = &stmt.kind {
-            if let Some(slot) = self.taken_out_slot(value) {
-                self.accept_borrowed_element(&slot.idx);
-                return;
-            }
-        }
-        if self.returns == Returns::HandOver {
-            if let HirStmtKind::Return(Some(value)) = &stmt.kind {
-                if self.bare_candidate(value).is_some() {
-                    self.visit_ahead_of_name(value);
-                    return;
-                }
-            }
-        }
         match &stmt.kind {
-            // A store in **statement** position discards its own value, so the
-            // object it moves into the slot reaches nothing but the slot — the
-            // only shape condition 1 clears. A store in value position hands the
-            // pointer to a second consumer.
-            HirStmtKind::Expression(e) => match self.element_store(e) {
-                Some((id, a)) => self.note_discarded_store(id, a),
-                None => match self.rebinds_to_acquired(e) {
-                    Some((id, value)) => {
-                        self.rebound.insert(id);
-                        self.judge_taken_over(id, value);
-                    }
-                    None => self.visit_expr(e),
-                },
-            },
+            HirStmtKind::Return(Some(value)) => self.visit_returned(value),
+            HirStmtKind::Expression(value) => self.visit_discarded(value),
 
-            // `let b = arr` — a second name of the buffer, judged in one group
-            // with `arr` (`ArrayAliases`): its own appearances go through the
-            // same rows.
-            HirStmtKind::VariableDecl(d) if self.aliases.is_second_name(d.local) => {}
-
-            // `let k = arr[i]` — register the object's second name and examine
-            // only the index. The binding is not an exposure; what `k` is then
-            // used for is, and every such use goes through the same rows.
-            HirStmtKind::VariableDecl(d) => {
-                match d.init.as_ref().and_then(|i| self.element_read(i)) {
-                    Some((arr, idx)) => {
-                        // A second name outlives a hand-over, and the callee
-                        // then releases the object it names.
-                        if self.own_args.may_hand_over() {
-                            self.out.insert(arr);
-                        }
-                        self.elem_alias.insert(d.local, arr);
-                        self.visit_expr(idx);
-                    }
-                    None => {
-                        if let Some(init) = &d.init {
-                            self.judge_taken_over(d.local, init);
-                        }
-                    }
+            // `let b = arr` is a second name of the buffer, judged in one group with
+            // `arr` (`ArrayAliases`): its own appearances go through the same rows.
+            HirStmtKind::VariableDecl(decl) if self.aliases.is_second_name(decl.local) => {}
+            HirStmtKind::VariableDecl(decl) => {
+                if let Some(init) = &decl.init {
+                    self.visit_initialiser(decl.local, init);
                 }
+            }
+
+            HirStmtKind::ForOf(each) if self.walks_numbers_of_a_part(each) => {
+                self.look_at(&each.iterable);
+                self.visit_block(&each.body);
             }
 
             // A hand `drop arr` is the teardown itself: it withholds the
@@ -286,152 +295,43 @@ impl HirVisit for Disqualifier<'_> {
         }
     }
 
-    /// A write target `arr[i] = …` is the store, not an exposure: the receiver
-    /// is skipped and the index still walked. Condition 1 is checked on the
-    /// `Assign` / `Compound` expression.
-    fn visit_lvalue(&mut self, lvalue: &HirLValue) {
-        if let HirLValue::Index { receiver, idx, .. } = lvalue {
+    /// A write target `arr[i] = …` is the store, not an exposure: the receiver is
+    /// skipped and the index still walked. What the store moves in is judged on the
+    /// store. A rebinding is asked here and not on each assignment form, so every
+    /// spelling of one is covered.
+    fn visit_lvalue(&mut self, target: &HirLValue) {
+        if let HirLValue::Index { receiver, idx, .. } = target {
             if self.bare_candidate(receiver).is_some() {
                 self.visit_ahead_of_name(receiver);
                 self.visit_expr(idx);
                 return;
             }
         }
-        // `arr[i][j] = v` writes a scalar into the buffer the slot holds.
-        if let Some(through) = self.scalar_write_through_slot(lvalue) {
-            self.accept_through_slot(through);
+        if self.writes_inside_a_part(target) {
             return;
         }
-        // `arr[i].f = v` writes one field of the element where it lies: the
-        // element stays in its slot, and what the field held is that store's
-        // own question.
-        if let HirLValue::Field { receiver, .. } = lvalue {
-            if let Some((_, idx)) = self.element_read(receiver) {
-                self.accept_borrowed_element(idx);
-                return;
-            }
-            if self.alias_array(receiver).is_some() {
-                return;
-            }
+        if let HirLValue::Local(local) = target {
+            self.disqualify_rebound_name(*local);
         }
-        // Re-binding the array itself, or a laundering alias, makes the name
-        // stand for storage this walk never examined. Checked on the lvalue
-        // rather than per assignment form, so every present and future
-        // assignment spelling is covered by construction.
-        if let HirLValue::Local(id) = lvalue {
-            if self.is_candidate(*id) {
-                self.out.insert(*id);
-            }
-            if let Some(arr) = self.elem_alias.get(id).copied() {
-                self.out.insert(arr);
-            }
-        }
-        walk_hir_lvalue(self, lvalue);
+        walk_hir_lvalue(self, target);
     }
 
+    /// An expression whose value goes on, to a place this walk cannot follow: a
+    /// candidate, or a part of one, is refused. The positions that only look are
+    /// cleared before they get here ([`Self::look_at`]).
     fn visit_expr(&mut self, expr: &HirExpr) {
-        // The buffer itself leaving the scope, by whichever form of bare
-        // appearance — argument, cast operand, field, returned value. Only a
-        // position the table clears below can take that back.
-        if let Some(id) = self.bare_candidate(expr) {
-            self.out.insert(id);
+        if let Some(array) = self.bare_candidate(expr) {
+            self.disqualify([array]);
             self.visit_ahead_of_name(expr);
             return;
         }
-
-        // An element read in a position the table does not clear hands the
-        // object somewhere this walk cannot follow.
-        if let Some((arr, idx)) = self.element_read(expr) {
-            self.out.insert(arr);
-            self.visit_expr(idx);
-            return;
-        }
-
-        // Same verdict for the object's second name.
-        if let Some(arr) = self.alias_array(expr) {
-            self.out.insert(arr);
-            return;
-        }
-
-        // `arr[i][j]` / `arr[i].length` read a scalar through the slot's buffer.
-        if let Some(through) = self.scalar_read_through_slot(expr) {
-            self.accept_through_slot(through);
-            return;
-        }
-        match &expr.kind {
-            // `arr.length` reads the header, never a slot.
-            HirExprKind::ArrayLen(l) if self.bare_candidate(&l.receiver).is_some() => {
-                self.visit_ahead_of_name(&l.receiver);
+        let arrays = self.arrays_behind(expr);
+        match arrays.is_empty() {
+            true => self.visit_operands(expr),
+            false => {
+                self.disqualify(arrays);
+                self.look_at(expr);
             }
-
-            // `arr[i].f` / `k.f` — the object stays in its slot and one field is
-            // read. A projection is not a hand-over: an owned field value
-            // belongs to the *object*, released by its destructor when the
-            // per-slot walk runs it.
-            HirExprKind::Field(fe) | HirExprKind::SafeField(fe) => {
-                match self.element_read(&fe.receiver) {
-                    Some((_, idx)) => self.accept_borrowed_element(idx),
-                    None if self.alias_array(&fe.receiver).is_some() => {}
-                    _ => walk_hir_expr(self, expr),
-                }
-            }
-            HirExprKind::Call(call) => {
-                for (i, arg) in call.args.iter().enumerate() {
-                    let handed_over = self.bare_candidate(arg).is_some()
-                        && self.own_args.hands_over(&call.target, i);
-                    if handed_over || self.lends_the_whole_array(arg, &call.target, i) {
-                        self.visit_ahead_of_name(arg);
-                        continue;
-                    }
-                    match self.element_read(arg) {
-                        // The cleared position: the callee's parameter is
-                        // proven non-retaining, so it borrows the object for
-                        // the call. This keeps `arr[i].play()` and
-                        // `println(arr[i].name)` from disqualifying every real
-                        // program — a method call's receiver is argument 0.
-                        Some((_, idx)) if !self.callees.retains_arg(&call.target, i) => {
-                            self.accept_borrowed_element(idx)
-                        }
-                        None if self.alias_array(arg).is_some()
-                            && !self.callees.retains_arg(&call.target, i) => {}
-                        _ => self.visit_expr(arg),
-                    }
-                }
-            }
-
-            // A store reached *here* sits in value position — a block tail, a
-            // `return`, an operand — and an assignment's value is the pointer it
-            // just parked in the slot, so whatever consumes it is a second
-            // owner. The statement-position store was cleared in `visit_stmt`.
-            //
-            // A `Compound` (`arr[i] += x`) *reads* the old slot before storing,
-            // an element read in an unexamined position however the result is
-            // used.
-            HirExprKind::Assign(assign) => {
-                // `all = list();` on a binding declared without a value: that
-                // store is where the buffer arrives, and its value is judged by
-                // the producer verdict rather than as a rebinding of storage
-                // this walk never examined.
-                if let HirLValue::Local(id) = &assign.target {
-                    if self.deferred.contains(id) && (self.acquires)(&assign.value) {
-                        self.judge_taken_over(*id, &assign.value);
-                        return;
-                    }
-                }
-                if let Some((id, _)) = self.element_store(expr) {
-                    self.out.insert(id);
-                }
-                walk_hir_expr(self, expr);
-            }
-            HirExprKind::Compound(c) => {
-                if let HirLValue::Index { receiver, .. } = &c.target {
-                    if let Some(id) = self.bare_candidate(receiver) {
-                        self.out.insert(id);
-                    }
-                }
-                walk_hir_expr(self, expr);
-            }
-            expr_kinds_without_row!() => walk_hir_expr(self, expr),
         }
     }
 }

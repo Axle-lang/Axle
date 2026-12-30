@@ -6,7 +6,11 @@
 //! operands still owed a visit. Both uses end inside the expression that makes
 //! them, so no view of a slot outlives it for a later store to dangle.
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use std::ptr;
+
+use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
 use super::reclaim_proof::{OwnershipScan, Place};
@@ -42,19 +46,28 @@ impl OwnershipScan<'_> {
         Some((slot_idx, through.index?))
     }
 
-    /// `true` when `arg` lends a candidate's whole buffer to a callee that keeps
-    /// nothing (`CalleeReturns::lends_buffer_of`).
-    fn lends_the_whole_array(
-        &self,
-        arg: &HirExpr,
-        target: &HirCallTarget,
-        position: usize,
-    ) -> bool {
-        self.place(arg).is_some() && self.callees.lends_buffer_of(&arg.ty, target, position)
+    /// The positions of `call` that lend a candidate's whole buffer to a callee
+    /// that keeps nothing (`CalleeReturns::lends_buffer_of`).
+    ///
+    /// A result that may name an object of the buffer (`let n = first(arr)`) ends the
+    /// lend: a later store into the slot would release the object `n` still names.
+    fn whole_arrays_lent(&self, call: &HirCallExpr, result_ty: &HirType) -> Vec<usize> {
+        let named = self
+            .callees
+            .facts
+            .arguments_named_by_result(call, result_ty);
+        call.args
+            .iter()
+            .enumerate()
+            .filter(|(_, arg)| self.place(arg).is_some())
+            .filter(|(i, arg)| self.callees.lends_buffer_of(&arg.ty, &call.target, *i))
+            .filter(|(_, arg)| !named.iter().any(|named| ptr::eq(*named, *arg)))
+            .map(|(position, _)| position)
+            .collect()
     }
 
     /// Walk what `expr` holds, stepping over an array lent whole to a call —
-    /// [`Self::lends_the_whole_array`]. Every other operand is walked as it
+    /// [`Self::whole_arrays_lent`]. Every other operand is walked as it
     /// would be.
     ///
     /// A task reads what it was handed until it is awaited, so a launch lends
@@ -66,17 +79,13 @@ impl OwnershipScan<'_> {
         let HirExprKind::Call(call) = &expr.kind else {
             return walk_hir_expr(self, expr);
         };
-        let lends_any = call
-            .args
-            .iter()
-            .enumerate()
-            .any(|(position, arg)| self.lends_the_whole_array(arg, &call.target, position));
+        let lent = self.whole_arrays_lent(call, &expr.ty);
         // A lend names its callee, so the target holds no expression to walk.
-        if !lends_any {
+        if lent.is_empty() {
             return walk_hir_expr(self, expr);
         }
         for (position, arg) in call.args.iter().enumerate() {
-            if !self.lends_the_whole_array(arg, &call.target, position) {
+            if !lent.contains(&position) {
                 self.visit_expr(arg);
             }
         }

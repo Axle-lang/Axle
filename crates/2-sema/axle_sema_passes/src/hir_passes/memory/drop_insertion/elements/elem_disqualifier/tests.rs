@@ -156,12 +156,21 @@ fn test_disqualify_buffer_slot_copied_into_another_slot_walks_nothing() {
     assert_eq!(FreeArrays::of(&program, "main").walking, 0);
 }
 
+/// A name for a row is read like the row itself; put in another slot, it gives the
+/// row a second owner.
 #[test]
-fn test_disqualify_buffer_slot_named_by_a_local_walks_nothing() {
-    let program = tests::analyze_code_uninlined(&format!(
-        "{BUFFERS}    let row : i32[] = a[0];\n    return row[1];\n}}\n"
-    ));
-    assert_eq!(FreeArrays::of(&program, "main").walking, 0);
+fn test_disqualify_buffer_slot_named_by_a_local_walks_only_while_it_is_read() {
+    let cases = [
+        ("return row[1];", 1),
+        ("row[1] = 4; return row[1] + row.length as i32;", 1),
+        ("a[1] = row; return a[0][0];", 0),
+    ];
+    for (rest, walking) in cases {
+        let program = tests::analyze_code_uninlined(&format!(
+            "{BUFFERS}    let row : i32[] = a[0];\n    {rest}\n}}\n"
+        ));
+        assert_eq!(FreeArrays::of(&program, "main").walking, walking, "{rest}");
+    }
 }
 
 /// A hand `drop a[i]` empties its slot, so the walk still runs and skips it:
@@ -266,5 +275,101 @@ fn main() : i32 {{
         let is_given = rows.contains("row");
         assert_eq!(caller.walking, 0, "{rows}");
         assert_eq!(caller.bare == 0, is_given, "{rows}");
+    }
+}
+
+/// An array of objects that each hold one more, ways to hand the inner one back, and
+/// places that outlive the array.
+const INSIDE: &str = "class Node {
+    pub v : i32;
+    pub next : Node | null;
+    Node(v : i32) { self.v = v; self.next = null; }
+    drop() { self.v = 0; }
+}
+class Cell {
+    pub item : Node;
+    pub marks : i32[];
+    pub slot : Slot;
+    Cell(v : i32) {
+        self.item = new Node(v);
+        self.marks = new i32[3];
+        self.slot = Slot::Full(new Case(v));
+    }
+    drop() { }
+}
+class Case { pub n : Node; Case(v : i32) { self.n = new Node(v); } }
+enum Slot { Empty, Full(Case), Count(i32) }
+class Hold { pub n : Node; Hold() { self.n = new Node(1); } }
+@inline(never)
+fn pick(c : Cell) : Node { return c.item; }
+@inline(never)
+fn same(n : Node) : i32 { return n.v; }
+@inline(never)
+fn inner(c : Case) : Node { return c.n; }
+";
+
+/// How many arrays of `Cell` the body of `job` releases object by object.
+fn cells_walked(rest: &str) -> usize {
+    let program = tests::analyze_code_uninlined(&format!(
+        "{INSIDE}fn job(mut h : Hold, some : bool) : i32 {{
+    let a : Cell[] = new Cell[2];
+    a[0] = new Cell(5);
+    h.n = new Node(8);
+    {rest}
+}}
+fn main() : i32 {{
+    var h = new Hold();
+    return job(mut h, true);
+}}
+"
+    ));
+    FreeArrays::of(&program, "job").walking
+}
+
+/// The array's walk releases the inner object with its cell, so a holder that
+/// outlives the array would release it a second time.
+#[test]
+fn test_disqualify_an_inner_object_given_to_a_longer_lived_holder_walks_nothing() {
+    let rests = [
+        "h.n = a[0].item; return 0;",
+        "h.n = pick(a[0]); return 0;",
+        "let k = a[0].item; h.n = k; return 0;",
+        "let k = pick(a[0]); h.n = k; return 0;",
+        "let k = pick(a[0]); let l = k; h.n = l; return 0;",
+        "let c = a[0]; let k = pick(c); h.n = k; return 0;",
+        "h.n = some ? a[0].item : new Node(2); return 0;",
+        "let b = new Node[1]; b[0] = a[0].item; return b[0].v;",
+        "let b = new Node[1]; b[0] = pick(a[0]); return b[0].v;",
+        "var k = new Node(2); k = pick(a[0]); return k.v;",
+        "match a[0].slot { Slot::Full(c) => { h.n = inner(c); }, _ => { } } return 0;",
+        "let c = a[0]; match c.slot { Slot::Full(k) => { h.n = inner(k); }, _ => { } } return 0;",
+    ];
+    for rest in rests {
+        assert_eq!(cells_walked(rest), 0, "{rest}");
+    }
+}
+
+/// Looking at what a slot's object holds, however deep, gives it to nobody.
+#[test]
+fn test_disqualify_an_inner_object_only_looked_at_keeps_the_walk() {
+    let rests = [
+        "return a[0].item.v;",
+        "a[0].item.v = 3; return a[0].item.v;",
+        "a[0].marks[1] = 4; return a[0].marks[1];",
+        "return a[0].marks.length as i32;",
+        "return same(a[0].item);",
+        "return same(pick(a[0]));",
+        "return pick(a[0]).v;",
+        "pick(a[0]); return 0;",
+        "let k = a[0].item; return k.v;",
+        "let k = pick(a[0]); return k.v + same(k);",
+        "return a[0].item.next == null ? 1 : 0;",
+        "return match a[0].slot { Slot::Full(k) => k.n.v, Slot::Count(c) => c, _ => 0 };",
+        "return match a[0].slot { Slot::Full(k) => same(k.n), _ => 0 };",
+        "return same(h.n = new Node(3)) + same(a[0].item = new Node(4));",
+        "var t = 0; for m of a[0].marks { t += m; } return t;",
+    ];
+    for rest in rests {
+        assert_eq!(cells_walked(rest), 1, "{rest}");
     }
 }

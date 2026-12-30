@@ -808,6 +808,8 @@ mod field_reclaim_matrix;
 #[path = "integration/launch_ownership_matrix.rs"]
 mod launch_ownership_matrix;
 
+#[path = "integration/array_part_owners.rs"]
+mod array_part_owners;
 #[path = "integration/local_generation_matrix.rs"]
 mod local_generation_matrix;
 #[path = "integration/replaced_owner_reads.rs"]
