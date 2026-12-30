@@ -14,12 +14,13 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{CrateId, ParamId, TypeId};
+use axle_hir_core::naming;
 use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{ElementOwnership, FieldSlot, SlotOwnership};
+use axle_hir_core::verdict::{ElementOwnership, FieldSlot, HirFunctionKind, SlotOwnership};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::{HirField, HirTypeDef, NodeIdAllocator};
+use axle_hir::program::{HirField, HirFunction, HirParameter, HirTypeDef, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 use crate::hir_passes::memory::slot_tables::SlotTables;
@@ -47,6 +48,42 @@ pub(super) struct DtorPlan {
     /// exposes none (a heap-field class with no functions — degenerate,
     /// and ROOT keeps the single-crate behaviour unchanged).
     pub(super) crate_id: CrateId,
+}
+
+impl DtorPlan {
+    /// The destructor itself.
+    ///
+    /// Its receiver crosses the ABI as a pointer, like that of every method: the
+    /// `StackDtor` and refcount-drop call sites pass the object's address, and a
+    /// by-value parameter would mis-decode it and free garbage.
+    pub(super) fn into_function(self, ids: &mut NodeIdAllocator) -> HirFunction {
+        // A synthesised destructor starts with no locals; those its release
+        // statements bind are the only ones it has.
+        let mut minter = LocalMinter::from_seed(0);
+        let body = build_body(
+            ids,
+            &mut minter,
+            self.class_id,
+            self.span,
+            &self.owned,
+            self.chain_base,
+        );
+        let mut destructor = HirFunction {
+            name: naming::dtor_of(&self.class_name),
+            kind: HirFunctionKind::Destructor {
+                class: self.class_id,
+                self_param: ParamId::new(0),
+            },
+            params: vec![HirParameter::self_ptr(self.class_id, self.span)],
+            return_type: HirType::Unit,
+            body,
+            span: self.span,
+            crate_id: self.crate_id,
+            ..Default::default()
+        };
+        minter.commit_to(&mut destructor);
+        destructor
+    }
 }
 
 /// What the driver knows about every class, snapshotted before any dtor is
@@ -203,7 +240,7 @@ pub(super) fn plan_for_class(
 ///
 /// `minter` mints the locals a field release binds (an enum's copy); they belong
 /// to the destructor the block becomes the body of.
-pub(super) fn build_body(
+fn build_body(
     ids: &mut NodeIdAllocator,
     minter: &mut LocalMinter,
     class_id: TypeId,

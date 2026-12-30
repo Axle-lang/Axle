@@ -1302,7 +1302,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              79495  (479 files)
+  hir_passes/                              79499  (479 files)
     config.rs                                295
     mod.rs                                    64
     temp_local.rs                            151
@@ -1483,7 +1483,7 @@ src/
         mod.rs                                73
         rewrite.rs                           284
         transform.rs                         226
-    memory/                                46238  (284 files)
+    memory/                                46242  (284 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                           127
       exception_message.rs                   325
@@ -1778,15 +1778,15 @@ src/
       string_array_release/                  617  (2 files)
         disqualify.rs                        408
         mod.rs                               209
-      synth_destructors/                    2937  (13 files)
+      synth_destructors/                    2941  (13 files)
         enum_teardown.rs                     274
         enum_teardown_tests.rs               265
         explicit_tail.rs                     264
         field_cleanup.rs                     421
         field_payloads.rs                     34
-        mod.rs                               187
+        mod.rs                               154
         owned_string_fields.rs               346
-        plan.rs                              259
+        plan.rs                              296
         shared_slots.rs                      147
         stamp.rs                             168
         teardown_set.rs                      184
