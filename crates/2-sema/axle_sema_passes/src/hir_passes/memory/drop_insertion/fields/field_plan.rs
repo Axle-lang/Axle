@@ -231,13 +231,13 @@ impl FieldPlan {
     }
 
     /// Free the buffer only for each owned-element field whose slots may have
-    /// moved out, keeping the walk where nothing ever reads them.
+    /// moved out, keeping the walk where nothing takes an object out of them.
     ///
     /// A displaced buffer is released mid-scope, after the grow idiom
     /// `bigger[i] = old[i]` may have moved every slot into the replacement. No
     /// pass tracks a move at element granularity, so walking those slots would
-    /// free what the new buffer owns; only a field whose slots nothing reads
-    /// proves no move happened.
+    /// free what the new buffer owns; only a field no body takes an object out of
+    /// proves no move happened ([`FieldElementOwners::among`]).
     ///
     /// Every other field abandons its elements — a leak, never a second
     /// release. A viewed field is one of them: a slot read through the
@@ -247,9 +247,9 @@ impl FieldPlan {
         inputs: FieldPlanInputs,
         fields: &HashSet<FieldSlot>,
     ) {
-        let never_read = FieldElementOwners::never_read(inputs.element_proof(), fields);
+        let owners = FieldElementOwners::among(inputs.element_proof(), fields);
         for &FieldSlot { origin, index } in fields {
-            if !self.is_viewed(origin, index) && never_read.owns_field(origin, index) {
+            if !self.is_viewed(origin, index) && owners.owns_field(origin, index) {
                 continue;
             }
             if let Some(release) = self.eligible.get_mut(&FieldSlot { origin, index }) {
@@ -1374,8 +1374,7 @@ mod tests {
         )
     }
 
-    /// `let k : string = self.items[0];` — a slot read, which may have moved an
-    /// element out of the field's buffer.
+    /// `let k : string = self.items[0];`: a name for the text in a slot.
     fn element_read_decl(class: TypeId) -> HirStmt {
         let read = expr(
             HirType::String,
@@ -1400,19 +1399,19 @@ mod tests {
         )
     }
 
-    /// A displaced buffer whose slots the program reads may have had its
-    /// elements moved into the buffer that replaces it, so the reclaim frees the
+    /// A text handed out of its slot has another holder, so the reclaim frees the
     /// buffer and abandons the elements.
     #[test]
-    fn test_field_plan_displaced_string_buffer_read_slots_frees_the_buffer_only() {
+    fn test_field_plan_displaced_string_buffer_a_slot_handed_out_frees_the_buffer_only() {
         let mut p = HirProgram::new();
         let class = string_array_field_class(&mut p, "Bag");
+        let text = expr(HirType::String, HirExprKind::Local(LocalId::new(9)));
         p.push_function(fn_with_body(
-            "grow",
+            "take",
             vec![
                 store_stmt(class, fresh_string_array()),
                 element_read_decl(class),
-                store_stmt(class, fresh_string_array()),
+                HirStmt::new(HirStmtKind::Return(Some(text)), sp()),
             ],
         ));
         let plan = solve(&p);
@@ -1421,8 +1420,31 @@ mod tests {
             .expect("the field is still single-owner: only its elements moved");
         match &release.cleanup {
             ReleaseShape::Array(ArrayElementCleanup::None) => {}
-            other => panic!("a read slot may have moved out; expected a bare free, got {other:?}"),
+            other => panic!("the text left its slot; expected a bare free, got {other:?}"),
         }
+    }
+
+    /// A name nothing reads after the store dies with the call: the text never left.
+    #[test]
+    fn test_field_plan_displaced_string_buffer_a_slot_only_looked_at_keeps_the_walk() {
+        let mut p = HirProgram::new();
+        let class = string_array_field_class(&mut p, "Bag");
+        p.push_function(fn_with_body(
+            "look",
+            vec![
+                element_read_decl(class),
+                store_stmt(class, fresh_string_array()),
+            ],
+        ));
+        let plan = solve(&p);
+        let release = plan
+            .lookup(class, FieldIndex::new(0))
+            .expect("the field is single-owner");
+        assert!(
+            matches!(&release.cleanup, ReleaseShape::Array(elem) if elem.releases_a_moved_element()),
+            "{:?}",
+            release.cleanup
+        );
     }
 
     /// A field whose slots nothing reads cannot have moved an element out, so

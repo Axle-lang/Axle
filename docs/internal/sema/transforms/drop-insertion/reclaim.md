@@ -315,9 +315,10 @@ buffer is then overwritten), and no pass tracks a move at element granularity.
 - When the field's element cleanup would release a slot the move already handed on
   (`ArrayElementCleanup::releases_a_moved_element`: `FreeString`, `DtorThenFree`,
   `TraitObject`, `ValueDtor`, `FreeBuffer`, and `WeakDec`, whose move has no matching increment), the reclaim
-  asks `elements::element_reclaim::FieldElementOwners::never_read` — the same
-  written-never-read scan `element_reclaim` uses.
-- A field whose slots nothing reads anywhere in the program keeps the walk.
+  asks `elements::element_reclaim::FieldElementOwners::among`, the scan a store into
+  one slot is judged by.
+- A field whose objects no body takes out of their slots keeps the walk. A name that
+  dies with the call (`let k = self.kids[i]; return k.v;`) takes nothing out.
 - Every other field is freed **bare**: the buffer goes, its elements are
   abandoned. That is a leak, and it is the direction to be wrong in.
 

@@ -9,7 +9,7 @@
 
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{ArraySize, HirType};
-use axle_hir_core::verdict::{ElementOwnership, InlineSlots, SlotOwnership};
+use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, InlineSlots, SlotOwnership};
 
 use axle_hir::program;
 
@@ -41,6 +41,21 @@ impl SlotTables<'_> {
                 holds_objects || has_refcount_slot(ty) || self.frame_slots(ty).is_some()
             }
         }
+    }
+
+    /// Whether the slots of a `T[]` of type `ty` each give an object back at its teardown.
+    pub(super) fn release_an_object_each(&self, ty: &HirType) -> bool {
+        let HirType::Array {
+            size: ArraySize::Dynamic,
+            elem,
+        } = ty
+        else {
+            return false;
+        };
+        matches!(
+            self.cleanup_of(elem, ElementOwnership::owns_objects()),
+            ArrayElementCleanup::DtorThenFree(_) | ArrayElementCleanup::TraitObject(_)
+        )
     }
 
     /// The slots of a `T[N]` local, when each owes a release once the array is proven

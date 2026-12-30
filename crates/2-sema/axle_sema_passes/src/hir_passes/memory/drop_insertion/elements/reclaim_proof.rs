@@ -27,8 +27,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::{LocalId, TypeId};
-use axle_hir_core::positions::FieldIndex;
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::expr::{BufferFill, HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
@@ -50,23 +50,13 @@ pub(super) enum Place {
     /// A binding of one body.
     Local(LocalId),
     /// A field of a standalone class or struct.
-    Field { origin: TypeId, index: FieldIndex },
-}
-
-/// How an element read of a candidate is judged.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum ReadPolicy {
-    /// Any read refuses the place — the strict question a *displaced buffer*
-    /// asks, because a read may have moved an element out.
-    Strict,
-    /// A read bound to a local that cannot escape is a borrow that dies with the
-    /// call. It is reported as a [`NamedSlot`], and stands as long as nothing
-    /// releases the object while the name is alive. A read in any other position
-    /// still refuses.
-    NonEscapingBinding,
+    Field(FieldSlot),
 }
 
 /// `let k = arr[i]`: a name for the object in a slot of a candidate.
+///
+/// A name that cannot escape the frame is a borrow that dies with the call. It stands as
+/// long as nothing releases the object while it is alive, which the caller judges.
 #[derive(Clone, Copy)]
 pub(super) struct NamedSlot {
     pub(super) name: LocalId,
@@ -89,10 +79,8 @@ pub(super) struct OwnershipScan<'a> {
     /// The next `visit_block` is the function body; a nested block's tail is a
     /// value position like any other.
     pub(super) at_body: bool,
-    /// How an element read is judged — see [`ReadPolicy`].
-    pub(super) read_policy: ReadPolicy,
-    /// The body's escaping locals, when the policy admits a binding read.
-    pub(super) escapes: Option<&'a FrameEscapes>,
+    /// The body's escaping locals: a slot named by one of them is refused.
+    pub(super) escapes: &'a FrameEscapes,
     /// The names this body gives to objects of a candidate.
     pub(super) named: Vec<NamedSlot>,
     /// Places this body stores into.
@@ -127,17 +115,6 @@ impl OwnershipScan<'_> {
         }
     }
 
-    /// `true` when a read bound to `local` is a borrow that dies with the call,
-    /// so it cannot alias past a store in another function.
-    fn read_is_a_frame_binding(&self, local: LocalId) -> bool {
-        match self.read_policy {
-            ReadPolicy::Strict => false,
-            ReadPolicy::NonEscapingBinding => {
-                self.escapes.is_some_and(|escapes| !escapes.escapes(local))
-            }
-        }
-    }
-
     /// Refuse a place this body both names an object of and stores into: the name may
     /// still be read when the store releases the object. The slots of a local array are
     /// stored into by its own body alone, so nothing else can release one.
@@ -145,6 +122,16 @@ impl OwnershipScan<'_> {
         let named = self.named.iter().map(|slot| slot.place);
         self.rejected
             .extend(named.filter(|place| self.stored_here.contains(place)));
+    }
+
+    /// `let k = arr[i]` is a second name for one object. The teardown walk tolerates it; a
+    /// mid-scope release does not, so the place is refused unless `k` is a frame binding,
+    /// whose life the caller judges.
+    fn note_element_name(&mut self, name: LocalId, place: Place) {
+        match self.escapes.escapes(name) {
+            true => self.reject(place),
+            false => self.named.push(NamedSlot { name, place }),
+        }
     }
 
     /// The bookkeeping for a statement-position element store, the one store
@@ -192,21 +179,11 @@ impl HirVisit for OwnershipScan<'_> {
                 Some((place, assign)) => self.note_discarded_store(place, assign),
                 None => self.visit_expr(expr),
             },
-            // `let k = arr[i]` is a second name for one object. The teardown
-            // walk tolerates it; a mid-scope release does not, so the place is
-            // refused unless `k` is a frame binding, whose life the caller judges.
             HirStmtKind::VariableDecl(decl) => {
                 let read = decl.init.as_ref().and_then(|init| self.element_read(init));
                 match read {
                     Some((place, idx)) => {
-                        if self.read_is_a_frame_binding(decl.local) {
-                            self.named.push(NamedSlot {
-                                name: decl.local,
-                                place,
-                            });
-                        } else {
-                            self.reject(place);
-                        }
+                        self.note_element_name(decl.local, place);
                         self.visit_expr(idx);
                     }
                     None => walk_hir_stmt(self, stmt),
@@ -299,10 +276,10 @@ impl HirVisit for OwnershipScan<'_> {
                     }
                 }
                 HirLValue::Field { origin, index, .. } => {
-                    let place = Place::Field {
+                    let place = Place::Field(FieldSlot {
                         origin: *origin,
                         index: *index,
-                    };
+                    });
                     if self.candidates.contains(&place) && !self.is_fresh_buffer(&assign.value) {
                         self.reject(place);
                     }

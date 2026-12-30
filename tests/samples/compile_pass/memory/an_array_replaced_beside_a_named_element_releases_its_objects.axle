@@ -1,0 +1,92 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 1 [0][1] renewed 71 [70][71]
+// EXPECTED_STDOUT: 0 grown 0 [0][1]
+// ALLOC_BALANCED
+
+// `at` names an object of the array while it reads it, and no longer when it returns. The
+// array replaced afterwards takes its objects with it, unless they moved to the new one.
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+
+    drop() {
+        print("[${self.v}]");
+    }
+}
+
+class Table {
+    nodes : Node[];
+
+    Table(first : i32) {
+        self.nodes = new Node[2];
+        self.nodes[0] = new Node(first);
+        self.nodes[1] = new Node(first + 1);
+    }
+
+    @inline(never)
+    pub fn at(self, i : i32) : i32 {
+        let node : Node = self.nodes[i];
+        return node.v;
+    }
+
+    @inline(never)
+    pub fn renew(mut self) : void {
+        self.nodes = new Node[2];
+        self.nodes[0] = new Node(70);
+        self.nodes[1] = new Node(71);
+    }
+}
+
+// Its own class: a move out of the array holds every release of that field back.
+class Growing {
+    nodes : Node[];
+
+    Growing(first : i32) {
+        self.nodes = new Node[2];
+        self.nodes[0] = new Node(first);
+        self.nodes[1] = new Node(first + 1);
+    }
+
+    @inline(never)
+    pub fn at(self, i : i32) : i32 {
+        let node : Node = self.nodes[i];
+        return node.v;
+    }
+
+    @inline(never)
+    pub fn grow(mut self) : void {
+        var bigger : Node[] = new Node[4];
+        for (i of 0..self.nodes.length) {
+            let node : Node = self.nodes[i];
+            bigger[i] = node;
+        }
+        self.nodes = bigger;
+    }
+}
+
+@inline(never)
+fn renewed() : void {
+    var table : Table = new Table(0);
+    print("${table.at(1)} ");
+    table.renew();
+    print(" renewed ${table.at(1)} ");
+}
+
+@inline(never)
+fn grownOnce() : void {
+    var table : Growing = new Growing(0);
+    print("${table.at(0)} ");
+    table.grow();
+    print("grown ${table.at(0)} ");
+}
+
+fn main() : i32 {
+    renewed();
+    println("");
+    grownOnce();
+    println("");
+    return 0;
+}

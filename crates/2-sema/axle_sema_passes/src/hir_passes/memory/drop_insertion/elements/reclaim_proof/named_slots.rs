@@ -5,6 +5,8 @@
 //! and what is left of it to visit, or `None` when it names no candidate: the
 //! scan then judges it as any other expression.
 
+use axle_hir_core::verdict::FieldSlot;
+
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 
 use super::{OwnershipScan, Place};
@@ -37,10 +39,10 @@ impl OwnershipScan<'_> {
                 .contains(&Place::Local(*id))
                 .then_some(Place::Local(*id)),
             HirExprKind::Field(fe) => {
-                let place = Place::Field {
+                let place = Place::Field(FieldSlot {
                     origin: fe.origin,
                     index: fe.index,
-                };
+                });
                 self.candidates.contains(&place).then_some(place)
             }
             _ => None,

@@ -34,8 +34,8 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::positions::FieldIndex;
-use axle_hir_core::ty::{ArraySize, HirType};
-use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, FieldSlot, HirFunctionKind};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{FieldSlot, HirFunctionKind};
 
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir::visitor::walk_hir_function;
@@ -47,7 +47,7 @@ use axle_sema_facts::place::escape::{trivial_struct_types, FrameEscapes, FrameFa
 
 use crate::hir_passes::memory::caller_reach::{FieldPart, FieldWriters, ViewLife};
 use crate::hir_passes::memory::drop_insertion::elements::reclaim_proof::{
-    NamedSlot, OwnershipScan, Place, ReadPolicy,
+    NamedSlot, OwnershipScan, Place,
 };
 use crate::hir_passes::memory::drop_insertion::elements::slot_values::SlotValues;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
@@ -72,76 +72,70 @@ impl NamedSlot {
     /// Whether the object may be released in `function` while its name is alive: by a
     /// store into the slot, by one that replaces the buffer, or with the holder of both.
     fn may_be_lost_in(&self, function: FunctionId, life: &mut ViewLife) -> bool {
-        let Place::Field { origin, index } = self.place else {
+        let Place::Field(field) = self.place else {
             return true;
         };
-        let field = FieldSlot { origin, index };
         life.may_release_a_holder_under(function, self.name)
             || life.may_rebind_under(function, self.name, FieldPart::Element(field))
             || life.may_rebind_under(function, self.name, FieldPart::Whole(field))
     }
 }
 
-/// The `T[]` fields of the program whose element slots are written, never read.
+/// The `T[]` fields of the program that are the only holders of the objects in their
+/// slots.
 #[derive(Default)]
 pub(in super::super) struct FieldElementOwners {
     owners: HashSet<FieldSlot>,
 }
 
 impl FieldElementOwners {
-    /// The fields of `program` whose element slots nothing ever reads.
+    /// The fields of the program that may release an object a store takes out of a slot.
     pub(in super::super) fn of(inputs: ElementProofInputs, destructors: &HashSet<TypeId>) -> Self {
-        Self::prove(
-            inputs,
-            &field_candidates(inputs.program, destructors),
-            ReadPolicy::NonEscapingBinding,
-        )
+        Self::among(inputs, &field_candidates(inputs.program, destructors))
     }
 
-    /// The subset of `fields` whose element slots nothing ever reads.
+    /// The subset of `fields` whose objects no body moves out of their slots.
     ///
-    /// A displaced **buffer** is released mid-scope, where the author may
-    /// already have moved each element into another owned buffer — the grow
-    /// idiom `bigger[i] = old[i]`. No pass tracks a move at element
-    /// granularity, so releasing the displaced slots would free an element the
-    /// new buffer owns. A field whose slots are never read cannot have been
-    /// moved out, and only that field may keep its element walk.
-    pub(in super::super) fn never_read(
-        inputs: ElementProofInputs,
-        fields: &HashSet<FieldSlot>,
-    ) -> Self {
-        Self::prove(inputs, fields, ReadPolicy::Strict)
+    /// Also asked of a displaced **buffer**, released where the author may already have
+    /// moved each object into another one (`bigger[i] = old[i]`). No pass tracks a move
+    /// at element granularity, so releasing the displaced slots would free an object the
+    /// new buffer owns.
+    pub(in super::super) fn among(inputs: ElementProofInputs, fields: &HashSet<FieldSlot>) -> Self {
+        if fields.is_empty() {
+            return Self::default();
+        }
+        let candidates: HashSet<Place> = fields.iter().copied().map(Place::Field).collect();
+        let rejected = inputs.places_refused_among(&candidates);
+        let is_kept = |slot: &FieldSlot| !rejected.contains(&Place::Field(*slot));
+        Self {
+            owners: fields.iter().copied().filter(is_kept).collect(),
+        }
     }
 
-    fn prove(
-        inputs: ElementProofInputs,
-        fields: &HashSet<FieldSlot>,
-        read_policy: ReadPolicy,
-    ) -> Self {
-        let ElementProofInputs {
+    /// `true` when a store into `origin`'s field `index` may release the object
+    /// it displaces.
+    pub(in super::super) fn owns_field(&self, origin: TypeId, index: FieldIndex) -> bool {
+        self.owners.contains(&FieldSlot { origin, index })
+    }
+}
+
+impl ElementProofInputs<'_> {
+    /// The places of `candidates` some body of the program moves an object out of.
+    fn places_refused_among(self, candidates: &HashSet<Place>) -> HashSet<Place> {
+        let Self {
             program,
             ownership,
             returns_fresh,
             dispatch,
             clean_move_ins,
             writers,
-        } = inputs;
-        if fields.is_empty() {
-            return Self::default();
-        }
+        } = self;
         let callees = CalleeReturns {
             facts: ownership,
             proven: returns_fresh,
             dispatch,
         };
         let trivial = trivial_struct_types(program);
-        let candidates: HashSet<Place> = fields
-            .iter()
-            .map(|slot| Place::Field {
-                origin: slot.origin,
-                index: slot.index,
-            })
-            .collect();
         let mut rejected: HashSet<Place> = HashSet::new();
         let mut life = ViewLife::of(writers, program, ownership);
         for f in program.iter_runnable_functions() {
@@ -152,29 +146,22 @@ impl FieldElementOwners {
                 continue;
             }
             let own_params = SoleUseParams::owned(f);
-            let escapes = (read_policy == ReadPolicy::NonEscapingBinding).then(|| {
-                FrameEscapes::of(
-                    f,
-                    &FrameFacts {
-                        is_trivial_struct: &|ty| {
-                            matches!(ty, HirType::User(id) if trivial.contains(id))
-                        },
-                        owns_nothing: &|ty| ownership.is_inert_value(ty),
-                        retains_arg: &|target, index| {
-                            ownership.retains_arg_or_frames_it(target, index)
-                        },
-                    },
-                )
-            });
+            let escapes = FrameEscapes::of(
+                f,
+                &FrameFacts {
+                    is_trivial_struct: &|ty| matches!(ty, HirType::User(id) if trivial.contains(id)),
+                    owns_nothing: &|ty| ownership.is_inert_value(ty),
+                    retains_arg: &|target, index| ownership.retains_arg_or_frames_it(target, index),
+                },
+            );
             let mut scan = OwnershipScan {
-                candidates: &candidates,
+                candidates,
                 callees,
                 slot_values: SlotValues::of(callees, clean_move_ins.in_body(f), own_params.ids()),
                 rejected: &mut rejected,
                 body_returns_unit: matches!(f.return_type, HirType::Unit),
                 at_body: true,
-                read_policy,
-                escapes: escapes.as_ref(),
+                escapes: &escapes,
                 named: Vec::new(),
                 stored_here: HashSet::new(),
             };
@@ -186,22 +173,7 @@ impl FieldElementOwners {
                 .map(|slot| slot.place);
             rejected.extend(lost);
         }
-        Self {
-            owners: candidates
-                .into_iter()
-                .filter(|place| !rejected.contains(place))
-                .filter_map(|place| match place {
-                    Place::Field { origin, index } => Some(FieldSlot { origin, index }),
-                    Place::Local(_) => None,
-                })
-                .collect(),
-        }
-    }
-
-    /// `true` when a store into `origin`'s field `index` may release the object
-    /// it displaces.
-    pub(in super::super) fn owns_field(&self, origin: TypeId, index: FieldIndex) -> bool {
-        self.owners.contains(&FieldSlot { origin, index })
+        rejected
     }
 }
 
@@ -246,8 +218,7 @@ impl LocalElementOwners {
             rejected: &mut rejected,
             body_returns_unit: matches!(f.return_type, HirType::Unit),
             at_body: true,
-            read_policy: ReadPolicy::NonEscapingBinding,
-            escapes: Some(&escapes),
+            escapes: &escapes,
             named: Vec::new(),
             stored_here: HashSet::new(),
         };
@@ -294,18 +265,7 @@ fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> Hash
             | HirTypeDef::Alias { .. } => continue,
         };
         for (index, field) in FieldIndex::numbered(fields).skip(own_from) {
-            let HirType::Array {
-                size: ArraySize::Dynamic,
-                elem,
-            } = &field.ty
-            else {
-                continue;
-            };
-            let cleanup = slots.cleanup_of(elem, ElementOwnership::owns_objects());
-            if matches!(
-                cleanup,
-                ArrayElementCleanup::DtorThenFree(_) | ArrayElementCleanup::TraitObject(_)
-            ) {
+            if slots.release_an_object_each(&field.ty) {
                 out.insert(FieldSlot {
                     origin: *tid,
                     index,

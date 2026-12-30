@@ -158,7 +158,7 @@ so `elements/element_reclaim.rs` admits a buffer only when its slots are
   or a literal every element of which is fresh).
 
 One read is admitted: `let k = arr[i]` bound to a local that cannot escape the
-frame (`ReadPolicy::NonEscapingBinding`). The binding is a borrow that dies with
+frame (`NamedSlot`). The binding is a borrow that dies with
 the call, and the object must stay while the name may be read:
 
 | The array is | The object may be released by | Refused when |
@@ -179,8 +179,14 @@ The life of a name is the one the views of a field are judged by
 So `let k = self.kids[0]; return k.measure();` still reclaims when `measure` replaces
 nothing, and `let k = h.kids[0]; h.grow(); …` does once `k` is no longer read.
 
-A displaced **buffer** keeps the strict rule (`ReadPolicy::Strict`): any read
-refuses it.
+A displaced **buffer** (`self.kids = bigger`) asks the same question of the whole
+program, since its release takes every object with it:
+
+| Somewhere in the program | The displaced objects are |
+|---|---|
+| `let k = self.kids[i]; return k.v;` | released with the buffer |
+| `bigger[i] = self.kids[i]`, `let k = self.kids[i]; bigger[i] = k;` | left alone: they moved |
+| `let k = self.kids[0]; self.kids = bigger; return k.v;` | left alone: `k` still reads one |
 
 Every other appearance refuses the place: an element read outside such a binding,
 an element passed or returned, a field that names storage (a borrowed view), or
