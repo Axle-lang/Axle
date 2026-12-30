@@ -10,8 +10,8 @@ use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, HirAllocStrategy};
 
 use axle_hir::expr::{
-    CallEffect, HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,
-    HirNewArray,
+    CallEffect, HirAssignExpr, HirCallExpr, HirCallTarget, HirConditional, HirExpr, HirExprKind,
+    HirLValue, HirNewArray,
 };
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl, HirWhileStmt};
@@ -174,9 +174,14 @@ fn fresh_buffer() -> HirExpr {
 
 /// `*0 = local;` — the value of `local` parked in a slot.
 fn park(local: LocalId) -> HirStmt {
+    park_value(expr(HirExprKind::Local(local)))
+}
+
+/// `*0 = value;`
+fn park_value(value: HirExpr) -> HirStmt {
     let store = HirExprKind::Assign(HirAssignExpr {
         target: HirLValue::Deref(Box::new(expr(HirExprKind::IntLiteral(0)))),
-        value: Box::new(expr(HirExprKind::Local(local))),
+        value: Box::new(value),
     });
     HirStmt::new(HirStmtKind::Expression(expr(store)), Span::dummy())
 }
@@ -265,6 +270,72 @@ fn test_clean_move_ins_refuses_a_read_after_a_heap_literal_took_it() {
         declare(FRESH, fresh_buffer()),
         declare(ALIAS, heap_literal_over(FRESH)),
         read(FRESH),
+    ]);
+    assert!(!clean.contains(&FRESH));
+}
+
+// -- A choice gives away every name it may yield --------------------
+
+/// `true ? taken : otherwise`
+fn choice(taken: HirExpr, otherwise: HirExpr) -> HirExpr {
+    expr(HirExprKind::Ternary(HirConditional {
+        cond: Box::new(expr(HirExprKind::BoolLiteral(true))),
+        then_expr: Box::new(taken),
+        else_expr: Box::new(otherwise),
+    }))
+}
+
+fn named(local: LocalId) -> HirExpr {
+    expr(HirExprKind::Local(local))
+}
+
+#[test]
+fn test_clean_move_ins_keeps_the_names_one_choice_moves_once() {
+    let clean = clean_temps_of(vec![
+        declare(FRESH, fresh_buffer()),
+        declare(INNER, fresh_buffer()),
+        park_value(choice(named(FRESH), choice(named(INNER), fresh_buffer()))),
+    ]);
+    assert!(clean.contains(&FRESH));
+    assert!(clean.contains(&INNER));
+}
+
+#[test]
+fn test_clean_move_ins_refuses_a_name_a_choice_moves_on_each_turn() {
+    let clean = clean_temps_of(vec![
+        declare(FRESH, fresh_buffer()),
+        while_running(vec![park_value(choice(fresh_buffer(), named(FRESH)))]),
+    ]);
+    assert!(!clean.contains(&FRESH));
+}
+
+#[test]
+fn test_clean_move_ins_refuses_a_name_two_choices_move() {
+    let clean = clean_temps_of(vec![
+        declare(FRESH, fresh_buffer()),
+        park_value(choice(named(FRESH), fresh_buffer())),
+        park_value(choice(fresh_buffer(), choice(named(FRESH), fresh_buffer()))),
+    ]);
+    assert!(!clean.contains(&FRESH));
+}
+
+#[test]
+fn test_clean_move_ins_refuses_a_name_read_after_a_choice_moved_it() {
+    let clean = clean_temps_of(vec![
+        declare(FRESH, fresh_buffer()),
+        park_value(choice(named(FRESH), fresh_buffer())),
+        read(FRESH),
+    ]);
+    assert!(!clean.contains(&FRESH));
+}
+
+/// The second name may hold the same buffer, and it is no slot.
+#[test]
+fn test_clean_move_ins_refuses_a_name_a_choice_gives_a_second_name() {
+    let clean = clean_temps_of(vec![
+        declare(FRESH, fresh_buffer()),
+        declare(ALIAS, choice(named(FRESH), fresh_buffer())),
+        park(FRESH),
     ]);
     assert!(!clean.contains(&FRESH));
 }

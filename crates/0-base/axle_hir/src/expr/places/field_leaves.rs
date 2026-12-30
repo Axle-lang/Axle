@@ -1,4 +1,5 @@
-//! The fields a value can be read from, seen through the branches that carry it.
+//! The fields and the locals a value can be read from, seen through the branches that
+//! carry it.
 //!
 //! A value-flow question about a field ("does a view of it outlive the
 //! expression?") has to follow the value through the construct that selects
@@ -6,7 +7,12 @@
 //! names those constructs; this adds the casts that only retype a leaf, and the
 //! one classifier that says which `(class, field)` a leaf reads, so every
 //! consumer asks the same question of the same leaves.
+//!
+//! ```text
+//!  c ? t : (d ? o.f : make())      locals: t      fields: o.f
+//! ```
 
+use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::FieldSlot;
 
 use crate::expr::{HirExpr, HirFieldExpr, PlaceRef};
@@ -57,6 +63,23 @@ impl HirExpr {
         self.value_leaves_through_casts()
             .into_iter()
             .filter_map(HirExpr::whole_field_key)
+            .collect()
+    }
+
+    /// The locals `self`'s value may be: the one it names, or one for each path of a
+    /// choice that ends in a name.
+    ///
+    /// An array literal is a value of its own, whatever its elements name.
+    pub fn local_leaves(&self) -> Vec<LocalId> {
+        let carrier = self.peel_transparent();
+        if !carrier.is_branching_value() {
+            return carrier.peel_to_local().into_iter().collect();
+        }
+        carrier
+            .value_children()
+            .into_iter()
+            .flatten()
+            .flat_map(HirExpr::local_leaves)
             .collect()
     }
 }
@@ -234,6 +257,18 @@ mod tests {
             }),
         );
         assert_eq!(arms.field_leaf_keys(), vec![slot(FIRST), slot(SECOND)]);
+    }
+
+    /// A name inside a field read is where the field sits, not a value the choice yields.
+    #[test]
+    fn test_local_leaves_name_what_each_path_yields_and_nothing_it_reads_through() {
+        let named = local().local_leaves();
+        let choice = cast(ternary(cast(local()), ternary(field(FIRST), local())));
+        assert_eq!(named.len(), 1);
+        assert_eq!(choice.local_leaves(), [named[0], named[0]]);
+        assert!(field(FIRST).local_leaves().is_empty());
+        let literal = node(HirType::I32, HirExprKind::ArrayInit(vec![local()]));
+        assert!(literal.local_leaves().is_empty());
     }
 
     #[test]

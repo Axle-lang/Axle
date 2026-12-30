@@ -34,6 +34,13 @@
 //! called. And a read of the temp after the move names storage the slot's owner
 //! may already have released.
 //!
+//! # A choice gives away every name it may yield
+//!
+//! ```text
+//!  while (more) { h.f = c ? t : new C(); }
+//!                           └─ a move of `t`, on each turn: not clean
+//! ```
+//!
 //! # Which way it errs
 //!
 //! Towards **not clean**: the refused temp keeps its own scope-exit release or
@@ -171,11 +178,16 @@ impl<Known: Premises> CleanCollect<'_, Known> {
         self.given_new.insert(local, is_new);
     }
 
-    /// A bare read of a local in a position that aliases the value or hands it
-    /// on: that local is not its value's sole owner.
-    fn disqualify_read(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Local(id) = expr.kind {
-            self.bad.insert(id);
+    /// `value` stands where it is aliased or handed on: no local it may be is
+    /// its value's sole owner.
+    fn disqualify_read(&mut self, value: &HirExpr) {
+        self.bad.extend(value.local_leaves());
+    }
+
+    /// `value` is parked in a slot, here, and with it whichever local it is.
+    fn record_moves_in(&mut self, value: &HirExpr) {
+        for local in value.local_leaves() {
+            self.record_move(local);
         }
     }
 
@@ -200,7 +212,7 @@ impl<Known: Premises> CleanCollect<'_, Known> {
         enum_payload(value)
             .iter()
             .filter(|operand| self.stored_payloads.contains(&ptr::from_ref(*operand)))
-            .filter_map(HirExpr::peel_to_local)
+            .flat_map(HirExpr::local_leaves)
             .collect()
     }
 
@@ -223,9 +235,7 @@ impl<Known: Premises> CleanCollect<'_, Known> {
                     HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_)
                 ) =>
             {
-                if let HirExprKind::Local(id) = a.value.kind {
-                    self.record_move(id);
-                }
+                self.record_moves_in(&a.value);
                 for local in self.stored_payload_locals(&a.value) {
                     self.record_move(local);
                 }
@@ -233,8 +243,8 @@ impl<Known: Premises> CleanCollect<'_, Known> {
             // A heap literal parks each element in its buffer, which then owns
             // it: a move into a container slot, so a second one is a shared owner.
             HirExprKind::HeapArrayInit { elements, .. } => {
-                for local in elements.iter().filter_map(HirExpr::peel_to_local) {
-                    self.record_move(local);
+                for element in elements {
+                    self.record_moves_in(element);
                 }
             }
             _ => {}
