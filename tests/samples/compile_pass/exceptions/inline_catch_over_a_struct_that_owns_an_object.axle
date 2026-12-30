@@ -1,0 +1,66 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: bound 1
+// EXPECTED_STDOUT: drop 9
+// EXPECTED_STDOUT: bound 9
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: stored 2
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: drop 8
+// EXPECTED_STDOUT: stored 8
+// EXPECTED_STDOUT: drop 20
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: turns 23
+// ALLOC_BALANCED
+//
+// The value an inline `catch` yields has no other owner: binding it asks for neither `own`
+// nor `copy`, whether the call returned or the handler answered.
+
+class Node {
+    pub v : i32;
+    Node(v : i32) { self.v = v; }
+    drop() { println("drop ${self.v}"); }
+}
+
+struct Pack {
+    node : Node;
+}
+
+@inline(never)
+fn make(v : i32) : Pack !Exception {
+    if (v == 0) {
+        throw Exception("nothing to pack");
+    }
+    return Pack { node: new Node(v) };
+}
+
+fn bound(v : i32) : i32 {
+    let p = make(v) catch _ { Pack { node: new Node(9) }; };
+    return p.node.v;
+}
+
+fn stored(v : i32) : i32 {
+    var p = Pack { node: new Node(5) };
+    p = make(v) catch _ { Pack { node: new Node(8) }; };
+    return p.node.v;
+}
+
+fn on_each_turn() : i32 {
+    var sum = 0;
+    for i of 0..3 {
+        let p = make(i) catch _ { Pack { node: new Node(20) }; };
+        sum += p.node.v;
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    println("bound ${bound(1)}");
+    println("bound ${bound(0)}");
+    println("stored ${stored(2)}");
+    println("stored ${stored(0)}");
+    println("turns ${on_each_turn()}");
+    return 0;
+}
