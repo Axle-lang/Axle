@@ -117,20 +117,25 @@ impl Walker<'_> {
         self.exits.is_open(serial)
     }
 
-    /// Register `local`'s cleanup in the block that serial names, rather than
-    /// in the innermost one.
+    /// Register the cleanup a store hands to `local`, a name declared before it, in
+    /// the block that serial names: the release is owed when *that* block exits.
     ///
-    /// The two callers differ in where the *decision* is taken.
-    /// [`Self::register_cleanup`] is called from the declaration, where the
-    /// innermost block is the binding's own. This one is called from a field
-    /// store that hands an abandoned buffer to a local declared elsewhere — the
-    /// release is owed when *that* local's block exits, and nowhere else.
+    /// A `defer` written between the declaration and the store may read the name, so
+    /// the release waits for every deferred body of the block. One registered by the
+    /// declaration itself ([`Self::register_cleanup`]) already does.
     pub(in super::super) fn register_cleanup_in(&mut self, local: LocalId, serial: ScopeSerial) {
-        self.register_release_in(local, serial, ExitPaths::EveryExit);
+        let filed = self.exits.register_in_behind(
+            serial,
+            CleanupEntry::Release(local),
+            CleanupEntry::is_deferred_body,
+        );
+        if filed.is_err() {
+            self.report_drift();
+        }
     }
 
-    /// [`Self::register_cleanup_in`] for a release that runs only at the exits
-    /// `paths` names.
+    /// Register the release `local` owes, from its declaration, at the exits `paths`
+    /// names of the block that serial names.
     pub(in super::super) fn register_release_in(
         &mut self,
         local: LocalId,
