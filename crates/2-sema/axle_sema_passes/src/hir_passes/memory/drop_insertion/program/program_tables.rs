@@ -212,12 +212,12 @@ impl<'a> ProgramTables<'a> {
         matches!(ty, HirType::User(id) if self.owning_enums.contains(id))
     }
 
-    /// The locals whose storage `value` may name, for a name that is given it.
+    /// The locals a name given `value` would be a second name of.
     ///
     /// Plain data names none: its copy cannot alias what is released. Neither does what a
     /// call hands its caller alone, which would keep a receiver alive for storage it
     /// never owned.
-    pub(in super::super) fn locals_named_by(&self, value: &HirExpr) -> HashSet<LocalId> {
+    pub(in super::super) fn locals_lent_to_a_name(&self, value: &HirExpr) -> HashSet<LocalId> {
         let is_plain_data = self.exit_retention.leaves_as_plain_data(value);
         match is_plain_data || self.callee_returns().hands_over_value(value) {
             true => HashSet::new(),

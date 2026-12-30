@@ -252,9 +252,9 @@ impl Walker<'_> {
     /// nothing, so the walk over every declaration costs only the shapes that
     /// do reach one.
     ///
-    /// `ProgramTables::locals_named_by` says which, for a pattern binder too.
+    /// `ProgramTables::locals_lent_to_a_name` says which, for a pattern binder too.
     fn record_borrow_alias(&mut self, local: LocalId, init: &HirExpr) {
-        let named = self.tables.locals_named_by(init).into_iter();
+        let named = self.tables.locals_lent_to_a_name(init).into_iter();
         let sources: Vec<LocalId> = named
             .filter(|source| !self.each_holds_a_count(local, *source))
             .collect();

@@ -300,7 +300,7 @@ impl SharedNames {
         local_tys: &HashMap<LocalId, HirType>,
         rebound: &HashSet<LocalId>,
     ) -> Self {
-        let named_by = |value: &HirExpr| tables.locals_named_by(value);
+        let named_by = |value: &HirExpr| tables.locals_lent_to_a_name(value);
         let net_zero_pairs = f.locals_stamped(|local| local.refcount_pair_is_net_zero);
         let owning_binders = f.binders_owning_their_payload();
         Self {

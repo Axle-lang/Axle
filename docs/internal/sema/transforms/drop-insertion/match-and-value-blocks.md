@@ -69,7 +69,7 @@ the arm body starts, and this pass files the binder itself as the arm's release.
   scrutinised. What ties a value back to the scrutinee is the binder it reads,
   and `bindings::borrow_alias` seeds that relation from every pattern before
   the walk (`borrow_alias::of_pattern_binders`): a read-only binder names what a
-  `let` of the scrutinee would (`ProgramTables::locals_named_by`), a binder stamped
+  `let` of the scrutinee would (`ProgramTables::locals_lent_to_a_name`), a binder stamped
   `binder_owns_payload` names nothing. So `return match s { A(x) => x, B(y) => new
   T() }` hoists the value, then runs `s`'s `DropEnumPayload` — the payload of
   `A` is `x`'s and its slot is cleared, the payload of `B` is released there —
