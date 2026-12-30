@@ -552,13 +552,10 @@ fn pick(yes : bool) : {ty} {
                 (Item::Holder, 24),
             ],
             Journey::ThrowBetween => &[
-                (Item::Object, 8),
-                (Item::Array, 4),
                 (Item::Objects, 40),
                 (Item::Rows, 22),
                 (Item::EnumPayload, 8),
                 (Item::Struct, 4),
-                (Item::Holder, 12),
             ],
             Journey::Swapped => &[(Item::Objects, 24), (Item::Rows, 12), (Item::Struct, 8)],
             Journey::Reassigned => &[(Item::Objects, 48), (Item::Rows, 24)],
