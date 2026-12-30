@@ -382,6 +382,9 @@ impl Binder<'_> {
     /// nothing else names it.
     pub(super) fn name_owed(&mut self, owed: &mut HirExpr) -> Vec<HirStmt> {
         let mut decl = self.bind_to_temp(owed, naming::own_argument_temp);
+        if let Some(filling) = self.filling_of_the_receiver(&mut decl) {
+            return self.rewrite_each(filling);
+        }
         let mut decls = match Self::initialiser_of(&mut decl) {
             Some(init) => self.lift_operand(init),
             None => Vec::new(),

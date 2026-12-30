@@ -11,9 +11,23 @@
 //!   a name receives it       let n : Node;
 //!   ──► it is filled itself  try { n = made(); } catch _ { n = spare(); }
 //!
-//!   anything else does       let t : Node;
-//!   ──► `t` stays            try { t = made(); } catch _ { t = spare(); }
-//!                            read(t);
+//!   an argument is it        let arg : Node;
+//!   ──► so is its name       try { arg = made(); } catch _ { arg = spare(); }
+//!                            read(arg);
+//!
+//!   it is widened on the     let t : Node;
+//!   way ──► `t` stays        try { t = made(); } catch _ { t = spare(); }
+//!                            let n : Node | null = t;
+//! ```
+//!
+//! In an arm of a choice the block runs on one path, so the choice is opened around it
+//! ([`ArmEnds`]) and each arm fills the name:
+//!
+//! ```text
+//! let n = c ? { …; t } : other();
+//!
+//!   let n : Node;
+//!   if (c) { try { n = made(); } catch _ { n = spare(); } } else { n = other(); }
 //! ```
 //!
 //! Either way what is left is a variable declared without a value, or one given a new
@@ -30,12 +44,15 @@ use axle_common::lang::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 
+use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::NodeIdAllocator;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
 
 use super::filled_in_place::build_on_the_heap;
 use super::Binder;
+use crate::hir_passes::memory::arm_ends::ArmEnds;
 
 impl Binder<'_> {
     /// Take the statements out of `value`, leaving the name they fill. Nothing moves when
@@ -103,13 +120,24 @@ impl Binder<'_> {
         self.filling_of(&mut assign.value, receiver)
     }
 
-    /// The statements that fill `receiver` with `value`, a block that only fills a name.
+    /// The statements that fill `receiver` with `value`, a block that only fills a name
+    /// or a choice with such a block in an arm.
     ///
     /// A value under a cast is of another type than its receiver, and one that owns
     /// nothing has no owner to find: both are left whole.
     fn filling_of(&mut self, value: &mut HirExpr, receiver: LocalId) -> Option<Vec<HirStmt>> {
         if self.known.facts.names_no_storage(&value.ty) {
             return None;
+        }
+        if value.fills_a_name_in_an_arm() {
+            let read = self.build_expr(value.span, value.ty.clone(), HirExprKind::Local(receiver));
+            let choice = mem::replace(value, read);
+            let span = choice.span;
+            let mut arms = FilledByEachArm {
+                receiver,
+                binder: self,
+            };
+            return Some(vec![HirStmt::new(arms.take_from_each_arm(choice), span)]);
         }
         Self::filling_of_a_block(value, receiver)
     }
@@ -132,6 +160,25 @@ impl Binder<'_> {
         });
         StoresInto { filled, receiver }.visit_block(&mut filling);
         Some(filling.stmts)
+    }
+}
+
+/// Stores what each arm of a choice gives into `receiver`. The walk then meets the arm's
+/// own block as the value of an ordinary store, and opens it.
+struct FilledByEachArm<'b, 'a> {
+    receiver: LocalId,
+    binder: &'b mut Binder<'a>,
+}
+
+impl NodeBuilder for FilledByEachArm<'_, '_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.binder.node_ids()
+    }
+}
+
+impl ArmEnds for FilledByEachArm<'_, '_> {
+    fn take(&mut self, value: HirExpr) -> HirStmtKind {
+        self.binder.store_into(self.receiver, value).kind
     }
 }
 

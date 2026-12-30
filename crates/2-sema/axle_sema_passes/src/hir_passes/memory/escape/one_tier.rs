@@ -44,16 +44,15 @@ pub(super) fn objects_beside_one_made_elsewhere(
         callees,
         torn_down,
         names: HashMap::new(),
-        beside: HashSet::new(),
+        choices: Vec::new(),
     };
     walk.visit_block(block);
     walk.follow_the_names();
-    let from_names = walk
-        .names
+    walk.names
         .into_values()
-        .flat_map(PlaceContents::objects_kept_on_the_heap);
-    walk.beside.extend(from_names);
-    walk.beside
+        .chain(walk.choices)
+        .flat_map(PlaceContents::objects_kept_on_the_heap)
+        .collect()
 }
 
 /// What one place may hold over the body.
@@ -87,7 +86,8 @@ struct PlacesWalk<'a> {
     torn_down: &'a HashSet<TypeId>,
     /// What each local holds, whichever declaration or store put it there.
     names: HashMap<LocalId, PlaceContents>,
-    beside: HashSet<HirNodeId>,
+    /// What each choice picks from.
+    choices: Vec<PlaceContents>,
 }
 
 impl PlacesWalk<'_> {
@@ -95,9 +95,11 @@ impl PlacesWalk<'_> {
     ///
     /// A name stored on its own (`prev = cur`) is followed to what it holds: the
     /// object may be one of this body's, and then shares the tier of the others.
-    /// Chosen against an object made in the other branch, it is another owner's.
+    /// Chosen against an object made in the other branch, it is another owner's,
+    /// unless the branch itself declares it: nobody else then holds what it yields.
     fn put(&self, value: &HirExpr, place: &mut PlaceContents) {
         let leaves = value.value_leaves_through_casts();
+        let declared_inside = value.locals_declared_within();
         let makes_an_object = leaves
             .iter()
             .any(|leaf| matches!(leaf.kind, HirExprKind::HeapAlloc(_)));
@@ -110,7 +112,9 @@ impl PlacesWalk<'_> {
             }
             place.receives_handed_over |= self.callees.hands_over_value(leaf);
             match &leaf.kind {
-                HirExprKind::Local(name) if !makes_an_object => place.copied_names.push(*name),
+                HirExprKind::Local(name) if !makes_an_object || declared_inside.contains(name) => {
+                    place.copied_names.push(*name);
+                }
                 _ => {
                     place.receives_owned_elsewhere |=
                         self.callees.provenance_of(leaf).may_have_another_holder();
@@ -132,7 +136,7 @@ impl PlacesWalk<'_> {
         self.names.insert(name, contents);
     }
 
-    /// Give each name what the names copied into it hold.
+    /// Give each name, then each choice, what the names copied into it hold.
     fn follow_the_names(&mut self) {
         let mut copied_into: HashMap<LocalId, Vec<LocalId>> = HashMap::new();
         for (name, held) in &self.names {
@@ -156,12 +160,21 @@ impl PlacesWalk<'_> {
             held.receives_handed_over |= handed_over.contains(name);
             held.receives_owned_elsewhere |= owned_elsewhere.contains(name);
         }
+        for choice in &mut self.choices {
+            let picks_from = |names: &HashSet<LocalId>| {
+                choice.copied_names.iter().any(|name| names.contains(name))
+            };
+            let from_a_call = picks_from(&handed_over);
+            let from_another_owner = picks_from(&owned_elsewhere);
+            choice.receives_handed_over |= from_a_call;
+            choice.receives_owned_elsewhere |= from_another_owner;
+        }
     }
 
     fn put_in_choice(&mut self, choice: &HirExpr) {
         let mut contents = PlaceContents::default();
         self.put(choice, &mut contents);
-        self.beside.extend(contents.objects_kept_on_the_heap());
+        self.choices.push(contents);
     }
 }
 
@@ -198,6 +211,8 @@ mod tests {
 class Plain { pub v : i32; Plain(v : i32) { self.v = v; } }
 class Holder { pub kept : Noisy; Holder(own kept : Noisy) { self.kept = kept; } }
 fn made(v : i32) : Plain { if (v > 9) { println(\"\"); } return new Plain(v); }
+fn raises(v : i32) : Plain !Exception { if (v > 9) { throw Exception(\"\"); } return new Plain(v); }
+fn read(n : Plain) : i32 { return n.v; }
 ";
 
     /// How many objects of `f` stand on the stack.
@@ -282,6 +297,36 @@ fn made(v : i32) : Plain { if (v > 9) { println(\"\"); } return new Plain(v); }
         assert_eq!(
             stack_objects(
                 "fn f(c : i32) : i32 { let n = c > 0 ? new Plain(1) : made(2); return n.v; }"
+            ),
+            0
+        );
+    }
+
+    /// The name the `catch` fills holds the callee's object on one path. The three
+    /// objects the choice can give are released by one name.
+    #[test]
+    fn test_one_tier_an_object_beside_a_call_behind_a_catch_leaves_the_stack() {
+        for body in [
+            "let n = c > 0 ? new Plain(1) : (raises(c) catch _ { new Plain(2); }); return n.v;",
+            "return read(c > 0 ? (raises(c) catch _ { new Plain(2); }) : new Plain(1));",
+            "var n = new Plain(1); n = c > 0 ? new Plain(2) : (raises(c) catch _ { new Plain(3); }); return n.v;",
+        ] {
+            let function = format!("fn f(c : i32) : i32 {{ {body} }}");
+            assert_eq!(stack_objects(&function), 0, "{body}");
+        }
+    }
+
+    /// A `match` that hands out a payload leaves it to the enum: the name is the
+    /// pattern's, and nothing the arm made.
+    #[test]
+    fn test_one_tier_a_torn_down_object_beside_a_payload_leaves_the_stack() {
+        assert_eq!(
+            stack_objects(
+                "enum Slot { Full(Noisy), Empty, }
+fn f(slot : Slot) : i32 {
+    let n = match slot { Full(kept) => kept, Empty => new Noisy(1), };
+    return n.v;
+}"
             ),
             0
         );

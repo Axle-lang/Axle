@@ -31,12 +31,13 @@
 
 use std::mem;
 
-use axle_hir_core::ty::HirType;
-
-use axle_hir::expr::{HirExpr, HirExprKind, HirMatch, HirMatchArm};
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::HirExpr;
 use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
-use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_function_mut, walk_hir_stmt_mut, HirVisitMut};
+
+use super::arm_ends::ArmEnds;
 
 /// Give every arm of a returned choice its own `return`.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -67,7 +68,8 @@ impl HirVisitMut for ReturnedChoices<'_> {
         let body = &mut function.body;
 
         if let Some(value) = body.result.take_if(|value| self.is_split(value)) {
-            body.stmts.push(returned(*value));
+            let leaving = self.end_of_arm(*value);
+            body.stmts.push(leaving);
         }
         walk_hir_function_mut(self, function);
     }
@@ -77,84 +79,29 @@ impl HirVisitMut for ReturnedChoices<'_> {
     fn visit_stmt(&mut self, stmt: &mut HirStmt) {
         if let HirStmtKind::Return(value) = &mut stmt.kind {
             if let Some(value) = value.take_if(|value| self.is_split(value)) {
-                stmt.kind = self.one_return_per_arm(value);
+                stmt.kind = self.take_from_each_arm(value);
             }
         }
         walk_hir_stmt_mut(self, stmt);
     }
 }
 
+impl NodeBuilder for ReturnedChoices<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
+    }
+}
+
+impl ArmEnds for ReturnedChoices<'_> {
+    fn take(&mut self, value: HirExpr) -> HirStmtKind {
+        HirStmtKind::Return(Some(value))
+    }
+}
+
 impl ReturnedChoices<'_> {
     fn is_split(&self, value: &HirExpr) -> bool {
-        let is_choice = match &value.kind {
-            HirExprKind::Ternary(_) => true,
-            HirExprKind::Match(matched) => !matched.arms.iter().any(hands_out_what_it_bound),
-            _ => false,
-        };
-        is_choice && !self.program.names_no_storage(&value.ty)
+        value.arms_that_end_apart().is_some() && !self.program.names_no_storage(&value.ty)
     }
-
-    /// The statement that leaves by each arm of `value`; a value that is no
-    /// choice leaves whole.
-    fn one_return_per_arm(&mut self, value: HirExpr) -> HirStmtKind {
-        match value.kind {
-            HirExprKind::Ternary(choice) => HirStmtKind::If(HirIfStmt {
-                condition: *choice.cond,
-                then_block: returning(*choice.then_expr),
-                else_arm: Some(HirElse::Block(returning(*choice.else_expr))),
-            }),
-            HirExprKind::Match(matched) => HirStmtKind::Expression(HirExpr {
-                ty: HirType::Unit,
-                kind: HirExprKind::Match(self.returning_from_each_arm(matched)),
-                ..value
-            }),
-            kind => HirStmtKind::Return(Some(HirExpr { kind, ..value })),
-        }
-    }
-
-    fn returning_from_each_arm(&mut self, matched: HirMatch) -> HirMatch {
-        let arms = matched.arms.into_iter().map(|arm| HirMatchArm {
-            body: HirExpr::new(
-                self.ids.fresh(),
-                arm.body.span,
-                HirType::Unit,
-                HirExprKind::Block(Box::new(returning(arm.body))),
-            ),
-            ..arm
-        });
-
-        HirMatch {
-            arms: arms.collect(),
-            scrutinee: matched.scrutinee,
-        }
-    }
-}
-
-/// Whether the value of `arm` is, or lies in, a payload its pattern bound.
-fn hands_out_what_it_bound(arm: &HirMatchArm) -> bool {
-    let bound = arm.pattern.bound_locals();
-
-    arm.body
-        .value_leaves_through_casts()
-        .into_iter()
-        .filter_map(|value| value.root_binding()?.local())
-        .any(|local| bound.contains(&local))
-}
-
-/// The statement that leaves by `value`. An arm that never gives one
-/// (`0 => exit(2)`) has nothing to return: it is run, and leaves by itself.
-fn returned(value: HirExpr) -> HirStmt {
-    let span = value.span;
-    let leaving = match value.leaves_join() {
-        true => HirStmtKind::Expression(value),
-        false => HirStmtKind::Return(Some(value)),
-    };
-    HirStmt::new(leaving, span)
-}
-
-fn returning(arm: HirExpr) -> HirBlock {
-    let span = arm.span;
-    HirBlock::new(vec![returned(arm)], span)
 }
 
 #[cfg(test)]

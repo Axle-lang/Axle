@@ -211,10 +211,19 @@ release is looked for inside. The block is opened:
    │        let n : Node;
    │        try { n = made(); } catch _ { n = spare(); }
    │
-   └─ anything else ───────────────► `t` stays, ahead of the statement
+   ├─ a name, through a choice ────► the choice is opened around it, and each arm fills `n`
+   │        let n : Node;                                     let n = c ? { … t } : other();
+   │        if (c) { try { n = made(); } catch _ { n = spare(); } } else { n = other(); }
+   │
+   ├─ an argument (`read(…)`) ─────► the name the argument is given is filled the same way
+   │        let arg : Node;
+   │        try { arg = made(); } catch _ { arg = spare(); }
+   │        read(arg);
+   │
+   └─ a wider type (`Node | null`) ► `t` stays, ahead of the statement
             let t : Node;
             try { t = made(); } catch _ { t = spare(); }
-            read(t);
+            let n : Node | null = t;
 ```
 
 Both are shapes `drop_insertion` answers for already: a variable declared without a value, or one
@@ -237,7 +246,12 @@ would release it beside what the call hands over:
 | declares only the name it yields, which nothing reads before the end (`HirBlock::name_it_only_fills`) | yes |
 | holds another name or a `defer` | no: their end would move |
 | yields a number | no: there is nothing to release |
-| runs on one path only, or behind an operand that keeps its place | it stays where the value stands |
+| is an arm of `?:` or of `match` whose value goes to a name | yes, with the choice around it (`HirExpr::fills_a_name_in_an_arm`) |
+| runs on one path only anywhere else, or behind an operand that keeps its place | it stays where the value stands |
+
+`memory::arm_ends` writes the choice around the arms, here and for a returned choice
+([`returned_choice`](overview.md#returned_choice)). A `match` an arm of which hands out what its
+pattern bound stays whole: taken by a statement, that payload would still be the enum's.
 
 Guards, under `tests/samples/compile_pass/`:
 `memory/an_object_received_through_an_inline_catch_is_released.axle` and

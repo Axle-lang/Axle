@@ -337,7 +337,8 @@ allocation sits in an escape position:
   holds in one tier, because the release differs per tier. A call result that may
   name one of its arguments (`OwnershipFacts::arguments_named_by_result`) counts as
   an alias of that argument; any other call result carries nothing to follow here, and
-  `escape/one_tier.rs` keeps the objects made beside it on the heap.
+  `escape/one_tier.rs` keeps the objects made beside it on the heap. A call behind an
+  inline `catch` is one too: the block's own name is followed to what it holds.
   `await spawn f(x)` is such a call result (`HirExpr::produced_by_call`): the task
   has ended, so what it returns names `x` as `f(x)` would.
 

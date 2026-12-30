@@ -19,9 +19,10 @@ fn turns(n : i32) : i32 { var k = 0; while (k < n) { k = k + 1; } return k; }
 fn made(n : i32) : Node !Exception { if (n > 9) { throw Exception(\"m\"); } return new Node(turns(n)); }
 fn counted(n : i32) : i32 !Exception { if (n > 9) { throw Exception(\"m\"); } return turns(n); }
 fn both(a : Node, b : Node) : i32 { return a.v + b.v; }
+fn read(a : Node) : i32 { return a.v; }
 ";
 
-/// How many `catch` blocks of `job` with `body` still stand inside an expression.
+/// How many `catch` blocks of `job` with `body` still give a value to an expression.
 fn closed_blocks(body: &str) -> usize {
     struct Closed {
         blocks: usize,
@@ -30,7 +31,8 @@ fn closed_blocks(body: &str) -> usize {
         fn visit_expr(&mut self, expr: &HirExpr) {
             if let HirExprKind::Block(block) = &expr.kind {
                 let tries = |stmt: &HirStmt| matches!(stmt.kind, HirStmtKind::TryCatch(_));
-                self.blocks += usize::from(block.stmts.iter().any(tries));
+                let gives_a_value = block.result.is_some();
+                self.blocks += usize::from(gives_a_value && block.stmts.iter().any(tries));
             }
             walk_hir_expr(self, expr);
         }
@@ -119,8 +121,8 @@ fn test_opened_block_fills_the_name_that_receives_it() {
         assert_eq!(stores_into(body, "__catch_tmp"), 0, "{body}");
         assert_eq!(stores_into(body, "node"), 2, "{body}");
     }
-    let read = "return (made(n) catch _ { new Node(3); }).v;";
-    assert_eq!(stores_into(read, "__catch_tmp"), 2);
+    let read_once = "return (made(n) catch _ { new Node(3); }).v;";
+    assert_eq!(stores_into(read_once, "__catch_tmp"), 0);
 }
 
 /// The name is wider than what the block fills: the block's own name stays.
@@ -155,7 +157,77 @@ fn test_opened_block_stays_behind_an_operand_that_keeps_its_place() {
     assert_eq!(closed_blocks(behind), 1);
 }
 
-/// The arm of a choice runs on one path only.
+/// The name an argument is given is filled arm by arm, as the name of a `let` is.
+#[test]
+fn test_opened_block_in_an_arm_of_an_argument_fills_the_name_of_the_argument() {
+    let caught = "(made(n) catch _ { new Node(3); })";
+    let bodies = [
+        format!("return read(n > 3 ? {caught} : new Node(1));"),
+        format!("return read(n > 3 ? new Node(1) : {caught});"),
+        format!("return read(n > 3 ? held.view() : {caught});"),
+        format!("return read(n > 3 ? {caught} : {caught}) + read({caught});"),
+        format!("if (read(n > 3 ? {caught} : new Node(1)) > 2) {{ return 1; }} return 2;"),
+    ];
+    for body in bodies {
+        assert_eq!(closed_blocks(&body), 0, "{body}");
+        assert_eq!(stores_into(&body, "__catch_tmp"), 0, "{body}");
+    }
+}
+
+/// The choice is opened around the block, and every arm fills the name.
+#[test]
+fn test_opened_block_in_an_arm_fills_the_name_the_choice_goes_to() {
+    let caught = "(made(n) catch _ { new Node(3); })";
+    let bodies = [
+        (
+            format!("let node = n > 3 ? {caught} : new Node(1); return node.v;"),
+            3,
+        ),
+        (
+            format!("let node = n > 3 ? new Node(1) : {caught}; return node.v;"),
+            3,
+        ),
+        (
+            format!("let node = n > 3 ? {caught} : {caught}; return node.v;"),
+            4,
+        ),
+        (
+            format!(
+                "let node = n > 3 ? (n > 5 ? {caught} : new Node(2)) : new Node(1); return node.v;"
+            ),
+            4,
+        ),
+        (
+            format!("let node = match n {{ 1 => new Node(1), _ => {caught}, }}; return node.v;"),
+            3,
+        ),
+        (
+            format!(
+                "var node = new Node(8); node = n > 3 ? {caught} : new Node(1); return node.v;"
+            ),
+            3,
+        ),
+        (
+            "let node = n > 3 ? (made(n) catch _ { return 5; }) : new Node(1); return node.v;"
+                .to_string(),
+            2,
+        ),
+    ];
+    for (body, stores) in bodies {
+        assert_eq!(closed_blocks(&body), 0, "{body}");
+        assert_eq!(stores_into(&body, "node"), stores, "{body}");
+        assert_eq!(stores_into(&body, "__catch_tmp"), 0, "{body}");
+    }
+}
+
+/// A choice without such a block is one value, and stays one.
+#[test]
+fn test_opened_block_leaves_a_plain_choice_whole() {
+    let plain = "let node = n > 3 ? new Node(2) : new Node(1); return node.v;";
+    assert_eq!(stores_into(plain, "node"), 0);
+}
+
+/// A number the arm yields has no name to fill.
 #[test]
 fn test_opened_block_stays_in_the_arm_that_runs_it() {
     let arm = "return n > 0 ? (made(n) catch _ { new Node(3); }).v : 0;";

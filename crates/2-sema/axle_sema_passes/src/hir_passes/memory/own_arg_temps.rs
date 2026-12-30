@@ -322,6 +322,15 @@ impl Binder<'_> {
         is_result && self.owes_release(ArgsOwner::Call, value)
     }
 
+    /// What `stmts` become, each rewritten in turn.
+    fn rewrite_each(&mut self, stmts: Vec<HirStmt>) -> Vec<HirStmt> {
+        let mut rewritten = Vec::new();
+        for stmt in stmts {
+            self.rewrite_stmt(stmt, &mut rewritten);
+        }
+        rewritten
+    }
+
     /// The value a block yields runs after its statements, so what it owes is
     /// named at their end. The release side computes the value ahead of the
     /// releases when it reads what they free.
@@ -347,9 +356,7 @@ impl HirStmtRewrite for Binder<'_> {
 
     fn rewrite_stmt(&mut self, mut stmt: HirStmt, out: &mut Vec<HirStmt>) {
         if let Some(filling) = self.filling_of_the_receiver(&mut stmt) {
-            for stmt in filling {
-                self.rewrite_stmt(stmt, out);
-            }
+            out.extend(self.rewrite_each(filling));
             return;
         }
         if let Some(operand) = stmt.once_evaluated_operand_mut() {

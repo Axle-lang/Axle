@@ -1,5 +1,6 @@
 //! Which returned choices are split, and what each path is left with.
 
+use axle_hir::expr::HirExprKind;
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
