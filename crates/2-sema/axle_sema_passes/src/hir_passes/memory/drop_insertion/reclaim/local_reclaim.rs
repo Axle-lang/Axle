@@ -216,7 +216,7 @@ impl<'a> ReclaimInputs<'a> {
             .filter(|id| scan.fresh_init.contains(id) && !scan.wrong_tier_def.contains(id))
             .collect();
         let hand_overs = scan.hand_overs();
-        local_flow::flow_sensitive_sites(f, self.callees.facts, &candidates, &hand_overs)
+        local_flow::flow_sensitive_sites(f, self.callees, &candidates, &hand_overs)
             .unwrap_or_default()
     }
 }
@@ -880,12 +880,11 @@ mod tests {
         .eligible_reassigned_locals(&p.functions[0])
     }
 
-    /// `let s = fresh(); s = fresh()@10; s = borrowed(s)@20;`. Both stores
-    /// displace a buffer nothing else holds, so both are sites; the walker
-    /// decides *when* to release (after the store, from a snapshot, for the one
-    /// whose value reads `s`) and refuses the one whose value is no allocation.
+    /// `let s = fresh(); s = fresh()@10; s = borrowed(s)@20;`. Nothing proves what
+    /// the callee hands back, so its result may be `s` itself: releasing what the
+    /// second store displaces would free the value it stores.
     #[test]
-    fn test_flow_sites_keep_a_store_whose_value_reads_the_local_it_overwrites() {
+    fn test_flow_sites_refuse_a_store_whose_value_may_be_the_local_it_overwrites() {
         let build = || {
             func(
                 &[(0, arr_ty())],
@@ -902,8 +901,8 @@ mod tests {
             "the control store displaces a buffer nothing reads, so it is a site"
         );
         assert!(
-            sites.contains(&HirNodeId::new(20)),
-            "the displaced buffer is still uniquely owned when the new value reads it"
+            !sites.contains(&HirNodeId::new(20)),
+            "the stored value may be the displaced buffer"
         );
     }
 

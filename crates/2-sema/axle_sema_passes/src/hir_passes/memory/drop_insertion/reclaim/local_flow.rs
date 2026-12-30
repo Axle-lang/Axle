@@ -32,13 +32,13 @@ use axle_hir_core::ids::{HirNodeId, LocalId};
 
 use axle_hir::program::HirFunction;
 
-use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::dataflow::lattice::{Lattice, MapLattice};
 use axle_sema_kernel::dataflow::{arriving_at, solve_forward, FixpointSpec, ForwardPlan};
 use axle_sema_kernel::error::defaults;
 use axle_sema_kernel::graph::build::BuiltCfg;
 
 use super::local_cfg::{build_cfg, HandOvers, NodeEffect};
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 /// Per-slot ownership state at a program point, **ordered by how much it
 /// forbids**: `Unique ⊑ Bottom ⊑ Aliased`.
@@ -141,7 +141,7 @@ fn all_bottom(k: usize) -> State {
 /// `reclaim::local_reclaim::flow_extra_sites`.
 pub(super) fn flow_sensitive_sites(
     f: &HirFunction,
-    facts: &OwnershipFacts,
+    callees: CalleeReturns<'_>,
     candidates: &HashSet<LocalId>,
     hand_overs: &HandOvers,
 ) -> Option<HashSet<HirNodeId>> {
@@ -153,7 +153,7 @@ pub(super) fn flow_sensitive_sites(
         .enumerate()
         .map(|(i, id)| (*id, i))
         .collect();
-    let cfg = build_cfg(f, &cand_index, facts, hand_overs)?;
+    let cfg = build_cfg(f, &cand_index, callees, hand_overs)?;
 
     // A solve that did not reach a fixpoint proves nothing, so it contributes
     // no site and the caller keeps its flow-insensitive floor alone.
@@ -262,6 +262,10 @@ mod tests {
         HirVariableDecl, HirWhileStmt,
     };
 
+    use axle_sema_facts::ownership::retention::OwnershipFacts;
+
+    use crate::hir_passes::memory::drop_insertion::program::callee_returns::ProgramCallees;
+
     use super::*;
 
     fn arr() -> HirType {
@@ -309,8 +313,14 @@ mod tests {
         let mut p = HirProgram::new();
         p.push_function(f);
         let facts = OwnershipFacts::build(&p);
+        let callees = ProgramCallees::solved_returns(&p, &facts);
         let cands: HashSet<LocalId> = candidates.iter().copied().map(LocalId::new).collect();
-        flow_sensitive_sites(&p.functions[0], &facts, &cands, &HandOvers::default())
+        flow_sensitive_sites(
+            &p.functions[0],
+            callees.returns(),
+            &cands,
+            &HandOvers::default(),
+        )
     }
     fn test_value(id: u32) -> HirExpr {
         HirExpr::new(
@@ -597,9 +607,15 @@ mod tests {
         let mut p = HirProgram::new();
         p.push_function(f);
         let facts = OwnershipFacts::build(&p);
+        let callees = ProgramCallees::solved_returns(&p, &facts);
         let cand_index: HashMap<LocalId, usize> = [(LocalId::new(0), 0usize)].into_iter().collect();
-        build_cfg(&p.functions[0], &cand_index, &facts, &HandOvers::default())
-            .expect("a linear body is modellable")
+        build_cfg(
+            &p.functions[0],
+            &cand_index,
+            callees.returns(),
+            &HandOvers::default(),
+        )
+        .expect("a linear body is modellable")
     }
 
     #[test]

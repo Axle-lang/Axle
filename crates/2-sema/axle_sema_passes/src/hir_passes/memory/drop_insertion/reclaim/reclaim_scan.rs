@@ -100,8 +100,11 @@ impl Scan<'_> {
             self.wrong_tier_def.insert(local);
         }
     }
+
+    /// `expr` sits where a value gets a second name, or leaves the frame: every
+    /// local whose release would take that value with it escapes.
     fn note_escape(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Local(id) = expr.kind {
+        for id in self.callees.locals_releasing(expr) {
             self.escaped.insert(id);
             self.escape_sites.entry(id).or_default().push(expr.id);
         }

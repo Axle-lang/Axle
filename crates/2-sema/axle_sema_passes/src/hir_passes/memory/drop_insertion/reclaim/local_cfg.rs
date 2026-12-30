@@ -32,11 +32,11 @@ use axle_hir::visitor::HirVisit;
 
 use axle_sema_facts::cfg::descent::{descend, Descend, Part};
 use axle_sema_facts::ownership::provenance::{NoPremises, Premises};
-use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::graph::build::BuiltCfg;
 
 use super::flow_escapes::{candidate_in_complex_expr, EscapeWalk};
 use crate::hir_passes::memory::drop_insertion::bindings::null_start::NullStarts;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 /// The values and stores that leave a slot uniquely owned although they are not
 /// an allocation expression: a call whose callee hands its result over, and an
@@ -113,7 +113,7 @@ pub(super) struct NodeEffect {
 pub(super) fn build_cfg(
     f: &HirFunction,
     cand_index: &HashMap<LocalId, usize>,
-    facts: &OwnershipFacts,
+    callees: CalleeReturns<'_>,
     hand_overs: &HandOvers,
 ) -> Option<BuiltCfg<NodeEffect>> {
     if candidate_in_complex_expr(&f.body, cand_index) {
@@ -121,7 +121,7 @@ pub(super) fn build_cfg(
     }
     let mut effects = Effects {
         cand_index,
-        facts,
+        callees,
         hand_overs,
     };
     descend(&f.body, &mut effects)
@@ -130,7 +130,7 @@ pub(super) fn build_cfg(
 /// The per-node lattice effect this pass hangs on the shared descent.
 struct Effects<'a> {
     cand_index: &'a HashMap<LocalId, usize>,
-    facts: &'a OwnershipFacts,
+    callees: CalleeReturns<'a>,
     hand_overs: &'a HandOvers,
 }
 
@@ -331,17 +331,12 @@ impl Effects<'_> {
         }
     }
 
-    /// Note a candidate whose value escapes because the **whole** expression
-    /// leaves the scope as a bare local (`return s`, `let a = s`, a block
-    /// tail). The nested-position `EscapeWalk` deliberately does not treat a
-    /// bare local as an escape (a bare read is safe), so these top-level
-    /// positions are noted explicitly — mirroring the flow-insensitive gate.
+    /// Note the candidates whose value the **whole** expression takes with it:
+    /// `return s`, `let a = s`, `let n = s.next`, a block tail. The nested-position
+    /// walk deliberately does not treat a bare read as an escape, so these top-level
+    /// positions are noted explicitly, as the flow-insensitive gate does.
     fn note_top(&self, expr: &HirExpr, out: &mut Vec<usize>) {
-        if let HirExprKind::Local(id) = expr.kind {
-            if let Some(&c) = self.cand_index.get(&id) {
-                out.push(c);
-            }
-        }
+        self.escapes_into(out).note(expr);
     }
 
     /// The effect of a branch or loop test, a `for` update or a `for-of`
@@ -372,12 +367,16 @@ impl Effects<'_> {
     /// escapes. `candidate_in_complex_expr` has already ruled out
     /// intra-expression control flow, so this shallow walk is exact.
     fn collect_escapes(&self, expr: &HirExpr, out: &mut Vec<usize>) {
-        let mut c = EscapeWalk {
+        self.escapes_into(out).visit_expr(expr);
+    }
+
+    /// The walk that adds to `out` the candidates an expression aliases out.
+    fn escapes_into<'o>(&'o self, out: &'o mut Vec<usize>) -> EscapeWalk<'o> {
+        EscapeWalk {
             cand_index: self.cand_index,
-            facts: self.facts,
+            callees: self.callees,
             out,
             in_spawn: 0,
-        };
-        c.visit_expr(expr);
+        }
     }
 }

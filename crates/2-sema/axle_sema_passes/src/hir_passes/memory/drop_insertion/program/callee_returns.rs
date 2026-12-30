@@ -29,6 +29,8 @@
 //! release the walk would refuse. `drop_insertion` refuses a program where the
 //! refined solve loses a verdict the early one had.
 
+use std::ptr;
+
 use axle_hir_core::ids::{FunctionId, LocalId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{FieldSlot, ResultAlias};
@@ -172,6 +174,33 @@ impl CalleeReturns<'_> {
         }
     }
 
+    /// The bodies of this program a call to `target` may run, or `None` when it may
+    /// run one that no table names. A builtin and a native import run none.
+    pub(in crate::hir_passes) fn bodies_run_by(
+        &self,
+        target: &HirCallTarget,
+    ) -> Option<Vec<FunctionId>> {
+        if let Some(body) = self.facts.resolve(target) {
+            return Some(vec![body]);
+        }
+        match target {
+            HirCallTarget::TraitMethod {
+                trait_id,
+                method_index,
+            } => {
+                let bodies = self.dispatch.rows.bodies(*trait_id, *method_index)?;
+                Some(bodies.to_vec())
+            }
+            HirCallTarget::Builtin(_)
+            | HirCallTarget::VectorBuiltin { .. }
+            | HirCallTarget::Import(_) => Some(Vec::new()),
+            HirCallTarget::Function(_)
+            | HirCallTarget::Method { .. }
+            | HirCallTarget::Constructor(_)
+            | HirCallTarget::Indirect(_) => None,
+        }
+    }
+
     /// `true` when the caller is the call's only owner and owes its release.
     pub(crate) fn hands_over(&self, target: &HirCallTarget) -> bool {
         self.verdict(target).caller_solely_owns()
@@ -236,6 +265,43 @@ impl CalleeReturns<'_> {
         self.values_named_by(value)
             .into_iter()
             .filter_map(HirExpr::whole_field_key)
+            .collect()
+    }
+
+    /// Every value whose release takes `value` with it: the holders `value` is read
+    /// out of, and behind a call that may hand an argument back, that argument and
+    /// its own holders. A number and a counted handle live on without them.
+    ///
+    /// ```text
+    ///  s.head.next           inside  s.head, s
+    ///  child(s.head).next    inside  child(..), s.head, s
+    /// ```
+    pub(in crate::hir_passes) fn values_enclosing<'e>(
+        &self,
+        value: &'e HirExpr,
+    ) -> Vec<&'e HirExpr> {
+        let mut enclosing = Vec::new();
+        let mut inside = self.values_named_by(value);
+        inside.retain(|named| {
+            !self.facts.names_no_storage(&named.ty) && !named.ty.is_counted_handle()
+        });
+        while let Some(held) = inside.pop() {
+            for holder in held.enclosing_values() {
+                let named = self.values_named_by(holder);
+                inside.extend(named.iter().filter(|&&named| !ptr::eq(named, holder)));
+                enclosing.extend(named);
+            }
+        }
+        enclosing
+    }
+
+    /// The locals whose release may take `value` with it: those it may name, and
+    /// those it is read out of.
+    pub(in crate::hir_passes) fn locals_releasing(&self, value: &HirExpr) -> Vec<LocalId> {
+        self.values_named_by(value)
+            .into_iter()
+            .chain(self.values_enclosing(value))
+            .filter_map(HirExpr::stored_local)
             .collect()
     }
 

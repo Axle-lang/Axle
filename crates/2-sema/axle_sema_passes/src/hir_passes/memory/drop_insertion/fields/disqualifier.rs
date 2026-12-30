@@ -23,7 +23,9 @@ use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::FieldSlot;
 
-use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue, HirMatch, HirStructInit};
+use axle_hir::expr::{
+    ExprWrite, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirMatch, HirStructInit,
+};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
@@ -32,7 +34,7 @@ use axle_sema_facts::ownership::provenance::{MoveInPremises, Premises};
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::LiteralSources;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
-use super::accessor_views::AccessorViews;
+use super::accessor_views::{AccessorViews, ViewSource};
 use super::whole_values::WholeValues;
 
 /// The whole-program disqualifier: records every field that is stored into,
@@ -77,9 +79,73 @@ impl FieldDisqualifier<'_> {
     /// Every value `expr` can be is judged, so a field reached through a
     /// branch (`c ? h.data : x`, `a ?? h.f`, a `match` arm) escapes as surely
     /// as a bare read; so does one a call hands back (`same(h.data)`).
+    ///
+    /// What the value is read out of escapes with it: `k.n = s.head.next` leaves
+    /// `k.n` naming storage a store into `s.head` releases.
     fn disqualify_escaping(&mut self, expr: &HirExpr) {
         self.disqualified.extend(self.callees.fields_named_by(expr));
         self.views.bind_result(&self.callees, expr);
+        for holder in self.callees.values_enclosing(expr) {
+            self.disqualified.extend(holder.whole_field_key());
+            self.views.bind_result(&self.callees, holder);
+        }
+    }
+
+    /// `local` is initialised from `init`: it also views everything `init` is read
+    /// out of.
+    fn hold_what_encloses(&mut self, local: LocalId, init: &HirExpr) {
+        for holder in self.callees.values_enclosing(init) {
+            self.views
+                .hold_in_local(&self.callees, self.function, local, holder);
+            if let Some(key) = holder.whole_field_key() {
+                self.views
+                    .hold_source_in_local(self.function, local, ViewSource::Inside(key));
+            }
+        }
+    }
+
+    /// `arg` is lent to the bodies `target` may run. The field it was read from, and
+    /// those it is read out of, keep what they hold only where no such body can
+    /// store into them.
+    fn lend_to_callee(&mut self, target: &HirCallTarget, arg: &HirExpr) {
+        if arg.ty.is_primitive_or_void() {
+            return;
+        }
+        let mut lent = self.callees.fields_named_by(arg);
+        let enclosing = self.callees.values_enclosing(arg);
+        lent.extend(
+            enclosing
+                .iter()
+                .filter_map(|holder| holder.whole_field_key()),
+        );
+        if lent.is_empty() {
+            return;
+        }
+        match self.callees.bodies_run_by(target) {
+            Some(bodies) => {
+                for body in bodies {
+                    for key in &lent {
+                        self.views.lend_to(body, *key);
+                    }
+                }
+            }
+            None => self.disqualified.extend(lent),
+        }
+    }
+
+    /// A loop reads `iterable` across its iterations, and what `iterable` is read
+    /// out of with it. The views outlive the expression, though not the function.
+    fn iterate(&mut self, iterable: &HirExpr) {
+        self.views
+            .iterate_result(&self.callees, self.function, iterable);
+        for holder in self.callees.values_enclosing(iterable) {
+            self.views
+                .iterate_result(&self.callees, self.function, holder);
+            if let Some(key) = holder.whole_field_key() {
+                self.views.iterate(self.function, ViewSource::Inside(key));
+            }
+        }
+        self.mark_read_in_place(iterable);
     }
 
     /// A struct literal writes each of its fields as a store does, and a field
@@ -199,12 +265,19 @@ impl FieldDisqualifier<'_> {
 
     /// `expr` leaves the function as its result. A field it may name makes this
     /// function an accessor of it, whether the field is returned bare or through
-    /// a call that hands it back; a view another accessor gave is kept.
+    /// a call that hands it back, and of every field the result is read out of; a
+    /// view another accessor gave is kept.
     fn escape_through_return(&mut self, expr: &HirExpr) {
         for key in self.callees.fields_named_by(expr) {
             self.views.record_return(self.function, key);
         }
         self.views.bind_result(&self.callees, expr);
+        for holder in self.callees.values_enclosing(expr) {
+            if let Some(key) = holder.whole_field_key() {
+                self.views.record_return(self.function, key);
+            }
+            self.views.bind_result(&self.callees, holder);
+        }
     }
 }
 
@@ -240,12 +313,8 @@ impl HirVisit for FieldDisqualifier<'_> {
         if let HirStmtKind::Return(Some(e)) = &stmt.kind {
             self.escape_through_return(e);
         }
-        // The loop reads its iterable across iterations, so a view it walks
-        // outlives the expression, though not the function.
         if let HirStmtKind::ForOf(each) = &stmt.kind {
-            self.views
-                .iterate_result(&self.callees, self.function, &each.iterable);
-            self.mark_read_in_place(&each.iterable);
+            self.iterate(&each.iterable);
         }
         // `let b = x.f` — b aliases the field's buffer. A call's view it holds
         // is judged by how the local is read and what the function can store.
@@ -261,9 +330,13 @@ impl HirVisit for FieldDisqualifier<'_> {
                     );
                     self.views
                         .hold_in_local(&self.callees, self.function, decl.local, init);
+                    self.hold_what_encloses(decl.local, init);
                     for key in viewed {
-                        self.views
-                            .hold_field_in_local(self.function, decl.local, key);
+                        self.views.hold_source_in_local(
+                            self.function,
+                            decl.local,
+                            ViewSource::Field(key),
+                        );
                     }
                 }
             }
@@ -302,6 +375,7 @@ impl HirVisit for FieldDisqualifier<'_> {
         }
         if let HirExprKind::Call(call) = &expr.kind {
             for (i, arg) in call.args.iter().enumerate() {
+                self.lend_to_callee(&call.target, arg);
                 if self.callees.retains_arg(&call.target, i) {
                     self.disqualify_escaping(arg);
                 }

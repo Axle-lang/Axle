@@ -17,9 +17,8 @@ use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 
-use axle_sema_facts::ownership::retention::OwnershipFacts;
-
 use super::aliasing::aliased_operands;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 /// Collects candidate locals escaping out of an expression subtree via a
 /// nested aliasing position (an lvalue store value, an `own`-arg, an
@@ -27,8 +26,8 @@ use super::aliasing::aliased_operands;
 pub(super) struct EscapeWalk<'a> {
     /// The dense index of each candidate local.
     pub(super) cand_index: &'a HashMap<LocalId, usize>,
-    /// Which call arguments a callee keeps.
-    pub(super) facts: &'a OwnershipFacts,
+    /// Which call arguments a callee keeps, and which its result may name.
+    pub(super) callees: CalleeReturns<'a>,
     /// The candidate indices found escaping.
     pub(super) out: &'a mut Vec<usize>,
     /// Nesting depth inside a `spawn` operand. Every candidate read at
@@ -41,12 +40,13 @@ pub(super) struct EscapeWalk<'a> {
 }
 
 impl EscapeWalk<'_> {
-    fn note(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Local(id) = expr.kind {
-            if let Some(&c) = self.cand_index.get(&id) {
-                self.out.push(c);
-            }
-        }
+    /// `expr` gets a second name: every candidate whose release would take its value
+    /// with it is no longer uniquely owned. The flow-insensitive twin
+    /// (`reclaim_scan::Scan::note_escape`) reads the same list.
+    pub(super) fn note(&mut self, expr: &HirExpr) {
+        let holders = self.callees.locals_releasing(expr);
+        let candidates = holders.iter().filter_map(|id| self.cand_index.get(id));
+        self.out.extend(candidates);
     }
 }
 
@@ -57,7 +57,7 @@ impl HirVisit for EscapeWalk<'_> {
         }
         // A candidate moved into an aliasing position is not uniquely owned
         // after the store.
-        for operand in aliased_operands(expr, self.facts) {
+        for operand in aliased_operands(expr, self.callees.facts) {
             self.note(operand);
         }
         // `spawn f(s)` hands `s` to a thread that outlives the spawning

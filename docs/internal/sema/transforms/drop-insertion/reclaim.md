@@ -112,6 +112,52 @@ and the prologue prunes the ones this plan does not keep, then checks the rest a
 The plan is solved once and is the single proof; replacement and teardown cannot disagree on
 a field.
 
+### A value read inside what a store displaces
+
+Releasing the displaced object releases everything it owns. A name read **out of**
+that object is therefore lost with it, and so is what a call handed back from it.
+
+```
+ let n = s.head.next;           s ──► head ──► Node ──► next ──► Node
+ s.head = new Node(2);                          ▲                 ▲
+                                      displaced by the store      n still reads this
+```
+
+One question answers it for fields and for variables, `CalleeReturns::values_enclosing`:
+which values take this one with them when they are released.
+
+| Value | Read out of |
+|---|---|
+| `s.head.next` | `s.head`, `s` |
+| `s.child()`, which returns `self.head.next` | `head`, recorded with the accessor |
+| `child(s.head)`, whose result may lie in its argument | `s.head`, `s` |
+| `a[0].next` | `a[0]`, `a` |
+| `a[0]` | nothing: an element may move to another array, and the element proofs own that question |
+| `s.head.v`, a number; a `Shared<T>` | nothing: a copy, or a count of its own |
+
+```
+                      values_enclosing(value)
+                               │
+          ┌────────────────────┴────────────────────┐
+          ▼                                         ▼
+   a field on the way                       a variable on the way
+   fields/disqualifier.rs                   reclaim/{reclaim_scan,flow_escapes}.rs
+          │                                         │
+   can a store into the field run           the variable escapes: no later
+   while the value has a name?              store releases what it displaces
+```
+
+A field on the way is refused in the same positions as the field itself, with one
+addition for a value that is only lent:
+
+| Who keeps the value | The field is refused when |
+|---|---|
+| a local, a loop | that function may store into it, or the value leaves the function |
+| an argument, while the call runs | a body the call may run can store into it (`f(s.head.next, mut s)`) |
+| a store, a `return`, an aggregate, an argument the callee keeps | always |
+
+A refusal keeps the displaced object: a leak, never a read of a released block.
+
 ### A field a method returns
 
 A function that returns `recv.f` (an accessor: `return self.f`, or the body's own
@@ -506,6 +552,7 @@ when all of these hold:
   payload operand is: a `Shared<T>` operand always is, its count being balanced by
   `refcount_balance`; a read of a borrowed object or string is not);
 - it is reassigned at least once;
+- no value [read out of it](#a-value-read-inside-what-a-store-displaces) has a name;
 - no move or alias takes its value out — a store, an argument any party keeps
   past the call (the callee, a container it fills, the frame of a
   machine callee: `OwnershipFacts::holders_of` whole, the widest answer the move
