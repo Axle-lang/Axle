@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 8 97 0 98 10 97 0 98 10
+// A text is written by its length: a NUL inside it is a byte like any other, for
+// both writers.
+use std::io::{BufferedWriter, File, FileInputStream, FileOpenMode, FileOutputStream, PrintWriter};
+use std::text::bytesToString;
+
+fn textHoldingNul() : string {
+    let bytes : i8[] = [97 as i8, 0 as i8, 98 as i8];
+    return bytesToString(bytes, 3);
+}
+
+fn main() : i32 ! IOException, FileNotFoundException {
+    let path : string = "axle_sample_text_with_nul.tmp";
+    let text : string = textHoldingNul();
+
+    let buffered : BufferedWriter = new BufferedWriter(new FileOutputStream(path, FileOpenMode::WRITE));
+    buffered.writeLine(text);
+    buffered.close();
+
+    let printer : PrintWriter = new PrintWriter(new FileOutputStream(path, FileOpenMode::APPEND));
+    printer.println(text);
+    printer.close();
+
+    let input : FileInputStream = new FileInputStream(path);
+    defer input.close();
+    print("${input.available()}");
+    var byte : i32 = input.read();
+    while (byte >= 0) {
+        print(" ${byte}");
+        byte = input.read();
+    }
+    println("");
+
+    let file : File = new File(path);
+    input.close();
+    file.delete();
+    file.close();
+    return 0;
+}

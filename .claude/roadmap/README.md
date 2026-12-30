@@ -619,7 +619,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§1056` | Runtime doors that hide a refusal or trust a pointer | [`bugs.md`](bugs.md) |
 | `§1057` | The stats shims count before the allocation succeeds, and the profile hooks are unproven under the tracker | [`bugs.md`](bugs.md) |
 | `§1058` | `axle_tls` and the reactor: deadlines and re-arms that do not do what the surface says | [`bugs.md`](bugs.md) |
-| `§1059` | `std::io`: a NUL cuts a written line, a read error reads as end of input, a pipe has no size | [`bugs.md`](bugs.md) |
+| `§1059` | `std::io`: a pipe has no size, `Scanner` reads an error as the end, two path answers break their own rule | [`bugs.md`](bugs.md) |
 | `§1060` | `std::text`: quoting, JSON numbers, version, offsets and base64 strictness answer against their docs | [`bugs.md`](bugs.md) |
 | `§1061` | `std::sys`: a long argument reads as empty, a long path reads as empty, `Process` loses its child | [`bugs.md`](bugs.md) |
 | `§1062` | `std::time` and `std::net`: a recursion on `i64::MIN`, probes that multiply a deadline, closes that declare what they never raise | [`bugs.md`](bugs.md) |

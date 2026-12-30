@@ -229,16 +229,22 @@ own buffer and scans lines in memory, so the cross-boundary read is paid once
 per block rather than once per byte.
 
 - `BufferedReader(input : FileInputStream)` or `BufferedReader.open(path)` —
-  `readLine() : string` (strips a trailing `\r?\n`; "" at EOF),
+  `readLine() : string` (strips a trailing `\r?\n`; "" at EOF, an
+  `IOException` when the read fails),
   `hasMoreLines() : bool` (drains-checked against the block — no pushback
   needed now that the lookahead is in memory), `close()`. A `\r` not followed
   by `\n` is line content, as is a `\r` that ends the file — so a lone-CR
-  file round-trips its CRs rather than losing them.
+  file round-trips its CRs rather than losing them. `hasMoreLines` answers
+  `true` for a read that failed, so a loop over it reaches the `readLine` that
+  raises instead of ending as if the file did.
 - `BufferedWriter(output : FileOutputStream)` — `write(content)`,
   `writeLine(content)`, `flush()`, `close()`.
 - `PrintWriter(output : FileOutputStream)` — `print` / `println` / `printf`
   (verbatim, no substitution), `flush()`, `close()`. For stdout use the bare
   `print` / `println` ([`../runtime/console.md`](../runtime/console.md)).
+
+Both writers send a text by its length: a NUL inside it is written like any other
+byte. They raise an `IOException` when the stream takes only a part of it.
 
 ## Which calls wait
 

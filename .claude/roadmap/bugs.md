@@ -93,7 +93,7 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1056` | Runtime doors that hide a refusal or trust a pointer | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1057` | The stats shims count before the allocation succeeds, and the profile hooks are unproven under the tracker | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1058` | `axle_tls` and the reactor: deadlines and re-arms that do not do what the surface says | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
-| `§1059` | `std::io`: a NUL cuts a written line, a read error reads as end of input, a pipe has no size | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
+| `§1059` | `std::io`: a pipe has no size, `Scanner` reads an error as the end, two path answers break their own rule | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1060` | `std::text`: quoting, JSON numbers, version, offsets and base64 strictness answer against their docs | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1061` | `std::sys`: a long argument reads as empty, a long path reads as empty, `Process` loses its child | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1062` | `std::time` and `std::net`: a recursion on `i64::MIN`, probes that multiply a deadline, closes that declare what they never raise | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
@@ -1903,15 +1903,14 @@ MISSING FACT: either per-instance state (a handle through `native/handles.rs`, o
 **Size**: M
 **Source**: scout hunt of stdlib and runtime natives, third pass.
 
-### §1059 — `std::io`: a NUL cuts a written line, a read error reads as end of input, a pipe has no size 🟡
+### §1059 — `std::io`: a pipe has no size, `Scanner` reads an error as the end, two path answers break their own rule 🟡
 
-- `BufferedWriter` and `PrintWriter` `write`, `writeLine`, `print` and `println` go through `fs::fputs`: a string with an interior NUL is cut at it and the return is unchecked. Repro: copy a `"a\0b"` line from a `BufferedReader` to a `BufferedWriter`; one byte survives. Blocked on a `string` to pointer decay for `fwrite` (§1066).
-- `BufferedReader.__refill` reads an `fread` error as end of input, so `readLine` returns the partial line as complete.
+- `Scanner` reads a failed read of stdin as the end of input.
 - `FileInputStream.skip`, `available` and `Path.size` on a pipe see `ftell == -1`: `available` now answers 0, `Path.size` still clamps to 0 silently.
 - `Path.isAbsolute("C:foo")` answers true and `path_separators_windows.axle` pins it (return 6); a drive-relative path is not absolute, so decide, then change the sample and the code together. `Path.extension("a.")` answers `"."` where Rust answers empty; decide, then table `a.`, `.bashrc`, `a.b.c`.
 - `Path.readText` says "byte-exact" but goes through the total bridge (invalid UTF-8 becomes U+FFFD, NUL is carried), the same gap as `ByteArrayOutputStream.toString` against the `bytesToString` doc.
 
-**Guard**: round-trip sample of `a\0b` (three bytes); a read from a directory handle; a pipe sample; a file with the byte `0xFF` and one with `0x00` through `readText`.
+**Guard**: a pipe sample; a file with the byte `0xFF` and one with `0x00` through `readText`.
 **Where**: `crates/5-stdlib/axle_stdlib/axle/io/`, `tests/samples/compile_pass/stdlib/io/path_separators_windows.axle`
 **Size**: M
 **Source**: scout hunt of stdlib and runtime natives, third pass.
