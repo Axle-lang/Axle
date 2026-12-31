@@ -618,7 +618,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1076` | No shared-library output: an Axle library cannot be loaded by a host that loads DLLs | [`features.md`](features.md) |
 | `§1079` | isLoopback answers false for loopback spellings the connection resolves | [`bugs.md`](bugs.md) |
 | `§1082` | The HTTP client has no default timeout, and a timeout bounds each read, not the exchange | [`bugs.md`](bugs.md) |
-| `§1087` | The offload pool queue is unbounded and cancelling a future leaves its job queued | [`bugs.md`](bugs.md) |
 | `§1103` | A redirect's absolute Location is read after the response that owned it is released | [`bugs.md`](bugs.md) |
 | `§1131` | A trait bound on a generic free function does not make the trait's methods callable | [`bugs.md`](bugs.md) |
 | `§1136` | `await spawn f(x).timeout(ms)` is refused with E0015 on the task's result type, not on the precedence that caused it | [`bugs.md`](bugs.md) |

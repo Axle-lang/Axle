@@ -134,6 +134,7 @@ under **Breaking**.
 
 ### Changed
 
+- **Blocking calls no longer pile up without end.** When every worker is busy, at most 131,072 blocking calls (an `accept`, a socket read, a name lookup) wait for one. The next is refused at once with an `IOException`, or with the call's own "no" answer when it declares no exception. A call still waiting for a worker when its `timeout` expires is not made.
 - **A large program compiles faster and in less memory.** A program of 116,000 lines builds at `-O3` in 8.3 s instead of 9.0 s, with a peak of 1.7 GB instead of 2.0 GB: the checks and analyses that come before LLVM take a quarter less time, and each part handed to LLVM copies less library code. The program produced behaves the same.
 - **A loop that comes after other loops keeps fewer bounds checks.** The compiler used to stop looking for a proof sooner in a loop that had others before it. A table filled by one loop and read by the next, `while (i < n) { … t[i] … }`, no longer checks `t[i]` when the first loop proves that `n` stays within the table.
 - **`--alloc-stats` counts in `frees` only the blocks it handed out.** A `free` of null, or of memory it never saw, used to count as a release and could hide a leak. The second is reported as `foreign_frees`.

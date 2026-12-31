@@ -3,10 +3,8 @@
 
 use alloc::rc::Rc;
 use alloc::string::String;
-use alloc::sync::Arc;
 use core::cell::Cell;
 use core::ffi::{c_char, CStr};
-use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 use std::thread;
 use std::time::Instant;
@@ -15,6 +13,7 @@ use crate::carrier::settle_round;
 use crate::coro::consume::{axle_coro_cancel, try_consume, Consume};
 use crate::coro::{is_settled, FutureWord, ResultDrop, PARK_DEP, RESUMING};
 use crate::exception::{axle_has_exception, take_pending_exception_pair, throw_native_str};
+use crate::inbox::has_outstanding;
 use crate::marshal::{axle_string_free, AxleString};
 use crate::resume_cells::NO_DEPENDENCY;
 use crate::task_table::TaskEntry;
@@ -173,20 +172,16 @@ fn test_blocking_call_that_raised_finishes_with_none_and_an_armed_pair() {
 }
 
 /// Given up before, during or after the work, the call runs no `finish` and
-/// leaves no row; what the `finish` holds is released once.
+/// leaves no row; what the `finish` holds is released once, and the carrier is told the
+/// hand-off is over even when the work never started.
 #[test]
 fn test_blocking_call_given_up_runs_no_finish_and_leaves_no_row() {
     for looks in 0..3 {
         for nap in [Duration::ZERO, SLOW] {
             let finished = Rc::new(Cell::new(false));
             let held = Rc::clone(&finished);
-            let over = Arc::new(AtomicBool::new(false));
-            let worker = Arc::clone(&over);
             let future = BlockingCall {
-                work: move || {
-                    thread::sleep(nap);
-                    worker.store(true, Ordering::Release);
-                },
+                work: move || thread::sleep(nap),
                 finish: move |_: Option<()>| held.set(true),
             }
             .future();
@@ -196,10 +191,12 @@ fn test_blocking_call_given_up_runs_no_finish_and_leaves_no_row() {
 
             assert_eq!(finished.get(), settled, "{looks} looks, {nap:?}");
             assert_eq!(Rc::strong_count(&finished), 1);
-            while !over.load(Ordering::Acquire) {
+            let deadline = Instant::now() + DRIVE_BUDGET;
+            while has_outstanding() {
+                assert!(Instant::now() < deadline, "the hand-off never settled");
+                settle_round();
                 thread::yield_now();
             }
-            settle_round();
             assert_eq!(rows(), 0);
         }
     }

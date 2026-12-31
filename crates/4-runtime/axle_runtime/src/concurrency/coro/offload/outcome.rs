@@ -7,6 +7,8 @@
 //! the slot's own `Drop` (which releases it) reaches the payload, which is what
 //! makes a cancelled offload neither leak nor double-free.
 
+use axle_common::lang::exception_name as exception_class_name;
+
 use crate::coro::types::{ResultDrop, StashedException};
 use crate::coro_scheduler::capture_pending;
 use crate::marshal;
@@ -69,6 +71,15 @@ impl OffloadOutcome {
             error: Some((class.to_string(), message)),
             result_drop: ResultDrop::None,
         }
+    }
+
+    /// The outcome of a call the full queue refused: the class the blocking verbs declare, so
+    /// the `catch` a program already wrote around one reads it.
+    pub(super) fn refused_by_a_full_queue() -> Self {
+        Self::err(
+            exception_class_name::IO_EXCEPTION,
+            "too many blocking calls are waiting for a worker".to_string(),
+        )
     }
 
     /// The three parts a settled row wants from a published outcome: the

@@ -682,8 +682,8 @@ src/
     synchronized.rs                           78
     tests.rs                                 460
     var_decl.rs                              163
-  types/                                    3060  (12 files)
-    array_storage.rs                         132
+  types/                                    3058  (12 files)
+    array_storage.rs                         130
     array_storage_tests.rs                   120
     callable.rs                              167
     callable_tests.rs                        291

@@ -14,6 +14,7 @@ of the design that have no route in the code yet.
 | Carriers | `carrier_count()`, or `AXLE_CARRIERS` | tasks share the carriers |
 | A task's stack | `StackLayout::DEFAULT` | the program aborts with a diagnostic |
 | Offload workers | `OFFLOAD_POOL_MAX` | the next blocking call queues |
+| Blocking calls that wait for a worker | `OFFLOAD_QUEUE_MAX` | the call is refused with an `IOException` |
 | A blocking call's duration | none | it holds its worker until the kernel returns |
 
 - **One event loop per thread.** A `Future<T>` handle is consumed where its row
@@ -76,6 +77,19 @@ of the design that have no route in the code yet.
   peer, never by the runtime, so a program that serves more concurrent blocking
   peers than the cap must give the connections a task each rather than a
   blocking call each.
+- **The queue behind the workers is bounded, and serves only who still waits.**
+
+  | A job that… | Gets |
+  |---|---|
+  | finds room | a worker, in the order it was queued |
+  | finds the queue full | an `IOException` outcome, published at once on the submitting thread |
+  | lost its waiter while queued (a `timeout`, a task torn down) | nothing: it is dropped unrun, and its slot is announced all the same |
+  | lost its waiter while running | its end: a syscall cannot be taken back |
+
+  A refusal takes the road of every other outcome (slot, then kick or broadcast), so
+  neither the awaiter nor the carrier's count knows a second path. "Still waited for" is
+  the number of owners of the slot: the submitter holds its share before the job is
+  queued, and nothing clones the worker's.
 - **The scheduler's secondary indices are over-complete, and there is no IO
   index** — both under `concurrency/task/table.rs`, see [`carrier-loop.md`](carrier-loop.md).
 - **A task that outgrows its reservation aborts, naming the task by its handle

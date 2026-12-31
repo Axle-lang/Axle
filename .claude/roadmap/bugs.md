@@ -54,7 +54,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1020` | Two owned fields of a class cannot be swapped (E0765) | 🟢 | sema · ownership |
 | `§1079` | isLoopback answers false for loopback spellings the connection resolves | 🟢 | stdlib · security review |
 | `§1082` | The HTTP client has no default timeout, and a timeout bounds each read, not the exchange | 🟢 | stdlib · security review |
-| `§1087` | The offload pool queue is unbounded and cancelling a future leaves its job queued | 🟢 | concurrency · security review |
 | `§466` | A pool of reused cells leaks its moved cells: re-laying a grid grows without end | 🟡 | Leaks and memory releases |
 | `§515` | A value type cannot be shared: `share a` on a struct is the intended door, and it is refused | — | Evidence and context |
 | `§772` | An accessor that returns a field of its receiver leaks the receiver at `-O 0` | 🟢 | Evidence and context |
@@ -1710,19 +1709,6 @@ When a timeout is set, the TLS layer applies it as the socket read and write tim
 
 **Guard**: A loopback server that accepts and stays silent: the call fails after the default; a server that sends a byte per interval shorter than the read timeout: the call fails at the overall deadline. Red before.
 **Where**: `crates/5-stdlib/axle_stdlib/axle/net/http.axle`, `crates/5-stdlib/axle_tls/src/stream.rs`
-**Size**: M
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
-### §1087 — The offload pool queue is unbounded and cancelling a future leaves its job queued 🟢
-
-`Pool::enqueue` (`crates/4-runtime/axle_runtime/src/concurrency/coro/offload/pool.rs:198`) pushes onto `q.jobs`, a `VecDeque`, with no limit. The pool grows workers only up to `OFFLOAD_POOL_MAX` (256, line 39); past that, jobs wait in the queue. Cancelling the future that submitted a job does not remove or flag the queued job: it still runs, and `OffloadSlot` releases its outcome afterwards.
-
-A burst of slow jobs (for example name resolutions that block on the resolver) behind a saturated pool makes the queue, and the memory it holds, grow with the number of submissions.
-
-Same queue as §139, a different symptom: here the queue grows.
-
-**Guard**: A runtime test that saturates the pool with blocked jobs, submits more than the bound, and asserts the refusal; and a test that cancels a queued job and asserts it never runs.
-**Where**: `crates/4-runtime/axle_runtime/src/concurrency/coro/offload/pool.rs`
 **Size**: M
 **Source**: security review of the tree at `c5038b5`, read and not run.
 

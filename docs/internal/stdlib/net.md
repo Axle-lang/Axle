@@ -174,7 +174,9 @@ long as the peer takes.
 
 Past `OFFLOAD_POOL_MAX` such waits every later blocking call queues behind them — a write included,
 so a blocking-socket server holding more idle connections than the ceiling stalls with the bytes
-that would wake its readers still queued.
+that would wake its readers still queued. Past `OFFLOAD_QUEUE_MAX` queued calls the next one is
+refused: an `IOException` where the verb declares it, the verb's "no" value where it declares none
+(`isReachable` answers `false`).
 
 A launched function's wait holds no worker unless the socket has a time limit, which is the shape a
 server with that many connections needs. Parking a blocking verb's task on reactor readiness instead

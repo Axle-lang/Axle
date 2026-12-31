@@ -11,12 +11,12 @@
 
 use alloc::sync::Arc;
 
-use super::pool::{Pool, OFFLOAD_POOL_SIZE};
+use super::pool::{Pool, PoolLimits};
 use crate::sync::PublishOnce;
 
 /// The process-wide pool, started on the first offload and never torn down.
 ///
-/// Lazy because starting it spawns [`OFFLOAD_POOL_SIZE`] OS threads, which a
+/// Lazy because starting it spawns [`PoolLimits::kept_workers`] OS threads, which a
 /// program that never offloads must not pay for. [`PublishOnce`] says why not
 /// a `OnceLock`, and why racing callers start one pool.
 ///
@@ -29,7 +29,7 @@ pub(super) fn pool() -> &'static Arc<Pool> {
     // Leaked on purpose: the pool outlives every caller. The join handles are
     // dropped: nothing ever joins the process-wide pool's workers, which
     // process exit reclaims.
-    POOL.get_or_build(|| Box::leak(Box::new(Pool::start(OFFLOAD_POOL_SIZE).0)))
+    POOL.get_or_build(|| Box::leak(Box::new(Pool::start(PoolLimits::PROCESS_WIDE).0)))
 }
 
 /// `true` once some offload has started the process-wide pool. Exposed for

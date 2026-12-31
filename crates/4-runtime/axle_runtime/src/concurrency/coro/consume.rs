@@ -177,8 +177,9 @@ pub(crate) fn consume_or_raise(handle: i64) -> Option<i64> {
 /// on to its end and its outcome is released through the release its launch
 /// named, leaked rather than freed twice when it named none. What runs no code of
 /// the program — a timer, a socket wait, an offload's slot, a join waiting for a
-/// child — or has already settled leaves the table here. A join gives up on its
-/// children the same way. A thread is left in place.
+/// child — or has already settled leaves the table here. A blocking call still
+/// queued for a worker is then skipped; one that runs goes to its end. A join
+/// gives up on its children the same way. A thread is left in place.
 ///
 /// The release `match` has no wildcard: a variant with no arm would be a leak
 /// nobody wrote.

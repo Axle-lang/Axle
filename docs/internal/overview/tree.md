@@ -448,16 +448,16 @@ src/
       query.rs                               139
       table.rs                               387
       tests.rs                               189  [test]
-  ty/                                       4762  (38 files)
+  ty/                                       4760  (38 files)
     mod.rs                                   311
     render.rs                                 83
     tuple.rs                                 191
-    classify/                               1325  (7 files)
+    classify/                               1323  (7 files)
       contents.rs                             98
       mod.rs                                  20
       ownership.rs                           332
       pointer.rs                             188
-      scalar.rs                              383
+      scalar.rs                              381
       storage.rs                             304
       tests.rs                               328  [test]
     hierarchy/                               318  (3 files)

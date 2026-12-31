@@ -723,7 +723,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            51830  (405 files)
+  hir_analyses/                            51818  (405 files)
     mod.rs                                   150
     schedule.rs                              416
     schedule_bounds.rs                       137
@@ -1018,12 +1018,12 @@ src/
         mod.rs                                52
         tests.rs                             858  [test]
         walker.rs                            175
-    layout/                                 1966  (14 files)
+    layout/                                 1960  (14 files)
       access_align.rs                        285
       access_bytes.rs                        233
       field_receiver.rs                       68
       mod.rs                                  14
-      rtti_layout.rs                         247
+      rtti_layout.rs                         241
       field_inline/                          815  (6 files)
         fold.rs                              112
         gate.rs                              188
@@ -1099,7 +1099,7 @@ src/
         journal.rs                            53
         journal_tests.rs                     224  [test]
         verdict.rs                            66
-    memory/                                 7404  (69 files)
+    memory/                                 7398  (69 files)
       abandoned_release.rs                    89
       address_taken.rs                       131
       array_count_check_downgrade.rs         180
@@ -1136,12 +1136,12 @@ src/
         handed_back_tests.rs                 247  [test]
         mod.rs                                61
         run.rs                                33
-      launch_result/                        1290  (7 files)
+      launch_result/                        1288  (7 files)
         awaited.rs                           429
         future_fields.rs                     163
-        handle_sources.rs                    190
+        handle_sources.rs                    196
         launchers.rs                          56
-        proofs.rs                            320
+        proofs.rs                            312
         release.rs                           132
         tests.rs                             366  [test]
       loop_arena_scope/                     1181  (12 files)
@@ -1164,9 +1164,9 @@ src/
         source.rs                             62
         stamp.rs                              77
         walk.rs                              118
-      returns_owned_string/                  188  (3 files)
-        callees.rs                            86
-        owning_values.rs                     102
+      returns_owned_string/                  184  (3 files)
+        callees.rs                            81
+        owning_values.rs                     103
         tests.rs                             151  [test]
       thread_locality/                       913  (6 files)
         cause.rs                              91

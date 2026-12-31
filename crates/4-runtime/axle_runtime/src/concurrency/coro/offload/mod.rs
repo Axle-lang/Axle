@@ -29,11 +29,12 @@
 //! leaves armed can never leak into the next job scheduled on the same
 //! worker.
 //!
-//! ## The three parts
+//! ## The parts
 //!
 //! | Module | Holds |
 //! |---|---|
 //! | [`outcome`] | [`OffloadOutcome`] and the [`OffloadSlot`] a worker publishes into |
+//! | [`job`] | one job and where its outcome goes: run, refused or skipped |
 //! | [`pool`] | the elastic, capped worker pool and [`worker_loop`](pool), which owns no process-wide state |
 //! | [`gate`] | the first-call gate in front of the one pool production uses |
 //!
@@ -46,6 +47,7 @@
 //! `gate::started_pool`, which reads the slot without building (see there).
 
 mod gate;
+mod job;
 mod outcome;
 mod pool;
 
