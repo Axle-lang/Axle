@@ -13,6 +13,10 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Fixed
+
+- **What the operand of `synchronized` makes is released.** In `synchronized (pick(m, new Node())) { … }`, and in a `match` or a block written there, the object made to find the lock stayed allocated until the program ended.
+
 ## [0.26.0] - 2026-12-31 — Any function can wait (`async` is gone), constructors named after their class, and a large round of memory fixes
 
 ### Added

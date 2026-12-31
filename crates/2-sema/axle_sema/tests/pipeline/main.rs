@@ -97,6 +97,7 @@ mod store_verdicts;
 mod strict_errors;
 mod string_concat_fresh;
 mod super_call_self_attrs;
+mod synchronized_operand;
 mod tail_release_order;
 mod task_handle_argument;
 mod tier_decisions_arrays;

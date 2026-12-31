@@ -1,0 +1,132 @@
+// EXPECTED_EXIT: 0
+//
+// The operand of `synchronized` may compute its lock. What it makes on the way is
+// destroyed, once, however the block is left.
+//
+// exit codes: the number of the first check of `main` that failed.
+
+class Tally {
+    pub(file) gone : i32;
+
+    Tally() {
+        self.gone = 0;
+    }
+}
+
+class Node {
+    pub v           : i32;
+    pub(file) tally : Shared<Tally>;
+
+    Node(v : i32, tally : Shared<Tally>) {
+        self.v = v;
+        self.tally = tally;
+    }
+    drop() {
+        self.tally.gone = self.tally.gone + 1;
+    }
+}
+
+class Lock {
+    pub(file) taken : i32;
+
+    Lock() {
+        self.taken = 0;
+    }
+}
+
+exception Refused {
+    Refused(message : string) {
+        super(message);
+    }
+}
+
+@inline(never)
+fn pick(m : Shared<Lock>, a : Node) : Shared<Lock> {
+    return m;
+}
+
+@inline(never)
+fn picked(m : Shared<Lock>, a : Node) : Shared<Lock> ! Refused {
+    if (a.v < 0) {
+        throw Refused("no lock");
+    }
+    return m;
+}
+
+@inline(never)
+fn anArgument(mut m : Shared<Lock>, t : Shared<Tally>) {
+    synchronized (pick(m, new Node(1, t))) {
+        m.taken = m.taken + 1;
+    }
+}
+
+@inline(never)
+fn anArm(m : Shared<Lock>, k : i32, t : Shared<Tally>) : i32 {
+    var seen = 0;
+    synchronized (match (k) {
+        0 => {
+            let a = new Node(3, t);
+            seen = a.v;
+            m;
+        },
+        _ => m,
+    }) {
+        return seen + 1;
+    }
+}
+
+@inline(never)
+fn aLoop(mut m : Shared<Lock>, t : Shared<Tally>) {
+    for (i of 0..4) {
+        synchronized (pick(m, new Node(i, t))) {
+            if (i == 2) { break; }
+            m.taken = m.taken + 1;
+        }
+    }
+}
+
+@inline(never)
+fn aRaise(m : Shared<Lock>, v : i32, t : Shared<Tally>) ! Refused {
+    synchronized (picked(m, new Node(v, t))) {
+        throw Refused("inside");
+    }
+}
+
+fn caught(m : Shared<Lock>, v : i32, t : Shared<Tally>) : bool {
+    try {
+        aRaise(m, v, t);
+    } catch _ : Refused {
+        return true;
+    }
+    return false;
+}
+
+fn another(m : Shared<Lock>) : i32 {
+    synchronized (m) {
+        return m.taken;
+    }
+}
+
+fn main() : i32 {
+    let t = share new Tally();
+    var m = share new Lock();
+
+    anArgument(mut m, t);
+    if (m.taken != 1 || t.gone != 1) { return 1; }
+    if (anArm(m, 0, t) != 4 || t.gone != 2) {
+        return 2;
+    }
+    if (anArm(m, 1, t) != 1 || t.gone != 2) {
+        return 3;
+    }
+    aLoop(mut m, t);
+    if (m.taken != 3 || t.gone != 5) { return 4; }
+    if (!caught(m, 1, t) || t.gone != 6) { return 5; }
+    if (!caught(m, -1, t) || t.gone != 7) {
+        return 6;
+    }
+
+    // Every block gave the lock back: another task can take it.
+    if (await (spawn another(m)) != 3) { return 7; }
+    return 0;
+}

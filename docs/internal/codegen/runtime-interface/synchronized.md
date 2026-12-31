@@ -67,6 +67,24 @@ fresh temporary and the monitor keyed on that slot. The lock would then be priva
 the block and exclude nothing, and the program would compile without any sign of it.
 Sema refuses such an operand, so the lowering only ever keys on a real address.
 
+## The operand is a place by the time it is locked
+
+An operand may compute its object, and make others on the way. Sema names it ahead of the
+block, so every pass that releases what an expression makes sees an ordinary `let`:
+
+```text
+ synchronized (pick(m, new Node())) { … }
+      ▼
+ { let __lock = pick(m, new Node()); synchronized (__lock) { … } }
+```
+
+| The operand | What the block locks |
+|---|---|
+| a name, or a field down a chain of names (`HirExpr::is_binding_place`) | the operand as written |
+| a call, a `match`, a block, a choice | the variable `__lock`, released when the block is left |
+
+Guard: `compile_pass/concurrency/a_synchronized_operand_releases_what_it_made.axle`.
+
 ## The exclusion may be vacuous
 
 `HirSynchronizedStmt::exclusion` carries sema's `monitor_exclusion` verdict, and

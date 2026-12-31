@@ -172,7 +172,6 @@ three oldest reviews survive only as the lines of this file.
 - Runtime: #10, #493, #2, #524, #630. Optimisations: #236, #175, #322. `own`: #579, #564, #24.
 - A null-checked release at the first store into a buffer just made, or over a null start, is useless.
 - LLVM: the cost of `REVECTORISE_TAIL` (§1247), redundant pass runs.
-- `Synchronized.lock` and `ForOf.iterable`: a block in value position is not cleaned.
 - `HttpClient` overload link bug: `functions/declare.rs::native_declaration`.
 
 ---

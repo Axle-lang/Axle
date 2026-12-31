@@ -363,7 +363,7 @@ resolved HIR, and has no edge to the passes that run on it. Its door is on its
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_builder/                             51177  (304 files)
+  hir_builder/                             51220  (304 files)
     declaration_visitor.rs                   120
     mod.rs                                    44
     module_key.rs                             46
@@ -648,7 +648,7 @@ src/
           mod.rs                             264
           rewrite.rs                         399
           verify.rs                          176
-    stmt/                                   3081  (19 files)
+    stmt/                                   3124  (19 files)
       block.rs                               161
       defer.rs                                17
       destructure.rs                         170
@@ -661,7 +661,7 @@ src/
       release_slot.rs                        133
       return_stmt.rs                          42
       super_call.rs                          187
-      synchronized.rs                         87
+      synchronized.rs                        130
       var_decl.rs                            302
       loops/                                 926  (5 files)
         for_of_array.rs                      208
