@@ -387,6 +387,10 @@ its value is a registry handle and not a struct. The `HirAllocation` payload,
 including the stamp, is carried over unchanged, so the verdict stays readable
 after the rewrite. The pass visits the rewritable bodies.
 
+It also puts the environment of a confined closure in the frame, when every handle the closure
+captured lasts as long as the frame
+([escape-analysis.md](../../memory/ownership/escape-analysis.md#a-closure-and-the-handles-it-captured)).
+
 ## Limits
 
 The limits are listed in the Limits / Uncabled section at the end of this page.

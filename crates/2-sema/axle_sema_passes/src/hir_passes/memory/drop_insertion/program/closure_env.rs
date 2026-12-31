@@ -174,7 +174,7 @@ fn one_teardown(sources: impl IntoIterator<Item = ClosureSource>) -> Option<Clos
 /// ```text
 /// let add = (x : i32) => x + k;   // put in `add`
 /// add(1);                         // called: the environment stays `add`'s
-/// apply(add);                     // lent: same
+/// apply(add);                     // lent to a callee that keeps nothing: same
 /// return add;                     // handed to the caller
 /// ```
 ///
@@ -291,8 +291,9 @@ impl HirVisit for ClosureNames<'_> {
             if let HirCallTarget::Indirect(callee) = &call.target {
                 self.note_harmless(callee);
             }
+            let facts = self.returns.facts;
             for (position, argument) in call.args.iter().enumerate() {
-                if !self.returns.facts.holders_of(&call.target, position).any() {
+                if facts.lends_arg(&call.target, position, &expr.ty) {
                     self.note_harmless(argument);
                 }
             }

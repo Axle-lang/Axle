@@ -213,11 +213,10 @@ impl ExitEscapeCollector<'_> {
     /// `true` when the object a constructor builds may still hold `arg`, or storage reachable from
     /// it, once the exit has run. Errs towards holding, so towards a leak.
     ///
-    /// Any one of three grounds is enough: the constructor keeps the argument (unresolved
-    /// constructors included); the argument is a function value a callee may store; or the
-    /// argument's type can reach storage the constructor could copy a pointer out of. The last is
-    /// not read off the retention fact, which does not follow a stored element of a parameter
-    /// (`self.first = nodes[0]`).
+    /// Either of two grounds is enough: the constructor keeps the argument (unresolved
+    /// constructors included), or the argument's type can reach storage the constructor could
+    /// copy a pointer out of. The second is not read off the retention fact, which does not
+    /// follow a stored element of a parameter (`self.first = nodes[0]`).
     ///
     /// Only an argument with no pointer, a scalar or a buffer of scalars, is let go, and only when
     /// the constructor keeps it nowhere.
@@ -230,7 +229,7 @@ impl ExitEscapeCollector<'_> {
             return false;
         }
         let carries_no_pointer = self.retention.facts.names_no_storage(ty) || ty.is_scalar_buffer();
-        arg.may_be_used_later() || !carries_no_pointer
+        arg.retains() || !carries_no_pointer
     }
 
     /// What a struct literal or an enum value hands out: each part that names storage. `n: s.v`

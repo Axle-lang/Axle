@@ -247,8 +247,7 @@ impl<'a> EscapeCollector<'a> {
     /// `own` parameter stored into a field the container owns and later
     /// frees. A `borrow` read-through argument (the ctor reads its fields
     /// and keeps no reference) is a frame-local temporary and stays
-    /// stack-promotable. A closure argument is always escaped: the callee
-    /// may store it past this frame (at worst a leak, never a dangle).
+    /// stack-promotable.
     ///
     /// This mirrors the arena pass's `place_ctor_arg` and the plain-`Call`
     /// arm's retention consult — the shared rule across the `HeapAlloc` /
@@ -268,7 +267,7 @@ impl<'a> EscapeCollector<'a> {
     /// Mark what a constructor, run by a `new` or by a `super(…)`, keeps of `args`.
     fn mark_kept_args(&mut self, args: Vec<ConstructorArgument<'_>>) {
         for arg in args {
-            if arg.may_be_used_later() {
+            if arg.retains() {
                 self.mark_if_heap(arg.value);
             }
         }

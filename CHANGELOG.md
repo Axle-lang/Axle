@@ -177,6 +177,8 @@ under **Breaking**.
 - **A `close()` written under a condition in a `finally` no longer counts for every path.** `E0511` accepted it on a `return`, though the resource stayed open when the condition was false.
 - **An object taken out of an enum by a `match` stays readable after the enum is replaced.** `match (h.slot) { Slot::Full(p) => { h.replace(8); read(p); } … }` read freed memory, and so did a `match` on a variable the arm assigns. The replaced object is now kept until the program ends; one the arm no longer reads is still released at once.
 - **An object given as an argument stays alive when a later argument replaces it.** `join(h.part, h.replace(8))` freed the first part before `join` read it. The replaced object is now kept until the program ends, as when a `let` holds it.
+- **A closure keeps the `Shared` it captured.** Once the captured variable took another object, or its block ended, the closure read a freed one.
+- **A closure given to a function that stores it stays alive** when the function that made it returns.
 - **An argument keeps the value it read when a later one assigns the variable.** `f(x, make(x = 5))` handed `f` the new `x` when `make` returns an object. The same held for the left side of an operator, the target of `+=` and the index of a store.
 - **Calls run in the order they are written when one of them waits.** In `first() + second()` with a `second` that waits, `second` ran before `first`, and still ran when `first` threw. A call's arguments, a store's target and value, and an array's or a tuple's elements were reordered the same way.
 - **A name that takes its own object on one path and somebody else's on another releases the right one.** `let x = c ? new Node(1) : theirs;`, `if (c) { x = theirs; }` or a `match` that yields either never released the object made here. Two forms released the lent one instead, which its owner then released again.
@@ -247,6 +249,7 @@ under **Breaking**.
 - **A field of a base class that the derived constructor sets again after `super(...)` releases its first value.** The object, the array, the text or the `Shared` the base had stored was lost.
 - **An array releases the objects it alone holds**, after it was passed to a function, filled from named objects, or replaced by a literal. So does a `T[N]`, nested or held in a struct.
 - **An object made in the middle of an expression is released**: in an argument, a struct literal, the arm of a `match`, a branch of `?:`, a constructor or a deferred call. It is released too when a later argument throws.
+- **A closure written in an argument releases what it captured** once the call is over.
 - **An object taken with `own` is released when something throws before the function gives it away.**
 - **The objects a tuple or an enum holds are released**, with their `drop()`: returned, received from a task, or built in an argument.
 - **A variable that starts at `null`, or without a value, releases what it is given.**

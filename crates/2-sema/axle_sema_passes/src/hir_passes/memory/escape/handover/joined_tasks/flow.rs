@@ -179,7 +179,8 @@ struct Awaits {
 impl HirVisit for Awaits {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Await(awaited) = &expr.kind {
-            self.futures.extend(awaited.future.reads_local_under_casts());
+            self.futures
+                .extend(awaited.future.reads_local_under_casts());
         }
         match expr.kind.operand_run() {
             OperandRun::InPlace => walk_hir_expr(self, expr),

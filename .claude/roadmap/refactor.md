@@ -2777,19 +2777,6 @@ MISSING FACT: either every final-binary emission path is required to set the kno
 **Size**: S
 **Source**: `.claude/audit/perf/linker/PERF_LINKER_SYMBOL_VISIBILITY_2026-07-13.md` (S4 knob).
 
-### §896 — The `Stack` closure tier is safe only if the escape analysis is complete; two escape routes have no sample 🟡
-
-A closure whose environment is classed `EnvTier::Stack` puts its environment in the creator's frame (`crates/3-codegen/axle_codegen_lowering/src/closures/mod.rs`, `build_entry_alloca`). The tier is downgraded from `Heap` only when the escape promoter (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/promoter.rs`) proves the closure does not escape. If one escape route is missed, a closure that outlives its frame keeps a dangling environment: a use-after-free at the first capture read. The codegen transcribes the tier and has no guard of its own. The two routes the sample set does not exercise are a capture into another closure and a store into a heap object's field; the sema code for them exists (`store_lands_in_frame` / `mark_if_heap` and the E0700/E0731 refusals) but no `compile_pass` sample holds it.
-
-Repro: a program that captures a local into a closure, passes that closure into a second closure, and stores a closure into a field of a heap object; run it under `--alloc-stats` and a sanitizer; each escaping environment must be tiered `Heap`.
-
-MISSING FACT: none in the analysis; the missing part is the guard, which is a sample per route plus a fail-safe rule: whenever the escape analysis cannot decide, the tier falls back to `Heap`, and that fallback is an asserted default rather than a convention.
-
-**Guard**: two `compile_pass` samples (capture-into-closure; store-into-heap-field) whose run reads the captured value after the creator returns, and an assertion test that an undecided escape yields `Heap`.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/promoter.rs`, `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/collector/mod.rs`, `crates/3-codegen/axle_codegen_lowering/src/closures/mod.rs`, `tests/samples/compile_pass/functions/` (new samples beside `closure_capture_*.axle`).
-**Size**: S
-**Source**: `.claude/audit/contract/CONTRACT_CLOSURE_CAPTURE_2026-07-13.md` (S1 F2 latent; the `environment-layout` part is in §623).
-
 ### §897 — The enum discriminant is not cross-checked against the payload variant in codegen, and the union alignment coupling is implicit 🟢
 
 Codegen reads two fields of one pattern: `discriminant` (compared with the tag, `crates/3-codegen/axle_codegen_lowering/src/expr/match_enum.rs`) and `variant_index` (selector of the payload struct, `variant_payload_struct`). Nothing ties them to the same variant. The pattern lowering sets both together (`crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/match_expr/pattern_lower.rs`), so the risk is low, but a divergent stamp would compare the tag against one variant and destructure the payload of another. Separately, the re-interpreted payload load (`bind_enum_payload`) is safe only because the union storage is aligned to the maximum of the variant alignments (`crates/3-codegen/axle_codegen_lowering/src/types/decl_types.rs`, `union_storage`); that coupling is written nowhere.

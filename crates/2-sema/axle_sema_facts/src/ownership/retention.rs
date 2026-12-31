@@ -112,12 +112,6 @@ impl ConstructorArgument<'_> {
         self.keep.retains()
     }
 
-    /// The object built may use the value after the constructor returns. A function value
-    /// counts whatever the constructor keeps: the object may store it and call it later.
-    pub fn may_be_used_later(self) -> bool {
-        self.retains() || matches!(self.value.ty, HirType::Function(_))
-    }
-
     /// The constructor takes the value: the caller's binding is dead once the
     /// call returns.
     pub fn consumes(self) -> bool {

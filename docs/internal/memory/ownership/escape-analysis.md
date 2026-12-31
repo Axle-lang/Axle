@@ -142,6 +142,30 @@ A builtin has no parameter list, but its table row declares what it does: `Built
 
 A future that is stored, returned, passed on or awaited later keeps the argument `Escapes`, since the frame may read it after the caller's release. The door is the one `drop_insertion` files its releases from, built over the same `escape::result_tables`, so stamp and release read one answer.
 
+### A closure, and the handles it captured
+
+A closure given to a call escapes unless the callee only lends it (`OwnershipFacts::lends_arg`).
+One that stays in the frame keeps its environment there, on a second condition: that environment
+has no teardown, so it takes no count of the `Shared<T>` it captured. Each must therefore be held
+until the frame ends (`LastingBindings` in `escape/promoter.rs`).
+
+```text
+ closure stays in the frame?
+   ├─ no ───────────────────────────────► heap, counts what it captured
+   └─ yes: every captured handle lasts?
+        ├─ yes ─────────────────────────► stack, borrows the count of the name
+        └─ no ──────────────────────────► heap, counts what it captured
+```
+
+| The captured name | Lasts |
+|---|---|
+| a parameter, or a `let` of the body's own list, never assigned again | yes |
+| one assigned again or lent by `mut`, on any path | no: the store releases what the closure reads |
+| one declared in an inner block | no: a closure stored outside outlives it |
+
+A captured number is copied and asks nothing. The refusal is journalled as
+`CapturedHandleEndsEarlier`.
+
 ### A written `drop`
 
 The allocator takes the operand's address back, so the allocation stays on the heap.

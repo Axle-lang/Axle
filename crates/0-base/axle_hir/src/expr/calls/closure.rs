@@ -21,6 +21,8 @@ use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AllocEscape, PointerNullability};
 
+use crate::expr::{HirExpr, HirExprKind};
+
 /// The field types of a closure's captured environment, in capture
 /// order. Empty for a non-capturing function value (the env pointer is
 /// null and never dereferenced).
@@ -33,8 +35,8 @@ pub struct ClosureEnvLayout {
 
 /// Where the captured environment struct lives. Sema's escape analysis
 /// stamps this: a closure proven not to outlive its creating frame keeps
-/// its environment on the stack; one that escapes (returned / stored /
-/// spawned) keeps it on the heap. Stage 1 emits only [`EnvTier::Stack`]
+/// its environment on the stack, as long as the handles it captured last
+/// that long; any other keeps it on the heap. Stage 1 emits only [`EnvTier::Stack`]
 /// and [`EnvTier::Heap`]; [`EnvTier::Shared`] is reserved for a later
 /// stage (refcounted environments shared across closures).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -149,6 +151,12 @@ pub struct HirClosure {
 }
 
 impl Capture {
+    /// Whether what is captured is a strong `Shared<T>`, whose count somebody must hold
+    /// for as long as the environment is read.
+    pub fn is_a_counted_handle(&self) -> bool {
+        matches!(self.ty, HirType::HeapShared(_))
+    }
+
     /// Stamp [`Self::nullability`] — the fact's one write door.
     /// `hir_passes::local_nullability` is the single pass that concludes it.
     pub fn set_nullability(&mut self, nullability: PointerNullability) {
@@ -160,6 +168,22 @@ impl Capture {
     /// known.
     pub fn set_refcount_on_capture(&mut self, refcount_on_capture: bool) {
         self.refcount_on_capture = refcount_on_capture;
+    }
+}
+
+impl HirExpr {
+    /// Whether this value may be a closure whose environment is on the heap and has no name
+    /// yet: one made here, or one a call hands back.
+    pub fn may_be_an_unnamed_environment(&self) -> bool {
+        if !matches!(self.ty, HirType::Function(_)) {
+            return false;
+        }
+        let mut values = self.value_leaves_through_casts().into_iter();
+        values.any(|leaf| {
+            let made_here = matches!(&leaf.kind, HirExprKind::Closure(closure)
+                if closure.env_tier == EnvTier::Heap);
+            made_here || matches!(leaf.kind, HirExprKind::Call(_))
+        })
     }
 }
 

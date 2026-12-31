@@ -286,7 +286,7 @@ impl<'a> Scan<'a> {
     /// cast may have changed.
     fn keep_stored(&mut self, value: &HirExpr) {
         for held in value.values_put_in_place() {
-            self.keep(held, Keep::of_stored_type(&held.ty, self.program));
+            self.keep(held, Keep::of_parked_value(&held.ty, self.program));
         }
     }
 

@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0731
+// A closure holds no other closure: the environment of the first one could end before the second
+// is called.
+fn main() : i32 {
+    let n = 3;
+    let first = () => n;
+    let second = () => first() + 1;
+    return second();
+}

@@ -225,6 +225,19 @@ impl Keep {
             None => Keep::Nothing,
         }
     }
+
+    /// The rung a callee keeps a value of type `ty` at once it put it somewhere that
+    /// outlives the call.
+    ///
+    /// [`Keep::of_stored_type`] answers for what the value owns. A function value owns
+    /// nothing a type can show, and still names the environment of the closure it may be:
+    /// the maker of that environment must not reclaim it while the callee can call it.
+    pub(crate) fn of_parked_value(ty: &HirType, program: &HirProgram) -> Keep {
+        match Keep::of_stored_type(ty, program) {
+            Keep::Nothing if program.carries_function_value(ty) => Keep::Retained,
+            owned => owned,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -261,6 +274,40 @@ fn guard() : void {}
             .find(|(_, def)| def.name() == name)
             .map(|(id, _)| *id)
             .unwrap_or_else(|| panic!("no type named {name}"))
+    }
+
+    /// A function value owns nothing, and the callee that parks one keeps it all the same:
+    /// bare, in a tuple, in a struct, or in a struct of a struct.
+    #[test]
+    fn test_keep_of_parked_value_keeps_a_function_value_in_any_wrapping() {
+        let p = analyze_code(
+            "struct Named { f : () => i32; n : i32; }
+struct Outer { named : Named; }
+struct Point { x : i32; y : i32; }
+class Holder {
+    pub bare : () => i32;
+    pub pair : (() => i32, i32);
+    pub plain : (i32, i32);
+    Holder() { self.bare = one; self.pair = (one, 1); self.plain = (1, 1); }
+}
+fn one() : i32 { return 1; }
+fn guard() : void {}
+",
+        )
+        .expect("the guard program must compile");
+        let holder = p.type_def(id_of(&p, "Holder")).declared_fields();
+        let [bare, pair, plain] = [0, 1, 2].map(|field| holder[field].ty.clone());
+        let named = HirType::User(id_of(&p, "Named"));
+        let outer = HirType::User(id_of(&p, "Outer"));
+        for carrier in [bare, pair, named, outer] {
+            assert_eq!(Keep::of_stored_type(&carrier, &p), Keep::Nothing);
+            assert_eq!(Keep::of_parked_value(&carrier, &p), Keep::Retained);
+        }
+        for number in [plain, HirType::User(id_of(&p, "Point")), HirType::I32] {
+            assert_eq!(Keep::of_parked_value(&number, &p), Keep::Nothing);
+        }
+        let object = HirType::User(id_of(&p, "Holder"));
+        assert_eq!(Keep::of_parked_value(&object, &p), Keep::Sole);
     }
 
     /// What a build proves of a body reaches its importers unchanged. A rung lost on

@@ -112,12 +112,10 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                 // `mark_call_argument`'s question.
                 for (i, arg) in c.args.iter().enumerate() {
                     self.mark_call_argument(expr, c, i);
-                    // A closure passed into any call may be stored by the callee
-                    // past this frame — a relation this pass cannot see.
-                    // Conservatively escape every function-value argument so its
-                    // heap environment is never wrongly stack-promoted (at worst
-                    // a leak, never a dangle).
-                    if matches!(arg.ty, HirType::Function(_)) {
+                    // The value of the call may be the closure itself, which no
+                    // origin map follows out of a callee.
+                    let is_a_function = matches!(arg.ty, HirType::Function(_));
+                    if is_a_function && !self.facts.lends_arg(&c.target, i, &expr.ty) {
                         self.mark_if_heap(arg);
                     }
                 }

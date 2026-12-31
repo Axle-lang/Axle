@@ -294,7 +294,8 @@ Two things are recorded for every `let` before that:
 | Same, a literal that took some fields and carries others | `StackDtorClearing`, as an acquisition | the whole value states no origin; the split is the acquisition |
 | Frame `T[N]` whose slots owe a release, proven the only route | `ByType`, as an acquisition | the literal that filled the slots has no backing of its own |
 | `let g = make(...)` returning a fresh heap-env closure | `DropClosureEnv` with the stamped layout | this binding is the environment's sole owner |
-| A directly-bound `Closure` literal | nothing | a heap-env literal has escaped, so freeing it could dangle |
+| A name given a heap-env closure once, and read only by calls that lend it | `DropClosureEnv` | this binding is the only holder (`ClosureNames`) |
+| Any other name of a closure | nothing | somebody else may hold the environment |
 | Branch initialiser (`?:`, `match`, `match type`, `??`) | one release for whichever arm ran, if every arm agrees | see [A branch initialiser](#a-branch-initialiser) |
 | Owned object | see [An owned-object binding](#an-owned-object-binding) | |
 | Owning-payload enum | `ByType` (`DropEnumPayload`) | the inline value is a single owner |
@@ -329,8 +330,8 @@ Notes on the rows, in order:
 - **Frame `T[N]`.** The literal that filled the slots has no backing of its own to derive
   provenance from. A copy (`let b = a`) files nothing: `a` releases what both name.
 - **Heap-env closure.** The environment's layout names the co-owned `Shared<T>` fields.
-- **Directly-bound `Closure` literal.** A heap-env literal has escaped (`env_tier` is
-  `Heap` only when non-escape could not be proven). The `Return` handler's escape-skip
+- **A name given a closure.** A second name, a store, or a callee that keeps the closure or
+  hands it back gives the environment a second holder. The `Return` handler's escape-skip
   covers `return g`.
 - **Owning-payload enum.** A re-bind or projection must not register a second drop of
   the payload.

@@ -1,0 +1,114 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 0 10 6
+// EXPECTED_STDOUT: 1 11 6
+// EXPECTED_STDOUT: 2 12 6
+// EXPECTED_STDOUT: 3 13 6
+// EXPECTED_STDOUT: 4 14 0 6
+// EXPECTED_STDOUT: 5 15 0 6
+// EXPECTED_STDOUT: 6 0 16 6
+// EXPECTED_STDOUT: 7 0 17 6
+// EXPECTED_STDOUT: 6 77
+//
+// A function that stores the closure it is given keeps it: the one that made it leaves its
+// environment alone, whether it named the closure or not.
+//
+// ALLOC_UNBALANCED: an object releases no closure it stores in a field
+
+struct Named {
+    f : () => i32;
+    n : i32;
+}
+
+class Keeper {
+    pub f : () => i32;
+    pub named : Named;
+    pub pair : (() => i32, i32);
+
+    Keeper() {
+        self.f = () => 0;
+        self.named = Named { f: () => 0, n: 0 };
+        self.pair = (() => 0, 0);
+    }
+
+    pub fn put(mut self, f : () => i32) : void {
+        self.f = f;
+    }
+}
+
+@inline(never)
+fn store(f : () => i32, mut k : Keeper) : void {
+    k.f = f;
+}
+
+@inline(never)
+fn store_later(f : () => i32, mut k : Keeper) : void {
+    let g = f;
+    store(g, mut k);
+}
+
+@inline(never)
+fn store_in_a_struct(f : () => i32, mut k : Keeper) : void {
+    let named = Named { f: f, n: 1 };
+    k.named = named;
+}
+
+@inline(never)
+fn store_in_a_pair(f : () => i32, mut k : Keeper) : void {
+    let pair = (f, 1);
+    k.pair = pair;
+}
+
+@inline(never)
+fn same(f : () => i32) : () => i32 {
+    return f;
+}
+
+@inline(never)
+fn made(n : i32) : () => i32 {
+    let f = () => n;
+    return same(f);
+}
+
+@inline(never)
+fn fill(n : i32, how : i32, mut k : Keeper) : void {
+    let f = () => n;
+    match (how) {
+        0 => store(f, mut k),
+        1 => k.put(f),
+        2 => store_later(f, mut k),
+        3 => store(() => n, mut k),
+        4 => store_in_a_struct(f, mut k),
+        5 => store_in_a_struct(() => n, mut k),
+        6 => store_in_a_pair(f, mut k),
+        _ => store_in_a_pair(() => n, mut k)
+    }
+}
+
+// Takes the blocks a released environment left, so a stale read shows.
+@inline(never)
+fn noise() : i32 {
+    var sum = 0;
+    for (i of 0..4) {
+        let g = made(i + 900);
+        sum += g() - 900;
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    for (how of 0..8) {
+        var k = new Keeper();
+        fill(how + 10, how, mut k);
+        let other = noise();
+        if (how < 4) {
+            println("${how} ${k.f()} ${other}");
+        } else {
+            let from_struct = k.named.f;
+            let from_pair = k.pair.0;
+            println("${how} ${from_struct()} ${from_pair()} ${other}");
+        }
+    }
+    let g = made(77);
+    println("${noise()} ${g()}");
+    return 0;
+}

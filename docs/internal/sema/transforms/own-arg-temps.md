@@ -62,6 +62,13 @@ meets it: `super_args.rs` hands its operands to the same ordered walk.
 Without the name, the count the value was made with has no owner, and the object the field
 holds outlives the derived object.
 
+## A closure written in the argument
+
+`call(() => p.v)` names the closure when its environment is on the heap, and so does
+`call(made(3))` for the closure a call hands back. The name releases the environment, unless the
+callee keeps it. A closure whose environment is in the frame has nothing to release and stays
+where it is.
+
 ## A struct or an enum built in the argument
 
 Such a value has no address of its own to free. Its release runs through its fields, or the

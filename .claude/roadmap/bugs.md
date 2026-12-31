@@ -16,7 +16,6 @@ An entry stays open as long as the blocker described below is not lifted
 |---|---|---|---|
 | `§280` | An abandoned task handle leaks on copy by assignment and in a partially drained `Future<T>[]` | 🟡 | sema · handle_flow |
 | `§841` | A value stored after the fact in a field that a struct literal carries sometimes stays unreleased | 🟢 | sema · drop_insertion |
-| `§843` | The environment of a closure passed directly as an argument is never released at `-O 0` | 🟢 | sema · escape × drop_insertion (closures) |
 | `§580` | A native function that fills a buffer is held to `mut` only by its declaration | 🟢 | stdlib · native declarations |
 | `§641` | A checked `throw` of a local bound from a call is reported twice | 🟢 | sema · hir_checks/ownership |
 | `§524` | `mut` is accepted on a scalar or enum parameter, where it changes nothing | 🟢 | sema · hir_checks/ownership |
@@ -1290,32 +1289,6 @@ With two `Shape` traits (one in the dependency `geo`, one in `app`), the message
 (`Argument type mismatch`), `crates/2-sema/axle_sema_core/src/error/msg/oop.rs` (`impl_method_ambiguous`).
 **Guard**: a two-crate diagnostic test that requires `geo::Shape` in the text.
 **Severity**: 🟢 (misleading message, never a wrong binary).
-
-### §843 — The environment of a closure passed directly as an argument is never released at `-O 0` 🟢
-
-```axle
-fn apply(f : () => i32) : i32 {
-    return f();
-}
-fn once(n : i32) : i32 {
-    let m : i32 = n;
-    let seen : i32 = apply(() => m);
-    return seen;
-}
-fn main() : i32 {
-    return once(3) - 3;
-}
-```
-
-**Repro**: `axle build repro.axle -O 0 --alloc-stats`, then run the binary → one 4-byte allocation with no release per call to `once`. The HIR shows `apply(closure#N[Heap](..))`: the environment is stamped on the heap, and no release is placed for a closure bound to no name. `tests/samples/compile_pass/functions/closure_capture_escaping_heap.axle` has the same shape (`apply((x : i32) => x + bias, 2)`) and leaks likewise at `-O 0` and `-O 1`.
-
-**Why nothing saw it**: the `alloc_balanced` sweep builds each sample at `-O 2` (`alloc_stats.rs`, `build_sample_and_run`), where LLVM removes the allocation nothing reads; the leak exists only at the levels where the allocation survives.
-
-**Lead**: either escape keeps on the stack an environment that a call does not retain (the parameter of `apply` is borrowed), or `drop_insertion` places the release of a temporary closure after the statement that carries it. And make the sweep count at `-O 0`, where the release plan is the one sema wrote.
-
-**Guard**: the shape above as a `compile_pass/functions/` sample with `EXPECTED_EXIT: 0`, and an `alloc_balanced` sweep that counts at `-O 0`.
-
-**Severity**: 🟢 (leak, never a double free).
 
 ### §772 — An accessor that returns a field of its receiver leaks the receiver at `-O 0` 🟢
 

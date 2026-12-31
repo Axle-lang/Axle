@@ -9,12 +9,14 @@
 use std::collections::HashSet;
 use std::mem;
 
-use axle_hir_core::ids::{HirNodeId, TypeId};
+use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
 use axle_hir_core::stamp::Reason;
-use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::AllocEscape;
 
-use axle_hir::expr::{EnvTier, HirAllocation, HirClosure, HirExpr, HirExprKind};
+use axle_hir::expr::{CaptureSource, EnvTier, HirAllocation, HirClosure, HirExpr, HirExprKind};
+use axle_hir::program::HirFunction;
+use axle_hir::query::BindingWrites;
+use axle_hir::stmt::HirStmt;
 use axle_hir::visitor::walk_hir_expr_mut;
 use axle_hir::visitor::HirVisitMut;
 
@@ -50,7 +52,7 @@ fn note(node: HirNodeId, subject: Subject, outcome: Outcome, detail: &'static st
 /// Codegen transcribes this tier with no guard of its own: a `Stack`
 /// environment is an alloca in the creating frame, so a `Stack` verdict on an
 /// environment that something outlives is a dangling read, not a leak. The
-/// promise rests entirely on `closure.escape`, and exactly two routes could
+/// first half of the promise is `closure.escape`, and exactly two routes could
 /// carry an environment past its frame. Both are closed elsewhere, and a
 /// change to either invalidates this downgrade:
 ///
@@ -63,53 +65,110 @@ fn note(node: HirNodeId, subject: Subject, outcome: Outcome, detail: &'static st
 ///   refused outright: `E0700` for a nested capturing lambda, `E0731` for a
 ///   non-scalar capture. No environment can name another frame's environment.
 ///
+/// The second half is `lasting`: a stack environment has no teardown, so it takes no
+/// count of the handles it captures, and each must live as long as the frame.
+///
 /// # Refcount discipline
 ///
-/// An escaping (heap) environment outlives the creating frame, so it co-owns
-/// each `Shared<T>` referent: capturing bumps the strong count and the env
-/// teardown drops it. A confined (stack) environment dies with the frame and
-/// merely borrows the source binding's reference, whose own scope-exit drop
-/// covers it — no inc, no dec. Scalars are refcount-neutral and stay `false`.
-fn settle_closure_environment(closure: &mut HirClosure, node: HirNodeId) {
-    let confined = closure.escape.is_stack_promotable();
-    if confined {
+/// A heap environment co-owns each `Shared<T>` it captures: capturing bumps the
+/// strong count and the env teardown drops it. A stack one borrows the count of
+/// the source binding, released when the frame ends — no inc, no dec. Scalars are
+/// refcount-neutral and stay `false`.
+fn settle_closure_environment(
+    closure: &mut HirClosure,
+    node: HirNodeId,
+    lasting: &LastingBindings,
+) {
+    let is_confined = closure.escape.is_stack_promotable();
+    let verdict = match (is_confined, lasting.hold_the_handles_of(closure)) {
+        (true, true) => TierVerdict {
+            outcome: Outcome::Applied(Reason::ProvenNonEscaping),
+            detail: "environment dies with the frame",
+        },
+        (true, false) => TierVerdict {
+            outcome: Outcome::Declined(Blocker::CapturedHandleEndsEarlier),
+            detail: "a captured handle may be released while the environment is read",
+        },
+        (false, _) => TierVerdict {
+            outcome: Outcome::Declined(Blocker::EscapesFrame),
+            detail: "environment outlives the creating frame",
+        },
+    };
+    if matches!(verdict.outcome, Outcome::Applied(_)) {
         closure.set_env_tier(EnvTier::Stack);
     }
     note(
         node,
         Subject::ClosureEnvironment,
-        if confined {
-            Outcome::Applied(Reason::ProvenNonEscaping)
-        } else {
-            Outcome::Declined(Blocker::EscapesFrame)
-        },
-        if confined {
-            "environment dies with the frame"
-        } else {
-            "environment outlives the creating frame"
-        },
+        verdict.outcome,
+        verdict.detail,
     );
     let co_owns = matches!(closure.env_tier, EnvTier::Heap | EnvTier::Shared);
     for capture in &mut closure.captures {
-        if matches!(capture.ty, HirType::HeapShared(_)) {
+        if capture.is_a_counted_handle() {
             capture.set_refcount_on_capture(co_owns);
         }
     }
 }
 
+/// The bindings of one body that hold the value they were given until the frame ends.
+///
+/// ```text
+/// let p = share new P(1);        // lasts: `() => p.v` may read it through `p`'s count
+/// var q = share new P(2);
+/// q = share new P(3);            // does not: this store releases what a closure captured
+/// { let r = share new P(4); }    // does not: a closure stored outside outlives `r`
+/// ```
+pub(super) struct LastingBindings {
+    declared_by_the_body: HashSet<LocalId>,
+    written: BindingWrites,
+}
+
+impl LastingBindings {
+    pub(super) fn of(function: &HirFunction) -> Self {
+        let statements = function.body.stmts.iter();
+        let declarations = statements.filter_map(HirStmt::as_variable_decl);
+        Self {
+            declared_by_the_body: declarations.map(|decl| decl.local).collect(),
+            written: function.body.binding_writes(),
+        }
+    }
+
+    fn contain(&self, source: CaptureSource) -> bool {
+        match source {
+            CaptureSource::Local(local) => {
+                self.declared_by_the_body.contains(&local) && !self.written.locals.contains(&local)
+            }
+            CaptureSource::Param(param) => !self.written.params.contains(&param),
+            CaptureSource::SelfRecv => true,
+        }
+    }
+
+    /// Whether every handle `closure` captures is held by one of them.
+    fn hold_the_handles_of(&self, closure: &HirClosure) -> bool {
+        let mut handles = closure.captures.iter().filter(|c| c.is_a_counted_handle());
+        handles.all(|capture| self.contain(capture.source))
+    }
+}
+
 pub(super) struct StackPromoter<'h> {
     stdlib_handle_classes: &'h HashSet<TypeId>,
+    lasting: LastingBindings,
 }
 
 impl<'h> StackPromoter<'h> {
-    pub(super) fn new(stdlib_handle_classes: &'h HashSet<TypeId>) -> Self {
+    pub(super) fn new(
+        stdlib_handle_classes: &'h HashSet<TypeId>,
+        lasting: LastingBindings,
+    ) -> Self {
         Self {
             stdlib_handle_classes,
+            lasting,
         }
     }
 }
 
-/// Whether an object leaves the heap, and what the journal says of it.
+/// Whether an object or an environment leaves the heap, and what the journal says of it.
 struct TierVerdict {
     outcome: Outcome,
     detail: &'static str,
@@ -154,7 +213,7 @@ impl<'h> HirVisitMut for StackPromoter<'h> {
         walk_hir_expr_mut(self, expr);
 
         if let HirExprKind::Closure(closure) = &mut expr.kind {
-            settle_closure_environment(closure, expr.id);
+            settle_closure_environment(closure, expr.id, &self.lasting);
         }
 
         // Stdlib handle classes never allocate a real struct — the LLVM value

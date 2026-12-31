@@ -1,0 +1,94 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 3
+// EXPECTED_STDOUT: 12
+// EXPECTED_STDOUT: 45 8
+// EXPECTED_STDOUT: 101 3
+// EXPECTED_STDOUT: false true
+// EXPECTED_STDOUT: 3
+// EXPECTED_STDOUT: 6
+// EXPECTED_STDOUT: 56
+// EXPECTED_STDOUT: 6
+//
+// A closure written in an argument has no name. What it captured is given back once the call
+// is over, wherever the call stands.
+
+class P {
+    pub v : i32;
+    P(v : i32) { self.v = v; }
+}
+
+@inline(never)
+fn call(f : () => i32) : i32 {
+    return f();
+}
+
+@inline(never)
+fn call_both(f : () => i32, g : () => i32) : i32 {
+    return f() * 10 + g();
+}
+
+@inline(never)
+fn relayed(f : () => i32) : i32 {
+    return call(f) + call(f);
+}
+
+@inline(never)
+fn made(n : i32) : () => i32 {
+    return () => n;
+}
+
+@inline(never)
+fn chosen(n : i32) : i32 {
+    return call(n > 2 ? () => n : () => n + 100);
+}
+
+@inline(never)
+fn on_the_right_of_and(n : i32) : bool {
+    return n > 1 && call(() => n) > 2;
+}
+
+@inline(never)
+fn in_a_condition(n : i32) : i32 {
+    var turns = 0;
+    while (turns < call(() => n)) {
+        turns += 1;
+    }
+    return turns;
+}
+
+@inline(never)
+fn of_a_handle_of_the_turn(n : i32) : i32 {
+    var sum = 0;
+    for (i of 0..n) {
+        let p = share new P(i);
+        sum += call(() => p.v);
+    }
+    return sum;
+}
+
+@inline(never)
+fn of_a_handle_replaced_after(n : i32) : i32 {
+    var p = share new P(n);
+    let first = call(() => p.v);
+    p = share new P(n + 1);
+    return first * 10 + call(() => p.v);
+}
+
+@inline(never)
+fn of_what_a_call_made(n : i32) : i32 {
+    return call(made(n));
+}
+
+fn main() : i32 {
+    println("${call(() => 3)}");
+    println("${call_both(() => 1, () => 2)}");
+    let n = 4;
+    println("${call_both(() => n, () => n + 1)} ${relayed(() => n)}");
+    println("${chosen(1)} ${chosen(3)}");
+    println("${on_the_right_of_and(1)} ${on_the_right_of_and(3)}");
+    println("${in_a_condition(3)}");
+    println("${of_a_handle_of_the_turn(4)}");
+    println("${of_a_handle_replaced_after(5)}");
+    println("${of_what_a_call_made(6)}");
+    return 0;
+}

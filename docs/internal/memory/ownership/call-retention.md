@@ -45,6 +45,18 @@ The body is walked **once**. The walk records what each value is read from and w
 
 So a store above the binding it reads (a loop's second turn) is answered like one below it. A function with no parameter is not walked.
 
+### A function value is kept without being owned
+
+The rung a store gives comes from what the value **owns** (`Keep::of_stored_type`), and a
+function type shows nothing it owns. It still names the environment of the closure it may be, so
+a callee that parks one keeps it (`Keep::of_parked_value`):
+
+| The callee | Rung | The maker of the closure |
+|---|---|---|
+| calls it, or lends it to a callee that calls it | `Nothing` | keeps the environment in its frame, or releases it |
+| stores it, bare or in a tuple or a struct | `Retained` | leaves the environment alone |
+| returns it | `Nothing`, and the result names it (`lends_arg` answers no) | leaves the environment alone |
+
 ### An element of a joined array is a store
 
 `[last]` writes `last` in a slot of a buffer, which the walk reads as any store.

@@ -124,6 +124,9 @@ impl Blocker {
             Blocker::SharesAHeapSlot => {
                 "bind the new object and the other one to two names, or accept the heap"
             }
+            Blocker::CapturedHandleEndsEarlier => {
+                "capture a handle declared by the function itself and never assigned again"
+            }
             Blocker::ChoiceMixesOwners => {
                 "make every branch yield a new object, or bind the new one to a name first"
             }
