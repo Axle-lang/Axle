@@ -61,7 +61,6 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 213 | The difference kernel cannot state a product of two fields | 🟡 | sema bounds |
 | 212 | No "one field ≤ a constant" form in the class invariants | 🟡 | sema bounds |
 | 528 | The class invariants are checked by re-resolving each method at every round | 🟡 | sema bounds |
-| 530 | What a function returns is asked of every body again at each round | 🟡 | sema memory |
 | 640 | An image stencil keeps a trap per load: the index is a carried variable (`at = at + 3`) or `base + clamp(k)`, not the counter | 🔴 | sema bounds |
 | 546 | `x as i32` on a float just bounded by `min` / `max` stays a `fptosi.sat` | 🟡 | sema ranges + codegen |
 | 547 | A small helper taking a struct by value is not inlined into the per-pixel loop that calls it twice | 🟡 | inliner |
@@ -1528,29 +1527,6 @@ Cloning the body and rebuilding the CFG weigh almost nothing (under 15 ms in tot
 **Guard.** `opt_floor_equivalence`, the integration corpus and the IR floors unchanged; the tests of `relational_class_invariant_stamp.rs`.
 
 **Cost** 🟡 (on the order of 15 % of a compilation).
-
----
-
-### 530. What a function returns is asked of every body again at each round 🟡
-
-**The fact.** `returns_fresh::compute` climbs to a fixpoint: a function that returns what another
-returns waits for that one's verdict. Each round asks every candidate body again, and a chain of
-calls takes one round per link.
-
-**What to do.** Ask again only the callers of a function whose verdict rose. The callers come from
-the call graph (`axle_sema_facts::call::graph::from_hir`).
-
-**Where.** `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/program/returns_fresh.rs`
-(`compute_taking`).
-
-**Repro.** A program whose functions form a long chain of `return next();`, timed with
-`axle build --verbose`.
-
-**Docs.** `docs/internal/sema/transforms/drop-insertion.md`.
-
-**Guard.** The verdicts are the same as a full round's, on the corpus.
-
-**Cost** 🟡 (compile time). #216
 
 ---
 

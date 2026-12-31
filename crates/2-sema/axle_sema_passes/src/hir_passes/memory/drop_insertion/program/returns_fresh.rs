@@ -45,7 +45,7 @@ use axle_hir::program::{HirFunction, HirProgram};
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
-use axle_sema_kernel::dataflow::iterate_to_fixpoint;
+use axle_sema_kernel::dataflow::{climb_worklist, Solved};
 
 use crate::hir_passes::memory::drop_insertion::elements::taken_element::TakenElementOwners;
 
@@ -54,18 +54,11 @@ use super::return_paths::ReturnPaths;
 
 /// What each function leaves the caller holding, at index `fid`.
 ///
-/// A monotone fixpoint: every function starts at [`imported_verdict`], and one
-/// climbs when every return path is proven under the verdicts so far — a call
-/// on a path reads its callee's current verdict, so a chain of hand-backs is
-/// proven link by link and a cycle nobody breaks stays at the bottom.
-///
-/// The ascent runs under the kernel's cap, one round per link at worst, so the
-/// function count bounds it. A capped run is **kept**, not discarded: a
-/// truncated ascent has proven *less*, and every reader asks
-/// [`ReturnedStorage::caller_solely_owns`], so the cost is a binding left
-/// un-freed — never a double free. That is the same direction
-/// [`crate::hir_passes::redundancy::dce`] errs in, and the opposite of a proof whose capped state
-/// has to be thrown away.
+/// Every function starts at [`imported_verdict`], and one climbs when every return
+/// path is proven under the verdicts so far — a call on a path reads its callee's
+/// current verdict, so a chain of hand-backs is proven link by link and a cycle
+/// nobody breaks stays at the bottom. A function is asked again only when a function
+/// it calls climbed ([`climb_worklist`]).
 pub(in crate::hir_passes) fn compute(
     program: &HirProgram,
     facts: &OwnershipFacts,
@@ -84,32 +77,49 @@ pub(in crate::hir_passes) fn compute_taking(
     dispatch: &TraitDispatch,
     taken: &TakenElementOwners,
 ) -> Vec<ReturnedStorage> {
-    let imported: Vec<ReturnedStorage> = program.functions.iter().map(imported_verdict).collect();
     let strings = OwnedStringProducers::build(program);
-    let bodies: Vec<(usize, ReturnPaths<'_>)> = program
+    let imported = program.functions.iter().map(imported_verdict).collect();
+    let bodies: Vec<Option<ReturnPaths<'_>>> = program
         .functions
         .iter()
-        .enumerate()
-        .filter_map(|(index, f)| {
-            let paths = ReturnPaths::of(f, facts, &strings, &program.types)?;
-            Some((index, paths))
-        })
+        .map(|f| ReturnPaths::of(f, facts, &strings, &program.types))
         .collect();
-    let rounds = u32::try_from(program.functions.len()).unwrap_or(u32::MAX);
-    iterate_to_fixpoint(imported, rounds.saturating_add(1), |proven| {
-        let callees = CalleeReturns {
-            facts,
-            proven,
-            dispatch,
-        };
-        let mut climbed = proven.to_vec();
-        for (index, paths) in &bodies {
-            let verdict = &mut climbed[*index];
-            *verdict = (*verdict).max(paths.verdict(callees, taken));
-        }
-        climbed
-    })
-    .widened()
+    let nothing_proven = CalleeReturns {
+        facts,
+        proven: &[],
+        dispatch,
+    };
+
+    let climbed = climb_worklist(
+        imported,
+        ReturnedStorage::HEIGHT,
+        |function| match &bodies[function] {
+            Some(paths) => paths.bodies_called(nothing_proven),
+            None => Vec::new(),
+        },
+        |function, proven| match &bodies[function] {
+            Some(paths) => {
+                let callees = CalleeReturns {
+                    proven,
+                    ..nothing_proven
+                };
+                paths.verdict(callees, taken)
+            }
+            None => ReturnedStorage::Unproven,
+        },
+    );
+    proven_so_far(climbed)
+}
+
+/// The verdicts of a climb, settled or cut short: one cut short has proven *less*, and
+/// every reader asks [`ReturnedStorage::caller_solely_owns`], so it costs a binding left
+/// un-freed and never a double free.
+fn proven_so_far(climbed: Solved<Vec<ReturnedStorage>>) -> Vec<ReturnedStorage> {
+    match climbed {
+        Solved::Converged { state, .. } | Solved::Capped { state, .. } => state,
+        // No state to read: every function answers the bottom, for want of an entry.
+        Solved::NonMonotone { .. } => Vec::new(),
+    }
 }
 
 /// The functions whose verdict leaves its caller the sole
@@ -168,6 +178,9 @@ pub(in crate::hir_passes) enum ReturnedStorage {
 }
 
 impl ReturnedStorage {
+    /// How many times a function's verdict can climb.
+    const HEIGHT: u32 = Self::FreshAlloc as u32 - Self::Unproven as u32;
+
     /// `true` when the caller is the result's only owner and owes its release.
     pub(in crate::hir_passes) fn caller_solely_owns(self) -> bool {
         !matches!(self, ReturnedStorage::Unproven)

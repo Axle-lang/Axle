@@ -35,6 +35,13 @@ All paths are under `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_i
  takes out of a field                          reading its callee's current verdict
 ```
 
+A round asks again only the bodies that call one whose verdict climbed, through the kernel engine `climb_worklist`: a chain of `return next();` costs one question per body and one per link, not one round of the whole program per link.
+
+```text
+ leaf climbs ──► asks its callers again ──► middle climbs ──► asks its callers again ──► …
+                 every other body keeps its verdict
+```
+
 A body whose return type no single owner can hold (`returns_single_owner`) has no `ReturnPaths`: no round can prove anything of it. A `string` is not in that set (its ownership is `returns_owned_string`'s), nor is a refcounted `Shared<T>`.
 
 ## What a call's result may be made of

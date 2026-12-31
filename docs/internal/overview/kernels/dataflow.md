@@ -7,7 +7,8 @@
 ```
 what is the answer shaped as?
    │
-   ├─ a set of ids closed under a rule ──▶ grow_fixpoint · grow_worklist
+   ├─ a set of ids closed under a rule ──▶ grow_fixpoint
+   ├─ a verdict per node, on others' ────▶ worklist::climb_worklist
    ├─ a set reached along edges ─────────▶ propagate · propagate_bounded · propagate_joined
    ├─ a state per CFG node, least, fwd ──▶ solve_forward · forward_dataflow_widened
    ├─ "is every opened thing settled at every exit" ─▶ pending::solve_pending
@@ -26,7 +27,7 @@ what is the answer shaped as?
 | `grow_fixpoint` | least fixpoint of a membership predicate | at most `candidates.len()` productive rounds, whatever the predicate | `admits` monotone, so the result does not depend on order | `memory::returns_owned_string`, `effects::termination`, `relational::dataflow::nonneg` |
 | `propagate` / `propagate_bounded` | reachability over an edge relation | each node enqueued once, `O(nodes + edges)`; no budget to exhaust | the successor relation names ids of the universe (`propagate` does not filter them; `propagate_bounded` drops them) | widely used across sema passes and lowering walks; `propagate_bounded`: `memory::escape::seal`, `memory::caller_reach`, `hir_passes::reach::reached` |
 | `propagate_joined` | reachability carrying a joined label | a node is re-expanded only when its label strictly moves, and at most `ExpansionCap` times: past it the answer is an `Unsettled` refusal, which carries the over-approximation (every reached node takes the join of every label produced) a may-analysis takes explicitly | `join` is the least upper bound of its arguments | `effects::may_throw`, `axle_sema_facts::call::graph::param_index`, `axle_sema_facts::ownership::param::store_away`, `axle_sema_facts::call::writes` |
-| `grow_worklist` | closure of a candidate set under declared dependencies | each candidate admitted once; `admits` called `O(candidates + edges)` times | `depends_on` over-declares: an omitted edge drops a candidate | no production reader located |
+| `worklist::climb_worklist` | one verdict per node, each resting on others | a node is asked once, then only when a value it reads rose: `nodes + height · edges` questions; a taller lattice is `Capped` | `reads` over-declares: a read left out keeps a node lower than it should be; the question is monotone | `drop_insertion::program::returns_fresh` |
 | `solve_forward` | least fixpoint of a forward problem over a `BuiltCfg` | converges within `nodes + height · edges + 1` re-evaluations, or reports `Capped` / `NonMonotone` | `init` is ⊥; `meet` and `transfer` monotone; `lattice_height` honest | `drop_insertion::reclaim::local_flow`, `drop_insertion::walk::walker`, `hir_checks::ownership::final_exit` |
 | `pending::solve_pending` | the obligations a point may still owe, over a `BuiltCfg`: every normal exit checked, an obligation opened while open recorded | solved on `solve_forward` over the set of what is open, so no number of obligations is refused; a refusal is a value (`NotConverged`, `NonMonotone`, `MissingExitState`), never a truncated answer; an exit that unwinds is not checked | `ObligationEffect::{opened, settled, exit_kind}` honest; the caller refuses the control flow its graph does not model (the descent wires a `try` handler from the try's entry only) | `hir_passes::memory::escape::handover::joined_tasks` |
 | `forward_dataflow_widened` | forward solve with delayed widening at loop headers | terminates by `max_iters` per stretch; settles a loop before reading the code after it; re-evaluates only nodes whose inputs moved | `meet`, `transfer`, `widen` pure; `widen` over-approximates the join and has finite height | `bounds::relational::dataflow::flow` |
@@ -158,6 +159,25 @@ climbing means losing the right to reclaim.
 Its merge is the `max` of that order, and its transfer sets each touched slot to
 a constant, so both are monotone and the solve converges within
 `nodes + 2·slots · edges + 1` re-evaluations.
+
+## `climb_worklist` — a verdict that rests on other verdicts
+
+"What does this function hand its caller" depends on what the functions it calls hand
+back. Asked of every function at every round, a chain of calls costs one round per link:
+
+```text
+ a() ──returns──► b() ──returns──► c() ──returns──► new T()
+
+ every round       a b c │ a b c │ a b c      each link waits for the next round
+ climb_worklist    a b c │   b   │ a          c rose: ask b.  b rose: ask a.
+```
+
+The caller states what each node **reads**. The engine turns the relation around once, asks
+every node once, then asks a node again only when a value it reads rose. A value never comes
+down, so each one rises at most `height` times.
+
+A read left out leaves a node lower than it should be. For a proof (`returns_fresh`) that is
+the safe direction: less is proven. Naming one too many costs a question.
 
 ## `nodes_on_cycle` — recursion detector
 
@@ -354,7 +374,7 @@ result. The kernel states this contract explicitly in every interface.
 ## Where the code is
 
 - `crates/2-sema/axle_sema_kernel/src/dataflow/mod.rs` — `grow_fixpoint`, `propagate`, `iterate_to_fixpoint`, `nodes_on_cycle`.
-- `crates/2-sema/axle_sema_kernel/src/dataflow/worklist/` — `solve_forward` (`forward.rs`), `FixpointSpec` / `Solved` (`spec.rs`), `propagate_bounded` / `propagate_joined` / `grow_worklist` (`sets.rs`).
+- `crates/2-sema/axle_sema_kernel/src/dataflow/worklist/` — `solve_forward` (`forward.rs`), `FixpointSpec` / `Solved` (`spec.rs`), `propagate_bounded` / `propagate_joined` (`sets.rs`), `climb_worklist` (`climb.rs`).
 - `crates/2-sema/axle_sema_kernel/src/dataflow/loop_cycle.rs` — `settle_loop_cycle`, `TurnBound`, `CycleVerdict`, `Unsettled`.
 - `crates/2-sema/axle_sema_kernel/src/dataflow/forward/` — `forward_dataflow_widened` (`widened.rs`) and the building blocks the forward solvers share (`meet_all`, `in_state_from`, `EdgeKind`, in `arrival.rs`).
 - `crates/2-sema/axle_sema_kernel/src/dataflow/last_inputs.rs` — `LastInputs`.
@@ -374,7 +394,6 @@ Guard: `crates/2-sema/axle_sema_kernel/src/dataflow/tests.rs`, `worklist/tests.r
 | Item | State | Where it would plug in |
 |---|---|---|
 | `forward_dataflow_widened` | Built and tested; the only sema reader is `hir_analyses::bounds::relational::dataflow::flow`. New forward analyses are directed to `solve_forward`. | `solve_forward` in `crates/2-sema/axle_sema_kernel/src/dataflow/worklist/forward.rs`, once that one caller is ported. |
-| `worklist::grow_worklist` | Built and tested; no reader in `axle_sema`, `axle_sema_facts` or `axle_codegen`. Its siblings `propagate_bounded` and `propagate_joined` have readers (see the table above). | An analysis that grows a set whose dependency edges are handed to the engine. |
 | A linear SCC decomposition for `nodes_on_cycle` on very large, dense graphs | Not built. The current search is one DFS per node. | A second strategy beside `nodes_on_cycle` in `crates/2-sema/axle_sema_kernel/src/dataflow/mod.rs`, chosen by the caller. |
 
 ## See also

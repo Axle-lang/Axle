@@ -1,9 +1,8 @@
 use std::cell::Cell;
-use std::collections::HashSet;
 
 use super::*;
 use crate::dataflow;
-use crate::dataflow::{forward_dataflow_widened, grow_fixpoint, WidenedSolve};
+use crate::dataflow::{forward_dataflow_widened, WidenedSolve};
 use crate::graph::build::{ExitRecording, Frontier, LoopPlan, Shape, StructuredBuilder};
 use crate::graph::structured::Jump;
 
@@ -397,97 +396,6 @@ fn test_propagate_bounded_with_no_seed_never_calls_the_relation() {
 fn test_propagate_bounded_over_an_empty_universe_marks_nothing() {
     let mask = propagate_bounded(0, [0u32, 5], |_| vec![1u32]);
     assert!(mask.is_empty());
-}
-
-#[test]
-fn test_grow_worklist_closes_a_transitive_chain_like_the_rescanning_loop() {
-    // 0 admits unconditionally; each later id admits once its predecessor is in.
-    // Declared in reverse so nothing is admitted on first sight and the
-    // dependency edges are what drives the closure.
-    let candidates = [3u32, 2, 1, 0];
-    let admits = |c: u32, set: &HashSet<u32>| c == 0 || set.contains(&(c - 1));
-    let deps = |c: u32| if c == 0 { vec![] } else { vec![c - 1] };
-    let by_worklist = grow_worklist(&candidates, deps, admits);
-    let by_rescan = grow_fixpoint(&candidates, admits);
-    assert_eq!(by_worklist, by_rescan);
-    assert_eq!(by_worklist.len(), 4);
-}
-
-#[test]
-fn test_grow_worklist_with_no_candidates_never_calls_the_predicate() {
-    let calls = Cell::new(0u32);
-    let set = grow_worklist(
-        &[],
-        |_| Vec::<u32>::new(),
-        |_, _| {
-            calls.set(calls.get() + 1);
-            true
-        },
-    );
-    assert!(set.is_empty());
-    assert_eq!(calls.get(), 0);
-}
-
-#[test]
-fn test_grow_worklist_that_admits_nothing_yields_the_empty_set() {
-    let set = grow_worklist(&[0u32, 1, 2], |c| vec![c], |_, _| false);
-    assert!(set.is_empty());
-}
-
-#[test]
-fn test_an_under_declared_dependency_drops_an_element_the_rescanning_loop_finds() {
-    // The direction the doc names. `2` depends on `1`, but says it depends on
-    // nothing, so it is never re-tested after `1` enters — and a taint that
-    // exists to reject has just lost a member.
-    let candidates = [2u32, 1, 0];
-    let admits = |c: u32, set: &HashSet<u32>| c == 0 || set.contains(&(c - 1));
-    let deps = |c: u32| if c == 0 { vec![] } else { vec![c - 1] };
-    let honest = grow_worklist(&candidates, deps, admits);
-    let silent = grow_worklist(&candidates, |_| Vec::<u32>::new(), admits);
-    assert_eq!(honest, grow_fixpoint(&candidates, admits));
-    assert!(
-        silent.len() < honest.len(),
-        "an omitted dependency edge costs a member: {silent:?} against {honest:?}"
-    );
-}
-
-#[test]
-fn prop_grow_worklist_matches_the_rescanning_loop_over_declared_dependency_graphs() {
-    // Every dependency relation on 4 candidates where `c` may depend on any
-    // earlier id, cross-checked against the loop that rescans everything.
-    // Declared in reverse so no candidate is admitted on first sight.
-    let candidates = [3u32, 2, 1, 0];
-    let mut compared = 0;
-    let mut nonempty_results = 0;
-    for mask in 0u32..(1 << 6) {
-        // Bit k selects the k-th of the six (dependent, dependency) pairs.
-        let pairs = [(1u32, 0u32), (2, 0), (2, 1), (3, 0), (3, 1), (3, 2)];
-        let deps = move |c: u32| -> Vec<u32> {
-            let mut on = Vec::new();
-            for (k, &(dependent, dependency)) in pairs.iter().enumerate() {
-                if dependent == c && mask & (1u32 << k) != 0 {
-                    on.push(dependency);
-                }
-            }
-            on
-        };
-        let admits = |c: u32, set: &HashSet<u32>| c == 0 || deps(c).iter().all(|d| set.contains(d));
-        let by_worklist = grow_worklist(&candidates, deps, admits);
-        let by_rescan = grow_fixpoint(&candidates, admits);
-        assert_eq!(by_worklist, by_rescan, "mask={mask}");
-        compared += 1;
-        if !by_worklist.is_empty() {
-            nonempty_results += 1;
-        }
-    }
-    assert_eq!(
-        compared, 64,
-        "every dependency graph in the family was checked"
-    );
-    assert!(
-        nonempty_results > 0,
-        "at least one graph produced a non-empty set, so the comparison is not vacuous"
-    );
 }
 
 /// A body whose **first** construct is a loop: the header is where control

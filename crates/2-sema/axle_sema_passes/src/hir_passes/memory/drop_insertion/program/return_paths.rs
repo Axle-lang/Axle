@@ -6,14 +6,14 @@
 //! takes out of a field is a property of its text. [`ReturnPaths`] is that text
 //! read once, and [`ReturnPaths::verdict`] is one round's question.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use axle_hir_core::ids::{LocalId, TypeId};
 
-use axle_hir::expr::HirExpr;
+use axle_hir::expr::{HirCallTarget, HirExpr};
 use axle_hir::program::{HirFunction, HirTypeDef};
 use axle_hir::query::BindingWrites;
-use axle_hir::visitor;
+use axle_hir::visitor::{self, HirVisit};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;
@@ -72,6 +72,28 @@ impl<'a> ReturnPaths<'a> {
             }),
             payload_binders: f.binders_owning_their_payload(),
         })
+    }
+
+    /// The bodies whose verdict [`Self::verdict`] may read: every one a call of the text may
+    /// run. A call that names no body answers the same whatever has been proven.
+    pub(super) fn bodies_called(&self, callees: CalleeReturns<'_>) -> Vec<usize> {
+        struct Called<'c> {
+            callees: CalleeReturns<'c>,
+            bodies: BTreeSet<usize>,
+        }
+        impl HirVisit for Called<'_> {
+            fn visit_call_target(&mut self, target: &HirCallTarget) {
+                let run = self.callees.bodies_run_by(target).unwrap_or_default();
+                self.bodies.extend(run.iter().map(|body| body.index()));
+            }
+        }
+
+        let mut called = Called {
+            callees,
+            bodies: BTreeSet::new(),
+        };
+        called.visit_block(&self.f.body);
+        called.bodies.into_iter().collect()
     }
 
     /// The weakest verdict any return path earns under the callee verdicts proven
