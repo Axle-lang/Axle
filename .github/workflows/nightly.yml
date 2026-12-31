@@ -116,14 +116,6 @@ jobs:
     continue-on-error: true
     timeout-minutes: 90
     env:
-      # The official LLVM archives are built against libc++, and nothing in the
-      # build asks the linker for it: the C++ runtime symbols of LLVM and of
-      # `lld_shim.cpp` stay undefined. `-lc++` alone is not enough: the archive's
-      # own lib directory is searched before the SDK and can answer it with a
-      # libc++ that carries no libc++abi, leaving `operator new`, `std::terminate`
-      # and the exception personality undefined, so the ABI library is named too.
-      # The target-specific variable keeps the rest of the flags as they are.
-      CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS: -C link-arg=-lc++ -C link-arg=-lc++abi
       # The archives target macOS 14; linking at the default 11 floods the log.
       MACOSX_DEPLOYMENT_TARGET: '14.0'
     steps:
@@ -135,7 +127,19 @@ jobs:
       - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2
         with:
           tool: nextest
-      - name: Which C++ runtime the linker will find first
-        run: ls "$LLVM_SYS_211_PREFIX/lib" | grep -E '^lib(c\+\+|unwind)' || echo "none in the LLVM archive"
+      # The official LLVM archives are built against libc++, and nothing in the
+      # build asks the linker for it: the C++ runtime symbols of LLVM and of
+      # `lld_shim.cpp` stay undefined. `-lc++` alone is not enough: the archive's
+      # own lib directory is searched before the SDK and answers it with a libc++
+      # that carries no libc++abi, leaving `operator new`, `std::terminate` and the
+      # exception personality undefined, so the ABI library is named too. Both are
+      # dynamic libraries named by `@rpath`, so what is linked, the build scripts
+      # included, carries that directory to be able to start.
+      # The target-specific variable keeps the rest of the flags as they are.
+      - name: Link the C++ runtime of the LLVM archive
+        run: |
+          lib="$LLVM_SYS_211_PREFIX/lib"
+          ls "$lib" | grep -E '^lib(c\+\+|unwind)' || echo "none in the LLVM archive"
+          echo "CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS=-C link-arg=-lc++ -C link-arg=-lc++abi -C link-arg=-Wl,-rpath,$lib" >> "$GITHUB_ENV"
       - run: cargo build --workspace
       - run: cargo nextest run --workspace --no-fail-fast
