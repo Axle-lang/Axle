@@ -671,10 +671,10 @@ src/
     shared_state.rs                           41
     slot.rs                                   81
     spill.rs                                  24
-  stmt/                                     1536  (10 files)
+  stmt/                                     1520  (10 files)
     break_continue.rs                         82
-    cleanup.rs                               124
-    dispatcher.rs                            165
+    cleanup.rs                               109
+    dispatcher.rs                            164
     drop_enum.rs                             244
     if_stmt.rs                               168
     mod.rs                                    22

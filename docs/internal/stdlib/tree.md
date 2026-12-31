@@ -161,8 +161,8 @@ axle/
     collections.axle                         150
     hashmap.axle                             746
     hashset.axle                             454
-  concurrent/                                669  (1 files)
-    concurrent.axle                          669
+  concurrent/                                676  (1 files)
+    concurrent.axle                          676
   core/                                     1116  (5 files)
     ascii.axle                               230
     bits.axle                                225
@@ -239,13 +239,13 @@ native/
   errors.rs                                   37
   handles.rs                                 297
   mod.rs                                      40
-  concurrent/                               1383  (7 files)
+  concurrent/                               1390  (7 files)
     atomics.rs                               431
     channels.rs                              375
     latch.rs                                 125
     locks.rs                                 238
     mod.rs                                    16
-    thread.rs                                 48
+    thread.rs                                 55
     waiting.rs                               150
   io/                                        239  (2 files)
     io.rs                                    236

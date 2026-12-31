@@ -33,6 +33,7 @@ use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AccessBytes, ArrayElementCleanup, HirLenSource, IndexSignedness};
 
 use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
+use axle_hir::build::{HeldValue, Release};
 use axle_hir::expr::{HirExprKind, HirIndexExpr};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 
@@ -120,13 +121,7 @@ fn lower(ctx: &mut LowerCtx, args: &[AstExpression], span: Span) -> HirStmt {
             bytes: AccessBytes::default(),
         }),
     );
-    HirStmt::new(
-        HirStmtKind::ReclaimSlot {
-            place,
-            cleanup: ArrayElementCleanup::None,
-        },
-        span,
-    )
+    Release::Slot(ArrayElementCleanup::None).statement_over(HeldValue::unproven(place), ctx, span)
 }
 
 /// A post-diagnostic statement: an `Error` expression, the same placeholder the

@@ -678,6 +678,50 @@ carrying the `Decline` that says why it is left alone.
 Because the reader's release and the reclaim are claims on one backing in one
 registry, the ceiling runs between them: both cannot be granted.
 
+## Writing the release
+
+Deciding ends with a **name**, never with a statement. A pass that concludes a value is
+owed a release names a `Release`, and `Release::statement_over`
+([`release.rs`](/crates/0-base/axle_hir/src/build/release.rs)) is the one place that spells
+the HIR statement.
+
+```text
+ the engine: is it owed, where, by whom?      the writer: with which statement?
+
+ exit of a scope    emit_dec       ─┐
+ destructor         field_cleanup  ─┤                        ┌─► StringFree, FreeArray, …
+ `drop x`           explicit_free  ─┼─► Release ─► statement ┼─► DropOwnedObject, StackDtor, …
+ displaced value    snapshot       ─┤     ▲                  └─► RefcountDec, WeakDec
+ task handle        handles        ─┘     │
+                                     HeldValue: the read, may it be null,
+                                     can this count be the last one
+```
+
+| `Release` | What is released | Statement |
+|---|---|---|
+| `Owned(ReleaseShape)` | what a field, a payload or a name owns | by shape: `StringFree`, `FreeArray`, `DropOwnedObject`, `DropEnumPayload`, `StackDtor` over the value's address, one release per slot of a `T[N]`, or a count given back |
+| `Slot(cleanup)` | what one slot of an array holds | `ReclaimSlot` |
+| `TraitObject(trait)` | a value whose class is read at run time | `DropTraitObject` |
+| `ObjectInPlace(class)` | an object whose block goes back with somebody else | `StackDtor` |
+| `Buffer { .. }` | an array buffer whose allocation said how it is freed | `DropArray` |
+| `Environment { .. }` | the environment of a closure | `DropClosureEnv` |
+| `Task`, `StdlibHandle { .. }` | a handle | `CancelFutureHandle`, `CloseStdlibHandle` |
+| `Pointer` | a block no type describes | `Free` |
+
+Three rules hold there, once, for every caller:
+
+- **Null.** A value nobody proved (`HeldValue::unproven`) is tested first: a field and a slot
+  start zeroed, whatever their type says.
+- **No name, no guess.** The payload of an enum and an environment are read through a name.
+  Handed anything else, the writer evaluates the value and leaves it: a leak, never a second
+  release.
+- **`Free` is what the program wrote.** An object without a class is still a
+  `DropOwnedObject`, so a pass that reads a `Free` may take it for a `drop`.
+
+The rule `release-written-outside-door` of `axle_internal_lint` refuses a release statement
+built anywhere else. Its two other doors are what the program writes itself: `drop x` and
+the count intrinsic of an `unsafe` block, before any pass has shaped them.
+
 ## The caller handover
 
 `ownership::handover` answers what no body can: whether **every** caller hands a

@@ -19,7 +19,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
-use axle_hir::build::NodeBuilder;
+use axle_hir::build::{HeldValue, NodeBuilder, Release};
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
@@ -167,10 +167,7 @@ impl Walker<'_> {
         let handle = self.build_expr(span, ty, HirExprKind::Local(displaced));
         AroundStatement {
             before: Some(hold),
-            after: Some(HirStmt::new(
-                HirStmtKind::CancelFutureHandle { handle },
-                span,
-            )),
+            after: Some(Release::Task.statement_over(HeldValue::unproven(handle), self, span)),
         }
     }
 

@@ -37,7 +37,7 @@ use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AccessBytes, ArrayElementCleanup, ContainerMove};
 
-use axle_hir::build::NodeBuilder;
+use axle_hir::build::{HeldValue, NodeBuilder, Release};
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirIndexExpr, HirLValue};
 use axle_hir::program::{HirFunction, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
@@ -163,13 +163,8 @@ impl HirStmtRewrite for ResolveWalker<'_> {
         ) else {
             return;
         };
-        out.push(HirStmt::new(
-            HirStmtKind::ReclaimSlot {
-                place: place.clone(),
-                cleanup,
-            },
-            stmt.span,
-        ));
+        let held = HeldValue::unproven(place.clone());
+        out.push(Release::Slot(cleanup).statement_over(held, self, stmt.span));
         // The clear is not optional: left holding a freed pointer, the slot
         // would be freed a second time by the reclaim ahead of the next store
         // into it.
@@ -361,10 +356,7 @@ impl ReclaimWalker<'_> {
                 bytes: AccessBytes::default(),
             }),
         );
-        Some(HirStmt::new(
-            HirStmtKind::ReclaimSlot { place, cleanup },
-            span,
-        ))
+        Some(Release::Slot(cleanup).statement_over(HeldValue::unproven(place), self, span))
     }
 }
 

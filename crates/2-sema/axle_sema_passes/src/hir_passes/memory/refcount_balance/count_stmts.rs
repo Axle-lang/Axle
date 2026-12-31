@@ -8,9 +8,9 @@
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::PointerNullability;
+use axle_hir_core::verdict::{PointerNullability, ReleaseShape};
 
-use axle_hir::build::{refresh_subtree_ids, NodeBuilder};
+use axle_hir::build::{refresh_subtree_ids, HeldValue, NodeBuilder, Release};
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 
@@ -59,18 +59,11 @@ impl Walker<'_> {
         span: Span,
     ) -> HirStmt {
         let class_id = local_ty.peel_class_id();
-        let inner = self.build_expr(span, local_ty, HirExprKind::Local(local));
-        let dec = self.build_expr(
-            span,
-            HirType::Unit,
-            HirExprKind::RefcountDec {
-                nullability: self.nullability_of(&inner),
-                class_id,
-                inner: Box::new(inner),
-                atomicity: Default::default(),
-                last_drop: Default::default(),
-            },
-        );
-        HirStmt::new(HirStmtKind::Expression(dec), span)
+        let read = self.build_expr(span, local_ty, HirExprKind::Local(local));
+        let held = HeldValue {
+            nullability: self.nullability_of(&read),
+            ..HeldValue::unproven(read)
+        };
+        Release::Owned(ReleaseShape::Shared(class_id)).statement_over(held, self, span)
     }
 }

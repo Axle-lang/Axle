@@ -19,9 +19,10 @@ use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ElementOwnership, FieldSlot, HirFunctionKind, SlotOwnership};
 
+use axle_hir::build::{HeldValue, Release};
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirField, HirFunction, HirParameter, HirTypeDef, NodeIdAllocator};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirBlock, HirStmt};
 
 use crate::hir_passes::memory::slot_tables::SlotTables;
 
@@ -269,11 +270,5 @@ pub(super) fn destructor_on_self(
         HirType::heap_owned_class(class_id),
         HirExprKind::Param(self_param),
     );
-    HirStmt::new(
-        HirStmtKind::StackDtor {
-            class: destroyed,
-            ptr: this,
-        },
-        span,
-    )
+    Release::ObjectInPlace(destroyed).statement_over(HeldValue::unproven(this), ids, span)
 }

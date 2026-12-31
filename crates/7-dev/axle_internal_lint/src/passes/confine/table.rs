@@ -57,6 +57,13 @@ pub enum Shape {
     /// write_to_file`, `AddressSpace::default`. Matched right to left, so a
     /// row states only the segments that identify it.
     PathSuffix(&'static [&'static str]),
+    /// A **construction** of one of these enum variants: `Kind::V { … }` or `Kind::V(…)`
+    /// as a value. A pattern spells the same path and reads the variant, which is how
+    /// every consumer works and is no finding.
+    Constructs {
+        of: &'static str,
+        variants: &'static [&'static str],
+    },
     /// A type or value named anywhere — the shape for "this crate has no
     /// business naming it at all".
     Ident(&'static str),
@@ -118,6 +125,15 @@ pub struct Confinement {
 /// and the sibling rule that bans the signature shape has to concede the same
 /// door this table already does.
 pub(crate) const READING_SURFACE_DOOR: &str = "axle_codegen_lowering/src/read/";
+
+/// Where a release statement may be spelled.
+const RELEASE_WRITERS: &[&str] = &[
+    "axle_hir/src/build/release.rs",
+    // What the program itself writes, before any pass has shaped it: `drop x`, and the
+    // count intrinsic of an `unsafe` block.
+    "axle_sema_lowering/src/hir_builder/stmt/drop_statement.rs",
+    "axle_sema_lowering/src/hir_builder/expr/access_grp/pointer_ops.rs",
+];
 
 /// The confinement table — one row per invariant of this family.
 pub const TABLE: &[Confinement] = &[
@@ -264,6 +280,44 @@ pub const TABLE: &[Confinement] = &[
                  (`set_uses_arena`, `set_escapes`, …). A bare assignment gives the \
                  fact a second writer, and two writers of one fact diverge with no \
                  diagnostic — the drift CONV-001 forbids for readers, one level down",
+    },
+    Confinement {
+        rule: Rule::ReleaseWrittenOutsideDoor,
+        scope: SEMA_AND_HIR,
+        shape: Shape::Constructs {
+            of: "HirStmtKind",
+            variants: &[
+                "Free",
+                "FreeArray",
+                "DropArray",
+                "DropOwnedObject",
+                "DropTraitObject",
+                "DropEnumPayload",
+                "DropClosureEnv",
+                "StackDtor",
+                "StringFree",
+                "ReclaimSlot",
+                "CancelFutureHandle",
+                "CloseStdlibHandle",
+            ],
+        },
+        doors: RELEASE_WRITERS,
+        remedy: "name the release (`axle_hir::build::Release`) and let `Release::statement_over` \
+                 spell the statement. A second place that maps a value to its release \
+                 statement forgets the null guard, the class or the slots the first one \
+                 knows, and the two diverge as a leak or a double free",
+    },
+    Confinement {
+        rule: Rule::ReleaseWrittenOutsideDoor,
+        scope: SEMA_AND_HIR,
+        shape: Shape::Constructs {
+            of: "HirExprKind",
+            variants: &["RefcountDec", "WeakDec"],
+        },
+        doors: RELEASE_WRITERS,
+        remedy: "a count given back is a release: name it \
+                 (`Release::Owned(ReleaseShape::Shared(..))`, `ReleaseShape::Weak`) and let \
+                 `Release::statement_over` spell it",
     },
     Confinement {
         rule: Rule::FunctionNameAsIdentity,

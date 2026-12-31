@@ -154,6 +154,55 @@ fn function_name_as_identity_accepts_the_member_door() {
     );
 }
 
+// ── one writer of release statements ───────────────────────────────────────
+
+/// Each way a variant becomes a value: a struct literal, a call, a function handed over.
+const RELEASES_SPELLED_BY_HAND: &str = r#"
+pub fn release(ptr: HirExpr, class: TypeId) -> Vec<HirStmtKind> {
+    let object = HirStmtKind::DropOwnedObject { class_id: Some(class), ptr, nullable: true };
+    let text = crate::stmt::HirStmtKind::StringFree(object.operand());
+    let rest = operands().map(HirStmtKind::Free);
+    let count = HirExprKind::RefcountDec { inner: object.operand() };
+    vec![object, text]
+}
+"#;
+
+/// Every way of reading one, and the constructions that release nothing.
+const RELEASES_READ: &str = r#"
+pub fn reads(stmt: &HirStmtKind) -> Option<&HirExpr> {
+    if let HirStmtKind::StringFree(text) = stmt {
+        return Some(text);
+    }
+    let HirStmtKind::Expression(value) = stmt else { return None; };
+    match stmt {
+        HirStmtKind::Free(ptr) | HirStmtKind::DropOwnedObject { ptr, .. } => Some(ptr),
+        HirStmtKind::FreeArray { ptr, element_cleanup: _ } => Some(ptr),
+        _ => Some(value),
+    }
+}
+
+pub fn builds(value: HirExpr, slot: Release) -> Vec<HirStmtKind> {
+    vec![HirStmtKind::Expression(value), Free(slot), Other::StringFree(slot)]
+}
+"#;
+
+#[test]
+fn test_release_written_outside_door_every_construction_is_rejected() {
+    let dir = tree(&[("m.rs", RELEASES_SPELLED_BY_HAND)]);
+    let lines: Vec<usize> = findings(&dir, Rule::ReleaseWrittenOutsideDoor)
+        .into_iter()
+        .map(|(_, line)| line)
+        .collect();
+    assert_eq!(lines, [3, 4, 5, 6]);
+}
+
+#[test]
+fn test_release_written_outside_door_a_reader_is_accepted() {
+    let dir = tree(&[("m.rs", RELEASES_READ)]);
+    let found = findings(&dir, Rule::ReleaseWrittenOutsideDoor);
+    assert!(found.is_empty(), "{found:?}");
+}
+
 // ── CONV-021 — no `.unwrap()` in production ────────────────────────────────
 
 #[test]
