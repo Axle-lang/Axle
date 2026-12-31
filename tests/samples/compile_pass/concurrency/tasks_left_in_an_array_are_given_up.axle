@@ -135,9 +135,19 @@ fn filledByACall(t : Shared<Tally>) : i32 {
 }
 
 // Whether `got` is `expected` and, once every task has ended, `made` objects are gone.
+// Waits for the tasks nobody awaits to end, however slow the machine is, then a little more:
+// an object destroyed twice would show in the count.
+fn settled(t : Shared<Tally>, made : i32) : bool {
+    for (turn of 0..1000) {
+        if (t.gone >= made) { break; }
+        sleep(5);
+    }
+    sleep(20);
+    return t.gone == made;
+}
+
 fn holds(got : i32, expected : i32, t : Shared<Tally>, made : i32) : bool {
-    sleep(250);
-    return got == expected && t.gone == made;
+    return got == expected && settled(t, made);
 }
 
 fn main() : i32 {

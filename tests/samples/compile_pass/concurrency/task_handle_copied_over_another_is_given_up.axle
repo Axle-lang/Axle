@@ -112,9 +112,19 @@ fn awaitedByADefer(t : Shared<Tally>, mut seen : Shared<Tally>) : i32 {
     return 2;
 }
 
+// Waits for the tasks nobody awaits to end, however slow the machine is, then a little more:
+// an object destroyed twice would show in the count.
+fn settled(t : Shared<Tally>, made : i32) : bool {
+    for (turn of 0..1000) {
+        if (t.gone >= made) { break; }
+        sleep(5);
+    }
+    sleep(20);
+    return t.gone == made;
+}
+
 fn holds(r : i32, want : i32, t : Shared<Tally>, gone : i32) : bool {
-    sleep(60);
-    return r == want && t.gone == gone;
+    return r == want && settled(t, gone);
 }
 
 fn main() : i32 {
