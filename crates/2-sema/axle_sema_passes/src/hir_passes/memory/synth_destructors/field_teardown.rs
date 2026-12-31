@@ -85,6 +85,8 @@ impl FieldTeardowns<'_> {
             },
             // No field proof reaches a `T[][]`'s inner buffers.
             buffers: SlotOwnership::Borrowed,
+            // Nor who else awaits the tasks of a `Future<T>[]`.
+            tasks: SlotOwnership::Borrowed,
         }
     }
 }

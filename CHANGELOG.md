@@ -271,7 +271,7 @@ under **Breaking**.
 - **An object held through its base class runs its own `drop()`.**
 - **A `Shared` returned by a method and used without a name lowers its count.** So does a variable given another `share x`.
 - **Texts built at run time are released** through a trait call, a constructor argument or a choice.
-- **A task result nobody awaits is released** when it is an array, when it is an object the task was given with `own` and hands back, when its handle was copied over another one (`g = h;`), or when it comes from a wait given up just after it ended.
+- **A task result nobody awaits is released** when it is an array, when it is an object the task was given with `own` and hands back, when its handle was copied over another one (`g = h;`), when its handle is left in a local array (`let fs = [spawn a(), spawn b()]; await fs[0];`), or when it comes from a wait given up just after it ended.
 
 *Valid programs that were refused, or stopped the compiler.*
 

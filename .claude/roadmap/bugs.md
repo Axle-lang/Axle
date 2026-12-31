@@ -14,7 +14,6 @@ An entry stays open as long as the blocker described below is not lifted
 
 | id | Title | Severity | Area |
 |---|---|---|---|
-| `§280` | An abandoned task handle leaks on copy by assignment and in a partially drained `Future<T>[]` | 🟡 | sema · handle_flow |
 | `§841` | A value stored after the fact in a field that a struct literal carries sometimes stays unreleased | 🟢 | sema · drop_insertion |
 | `§580` | A native function that fills a buffer is held to `mut` only by its declaration | 🟢 | stdlib · native declarations |
 | `§641` | A checked `throw` of a local bound from a call is reported twice | 🟢 | sema · hir_checks/ownership |
@@ -127,6 +126,7 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1252` | An object whose method returns one of its fields is never freed once that field is given to an owner | 🔴 | Requested by a server program |
 | `§1253` | In a cycle of imports, the type argument of a field that comes from a third module is unknown | 🟠 | Requested by a server program |
 | `§1254` | `let x : Shared<T> = f() catch e { return ...; };` is refused as a read before assignment | 🟠 | Requested by a server program |
+| `§1292` | A task kept in a field, or reached through a handle another function made, leaks its result | 🟡 | sema · drop_insertion |
 
 ## Leaks and memory releases
 
@@ -414,57 +414,6 @@ a rule (forbid only the struct element).
 **Guard**: a `compile_pass` that writes a field of a class element.
 
 **Severity**: 🟢.
-
-### §280 — An abandoned task handle leaks on copy by assignment and in a partially drained `Future<T>[]` 🟡
-
-The release of an abandoned task handle reads `Unread::EveryPath`, the dual of
-the E0769 set, joined by **intersection**: a refusal may rest on a path
-that abandons a borrow, a release does not, since it is emitted at *every* scope exit.
-
-A handle also lives in an element of `Future<T>[]`. An array drained in part
-(`await fs[0]`, `fs[1]` never read) leaks the abandoned element: the release is
-registered per scalar local, and the walk cannot name an element of the buffer.
-
-The declared copy form (`let h = g;`) is fixed: a copy transfers the same
-handle to a second name, the reservation follows the owner of the handle, and a read
-by any name settles the alias set — a cancel is due exactly when
-no name reads it on any path. The target of a declared copy dies at the latest
-with its source, so a cancel at the source's exit finds no surviving name.
-An assignment (`g = h;`) gives up the task `g` named. When no path reads `g` nor `h`
-afterwards, the task `h` named leaks: the lifetimes of the two names are not ordered, and
-the reservation is abandoned rather than emitting a cancel under a surviving name.
-
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/shared/handle_flow/flow.rs`
-(`Flow::rebind`, `Flow::settle`, `Flow::revive_release`),
-`crates/2-sema/axle_sema_passes/src/hir_analyses/shared/handle_flow/walk/alias.rs`,
-`crates/2-sema/axle_sema_passes/src/hir_analyses/shared/handle_flow/walk.rs`,
-`crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/handles/abandoned.rs`
-(`abandoned_future_handles`).
-
-**Docs**: `docs/internal/concurrency/handle-space.md` ("An abandoned task reads as
-consumed"), `docs/internal/sema/transforms/drop-insertion.md` ("Off-ledger
-releases").
-
-**Repro**: `let fs : Future<i32>[] = [ spawn work(), spawn work() ]; let v = await fs[0];`
-then no read of `fs[1]`: the HIR emits no `cancel_future_handle` for
-the abandoned element.
-
-**What blocks**: the release registry is indexed by `LocalId` and
-`emit_dec` builds the operand from that local. Naming an element requires an entry
-per element (local + constant index) and one instruction per element, hence a
-change to `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/walk/decl.rs`
-and `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/walk/emit_dec.rs`.
-
-**Guard**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/handles/abandoned.rs` —
-`test_abandoned_handle_copy_with_neither_name_read_is_cancelled_once` (copy form,
-fixed), `test_abandoned_handle_copy_read_through_one_name_is_not_cancelled`
-(anti-double-release control),
-`test_abandoned_handle_partly_drained_array_element_is_not_cancelled` (pins the
-remaining form, to be turned into a per-element cancel).
-
-**Severity**: 🟡 leak (never a wrong release).
-
-**Depends on**: no open entry; linked to the E0769 refusal (`docs/internal/errors/codes/concurrency.md`).
 
 ### §108 — A handle whose index comes out as `i64` keeps its register slot 🟢
 
@@ -1117,7 +1066,6 @@ has been updated against the tree.*
 
 | id | Verdict | Evidence |
 |---|---|---|
-| `§280` | open, declared copy fixed | `let g = spawn work(); let h = g;` now emits a `cancel_future_handle` on the owner (`Flow::rebind`, `Flow::revive_release`, `walk/alias.rs` ; guards `test_abandoned_handle_copy_*` in `handles/abandoned.rs`). Remain open: the assignment `h = g;` (lifetimes not ordered) and `let fs : Future<i32>[] = [ spawn work(), spawn work() ]; await fs[0];`, which emits no cancel for `fs[1]` — the release is indexed by `LocalId`, so there is no element. |
 | `§108` | open | `HANDLE_RAW_INDEX_METHOD = "rawHandle"` (`naming/handles.rs:50`) ; `ReleasedElsewhere::index_escaped` (`axle_sema_facts/src/ownership/locals/released_elsewhere.rs`) ; guard `handle_release_hir.rs::test_a_handle_whose_index_is_read_out_is_released_by_nobody` present. |
 | `§174` | open | `launch_result/proofs.rs`, `thread_result_release/mod.rs` present; the three tests cited exist (`thread_result_release/program_tests.rs`, `launch_result_ir.rs` ×2); the two `string` result samples exist under `tests/samples/compile_pass/memory/`. |
 | `§340` | open | `axle check` on the repro: `E0001 class ListIterator is not generic`. Guard `compile_fail/generics/mutual_generic_cycle.axle` added. |
@@ -3252,3 +3200,28 @@ name the program never wrote.
 **Guard**: the program above, and the same with a handler that throws.
 **Size**: S.
 **Source**: requested by a server program.
+
+### §1292 — A task kept in a field, or reached through a handle another function made, leaks its result 🟡
+
+A local array of tasks gives up the ones nobody awaits, and a `let` bound to an `await`
+releases what it received when the launch is in the same function. Two shapes stay out:
+
+```axle
+class Pool { pub fs : Future<Node>[]; Pool(own fs : Future<Node>[]) { self.fs = fs; } }
+fn launched(n : i32) : Future<Node>[] { … }
+
+let p = new Pool(launched(2)); let a = await p.fs[0];   // `p.fs[1]` is given up by nobody
+let fs = launched(2);          let b = await fs[0];     // `b` is never freed
+```
+
+A slot copied elsewhere, returned or passed on withholds the whole array: the tasks that
+stayed in the other slots leak with it.
+
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/synth_destructors/field_teardown.rs`
+(`ElementOwnership::tasks` stays `Borrowed`),
+`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/launch_result/proofs.rs`
+**Docs**: `docs/internal/memory/runtime/task-and-thread-results.md`
+**What blocks**: the type `Future<T>` does not say whether its result is the awaiter's; the proof
+follows the handle to its launch, and a parameter, a field and a returned array end the walk.
+**Guard.** The two programs above, each node counted by its `drop()`: as many destroyed as made.
+**Size**: M.

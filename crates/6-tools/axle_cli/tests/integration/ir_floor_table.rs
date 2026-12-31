@@ -70,6 +70,11 @@
 //! resume and frame beside the natural body, and the launch hands the frame to
 //! the runtime with no thunk.
 //!
+//! `fan_out_scaling` and `idle_tasks` record the walk that gives up the tasks left in
+//! an array, once for each way out of the function. Every task is awaited on the way
+//! that returns, so the walk finds nothing there; on the way of a raise, the tasks
+//! behind the one that raised are still in the array.
+//!
 //! `crew_fanout` and `wake_hops` start one worker function both ways, as a
 //! thread and as a task. The task's form is a machine, which waits for its
 //! permit without a stack, so the module holds the function twice and each body
@@ -141,7 +146,7 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "euler7_nth_prime", o1: Level { traps: 0, instructions: 37 }, o2: Level { traps: 0, instructions: 36 } },
     Budget { bench: "euler9_pythagorean_triplets", o1: Level { traps: 0, instructions: 52 }, o2: Level { traps: 0, instructions: 54 } },
     Budget { bench: "exception_chain", o1: Level { traps: 0, instructions: 66 }, o2: Level { traps: 0, instructions: 63 } },
-    Budget { bench: "fan_out_scaling", o1: Level { traps: 1, instructions: 284 }, o2: Level { traps: 1, instructions: 296 } },
+    Budget { bench: "fan_out_scaling", o1: Level { traps: 1, instructions: 304 }, o2: Level { traps: 1, instructions: 316 } },
     Budget { bench: "fbm_noise", o1: Level { traps: 0, instructions: 163 }, o2: Level { traps: 0, instructions: 152 } },
     Budget { bench: "gap_dda", o1: Level { traps: 11, instructions: 1145 }, o2: Level { traps: 3, instructions: 1163 } },
     Budget { bench: "gather_sweep", o1: Level { traps: 1, instructions: 78 }, o2: Level { traps: 0, instructions: 97 } },
@@ -153,7 +158,7 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "hashmap_string_owned", o1: Level { traps: 1, instructions: 799 }, o2: Level { traps: 1, instructions: 712 } },
     Budget { bench: "hashset_intensive", o1: Level { traps: 0, instructions: 566 }, o2: Level { traps: 0, instructions: 492 } },
     Budget { bench: "hit_record", o1: Level { traps: 0, instructions: 455 }, o2: Level { traps: 0, instructions: 356 } },
-    Budget { bench: "idle_tasks", o1: Level { traps: 1, instructions: 291 }, o2: Level { traps: 1, instructions: 272 } },
+    Budget { bench: "idle_tasks", o1: Level { traps: 1, instructions: 323 }, o2: Level { traps: 1, instructions: 303 } },
     Budget { bench: "int_format", o1: Level { traps: 5, instructions: 182 }, o2: Level { traps: 5, instructions: 179 } },
     Budget { bench: "licm_hoist", o1: Level { traps: 0, instructions: 18 }, o2: Level { traps: 0, instructions: 49 } },
     Budget { bench: "lru_cache", o1: Level { traps: 7, instructions: 682 }, o2: Level { traps: 6, instructions: 597 } },

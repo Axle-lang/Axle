@@ -44,6 +44,7 @@ use crate::mem::{
     array_total_bytes, dynamic_array_alloc_base, ArraySize, CountBound, ObjectHeaders,
 };
 use crate::runtime_call::RuntimeCall;
+use crate::stmt::cleanup;
 use crate::{ProgramCodegen, ReleaseSize};
 
 /// `HirStmtKind::FreeArray` (scope-exit and field teardown): evaluates
@@ -124,6 +125,14 @@ pub(crate) fn lower_free_array_ptr<'ctx, 'hir>(
             emit_element_walk(cg, arr_ptr, move |cg, buffer| {
                 // The walk already skipped a null slot.
                 emit_free_buffer_slot(cg, &buffer_ty, buffer)
+            })?;
+        }
+        ArrayElementCleanup::CancelTask => {
+            // A handle is a number: the zero of an unwritten slot names no task.
+            let handle_ty = cg.types().int(IntBits::B64);
+            emit_slot_walk(cg, arr_ptr, handle_ty.into(), |cg, slot_addr| {
+                let handle = cg.ir().load_int_at(slot_addr, labels::LL_ARR_FREE_TASK)?;
+                cleanup::emit_cancel_task(cg, handle)
             })?;
         }
     }

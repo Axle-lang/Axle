@@ -499,7 +499,7 @@ src/
     result.rs                                 64
     shape.rs                                 306
     spelling.rs                               77
-  verdict/                                  5605  (83 files)
+  verdict/                                  5626  (83 files)
     mod.rs                                   109
     abi/                                     419  (8 files)
       mod.rs                                  17
@@ -557,7 +557,7 @@ src/
       local_role.rs                           42
       mod.rs                                  15
       reach.rs                                20
-    memory/                                 2248  (33 files)
+    memory/                                 2269  (33 files)
       mod.rs                                  52
       allocation/                            485  (7 files)
         abandoned.rs                          55
@@ -581,10 +581,10 @@ src/
         mod.rs                                 5
         refcount_atomicity.rs                 48
         sharing.rs                           101
-      release/                              1310  (14 files)
+      release/                              1331  (14 files)
         departure_kind.rs                     39
-        element_cleanup.rs                   401
-        element_ownership.rs                  93
+        element_cleanup.rs                   415
+        element_ownership.rs                 100
         enum_payload.rs                       93
         frame_drop.rs                        228
         handed_release.rs                     46
@@ -605,7 +605,7 @@ src/
   lib.rs                                      69
   pattern.rs                                 220
   suspension.rs                              200
-  build/                                    1901  (11 files)
+  build/                                    1903  (11 files)
     id_refresh.rs                            124
     implicit_cast.rs                          90
     mod.rs                                    25
@@ -615,14 +615,14 @@ src/
     release.rs                               257
     release_tests.rs                         445
     splice.rs                                198
-    type_id_rewrite.rs                       351
+    type_id_rewrite.rs                       353
     type_id_rewrite/                           0  (1 files)
       tests.rs                              1177  [test]
-  expr/                                     9291  (63 files)
+  expr/                                     9306  (63 files)
     kind.rs                                  463
     mod.rs                                    79
     node.rs                                   64
-    predicates.rs                            425
+    predicates.rs                            440
     project.rs                               410
     calls/                                  1574  (8 files)
       arg_mem.rs                             156
@@ -693,9 +693,9 @@ src/
     invariants.rs                            220
     mod.rs                                    26
     node_id_uniqueness.rs                     67
-  pretty/                                   1904  (9 files)
+  pretty/                                   1912  (9 files)
     mod.rs                                   250
-    hir_dump/                               1654  (8 files)
+    hir_dump/                               1662  (8 files)
       decisions.rs                           102
       expr.rs                                345
       forms.rs                               251
@@ -703,7 +703,7 @@ src/
       loops.rs                                90
       mod.rs                                 291
       ops.rs                                  45
-      stmt.rs                                426
+      stmt.rs                                434
   program/                                  7946  (66 files)
     analyses_run.rs                          150
     doors.rs                                 197

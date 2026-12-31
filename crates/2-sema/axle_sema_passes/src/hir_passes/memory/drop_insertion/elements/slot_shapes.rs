@@ -32,9 +32,10 @@ impl SlotTables<'_> {
     /// Whether a proof about `asked_of` answers for a binding declared `ty`.
     pub(in super::super) fn covers(&self, asked_of: AskedOf, ty: &HirType) -> bool {
         // A `T[][]`'s slots are allocations as an object's are, and a producer
-        // returning one hands its inner buffers over with it.
+        // returning one hands its inner buffers over with it. So it is of the tasks of
+        // a `Future<T>[]`.
         let holds_objects =
-            self.owes_teardown(ty) || self.holds_heap_class(ty) || holds_owned_buffers(ty);
+            self.owes_teardown(ty) || self.holds_heap_class(ty) || holds_buffers_or_tasks(ty);
         match asked_of {
             AskedOf::ObjectArrays => holds_objects,
             AskedOf::TeardownArrays => {
@@ -122,11 +123,11 @@ fn has_refcount_slot(ty: &HirType) -> bool {
     dynamic_slot_element(ty).is_some_and(HirType::is_counted_handle)
 }
 
-/// Whether a dynamic `T[]` of this declared type holds buffers of its own — a
-/// `T[][]`, whose every live slot is a header-prefixed allocation the walk
-/// frees when the array is proven the one route to it.
-fn holds_owned_buffers(ty: &HirType) -> bool {
-    dynamic_slot_element(ty).is_some_and(HirType::is_dynamic_array)
+/// Whether a dynamic `T[]` of this declared type holds what no class names: the
+/// buffers of a `T[][]`, or the tasks of a `Future<T>[]`. The walk releases each
+/// live slot when the array is proven the one route to it.
+fn holds_buffers_or_tasks(ty: &HirType) -> bool {
+    dynamic_slot_element(ty).is_some_and(|elem| elem.is_dynamic_array() || elem.is_future_handle())
 }
 
 #[cfg(test)]
@@ -154,6 +155,7 @@ fn shapes(
     counted : Shared<Square>[],
     maybe_counted : (Shared<Tracked> | null)[],
     buffers : i32[][],
+    tasks : Future<Tracked>[],
     scalars : i32[]
 ) : i32 { return 0; }
 fn main() : i32 { return 0; }
@@ -176,7 +178,7 @@ fn main() : i32 { return 0; }
     fn test_slot_tables_object_arrays_cover_every_slot_that_is_an_allocation() {
         assert_eq!(
             covered(AskedOf::ObjectArrays),
-            ["tracked", "plain", "behind_trait", "buffers"]
+            ["tracked", "plain", "behind_trait", "buffers", "tasks"]
         );
     }
 
@@ -192,7 +194,8 @@ fn main() : i32 { return 0; }
                 "behind_trait",
                 "counted",
                 "maybe_counted",
-                "buffers"
+                "buffers",
+                "tasks"
             ]
         );
     }

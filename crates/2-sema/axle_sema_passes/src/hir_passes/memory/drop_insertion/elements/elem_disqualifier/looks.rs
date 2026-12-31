@@ -48,6 +48,9 @@ impl Disqualifier<'_> {
         if let HirExprKind::Spawn(launch) = &expr.kind {
             return self.visit_launched(&launch.call);
         }
+        if let Some(handle) = expr.waited_handle().filter(|handle| self.is_a_part(handle)) {
+            return self.visit_wait(expr, handle);
+        }
         match &expr.kind {
             // `arr.length` reads the header, never a slot.
             HirExprKind::ArrayLen(read) if self.bare_candidate(&read.receiver).is_some() => {
@@ -86,10 +89,23 @@ impl Disqualifier<'_> {
                 self.visit_ahead_of_name(arg);
                 continue;
             }
-            match self.callees.retains_arg(&call.target, position) || !self.is_a_part(arg) {
+            // Who keeps a pointer is known of every callee, who keeps the number of a
+            // task is not.
+            let may_keep =
+                self.callees.retains_arg(&call.target, position) || arg.ty.is_future_handle();
+            match may_keep || !self.is_a_part(arg) {
                 true => self.visit_expr(arg),
                 false => self.look_at(arg),
             }
+        }
+    }
+
+    /// `await arr[i]`, `arr[i].timeout(ms)`: the task in the slot is asked, and stays
+    /// the array's to give up when it was not taken.
+    fn visit_wait(&mut self, wait: &HirExpr, handle: &HirExpr) {
+        self.look_at(handle);
+        if let HirExprKind::AwaitTimeout(timed) = &wait.kind {
+            self.visit_expr(&timed.deadline);
         }
     }
 

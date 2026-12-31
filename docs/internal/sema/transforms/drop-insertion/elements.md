@@ -42,6 +42,13 @@ is the unique owner a slot takes; the inner buffer's own slots are judged with n
 `Shared<V>[][]` keeps no walk. A class field or an enum payload never grants the
 evidence: a `drop()` may free its rows by hand.
 
+A slot of a local **`Future<T>[]`** holds the number of a task, and owes the task to be
+given up (`ArrayElementCleanup::CancelTask`, under `ElementOwnership::tasks`). A launch is
+the unique owner a slot takes. A wait on a slot (`HirExpr::waited_handle`) asks the task
+and leaves the slot its number, which names no row once the task was awaited. A slot
+passed to a call disqualifies the array: who keeps a pointer is known of every callee, who
+keeps a number is not.
+
 The uses that leave a buffer the only route to its elements are an allowlist, and everything else refuses:
 a statement-position store of a unique owner, `arr.length`, a field read or written through a slot
 (`arr[i].f`, `arr[i].f = v`), a scalar read or written through the buffer a `T[][]` slot holds (`arr[i][j]`,

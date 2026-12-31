@@ -134,6 +134,7 @@ The binding's `HirType` chooses the statement.
 | a struct whose fields hold storage | `ValueDtor(struct)`, on the slot's address |
 | an owned `string` | `FreeString` |
 | an inner `T[]` the array alone reaches | `FreeBuffer` |
+| a `Future<T>` nobody else can await | `CancelTask` |
 | anything else | `None` |
 
 [`tiers/element-cleanup-walk.md`](tiers/element-cleanup-walk.md) holds the proof each

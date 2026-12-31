@@ -243,7 +243,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§878` | Semantic highlighting: `defaultLibrary` without an origin fact, neither operators, nor `full/delta`, nor keywords when the analysis fails | [`tooling.md`](tooling.md) |
 | `§544` | `axle toolchain install` has never been run end to end | [`tooling.md`](tooling.md) |
 | `§545` | No artifact shows the IR of the path pruned by `reach` | [`tooling.md`](tooling.md) |
-| `§280` | An abandoned task handle leaks on copy by assignment and in a partially drained `Future<T>[]` | [`bugs.md`](bugs.md) |
 | `§281` | A reserved word is reserved everywhere, with no grammatical context | [`bugs.md`](bugs.md) |
 | `§287` | `ctor_field_init::super_required` re-derives two facts from `ctor_check` | [`refactor.md`](refactor.md) |
 | `§288` | A `return` always goes through `lower_into_slot`, and only `bounded_reads` peels the `NullableWrap` | [`refactor.md`](refactor.md) |
@@ -722,6 +721,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§1252` | An object whose method returns one of its fields is never freed once that field is given to an owner | [`bugs.md`](bugs.md) |
 | `§1253` | In a cycle of imports, the type argument of a field that comes from a third module is unknown | [`bugs.md`](bugs.md) |
 | `§1254` | `let x : Shared<T> = f() catch e { return ...; };` is refused as a read before assignment | [`bugs.md`](bugs.md) |
+| `§1292` | A task kept in a field, or reached through a handle another function made, leaks its result | [`bugs.md`](bugs.md) |
 | `§X8` | `axle test`: settle §74, and first decide where the tests run | [`tooling.md`](tooling.md) |
 | `§X9` | Test profiles: environment, network redirection, servers to start | [`tooling.md`](tooling.md) |
 | `§X13` | Agent evaluation suite, with ratchet | [`tooling.md`](tooling.md) |

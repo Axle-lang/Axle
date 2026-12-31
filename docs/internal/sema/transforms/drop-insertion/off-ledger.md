@@ -115,10 +115,8 @@ which finds no row once either name was awaited:
 - A handle that any other path reads (awaited, returned, passed, stored) is absent
   from the set and left to that owner. It leaks where a path abandons it, instead
   of being cancelled under a surviving owner.
-- A handle held in a `Future<T>[]` element is outside the set. The release is
-  registered per scalar local and the walk cannot name one element of a buffer, so
-  a partly-drained array leaks its unread elements rather than cancelling a handle
-  an index may still read.
+- A handle held in a slot of a `Future<T>[]` is outside the set, which holds names.
+  The release of the array gives it up ([`elements.md`](elements.md)).
 
 ## On the unwind edge
 

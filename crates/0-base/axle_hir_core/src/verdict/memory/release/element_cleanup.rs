@@ -16,7 +16,8 @@
 //! [`ArrayElementCleanup::DtorThenFree`], [`ArrayElementCleanup::TraitObject`]
 //! and [`ArrayElementCleanup::FreeBuffer`] **release storage**: run one on a slot
 //! another owner still holds and the second release is a double free — a crash
-//! in a program with no `unsafe` in it. So exactly those arms are gated, and
+//! in a program with no `unsafe` in it. [`ArrayElementCleanup::CancelTask`] gives
+//! up a result another name may still await. So exactly those arms are gated, and
 //! the gate is a parameter the caller cannot omit.
 //!
 //! # Which way conservative runs
@@ -102,6 +103,14 @@ pub enum ArrayElementCleanup {
     /// inner element that owes a per-slot walk of its own (`Shared<U>[][]`)
     /// keeps `None`: one walk does not reach into another.
     FreeBuffer,
+    /// A `Future<T>` element: the slot holds the number of a task's row, and nobody
+    /// is left to await it. Codegen gives the task up, as a `CancelFutureHandle` does
+    /// for a handle held by a name. A task already awaited has no row, and neither has
+    /// the zero of an unwritten slot: giving either up does nothing.
+    ///
+    /// Named only under [`ElementOwnership::tasks`]: a task given up while somebody
+    /// can still await it loses its result.
+    CancelTask,
 }
 
 /// `true` when the element is an owned heap instance, `HeapOwned<User(class)>`
@@ -152,7 +161,8 @@ impl ArrayElementCleanup {
     /// would both free it. [`Self::WeakDec`] joins them because a move has no
     /// matching increment — the HIR has no `WeakInc` — while
     /// [`Self::RefcountDec`] does not: the move store raises the strong count
-    /// the decrement balances.
+    /// the decrement balances. [`Self::CancelTask`] would give up a task the new
+    /// buffer still awaits.
     pub fn releases_a_moved_element(&self) -> bool {
         matches!(
             self,
@@ -162,6 +172,7 @@ impl ArrayElementCleanup {
                 | Self::WeakDec
                 | Self::ValueDtor(_)
                 | Self::FreeBuffer
+                | Self::CancelTask
         )
     }
 
@@ -345,6 +356,9 @@ impl ArrayElementCleanup {
         if let Some(verdict) = Self::of_buffer_slot(elem, owns) {
             return verdict;
         }
+        if elem.is_future_handle() && matches!(owns.tasks, SlotOwnership::Owned) {
+            return Self::CancelTask;
+        }
 
         // Exhaustive (CONV-003): a new owning type answered `None` here would
         // go unreleased, and one wrongly answered a release would tear down
@@ -374,8 +388,8 @@ impl ArrayElementCleanup {
             // walk.
             HirType::Array { .. } | HirType::Vec { .. } | HirType::Tuple(_) => Self::None,
 
-            // A handle whose storage the runtime owns — the coroutine frame
-            // behind a `Future`, a function's code, a range's bounds.
+            // A task somebody else may still await: the caller withheld the
+            // evidence. A function's code and a range's bounds are nobody's.
             HirType::Future(_) | HirType::Function(_) | HirType::Range(_) => Self::None,
 
             // Scalars, and the two types no slot holds a live value of.
@@ -766,7 +780,7 @@ mod tests {
                 elem: Box::new(HirType::F32),
                 lanes: 4,
             },
-            HirType::Future(Box::new(HirType::I32)),
+            HirType::Nullable(Box::new(HirType::Future(Box::new(HirType::I32)))),
             HirType::Range(Box::new(HirType::I64)),
             HirType::TypeParam(TypeParamIndex::new(0)),
             HirType::Error,
@@ -783,11 +797,7 @@ mod tests {
 
     /// Every evidence face granted: the widest walk a caller can earn.
     fn every_slot_owned() -> ElementOwnership {
-        ElementOwnership {
-            strings: SlotOwnership::Owned,
-            objects: SlotOwnership::Owned,
-            buffers: SlotOwnership::Owned,
-        }
+        ElementOwnership::of_every_slot(SlotOwnership::Owned)
     }
 
     /// A dynamic array of `elem`.
@@ -848,5 +858,46 @@ mod tests {
     #[test]
     fn test_free_buffer_releases_a_moved_element() {
         assert!(ArrayElementCleanup::FreeBuffer.releases_a_moved_element());
+    }
+
+    // ── ArrayElementCleanup::CancelTask ─────────────────────────────
+
+    /// The task evidence names the release, whatever the task hands back.
+    #[test]
+    fn test_classify_task_slot_with_task_evidence_gives_the_task_up() {
+        let owns = ElementOwnership {
+            tasks: SlotOwnership::Owned,
+            ..ElementOwnership::borrowed()
+        };
+        for result in [
+            HirType::Unit,
+            HirType::I32,
+            HirType::String,
+            dynamic(HirType::I64),
+        ] {
+            assert_eq!(
+                ArrayElementCleanup::classify(&HirType::Future(Box::new(result)), |_| true, owns),
+                ArrayElementCleanup::CancelTask,
+            );
+        }
+    }
+
+    /// Who holds the objects of an aggregate says nothing about who awaits its tasks.
+    #[test]
+    fn test_classify_task_slot_under_object_evidence_releases_no_slot() {
+        assert_eq!(
+            ArrayElementCleanup::classify(
+                &HirType::Future(Box::new(HirType::I32)),
+                |_| true,
+                ElementOwnership::owns_objects()
+            ),
+            ArrayElementCleanup::None,
+        );
+    }
+
+    /// A task moved into another buffer is awaited there.
+    #[test]
+    fn test_cancel_task_releases_a_moved_element() {
+        assert!(ArrayElementCleanup::CancelTask.releases_a_moved_element());
     }
 }

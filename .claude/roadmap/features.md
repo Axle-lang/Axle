@@ -2156,7 +2156,7 @@ state machines (`hir_passes/concurrency/machine_lowering`, runtime pump in
   shrinks the frame (trait ready: `frame_resident` set).
 - **Cancellation / drop of an unconsumed handle** — a never-consumed handle
   leaks what its backing holds: a coroutine frame, a stackful task's owned
-  result (§280).
+  result (§1292).
 - **Sharpen `may_throw`'s conservative Await taint** — an `await` taints its
   enclosing function with more than the awaited handle can actually raise.
   An exception crossing a handle propagates on its own (the settled row's
@@ -2172,10 +2172,10 @@ state machines (`hir_passes/concurrency/machine_lowering`, runtime pump in
 
 - **Where (15.4, remaining bullets)**: `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/machine_lowering/` (`frame.rs`: all locals hoisted, “`frame_resident`” not found); `crates/4-runtime/axle_runtime/src/concurrency/coro/` (reactor, `TaskTable`, `Poller`); `crates/2-sema/axle_sema_passes/src/hir_checks/` (`may_throw`, E0721 / E0722).
 - **Docs**: `docs/internal/concurrency/` (`io-reactor.md`, handles, `Future<T>`), `docs/internal/sema/transforms/machine-exceptions.md`.
-- **What blocks**: (1) multi-loop reactor: `SO_REUSEPORT` or a hand-off channel, not built; (2) E0721 / E0722: suspension CFG, not built; (3) async recursion without a base case: TRE-style frame reuse, not built; (4) no work-stealing: an architecture decision for the carrier (`carrier_registry`); (5) `await` in lazy operands: `normalize` does not hoist through short-circuit positions; (6) minimal-liveness frames: not built; (7) never-consumed handle: leak of frame / result / `Thread` row (refers to §280 and §130); (8) `may_throw` over-approximated by the `await`: residual = `StashedException`; (9) spawn contract form: `Future<T>` matched instead of a field.
+- **What blocks**: (1) multi-loop reactor: `SO_REUSEPORT` or a hand-off channel, not built; (2) E0721 / E0722: suspension CFG, not built; (3) async recursion without a base case: TRE-style frame reuse, not built; (4) no work-stealing: an architecture decision for the carrier (`carrier_registry`); (5) `await` in lazy operands: `normalize` does not hoist through short-circuit positions; (6) minimal-liveness frames: not built; (7) never-consumed handle: leak of frame / result / `Thread` row (refers to §1292 and §130); (8) `may_throw` over-approximated by the `await`: residual = `StashedException`; (9) spawn contract form: `Future<T>` matched instead of a field.
 - **Guard**: one test per bullet (`compile_pass` / `compile_fail` E0721, E0722; a test of `may_throw`).
 - **Size**: (1) M; (2) L; (3) M; (4) L (decision); (5) M; (6) M; (7) M; (8) S; (9) S.
-- **Depends on**: (7) §280; (2) and (5) §5.9.
+- **Depends on**: (7) §1292; (2) and (5) §5.9.
 - > **To reconfirm:** (6) “`frame_resident`” was not found; the absence is inferred, not read; (8) the wording “the whole residual” still needs rereading.
 
 ---

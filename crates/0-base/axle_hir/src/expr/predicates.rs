@@ -27,6 +27,21 @@ impl HirExpr {
         )
     }
 
+    /// The handle a wait asks about: `await h`, `h.timeout(ms)`, `h.isAlive()`.
+    ///
+    /// None of them gives the handle another name: the task it numbers is asked, and
+    /// what comes out is the task's result or an answer about it.
+    #[allow(clippy::wildcard_enum_match_arm)]
+    pub fn waited_handle(&self) -> Option<&HirExpr> {
+        match &self.kind {
+            HirExprKind::Await(wait) => Some(&wait.future),
+            HirExprKind::AwaitTimeout(wait) => Some(&wait.future),
+            HirExprKind::HandleIsDone(wait) => Some(&wait.handle),
+            HirExprKind::HandleIsAlive(handle) => Some(handle),
+            _ => None,
+        }
+    }
+
     /// `self` with every enclosing cast removed, whatever its kind.
     ///
     /// For a question about *which binding or field a value is read from*,

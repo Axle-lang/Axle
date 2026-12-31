@@ -40,6 +40,8 @@ Every sema pass asks it through one door, `SlotTables::cleanup_of` (`hir_passes/
 | `string` | `strings: Borrowed` | `None` | No per-slot work (prevents a double free, accepts a leak) |
 | `U[]` whose own slots owe nothing without evidence (any `U` but `Shared<V>` / `Weak<V>`) | `buffers: Owned` | `FreeBuffer` | Per non-null slot: the inner buffer's tier-correct free at `slot - ARRAY_HEADER_SIZE` (`emit_free_buffer_slot`), no inner walk |
 | `U[]`, any other case (`buffers: Borrowed`, a `Shared<V>[]` / `Weak<V>[]` inner buffer, a nullable slot) | — | `None` | No per-slot work: one walk does not reach into another, and an inner decrement nobody proved would free a buffer whose counts stay unbalanced |
+| `Future<U>` | `tasks: Owned` | `CancelTask` | Per slot: `axle_coro_cancel(handle)`. No null test: the zero of an unwritten slot and a task already awaited have no row, and the runtime skips them |
+| `Future<U>` | `tasks: Borrowed` | `None` | No per-slot work: somebody else may still await the task |
 | Everything else | — | `None` | No per-slot work |
 
 ## Why the two releasing arms need evidence
@@ -48,7 +50,7 @@ The first two rows are **arithmetic**, not releases: a decrement balances a
 count the store itself incremented, so running one on a slot two arrays share
 costs nothing. The `DtorThenFree`, `TraitObject`, `FreeString` and `FreeBuffer`
 rows **release storage**, and running one on a slot another owner still holds is
-a double free.
+a double free. `CancelTask` gives up a result that owner would await.
 
 That release passes through no ledger:
 
@@ -61,17 +63,17 @@ That release passes through no ledger:
 The arity has to be proven about the **buffer** instead: the walk is emitted
 only when nothing outside the binding can reach what its slots hold.
 
-`ArrayElementCleanup::classify` therefore takes an `ElementOwnership`, one `SlotOwnership` per releasing kind (`strings`, `objects`, `buffers`), and cannot name a release without the matching one. Two element shapes are not storage releases and so need no evidence: the `Shared<U>` / `Weak<U>` decrements, and a `HeapWeak` slot's weak release.
+`ArrayElementCleanup::classify` therefore takes an `ElementOwnership`, one `SlotOwnership` per releasing kind (`strings`, `objects`, `buffers`, `tasks`), and cannot name a release without the matching one. Two element shapes are not storage releases and so need no evidence: the `Shared<U>` / `Weak<U>` decrements, and a `HeapWeak` slot's weak release.
 
 A **heap** class with no destructor still needs the object evidence: its slot holds an allocation, and only the type table can tell that class from an inline struct, an enum or a stdlib handle — `classify_with_facts` is the door that carries the answer. Where each caller's answer comes from:
 
-| Caller | `strings` | `objects` | `buffers` |
-|---|---|---|---|
-| `hir_passes::drop_insertion` (a local `T[]`) | `Borrowed` — a local's payloads may be literals, borrows, or a container's | `drop_insertion::elements::elem_ownership`, per binding | the same proof, per binding |
-| `hir_passes::drop_insertion`'s element store (`walk/element_store.rs`) | `Borrowed` | `Owned` | `Owned` — both name the shape only; the reclaim proof the store asks next is what licenses the release |
-| `hir_passes::synth_destructors` (an array field, `T[]` or `T[N]`) | the instantiation stamp | `Owned`, unless the decision `synth_destructors/field_payloads.rs` stamps (`slots_may_be_shared`, from `synth_destructors/shared_slots.rs`'s list) names the field: some element store writes a value that is not a unique owner (an element read, a borrowed parameter, a call not proven to hand its result over), so two fields may hold one object and the walk is withheld — the buffer is freed and the objects leak | `Borrowed` — no field proof reaches a `T[][]`'s inner buffers, and a `drop()` may free them by hand |
-| `axle_codegen`'s `DropEnumPayload` (an enum payload `T[]`) | `Borrowed` — an enum carries no instantiation stamp | `Owned` — constructing the variant moves the array in | `Borrowed` |
-| `hir_analyses::alloc_routing` (the zeroing decision) | `Borrowed` — `string` is zeroed unconditionally one line above | `Owned` — this decides whether the buffer is *zeroed*, and it must assume the widest walk a later caller could earn | — a `T[][]` buffer is always zeroed: its element is not a value primitive (`HirNewArray::may_start_unzeroed`) |
+| Caller | `strings` | `objects` | `buffers` | `tasks` |
+|---|---|---|---|---|
+| `hir_passes::drop_insertion` (a local `T[]`) | `Borrowed` — a local's payloads may be literals, borrows, or a container's | `drop_insertion::elements::elem_ownership`, per binding | the same proof, per binding | the same proof, per binding |
+| `hir_passes::drop_insertion`'s element store (`walk/element_store.rs`) | `Borrowed` | `Owned` | `Owned` — both name the shape only; the reclaim proof the store asks next is what licenses the release | `Owned`, likewise |
+| `hir_passes::synth_destructors` (an array field, `T[]` or `T[N]`) | the instantiation stamp | `Owned`, unless the decision `synth_destructors/field_payloads.rs` stamps (`slots_may_be_shared`, from `synth_destructors/shared_slots.rs`'s list) names the field: some element store writes a value that is not a unique owner (an element read, a borrowed parameter, a call not proven to hand its result over), so two fields may hold one object and the walk is withheld — the buffer is freed and the objects leak | `Borrowed` — no field proof reaches a `T[][]`'s inner buffers, and a `drop()` may free them by hand | `Borrowed` — a field cannot tell who else awaits its tasks |
+| `axle_codegen`'s `DropEnumPayload` (an enum payload `T[]`) | `Borrowed` — an enum carries no instantiation stamp | `Owned` — constructing the variant moves the array in | `Borrowed` | `Borrowed` |
+| `hir_analyses::alloc_routing` (the zeroing decision) | `Borrowed` — `string` is zeroed unconditionally one line above | `Owned` — this decides whether the buffer is *zeroed*, and it must assume the widest walk a later caller could earn | — a `T[][]` buffer is always zeroed: its element is not a value primitive (`HirNewArray::may_start_unzeroed`) | — likewise |
 
 ### `elem_ownership` is deny-by-default
 

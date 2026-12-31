@@ -43,5 +43,7 @@ pub(in crate::hir_passes) mod slot_departures;
 pub(super) mod slot_shapes;
 mod slot_values;
 pub(super) mod taken_element;
+#[cfg(test)]
+mod task_slot_tests;
 pub(super) mod unique_array_params;
 mod unrowed_kinds;

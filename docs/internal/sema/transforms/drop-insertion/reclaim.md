@@ -382,7 +382,7 @@ buffer is then overwritten), and no pass tracks a move at element granularity.
 
 - When the field's element cleanup would release a slot the move already handed on
   (`ArrayElementCleanup::releases_a_moved_element`: `FreeString`, `DtorThenFree`,
-  `TraitObject`, `ValueDtor`, `FreeBuffer`, and `WeakDec`, whose move has no matching increment), the reclaim
+  `TraitObject`, `ValueDtor`, `FreeBuffer`, `CancelTask`, and `WeakDec`, whose move has no matching increment), the reclaim
   asks `elements::element_reclaim::FieldElementOwners::among`, the scan a store into
   one slot is judged by.
 - A field whose objects no body takes out of their slots keeps the walk. A name that

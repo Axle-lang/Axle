@@ -1,0 +1,188 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+
+// An array of tasks ends with some of them awaited by nobody. What each task returned is
+// destroyed once: by whoever awaited it, or with the array.
+//
+// exit codes: the number of the first check of `main` whose count was wrong.
+
+use std::lang::IllegalStateException;
+use std::lang::TimeoutException;
+
+class Tally {
+    pub(file) gone : i32;
+
+    Tally() {
+        self.gone = 0;
+    }
+}
+
+class Node {
+    pub(file) v     : i32;
+    pub(file) tally : Shared<Tally>;
+
+    Node(v : i32, tally : Shared<Tally>) {
+        self.v = v;
+        self.tally = tally;
+    }
+    drop() {
+        self.tally.gone = self.tally.gone + 1;
+    }
+}
+
+fn work(n : i32, t : Shared<Tally>) : Node {
+    sleep(5);
+    return new Node(n, t);
+}
+
+fn slow(n : i32, t : Shared<Tally>) : Node {
+    sleep(150);
+    return new Node(n, t);
+}
+
+fn risky(k : i32) : i32 ! IllegalStateException {
+    if (k > 0) {
+        throw IllegalStateException("risky");
+    }
+    return k;
+}
+
+@inline(never)
+fn noneAwaited(t : Shared<Tally>) : i32 {
+    let fs : Future<Node>[] = [spawn work(1, t), spawn work(2, t)];
+    return 2;
+}
+
+@inline(never)
+fn oneAwaited(t : Shared<Tally>, k : i32) : i32 {
+    let fs : Future<Node>[] = [spawn work(1, t), spawn work(2, t)];
+    let r = await fs[k];
+    return r.v;
+}
+
+@inline(never)
+fn inTheFrame(t : Shared<Tally>) : i32 {
+    let fs = [spawn work(1, t), spawn work(2, t)];
+    let r = await fs[1];
+    return r.v;
+}
+
+// The slots nobody filled hold no task.
+@inline(never)
+fn halfFilled(t : Shared<Tally>) : i32 {
+    let fs = new Future<Node>[4];
+    fs[1] = spawn work(1, t);
+    fs[3] = spawn work(2, t);
+    let r = await fs[3];
+    return r.v;
+}
+
+@inline(never)
+fn leftEarly(t : Shared<Tally>) : i32 {
+    let fs : Future<Node>[] = [spawn work(1, t), spawn work(2, t), spawn work(3, t)];
+    var sum = 0;
+    for (f of fs) {
+        let r = await f;
+        sum = sum + r.v;
+        if (sum > 2) {
+            break;
+        }
+    }
+    return sum;
+}
+
+@inline(never)
+fn launchedOver(t : Shared<Tally>) : i32 {
+    let fs = new Future<Node>[2];
+    for (i of 0..5) {
+        fs[i % 2] = spawn work(i, t);
+    }
+    let r = await fs[0];
+    return r.v;
+}
+
+@inline(never)
+fn tooLate(t : Shared<Tally>) : i32 {
+    let fs : Future<Node>[] = [spawn slow(1, t), spawn work(2, t)];
+    try {
+        let r = await fs[0].timeout(20);
+        return r.v;
+    } catch e : TimeoutException {
+        return 9;
+    }
+}
+
+@inline(never)
+fn raised(t : Shared<Tally>) : i32 ! IllegalStateException {
+    let fs : Future<Node>[] = [spawn work(1, t), spawn work(2, t)];
+    let k = risky(1);
+    let r = await fs[k];
+    return r.v;
+}
+
+fn launched(n : i32, t : Shared<Tally>) : Future<Node>[] {
+    let fs = new Future<Node>[n];
+    for (i of 0..n) {
+        fs[i] = spawn work(i, t);
+    }
+    return fs;
+}
+
+@inline(never)
+fn filledByACall(t : Shared<Tally>) : i32 {
+    let fs = launched(3, t);
+    return fs[0].isAlive() ? 1 : 0;
+}
+
+// Whether `got` is `expected` and, once every task has ended, `made` objects are gone.
+fn holds(got : i32, expected : i32, t : Shared<Tally>, made : i32) : bool {
+    sleep(250);
+    return got == expected && t.gone == made;
+}
+
+fn main() : i32 {
+    let a = share new Tally();
+    if (!holds(noneAwaited(a), 2, a, 2)) {
+        return 1;
+    }
+    let b = share new Tally();
+    if (!holds(oneAwaited(b, 0), 1, b, 2)) {
+        return 2;
+    }
+    let c = share new Tally();
+    if (!holds(inTheFrame(c), 2, c, 2)) {
+        return 3;
+    }
+    let d = share new Tally();
+    if (!holds(halfFilled(d), 2, d, 2)) {
+        return 4;
+    }
+    let e = share new Tally();
+    if (!holds(leftEarly(e), 3, e, 3)) {
+        return 5;
+    }
+    let f = share new Tally();
+    if (!holds(launchedOver(f), 4, f, 5)) {
+        return 6;
+    }
+    let g = share new Tally();
+    if (!holds(tooLate(g), 9, g, 2)) {
+        return 7;
+    }
+    let h = share new Tally();
+    let caught = raised(h) catch _ {
+        8;
+    };
+    if (!holds(caught, 8, h, 2)) {
+        return 8;
+    }
+    let i = share new Tally();
+    if (!holds(filledByACall(i), 1, i, 3)) {
+        return 9;
+    }
+    let j = share new Tally();
+    if (!holds(await (spawn oneAwaited(j, 1)), 2, j, 2)) {
+        return 10;
+    }
+    return 0;
+}

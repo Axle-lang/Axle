@@ -571,12 +571,10 @@ fn main() : i32 {{ return 0; }}
         );
     }
 
-    /// A `Future<T>[]` drained in part: `fs[0]` is consumed and `fs[1]` is
-    /// abandoned. The release is registered per scalar local, so it cannot
-    /// name one element of a buffer; the array is left alone, which leaks the
-    /// element instead of cancelling a handle an index may still read.
+    /// `fs[1]` is abandoned, and it is the array that gives it up, with its slots: a
+    /// release of the name `fs` would read the address of a buffer as a handle.
     #[test]
-    fn test_abandoned_handle_partly_drained_array_element_is_not_cancelled() {
+    fn test_abandoned_handle_in_an_array_is_not_cancelled_by_name() {
         let program = analysed(
             "fn partly() : i32 {
     let fs : Future<i32>[] = [ spawn work(), spawn work() ];

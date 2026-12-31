@@ -182,6 +182,13 @@ impl StatementWriter<'_> {
                             expr_to_str(self.program, ptr)
                         );
                     }
+                    ArrayElementCleanup::CancelTask => {
+                        let _ = writeln!(
+                            self.out,
+                            "free_array({}) [cancel_task];",
+                            expr_to_str(self.program, ptr)
+                        );
+                    }
                 }
             }
             HirStmtKind::ReclaimSlot { place, cleanup } => {
@@ -195,6 +202,7 @@ impl StatementWriter<'_> {
                     ArrayElementCleanup::TraitObject(_) => "trait_object",
                     ArrayElementCleanup::ValueDtor(_) => "value_dtor",
                     ArrayElementCleanup::FreeBuffer => "free_buffer",
+                    ArrayElementCleanup::CancelTask => "cancel_task",
                 };
                 let _ = writeln!(
                     self.out,

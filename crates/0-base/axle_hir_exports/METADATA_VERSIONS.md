@@ -1824,3 +1824,13 @@ by one.
 
 **What the mis-decode would have cost:** a 111 reader would refuse the index of `FreshAlloc` as a
 bool. `PINNED_SCHEMA_VERSION` moves with it.
+
+## 113 — an array may give up the tasks its slots hold
+
+**What changed:** `ArrayElementCleanup` gains `CancelTask`, for the slots of a `Future<T>[]`.
+
+**Why the bytes move:** the variant index of a cleanup is written wherever a `FreeArray`, a
+`ReclaimSlot` or an enum payload carries one, and a new index stands among them.
+
+**What the mis-decode would have cost:** a 112 reader has no such index and would refuse the
+blob. `PINNED_SCHEMA_VERSION` moves with it.

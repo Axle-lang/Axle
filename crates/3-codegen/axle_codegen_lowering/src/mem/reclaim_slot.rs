@@ -12,7 +12,8 @@
 //!
 //! A slot holding a struct is the exception to the load: the value lies in the
 //! slot, so its destructor is handed the slot's address and nothing is loaded
-//! or tested — one iteration of the walk a `ValueDtor` teardown runs.
+//! or tested — one iteration of the walk a `ValueDtor` teardown runs. A slot holding
+//! a task is another: it is a number, and the runtime skips one that names no task.
 //!
 //! Entry invariant: `place` already carries the store's signedness / bounds
 //! policy, and the disposition is already decided by sema — codegen
@@ -47,6 +48,7 @@ use crate::assignment;
 use crate::ctx::llvm_helpers::ExpectPointer;
 use crate::error::CodegenError;
 use crate::labels;
+use crate::stmt::cleanup;
 use crate::ProgramCodegen;
 
 /// Lower a single-slot reclaim: load `place`'s current value, skip if null,
@@ -69,6 +71,10 @@ pub(crate) fn lower<'ctx, 'hir>(
         return dtor::emit_if_any(cg, *struct_id, slot);
     }
 
+    if matches!(cleanup, ArrayElementCleanup::CancelTask) {
+        return cleanup::lower_cancel_future_handle(cg, place);
+    }
+
     // Load the value currently in the slot through the same addressing the
     // following store uses (`place` carries the store's `idx_signedness` /
     // bounds policy), yielding the displaced element pointer.
@@ -87,7 +93,9 @@ pub(crate) fn lower<'ctx, 'hir>(
     )?;
     match cleanup {
         // Handled above; enumerated so a new disposition variant breaks here.
-        ArrayElementCleanup::None | ArrayElementCleanup::ValueDtor(_) => {}
+        ArrayElementCleanup::None
+        | ArrayElementCleanup::ValueDtor(_)
+        | ArrayElementCleanup::CancelTask => {}
         ArrayElementCleanup::FreeString => emit_free_string_slot(cg, elem)?,
         ArrayElementCleanup::RefcountDec(class, atomicity) => {
             // A displaced slot may be unwritten capacity (zero-initialised),

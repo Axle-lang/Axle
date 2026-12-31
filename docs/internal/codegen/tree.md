@@ -287,14 +287,14 @@ src/
       layout.rs                               62
       mod.rs                                  25
       repeat.rs                              180
-  alloc/                                    5910  (28 files)
+  alloc/                                    5919  (28 files)
     abandoned.rs                              75
     arena_alloc.rs                           369
     arena_alloc_tests.rs                     463
     arena_finalizer.rs                        90
     arena_inline.rs                          425
     arena_ops.rs                             302
-    array_free.rs                            397
+    array_free.rs                            406
     dtor.rs                                  103
     free.rs                                  177
     free_tests.rs                            575
@@ -503,9 +503,9 @@ src/
     prof_hooks.rs                            107
     return_policy.rs                          66
     tests.rs                                 969  [test]
-  labels/                                   1703  (21 files)
+  labels/                                   1704  (21 files)
     access.rs                                 43
-    aggregates.rs                            156
+    aggregates.rs                            157
     allocation.rs                            183
     builtins.rs                               80
     concurrency.rs                           144
@@ -545,7 +545,7 @@ src/
       lower.rs                               170
       mod.rs                                  18
       plan.rs                                 51
-  mem/                                      4633  (26 files)
+  mem/                                      4641  (26 files)
     array_alloc_guards.rs                    179
     array_alloc_guards_tests.rs              369
     array_size.rs                            238
@@ -557,7 +557,7 @@ src/
     object_header.rs                         182
     prefetch.rs                              187
     realloc_guard.rs                          93
-    reclaim_slot.rs                          125
+    reclaim_slot.rs                          133
     struct_init.rs                            38
     tests.rs                                2051  [test]
     index/                                  1815  (10 files)
@@ -671,9 +671,9 @@ src/
     shared_state.rs                           41
     slot.rs                                   81
     spill.rs                                  24
-  stmt/                                     1520  (10 files)
+  stmt/                                     1530  (10 files)
     break_continue.rs                         82
-    cleanup.rs                               109
+    cleanup.rs                               119
     dispatcher.rs                            164
     drop_enum.rs                             244
     if_stmt.rs                               168
