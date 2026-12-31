@@ -1,0 +1,99 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: variable 12
+// EXPECTED_STDOUT: field 12
+// EXPECTED_STDOUT: either side 5
+//
+// Each arm reads what it bound before it replaces the enum, so nothing names the old object any
+// more: it is released at the store.
+
+class Part {
+    pub v : i32;
+
+    Part(v : i32) {
+        self.v = v;
+    }
+}
+
+enum State {
+    Idle,
+    Busy(Part),
+    Done(Part, i32),
+}
+
+class Machine {
+    pub state : State;
+
+    Machine() {
+        self.state = State::Idle;
+    }
+    pub fn step(mut self, turn : i32) : i32 {
+        match (self.state) {
+            State::Idle => {
+                self.state = State::Busy(new Part(turn));
+            }
+            State::Busy(p) => {
+                let next = p.v + 1;
+                self.state = State::Done(new Part(next), 1);
+            }
+            State::Done(p, n) => {
+                let seen = p.v + n;
+                self.state = State::Idle;
+                return seen;
+            }
+        }
+        return 0;
+    }
+}
+
+fn variable() : i32 {
+    var state = State::Idle;
+    var sum = 0;
+    for (turn of 0..9) {
+        match (state) {
+            State::Idle => {
+                state = State::Busy(new Part(turn));
+            }
+            State::Busy(p) => {
+                let next = p.v + 1;
+                state = State::Done(new Part(next), 0);
+            }
+            State::Done(p, n) => {
+                sum += p.v + n;
+                state = State::Idle;
+            }
+        }
+    }
+    return sum;
+}
+
+fn field() : i32 {
+    var machine = new Machine();
+    var sum = -3;
+    for (turn of 0..9) {
+        sum += machine.step(turn);
+    }
+    return sum;
+}
+
+fn either_side(first : bool) : i32 {
+    var state = first ? State::Busy(new Part(5)) : State::Idle;
+    match (state) {
+        State::Busy(p) => {
+            return p.v;
+        }
+        State::Idle => {
+            state = State::Busy(new Part(6));
+        }
+        State::Done(p, n) => {
+            return p.v + n;
+        }
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    println("variable ${variable()}");
+    println("field ${field()}");
+    println("either side ${either_side(true) + either_side(false)}");
+    return 0;
+}

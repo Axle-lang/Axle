@@ -520,7 +520,8 @@ What still leaks, never frees twice:
 
 `let n = p.node;` gives `n` no share of what `p` holds: releasing it at `p = V;` would free the
 object `n` still reads. `bindings::read_past_store` lists those stores before the walk, from the
-lives of the names ([views](reclaim.md)), and a flagged store asks it first.
+lives of the names ([views](reclaim.md)). Every store into a local asks it first, flagged or
+not: one that needs no flag leaves the old value unreleased when somebody reads on.
 
 ```text
  p = V;     p carries a flag
@@ -540,11 +541,14 @@ lives of the names ([views](reclaim.md)), and a flagged store asks it first.
 | `p.node`, `c ? p.node : x`, `[p.node]`, `q.leaf` where `q` was read out of `p` | yes |
 | `p.count`, a number | no, it is a copy |
 | `build(p)`, when the callee hands its result over | no |
-| `p` itself | no, the ledger follows both names (a split, above) |
+| `p` itself, by a `let` | no, the ledger follows both names (a split, above) |
+| what a pattern binds in `match (p) { … }`, the whole value included | yes, no pair follows it |
+| a payload the pattern took away (`binder_owns_payload`) | no, the enum's slot is cleared |
 
 An exit that hands `n` out spares `old` as it would have spared `p` (`Reach::extend_readers`).
 
-Guard: `tests/samples/compile_pass/memory/a_part_read_past_a_store_outlives_what_the_store_replaces.axle`.
+Guard: `tests/samples/compile_pass/memory/a_part_read_past_a_store_outlives_what_the_store_replaces.axle`,
+`tests/samples/compile_pass/memory/what_a_match_binds_is_readable_after_its_source_is_replaced.axle`.
 
 ### An `own` parameter handed on along some paths
 

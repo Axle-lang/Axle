@@ -212,12 +212,16 @@ impl Walker<'_> {
 
     /// `true` when `local` is the sole owner of the value a store displaces and
     /// nothing else releases it: the floor, or a flow site, on a binding that
-    /// is not an alias of somebody else's release.
+    /// is not an alias of somebody else's release. A value somebody still reads the
+    /// inside of stays (`match (x) { Full(p) => { x = v; p.n } }`).
     ///
     /// A flow site also clears a name withheld only because its value moves
     /// out later: the site proves the displaced value reached no escape, the
     /// move among them, so it is still this name's alone.
     fn displaced_value_is_released_here(&self, local: LocalId, store: HirNodeId) -> bool {
+        if self.displaces_what_is_read_past(store) {
+            return false;
+        }
         if self.reclaim_locals.contains(&local) {
             return self.holds_its_value_alone(local);
         }

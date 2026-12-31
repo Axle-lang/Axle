@@ -25,6 +25,8 @@ mod literal_view_tests;
 mod literal_views;
 mod local_views;
 #[cfg(test)]
+mod match_view_tests;
+#[cfg(test)]
 mod object_view_tests;
 mod snapshot;
 #[cfg(test)]

@@ -167,7 +167,7 @@ impl HirVisit for RunUnderAName<'_, '_> {
         if self.happens {
             return;
         }
-        self.steps.enter_stmt();
+        self.steps.enter_stmt(stmt);
         self.happens = self.is_alive() && self.stmt_loses(stmt);
         if !self.happens {
             walk_hir_stmt(self, stmt);
@@ -181,12 +181,12 @@ impl HirVisit for RunUnderAName<'_, '_> {
         if self.happens {
             return;
         }
-        self.steps.enter_expr();
+        self.steps.enter_expr(expr);
         self.happens = self.is_alive() && self.expr_loses(expr);
         if !self.happens {
             walk_hir_expr(self, expr);
         }
-        self.steps.leave_expr();
+        self.steps.leave_expr(expr);
     }
 }
 

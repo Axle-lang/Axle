@@ -65,6 +65,16 @@ fn test_stores_read_past_a_part_read_after_the_store_is_listed() {
         "var p = Pack { part: new Part(1) }; let parts = [p.part]; p = Pack { part: new Part(2) }; return parts[0].value;",
         // A payload read in place.
         "var s = Slot::Full(new Part(3)); let p = match s { Slot::Full(n) => n, Slot::Empty => new Part(0) }; s = Slot::Empty; return p.value;",
+        // What a pattern binds, in the arm that replaces the value.
+        "var s = Slot::Full(new Part(3)); match (s) { Slot::Full(n) => { s = Slot::Empty; return n.value; } _ => {} } return 0;",
+        "var s = Slot::Full(new Part(3)); return match (s) { Slot::Full(n) => { s = Slot::Empty; valueOf(n); } _ => 0 };",
+        "var s = Slot::Full(new Part(3)); return 1 + match (s) { Slot::Full(n) => { s = Slot::Empty; valueOf(n); } _ => 0 };",
+        "var s = Slot::Full(new Part(3)); match (s) { all => { s = Slot::Empty; return match (all) { Slot::Full(n) => n.value, _ => 0 }; } }",
+        // Named again in the arm, or read again by a loop of the arm.
+        "var s = Slot::Full(new Part(3)); match (s) { Slot::Full(n) => { let q = n; s = Slot::Empty; return q.value; } _ => {} } return 0;",
+        "var s = Slot::Full(new Part(3)); var t = 0; match (s) { Slot::Full(n) => { for i of 0..3 { t += n.value; s = Slot::Empty; } } _ => {} } return t;",
+        // Kept by a name older than the `match`.
+        "var last = new Part(0); var s = Slot::Full(new Part(3)); match (s) { Slot::Full(n) => { last = n; } _ => {} } s = Slot::Empty; return last.value;",
     ];
     for body in bodies {
         assert!(replaces_under_a_reader(body), "{body}");
@@ -85,6 +95,13 @@ fn test_stores_read_past_a_part_nobody_reads_again_is_not_listed() {
         // A number is a copy, and so is what a call makes.
         "var h = new Holder(1); let n = h.part.value; h = new Holder(2); return n;",
         "var h = new Holder(1); let p = build(h); h = new Holder(2); return p.value;",
+        // The arm reads what it bound, then replaces the value: a state machine.
+        "var s = Slot::Full(new Part(3)); var t = 0; for i of 0..3 { match (s) { Slot::Full(n) => { t += n.value; s = Slot::Empty; } _ => { s = Slot::Full(new Part(i)); } } } return t;",
+        // Another arm replaces it, on either side.
+        "var s = Slot::Full(new Part(3)); match (s) { Slot::Empty => { s = Slot::Full(new Part(4)); } Slot::Full(n) => { return n.value; } } return 0;",
+        "var s = Slot::Full(new Part(3)); match (s) { Slot::Full(n) => { return n.value; } Slot::Empty => { s = Slot::Full(new Part(4)); } } return 0;",
+        // The `match` comes after the store.
+        "var s = Slot::Full(new Part(3)); s = Slot::Full(new Part(4)); return match (s) { Slot::Full(n) => n.value, _ => 0 };",
         // The whole value is followed by the ledger.
         "var h = new Holder(1); let k = h; h = new Holder(2); return k.part.value;",
     ];

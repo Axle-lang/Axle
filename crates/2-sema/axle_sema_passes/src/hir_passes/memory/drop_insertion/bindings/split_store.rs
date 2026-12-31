@@ -355,7 +355,7 @@ impl Walker<'_> {
             self.releases.rebind(name);
             return;
         };
-        let release = match self.displaces_what_is_read_past(store) {
+        let release = match self.displaces_what_is_read_past(store.id) {
             true => {
                 self.file_left_to_its_other_names(store);
                 None

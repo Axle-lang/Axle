@@ -26,6 +26,14 @@ impl HirFunction {
         self.locals.iter().find(|local| local.id == id)
     }
 
+    /// Whether `binder`, which a pattern declares, names something inside the value it was
+    /// matched out of. A number is a copy, and a payload the binder took away is its own
+    /// ([`HirLocal::binder_owns_payload`]).
+    pub fn binds_inside_what_it_matches(&self, binder: LocalId) -> bool {
+        self.local(binder)
+            .is_none_or(|local| !local.binder_owns_payload && !local.ty.is_primitive_or_void())
+    }
+
     /// Raise [`Self::next_local_id`] to at least `floor`. The one door that
     /// writes the counter, so it never moves down past an id already handed out.
     pub fn raise_next_local_id(&mut self, floor: u32) {

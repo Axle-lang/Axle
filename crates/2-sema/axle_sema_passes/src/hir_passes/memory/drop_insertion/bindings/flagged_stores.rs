@@ -37,7 +37,7 @@
 //! whoever places the store.
 
 use axle_diagnostics::Span;
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::verdict::LeakReason;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
@@ -131,7 +131,7 @@ impl Walker<'_> {
         span: Span,
         out: &mut Vec<HirStmt>,
     ) {
-        if self.displaces_what_is_read_past(store) {
+        if self.displaces_what_is_read_past(store.id) {
             self.file_left_to_its_other_names(store);
             return;
         }
@@ -144,8 +144,8 @@ impl Walker<'_> {
     /// Whether somebody holds a part of the value `store` displaces
     /// (`bindings::read_past_store`), so nobody may release it here.
     #[must_use = "a value still held must not be released"]
-    pub(super) fn displaces_what_is_read_past(&self, store: &HirExpr) -> bool {
-        self.read_past_stores.contains_key(&store.id)
+    pub(in super::super) fn displaces_what_is_read_past(&self, store: HirNodeId) -> bool {
+        self.read_past_stores.contains_key(&store)
     }
 
     /// `store` into `local` leaves a value other names reach and an owner took a part

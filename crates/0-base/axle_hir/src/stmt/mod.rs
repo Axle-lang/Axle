@@ -97,6 +97,15 @@ impl HirStmt {
         Some(value)
     }
 
+    /// The value this statement is, declares a name with, or returns: nothing the statement
+    /// evaluates before it still waits for it.
+    pub fn whole_value(&self) -> Option<&HirExpr> {
+        let declared = self.as_variable_decl().and_then(|decl| decl.init.as_ref());
+        declared
+            .or_else(|| self.as_expression())
+            .or_else(|| self.as_returned_value())
+    }
+
     /// The value this statement returns, when it is a `return` that has one.
     pub fn as_returned_value(&self) -> Option<&HirExpr> {
         let HirStmtKind::Return(value) = &self.kind else {

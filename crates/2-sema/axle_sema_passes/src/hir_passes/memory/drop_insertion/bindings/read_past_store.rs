@@ -10,12 +10,13 @@
 //! | The store runs | It is listed when a name read out of the target |
 //! |---|---|
 //! | as a statement | may be read after it |
-//! | in a statement an expression holds (a `match` arm) | is alive at all: the whole expression is one step |
+//! | in a statement an expression holds (an arm of `f(match …)`) | is alive at all: the whole expression is one step |
 //! | in a loop over something read out of the target | always: the loop holds it, under no name |
 //! | anywhere | was given to an owner, which releases it: `h.node = p.node`, `eat(own n)` |
 //!
 //! A name given the whole value (`let b = a`) is not read out of it: the release ledger
-//! already follows such a pair.
+//! already follows such a pair. A pattern reads its value out of what it matches, even one
+//! that binds it whole: no pair follows it.
 //!
 //! A store into a **field** asks a second question. A name that read the old object is
 //! offered its release, unless a part of that object was given to an owner:
@@ -197,6 +198,13 @@ impl StoresAndParts<'_> {
         }
     }
 
+    /// A `match` over `scrutinee` binds names to what lies inside it.
+    fn note_matched(&mut self, scrutinee: &HirExpr) {
+        if scrutinee.peel_to_local().is_some() || self.is_read_out(scrutinee) {
+            self.read_out.insert(scrutinee.id);
+        }
+    }
+
     /// `value` goes to a place or a callee that releases it.
     fn note_given_away(&mut self, value: &HirExpr) {
         if let Some(name) = value.peel_to_local() {
@@ -250,7 +258,7 @@ impl StoresAndParts<'_> {
 
 impl HirVisit for StoresAndParts<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        self.steps.enter_stmt();
+        self.steps.enter_stmt(stmt);
         if let HirStmtKind::ForOf(each) = &stmt.kind {
             self.iterated.push(NamesLedInto::of(&each.iterable));
         }
@@ -268,8 +276,11 @@ impl HirVisit for StoresAndParts<'_> {
             true => StorePlace::HeldByAnExpression,
             false => StorePlace::Statement,
         };
-        self.steps.enter_expr();
+        self.steps.enter_expr(expr);
         self.note_given(expr);
+        if let HirExprKind::Match(matched) = &expr.kind {
+            self.note_matched(&matched.scrutinee);
+        }
         match expr.stored_into_local() {
             Some((target, _)) => self.note_store(expr, target, place),
             None => {
@@ -279,7 +290,7 @@ impl HirVisit for StoresAndParts<'_> {
             }
         }
         walk_hir_expr(self, expr);
-        self.steps.leave_expr();
+        self.steps.leave_expr(expr);
     }
 }
 
