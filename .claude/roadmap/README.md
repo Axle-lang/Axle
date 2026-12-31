@@ -464,7 +464,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§887` | The Rust staticlibs rely on rustc's default function and data sections | [`perf.md`](perf.md) |
 | `§888` | No observability for what `--gc-sections` removes | [`perf.md`](perf.md) |
 | `§889` | The internalisation knob is off by default: a binary path that forgets it emits external user functions | [`refactor.md`](refactor.md) |
-| `§890` | A `match` over dense integers or enum tags lowers to a compare cascade, not to an LLVM `switch` | [`optimisations.md`](optimisations.md) |
 | `§891` | A `match` arm carries no branch weight, so its cold arms are laid out as likely | [`perf.md`](perf.md) |
 | `§893` | The `switch` of the enum drop and of the trait dispatch carries no weight (deferred) | [`perf.md`](perf.md) |
 | `§894` | A `tail` call is not a guarantee: mutual tail recursion grows the stack on every backend level | [`perf.md`](perf.md) |
@@ -485,7 +484,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§917` | A whole-field copy held in a local stays disqualified only if the holder's release is counted as a store of the field | [`bugs.md`](bugs.md) |
 | `§918` | A copy inside a carried generic body may not be counted as a holder by the field plan | [`bugs.md`](bugs.md) |
 | `§919` | The ownership decision centre's planned guards are not written, and the Counted balance has no pinned relation to the decision table | [`refactor.md`](refactor.md) |
-| `§920` | A `match` on an enum is a chain of tests, not a jump table | [`optimisations.md`](optimisations.md) |
 | `§921` | No devirtualisation on sealed classes | [`optimisations.md`](optimisations.md) |
 | `§922` | No profile-guided optimisation (PGO) input is consumed | [`optimisations.md`](optimisations.md) |
 | `§923` | The perf/debug guide does not describe the introspection surface | [`docs.md`](docs.md) |
