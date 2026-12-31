@@ -73,7 +73,6 @@
 | `§301` | « Bug-adjacent » error families require a declaration | — | Exceptions and errors |
 | `§117` | A FIFO's open or close and a destructor's flush hold the carrier | 🟠 | Concurrency, async and I/O |
 | `§130` | A `Thread` that is not joined keeps its registry slot forever | 🟠 | Concurrency, async and I/O |
-| `§86` | `axle_mutex_destroy` has no producer | 🟢 | Concurrency, async and I/O |
 | `§139` | The offload pool has a ceiling: beyond it, the blocking spellings queue up there | 🟢 | Concurrency, async and I/O |
 | `§5.13` | Socket streams are handles, and need not be | — | Concurrency, async and I/O |
 | `§5.9` | Async — remaining ergonomic & cooperative work | — | Concurrency, async and I/O |
@@ -2074,24 +2073,6 @@ an abandon symbol, or explicit acceptance and documentation.
 **Size**: M.
 **Severity**: 🟠.
 **Depends on**: none.
-
-### §86 — `axle_mutex_destroy` has no producer 🟢
-
-The runtime FFI, the `HirStmtKind::MutexDestroy` variant and its codegen lowering
-exist; the producer side (recognising a binding whose lifetime owns a mutex slot)
-is the open hook. No user surface produces such a binding today — `synchronized (lock)`
-operates on stable globals or fields — so the runtime registry does not grow. To be
-wired the day a user `Mutex<T>` API arrives.
-
-**Where**: `crates/0-base/axle_common/src/abi/symbol.rs` (symbol), `crates/0-base/axle_hir/src/stmt/mod.rs`
-(`HirStmtKind::MutexDestroy`), `crates/3-codegen/axle_codegen_lowering/src/stmt/cleanup.rs` (lowering).
-**Docs**: `docs/internal/concurrency/` (`synchronized`, lock lifetimes).
-**Repro**: none; no producer of `MutexDestroy` exists in sema.
-**What blocks**: a user `Mutex<T>` surface that produces a binding owning a mutex slot.
-**Guard**: a sema test that makes `MutexDestroy` be produced at the end of life of a `Mutex` binding, red without the producer.
-**Size**: S (the producer, once the surface exists).
-**Severity**: 🟢.
-**Depends on**: the `Mutex<T>` surface (not decided).
 
 ### §139 — The offload pool has a ceiling: beyond it, blocking spellings queue up 🟢
 

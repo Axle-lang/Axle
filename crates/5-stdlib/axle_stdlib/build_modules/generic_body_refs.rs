@@ -350,7 +350,6 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
             // Inserted only at instantiation; a template body never carries it.
             | S::ReclaimSlot { .. }
             | S::StringFree(_)
-            | S::MutexDestroy(_)
             | S::CloseStdlibHandle { .. }
 
             // Inserted only at instantiation; a template body never carries it.

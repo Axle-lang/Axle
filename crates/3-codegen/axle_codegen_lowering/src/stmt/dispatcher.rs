@@ -90,7 +90,6 @@ pub(crate) fn lower<'ctx, 'hir>(
         } => array_free::lower_free_array(cg, ptr, element_cleanup),
         HirStmtKind::ReclaimSlot { place, cleanup } => reclaim_slot::lower(cg, place, cleanup),
         HirStmtKind::StringFree(e) => cleanup::lower_string_free(cg, e),
-        HirStmtKind::MutexDestroy(e) => cleanup::lower_mutex_destroy(cg, e),
         HirStmtKind::CloseStdlibHandle { handle, teardown } => {
             cleanup::lower_close_stdlib_handle(cg, handle, *teardown)
         }

@@ -185,7 +185,7 @@ impl HirVisit for LocalFree {
         // is an edge of the graph — and the descent below still scans their
         // expressions and blocks.
         match stmt.kind.side_effect() {
-            StmtSideEffect::Releases => self.frees(FreeCause::ReleasesStorage),
+            StmtSideEffect::Releases(_) => self.frees(FreeCause::ReleasesStorage),
             StmtSideEffect::RunsBaseConstructor
             | StmtSideEffect::Synchronizes
             | StmtSideEffect::WritesElements { .. }
@@ -594,16 +594,6 @@ mod tests {
         ))]);
         run(&mut p);
         assert!(!is_nofree(&p, 0), "an owned string release frees");
-    }
-
-    #[test]
-    fn test_nofree_mutex_destroy_stmt_is_not_stamped() {
-        let mut p = program_of(vec![body_with(HirStmt::new(
-            HirStmtKind::MutexDestroy(int_expr()),
-            sp(),
-        ))]);
-        run(&mut p);
-        assert!(!is_nofree(&p, 0), "destroying a mutex registry entry frees");
     }
 
     #[test]

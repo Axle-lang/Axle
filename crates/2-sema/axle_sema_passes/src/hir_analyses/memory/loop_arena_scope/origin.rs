@@ -336,7 +336,6 @@ fn collect_block_decls(stmt: &HirStmt, out: &mut HashSet<LocalId>) {
         | HirStmtKind::FreeArray { .. }
         | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
-        | HirStmtKind::MutexDestroy(_)
         | HirStmtKind::CloseStdlibHandle { .. }
         | HirStmtKind::CancelFutureHandle { .. }
         | HirStmtKind::StackDtor { .. }

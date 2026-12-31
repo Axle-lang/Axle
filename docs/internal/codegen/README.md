@@ -96,7 +96,7 @@ Paths below are under `/crates/3-codegen/axle_codegen_lowering/src/`. The two ro
 | `Free`, `DropOwnedObject`, `DropTraitObject`, `DropArray`, `FreeArray` | `alloc/free.rs`, `alloc/array_free.rs` | [lifecycle](lowering/memory/lifecycle.md) |
 | `ReclaimSlot` | `mem/reclaim_slot.rs` | [lifecycle](lowering/memory/lifecycle.md) |
 | `DropEnumPayload`, `DropClosureEnv` | `stmt/drop_enum.rs`, `closures/drop_env.rs` | [lifecycle](lowering/memory/lifecycle.md) |
-| `StringFree`, `MutexDestroy`, `CloseStdlibHandle`, `CancelFutureHandle`, `StackDtor` | `stmt/cleanup.rs` | [scope-exit](lowering/scope-exit.md) |
+| `StringFree`, `CloseStdlibHandle`, `CancelFutureHandle`, `StackDtor` | `stmt/cleanup.rs` | [scope-exit](lowering/scope-exit.md) |
 | `Synchronized` | `stmt/synchronized.rs` | [synchronized](runtime-interface/synchronized.md) |
 | `SuperCall` | `expr/super_call.rs` | [calls](lowering/calls.md) |
 | `VariableDecl` | `stmt/var_decl.rs` | [routing](pipeline/dispatch/routing.md) |

@@ -79,7 +79,6 @@ impl HirVisit for UnfollowedUses<'_, '_> {
             | HirStmtKind::Free(_)
             | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::CloseStdlibHandle { .. }
             | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::StackDtor { .. }

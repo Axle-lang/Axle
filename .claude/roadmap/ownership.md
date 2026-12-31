@@ -118,7 +118,6 @@ Also matching: #19 #20 #340 #375 #389 #395 #445 #579 #629.
 |---|---|
 | `Walker` | 68 fields, `handle_stmt` over 150 lines with an inner `_`: split by question |
 | Relational `eval` | one 365-line match: a function per arm |
-| "Is this statement a release", #734 | `FieldWriters::is_a_release` misses `MutexDestroy`, `CloseStdlibHandle`, `CancelFutureHandle` → a method on `HirStmtKind`; three readers |
 | The spine of a statement | asked five ways |
 | Call results | `CallMoves`, `TakenFields`, `CalleeReturns`, `ReturnedStorage` are imported by the escape pass out of `drop_insertion` → a `memory/call_results/` folder |
 | `string_array_release` | runs outside the schedule table; declines in silence |
@@ -144,7 +143,6 @@ Also matching: #19 #20 #340 #375 #389 #395 #445 #579 #629.
 | "The only value returned" | `sole_returned_value` could serve `trivial_return_expr`, `returns_only_null`, `returns_only_constant` |
 | Free buffer predicates | `owns_its_slots`, `is_fresh_buffer`, `allocates_fresh_buffer`, `is_filled_by_its_callee`, `is_returned_by_a_producer` |
 | Probably dead | `rebound_shared_params.rs`, part of `caller_owned_params.rs`: E0004 refuses to reassign a parameter. Prove it, then delete |
-| `HirStmtKind::MutexDestroy` | built by nobody; about sixty arms, docs, a schema bump: its own commit |
 | `ElementReclaim::prove`, `unzeroed_alloc/local_uses.rs`, `safe_nav.rs` | too long to read: named steps |
 | Lints | `bare-id` does not see slices nor every HIR domain; `hir-shape-free-fn-in-sema` has a ceiling to lower |
 

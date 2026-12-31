@@ -31,7 +31,6 @@ macro_rules! stmt_kinds_without_row {
             | ::axle_hir::stmt::HirStmtKind::FreeArray { .. }
             | ::axle_hir::stmt::HirStmtKind::ReclaimSlot { .. }
             | ::axle_hir::stmt::HirStmtKind::StringFree(_)
-            | ::axle_hir::stmt::HirStmtKind::MutexDestroy(_)
             | ::axle_hir::stmt::HirStmtKind::CloseStdlibHandle { .. }
             | ::axle_hir::stmt::HirStmtKind::CancelFutureHandle { .. }
             | ::axle_hir::stmt::HirStmtKind::StackDtor { .. }

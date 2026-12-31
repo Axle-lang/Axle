@@ -603,12 +603,6 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
-    RuntimeFnDef {
-        axle_name: None,
-        llvm_symbol: symbol::MUTEX_DESTROY,
-        params: &[ParamTy::Ptr],
-        ret: ReturnTy::Void,
-    },
     // --- Profiling hooks and the SIMD dispatch table ---
     RuntimeFnDef {
         axle_name: None,

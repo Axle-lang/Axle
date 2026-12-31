@@ -10,7 +10,7 @@ use crate::marshal::AxleException;
 use crate::refusal::{self, Door, Refusal};
 
 use super::registry::{KEYS, LOCKS, MUTEX_SHARD_COUNT, SPARE_LOCKS_PER_SHARD, UNLOCKS};
-use super::{axle_mutex_destroy, axle_mutex_lock, axle_mutex_unlock};
+use super::{axle_mutex_lock, axle_mutex_unlock};
 
 /// The current registry size, summed across all shards.
 fn registry_len() -> usize {
@@ -92,7 +92,7 @@ fn lock_then_unlock_self_evicts_entry() {
             assert_eq!(registry_len(), 1);
             axle_mutex_unlock(ptr);
             // The final unlock drops the liveness count to zero, so
-            // the slot is evicted without any `axle_mutex_destroy`.
+            // the slot is evicted.
             assert_eq!(registry_len(), 0);
         }
     });
@@ -195,40 +195,6 @@ fn test_mutex_double_unlock_raises() {
         assert_eq!(
             raised,
             refusal::message(Door::Synchronized, Refusal::UnknownLock).as_str()
-        );
-        assert_eq!(registry_len(), 0);
-    });
-}
-
-#[test]
-fn destroy_on_unknown_key_is_noop() {
-    with_fresh_state(|| {
-        let ptr = 0x5100 as *const c_void;
-        unsafe {
-            axle_mutex_destroy(ptr);
-            axle_mutex_destroy(ptr);
-        }
-        assert_eq!(registry_len(), 0);
-    });
-}
-
-/// A destroy that finds the key still acquired leaves the entry in place: the
-/// holder's unlock is what evicts it, and an entry removed from under a holder
-/// would make that unlock raise and the next acquirer walk past the exclusion.
-#[test]
-fn test_destroy_while_held_keeps_the_hold_until_its_unlock() {
-    with_fresh_state(|| {
-        let ptr = 0x5200 as *const c_void;
-        AxleException::reset_last_raised();
-        unsafe {
-            axle_mutex_lock(ptr);
-            axle_mutex_destroy(ptr);
-            assert_eq!(registry_len(), 1, "destroy removed a held lock");
-            axle_mutex_unlock(ptr);
-        }
-        assert!(
-            AxleException::last_raised().is_none(),
-            "the holder's unlock found no lock after a destroy"
         );
         assert_eq!(registry_len(), 0);
     });

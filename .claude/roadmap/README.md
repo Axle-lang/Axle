@@ -169,7 +169,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§81` | Collections that own a class element: the reclaim machinery closes in one block | [`refactor.md`](refactor.md) |
 | `§83` | A trait-typed field carries no property | [`features.md`](features.md) |
 | `§84` | Enum modernisation: what still blocks | [`features.md`](features.md) |
-| `§86` | `axle_mutex_destroy` has no producer | [`features.md`](features.md) |
 | `§88` | Cross-platform codegen: the tests are thin | [`tooling.md`](tooling.md) |
 | `§94` | A foreign symbol linked twice, on both sides of a boundary | [`tooling.md`](tooling.md) |
 | `§95` | No measurement of heap drift over time | [`perf.md`](perf.md) |

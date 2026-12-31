@@ -169,7 +169,6 @@ fn stmt_is_preserving(kind: &HirStmtKind) -> bool {
         | HirStmtKind::FreeArray { .. }
         | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
-        | HirStmtKind::MutexDestroy(_)
         | HirStmtKind::CloseStdlibHandle { .. }
         | HirStmtKind::CancelFutureHandle { .. }
         | HirStmtKind::StackDtor { .. }

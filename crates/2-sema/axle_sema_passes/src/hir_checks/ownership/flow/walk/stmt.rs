@@ -206,9 +206,9 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         // classified, so they are a no-op on the lattice; the release lands after
         // the ownership check, so an alias still readable past it was already
         // flagged on its direct read.
-        HirStmtKind::FreeArray { ptr, .. }
-        | HirStmtKind::StringFree(ptr)
-        | HirStmtKind::MutexDestroy(ptr) => walk_expr(t, ptr, state),
+        HirStmtKind::FreeArray { ptr, .. } | HirStmtKind::StringFree(ptr) => {
+            walk_expr(t, ptr, state)
+        }
         HirStmtKind::CloseStdlibHandle { handle, .. } => walk_expr(t, handle, state),
         HirStmtKind::CancelFutureHandle { handle } => walk_expr(t, handle, state),
 

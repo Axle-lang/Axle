@@ -57,6 +57,28 @@ HIR bodies ──walk──▶ seed + callees ──fixpoint──▶ stamp
 
 `purity` and `stable_callees` are kept apart: the first answers what LLVM may assume, the second what the loop hoist may assume; the hoist reads purity only through the write summary's pin, which holds every function purity proves write-free. See [`effects/stable-callees.md`](effects/stable-callees.md) for why the two are kept apart.
 
+## Two questions asked of one node
+
+A pass asks the node itself, in `axle_hir`, and keeps no list of kinds of its own: two lists of the same kinds end up disagreeing.
+
+**Does the expression run its operands?** `HirExprKind::operand_run`.
+
+```text
+ f(a, b)      InPlace       both, once, whenever the expression runs
+ a && b       OnSomePaths   `a` always, `b` on one path
+ { s; v }     InItsBlock    the statements of a block of its own
+ () => v      Apart         when it is called, or on another task
+```
+
+A pass that moves an operand ahead of its expression needs `InPlace`: anything else runs a call the program skips. One that reads "this ran" off an operand may also take `operand_ahead_of_the_choice`, the condition or the scrutinee.
+
+**What does the statement give back?** `StmtSideEffect::Releases`.
+
+| `Released` | Statements | Who must care |
+|---|---|---|
+| `HeldValue` | the release of an object, an array, a text, a payload | anyone with another name of it: that name dangles |
+| `RuntimeHandle` | the close of a library handle, the cancel of a task | only who asks whether storage is freed at all |
+
 ## See also
 
 - [`effects/may-throw.md`](effects/may-throw.md), [`effects/purity.md`](effects/purity.md), [`effects/callee-writes.md`](effects/callee-writes.md), [`effects/stable-callees.md`](effects/stable-callees.md), [`effects/termination.md`](effects/termination.md), [`effects/cold-fn.md`](effects/cold-fn.md), [`effects/returns-owned-string.md`](effects/returns-owned-string.md), [`effects/ffi-string-ownership.md`](effects/ffi-string-ownership.md).

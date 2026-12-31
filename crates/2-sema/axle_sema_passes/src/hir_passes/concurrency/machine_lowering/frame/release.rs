@@ -239,7 +239,6 @@ impl FrameSlots {
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::Free(_)
             | HirStmtKind::ReclaimSlot { .. }
-            | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::CloseStdlibHandle { .. }
             | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::StackDtor { .. }

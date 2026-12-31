@@ -20,7 +20,6 @@ at each `defer` flush:
 | `RefcountDec` (an expression) | a `Shared<T>` count |
 | `Free` / `FreeArray` / `DropArray` | a buffer. Tier-aware: `libc::free` or `__axle_runtime_huge_free` |
 | `StringFree` | an owned string |
-| `MutexDestroy` | a mutex |
 | `StackDtor` | a stack object's destructor |
 | `DropOwnedObject` | an owned heap object: dtor, then `libc::free`, with the `try_unwrap` recovery |
 | `DropTraitObject` | a `Trait` value, by run-time dispatch (see below the table) |

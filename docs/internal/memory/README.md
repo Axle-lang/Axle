@@ -330,8 +330,7 @@ payload while a `Weak<T>` remains
 
 The registry behind `synchronized` cleans itself. Each entry counts the acquisitions
 still open (`refs`), and the last `axle_mutex_unlock` removes it, so the registry
-holds only the locks in use. `axle_mutex_destroy` removes an entry nobody holds. No
-sema pass emits `HirStmtKind::MutexDestroy`, the statement that would call it.
+holds only the locks in use.
 
 ## Where to read next
 

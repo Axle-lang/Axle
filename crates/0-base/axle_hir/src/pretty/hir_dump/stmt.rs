@@ -207,10 +207,6 @@ impl StatementWriter<'_> {
                 write_indent(self.out, indent);
                 let _ = writeln!(self.out, "string_free({});", expr_to_str(self.program, e));
             }
-            HirStmtKind::MutexDestroy(e) => {
-                write_indent(self.out, indent);
-                let _ = writeln!(self.out, "mutex_destroy({});", expr_to_str(self.program, e));
-            }
             HirStmtKind::CloseStdlibHandle { handle, teardown } => {
                 write_indent(self.out, indent);
                 let _ = writeln!(

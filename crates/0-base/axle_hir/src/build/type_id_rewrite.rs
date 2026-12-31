@@ -301,7 +301,6 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             | HirStmtKind::Defer(_)
             | HirStmtKind::Free(_)
             | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::Block(_)

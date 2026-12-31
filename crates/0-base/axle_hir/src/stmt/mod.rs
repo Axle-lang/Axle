@@ -4,7 +4,7 @@
 //! `LocalId`, types by `HirType`, children as `HirExpr` / `HirStmt`).
 //! Beyond those source-mirror variants, `HirStmtKind` carries a family
 //! of *compiler-inserted* scope-exit releases — `Free`, `FreeArray`,
-//! `DropArray`, `StringFree`, `MutexDestroy`, `StackDtor`,
+//! `DropArray`, `StringFree`, `StackDtor`,
 //! `CloseStdlibHandle`, `CancelFutureHandle`, `DropOwnedObject`,
 //! `DropTraitObject`, `DropEnumPayload` — synthesised by the
 //! drop-insertion passes; these have no source equivalent. Decoration
@@ -42,7 +42,7 @@ pub use payloads::{
     HirWhileStmt, LoopRole, NestedItemRef, ReleasedStorage,
 };
 pub use select_diamond::SelectVerdict;
-pub use side_effect::StmtSideEffect;
+pub use side_effect::{Released, StmtSideEffect};
 
 use axle_common::DataInit;
 use axle_diagnostics::Span;

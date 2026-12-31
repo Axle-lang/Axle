@@ -55,7 +55,6 @@ impl EffectWalk<'_> {
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::CloseStdlibHandle { .. }
             | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::StackDtor { .. }
@@ -119,7 +118,6 @@ impl EffectWalk<'_> {
             | HirStmtKind::DropTraitObject { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropEnumPayload { .. }

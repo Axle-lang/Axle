@@ -125,7 +125,9 @@ impl HirVisit for BodyScan<'_> {
         match stmt.kind.side_effect() {
             // Runs a user destructor, or releases a block the allocator may
             // hand straight back to the next allocation.
-            StmtSideEffect::Releases => self.note_relocator("a release or destructor in the body"),
+            StmtSideEffect::Releases(_) => {
+                self.note_relocator("a release or destructor in the body")
+            }
 
             StmtSideEffect::RunsBaseConstructor => {
                 self.note_relocator("a constructor call in the body")
