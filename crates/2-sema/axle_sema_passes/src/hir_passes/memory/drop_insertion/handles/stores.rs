@@ -8,7 +8,8 @@
 //! another handle, cancels the old one first, for the same reason.
 //!
 //! Entry: the handles `handles::abandoned::HandleStoreScan` found stored once,
-//! and those `handles::relaunched::RelaunchScan` found with no other name. Exit:
+//! those `handles::relaunched::RelaunchScan` found with no other name, and those it
+//! found with one that dies beside them. Exit:
 //! every such store has been followed by its clearing statement, which
 //! [`Walker::audit_hand_overs`] verifies.
 
@@ -42,14 +43,18 @@ pub(in super::super) struct HandleStores {
     cleared: BTreeMap<LocalId, usize>,
     /// The handles no other name holds when a store overwrites them.
     solely_owned: HashSet<LocalId>,
+    /// The handles copied over another one whose name ends with theirs.
+    copied: BTreeSet<LocalId>,
 }
 
 impl HandleStores {
     /// The handles of `f` a launch mints and one store hands over, and those a
     /// later store may cancel first.
     pub(in super::super) fn of(f: &HirFunction) -> Self {
+        let relaunches = RelaunchScan::of(f);
         Self {
-            solely_owned: RelaunchScan::solely_owned_handles(f),
+            solely_owned: relaunches.solely_owned_handles(),
+            copied: relaunches.copied_handles(),
             ..Self::expecting(HandleStoreScan::handed_over_once(f))
         }
     }
@@ -65,6 +70,13 @@ impl HandleStores {
     /// Every handle this pass clears.
     pub(in super::super) fn handles(&self) -> impl Iterator<Item = LocalId> + '_ {
         self.handed_over.iter().copied()
+    }
+
+    /// Every handle the frame gives up at each exit. A name that still holds its task
+    /// there is the last one: a store clears the local it reads, and a copy ends with
+    /// its source.
+    pub(in super::super) fn given_up_at_exit(&self) -> impl Iterator<Item = LocalId> + '_ {
+        self.handles().chain(self.copied.iter().copied())
     }
 
     /// Whether `local` is a handle this pass clears.
@@ -83,7 +95,10 @@ impl HandleStores {
         let solely_owned = |local: &LocalId| self.solely_owned.contains(local);
         match expr.local_overwritten_by_launch() {
             Some(local) => Some(local).filter(|l| self.tracks(*l) || solely_owned(l)),
-            None => expr.local_overwritten_by_copy().filter(solely_owned),
+            None => expr
+                .handle_copy()
+                .map(|copy| copy.target)
+                .filter(solely_owned),
         }
     }
 

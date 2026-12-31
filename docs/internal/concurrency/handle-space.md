@@ -211,7 +211,7 @@ twice.
 |---|---|
 | declared copy `let h = g;` | both names hold one handle; one cancel for its owner, at an exit where no name consumed it |
 | either name read | the whole alias set is settled, so no cancel under the other name (leaks, never double free) |
-| assignment copy `h = g;` | left alone: the two lifetimes are unordered |
+| assignment copy `h = g;` | given up through `g` at every exit when both names are launched in one block and only awaited ([`off-ledger.md`](../sema/transforms/drop-insertion/off-ledger.md#a-task-under-two-names)); otherwise left alone, their lifetimes being unordered |
 | **only** reads are stores into a field, element or pointee | cancelled at every exit; each store clears the local (`x = 0`), so the cancel finds no row on a handed-over path |
 | such a handle overwritten by a new launch | the old one is cancelled first |
 | row already gone (a `.timeout` gave it up, or `0`) | skipped by the runtime: the release runs at most once |

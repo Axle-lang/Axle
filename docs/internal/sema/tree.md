@@ -1193,7 +1193,7 @@ src/
         walk/                                300  (2 files)
           alias.rs                           127
           control.rs                         173
-  hir_checks/                              15752  (115 files)
+  hir_checks/                              15754  (115 files)
     allocation_count.rs                       98
     harness.rs                                28
     impl_target_shape.rs                      53
@@ -1312,12 +1312,12 @@ src/
         tests.rs                             307  [test]
       shared_view/                             0  (1 files)
         tests.rs                             130  [test]
-    traits/                                 1023  (9 files)
+    traits/                                 1025  (9 files)
       edge_arity.rs                          134
       mod.rs                                  21
       trait_conformance.rs                   259
       trait_field_gate.rs                    110
-      trait_field_gate_tests.rs               53
+      trait_field_gate_tests.rs               55
       trait_handle_dispatch.rs               130
       trait_qualified_members.rs             135
       trait_redeclared_methods.rs             89
@@ -1333,7 +1333,7 @@ src/
       return_type.rs                         123
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              90488  (561 files)
+  hir_passes/                              90621  (561 files)
     config.rs                                295
     mod.rs                                    68
     temp_local.rs                            164
@@ -1515,7 +1515,7 @@ src/
         mod.rs                                73
         rewrite.rs                           282
         transform.rs                         225
-    memory/                                57037  (365 files)
+    memory/                                57170  (365 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                            91
       arm_ends.rs                             79
@@ -1545,7 +1545,7 @@ src/
         reach.rs                             284
         view_life.rs                         195
         view_life_tests.rs                   132
-      drop_insertion/                      35175  (226 files)
+      drop_insertion/                      35308  (226 files)
         awaited_tests.rs                     375  [test]
         chosen_names_tests.rs                 75  [test]
         driver.rs                            159
@@ -1689,11 +1689,11 @@ src/
           written_counted_fields_tests.rs    243  [test]
           written_fields.rs                  305
           written_fields_tests.rs            362  [test]
-        handles/                             687  (4 files)
-          abandoned.rs                       316
+        handles/                             820  (4 files)
+          abandoned.rs                       325
           mod.rs                              10
-          relaunched.rs                      142
-          stores.rs                          219
+          relaunched.rs                      251
+          stores.rs                          234
         ledger/                             1894  (13 files)
           mod.rs                              15
           origin.rs                          203
