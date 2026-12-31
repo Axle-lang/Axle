@@ -46,7 +46,7 @@ pub(in crate::hir_passes::memory::escape) fn stamp_handovers(
     let proofs = results.proofs(ownership);
     let classes = program.type_ids_where(|def| matches!(def, HirTypeDef::Class { .. }));
     let structs = program.type_ids_where(|def| matches!(def, HirTypeDef::Struct { .. }));
-    let traits = program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. }));
+    let traits = program.trait_ids();
     let HirProgram {
         functions,
         stdlib_handle_classes,

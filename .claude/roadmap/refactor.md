@@ -2470,13 +2470,9 @@ writer for the release of the thread result), and:
 |---|---|
 | `refcount_balance` / `object_sharing` | the balance of the counts (`SharingLedger`, the `RefcountInc` of aliases) is not deposited in the `DecisionTable`: only `Counted` is. The exit dec of a strong `Shared<T>` binding (`walk/decl.rs`, the `match` binder in `walk/stmt.rs`) is decided on the spot, without a deposited `CountVerdict` verdict nor closure against the `RefcountInc` placed by `refcount_balance` (the pairing inc → binding is positional, to build). The `Borrows` elision has only one decider left (sema), held by `axle_sema/tests/refcount_borrows_agreement.rs` |
 | `register_cleanup` | the only records without claim that remain are these two strong sites and the two readers of `field_store`; `check_release_filed_through_one_door.sh` refuses any other |
-| destructor per type | `owned_strings` / `shared_slots` are a single decision (`synth_destructors/field_payloads.rs`) read by the destructor and by `FieldPlan`; the shape of a field's release is still chosen by its type (`owned_field_cleanup`), recomputed by `synth_destructors/plan.rs` and by `fields/field_plan.rs`: a `FieldReleases` computed once first awaits an agreement check of the two on the corpus |
 
 **Known blockers** (noted while handling this batch):
 
-- destructor per type computed once (`FieldReleases`): `synth_destructors/plan.rs` and
-  `fields/field_plan.rs` run on two programmes (before and after the transformations);
-  an agreement check on the corpus first, then a design of the table;
 - `CountVerdict` per counting site: closing against the `RefcountInc` requires pairing each
   increment with its binding, yet the increments are prefixed instructions located by
   position; a naive closure would produce false internal errors;

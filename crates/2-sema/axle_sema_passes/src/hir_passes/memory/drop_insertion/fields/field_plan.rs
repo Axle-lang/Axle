@@ -79,10 +79,11 @@ use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
     CalleeReturns, TraitDispatch,
 };
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
+use crate::hir_passes::synth_destructors::field_cleanup::OwnedField;
 
 use super::accessor_views::AccessorViews;
 use super::disqualifier::FieldDisqualifier;
-use super::field_release::{FieldRelease, FieldReleases};
+use super::field_release::FieldReleases;
 use super::whole_values::{StructHolders, WholeValues};
 
 /// What [`FieldPlan::build`] reads about the program, every table derived by
@@ -122,13 +123,13 @@ impl<'a> FieldPlanInputs<'a> {
 /// [`HirLValue::Field`] / `HirFieldExpr` coordinates.
 #[derive(Default)]
 pub(in super::super) struct FieldPlan {
-    eligible: HashMap<FieldSlot, FieldRelease>,
+    eligible: HashMap<FieldSlot, OwnedField>,
     /// The fields that would be eligible if no literal carried another name's
     /// value in them, with the release of what a later store put there.
-    once_taken_over: HashMap<FieldSlot, FieldRelease>,
+    once_taken_over: HashMap<FieldSlot, OwnedField>,
     /// The fields that hold a count, with what gives it back. A store that displaces one is
     /// `refcount_balance`'s, so only a constructor that raises reads them here.
-    counted: HashMap<FieldSlot, FieldRelease>,
+    counted: HashMap<FieldSlot, OwnedField>,
     /// The fields some literal carries another name's value in.
     carried: HashSet<FieldSlot>,
     /// The fields some function returns bare, eligible or not.
@@ -144,18 +145,14 @@ impl FieldPlan {
 
     /// The release for a store into `(origin, index)`, or `None` when the field
     /// is not eligible.
-    pub(super) fn lookup(&self, origin: TypeId, index: FieldIndex) -> Option<&FieldRelease> {
+    pub(super) fn lookup(&self, origin: TypeId, index: FieldIndex) -> Option<&OwnedField> {
         self.eligible.get(&FieldSlot { origin, index })
     }
 
     /// The release for a store into `(origin, index)` that displaces a value an
     /// earlier store put there, when a literal carries another name's value in the
     /// field and nothing else keeps it out of the plan.
-    pub(super) fn once_taken_over(
-        &self,
-        origin: TypeId,
-        index: FieldIndex,
-    ) -> Option<&FieldRelease> {
+    pub(super) fn once_taken_over(&self, origin: TypeId, index: FieldIndex) -> Option<&OwnedField> {
         self.once_taken_over.get(&FieldSlot { origin, index })
     }
 
@@ -165,7 +162,7 @@ impl FieldPlan {
     }
 
     /// What a constructor that raises once `field` is written releases there.
-    pub(super) fn release_on_raise(&self, field: FieldSlot) -> Option<&FieldRelease> {
+    pub(super) fn release_on_raise(&self, field: FieldSlot) -> Option<&OwnedField> {
         let eligible = self.eligible.get(&field);
         eligible.or_else(|| self.counted.get(&field))
     }
@@ -286,7 +283,7 @@ impl FieldPlan {
     /// A plan admitting exactly `(origin, index)`, for a walker test that
     /// needs a field the whole-program solve would have proven.
     #[cfg(test)]
-    pub(super) fn admitting(origin: TypeId, index: FieldIndex, release: FieldRelease) -> Self {
+    pub(super) fn admitting(origin: TypeId, index: FieldIndex, release: OwnedField) -> Self {
         FieldPlan {
             eligible: HashMap::from([(FieldSlot { origin, index }, release)]),
             ..Default::default()

@@ -44,9 +44,7 @@ use crate::hir_passes::memory::drop_insertion::decision::{FieldDecisions, FieldS
 use crate::hir_passes::memory::drop_insertion::ledger::release_audit;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
-use crate::hir_passes::synth_destructors::field_cleanup::{
-    field_cleanup_stmts_with_receiver, OwnedField,
-};
+use crate::hir_passes::synth_destructors::field_cleanup::field_cleanup_stmts_with_receiver;
 
 /// What one constructor owes the fields it writes, and what it has filed.
 #[derive(Debug, Default, Clone)]
@@ -164,12 +162,11 @@ fn spine_written_fields(ctor: &HirFunction, owed: &[FieldSlot]) -> HashSet<Field
     };
     let mut written = HashSet::new();
     for stmt in &ctor.body.stmts {
-        match &stmt.kind {
-            HirStmtKind::SuperCall(_) => {
-                written.extend(owed.iter().filter(|field| field.origin != class));
-            }
-            kind => written.extend(StoreToSelf::of_statement(kind).map(|store| store.field)),
+        if matches!(stmt.kind, HirStmtKind::SuperCall(_)) {
+            written.extend(owed.iter().filter(|field| field.origin != class));
         }
+        let store = stmt.as_expression().and_then(StoreToSelf::of);
+        written.extend(store.map(|store| store.field));
     }
     written.retain(|field| owed.contains(field));
     written
@@ -182,13 +179,6 @@ struct StoreToSelf<'a> {
 }
 
 impl<'a> StoreToSelf<'a> {
-    fn of_statement(kind: &'a HirStmtKind) -> Option<Self> {
-        match kind {
-            HirStmtKind::Expression(expr) => Self::of(expr),
-            _ => None,
-        }
-    }
-
     fn of(expr: &'a HirExpr) -> Option<Self> {
         let HirExprKind::Assign(assign) = &expr.kind else {
             return None;
@@ -254,13 +244,8 @@ impl Walker<'_> {
     fn file_release_on_raise(&mut self, field: FieldSlot, receiver: &HirExpr, span: Span) {
         // The verdict named the field, so a plan that has no release for it is a
         // disagreement `check_written_fields` reports.
-        let Some(plan) = self.tables.field_plan.release_on_raise(field) else {
+        let Some(owned) = self.tables.field_plan.release_on_raise(field) else {
             return;
-        };
-        let owned = OwnedField {
-            index: field.index,
-            ty: plan.ty.clone(),
-            cleanup: plan.cleanup.clone(),
         };
         let mut receiver = receiver.clone();
         refresh_subtree_ids(&mut receiver, self.ids);
@@ -270,7 +255,7 @@ impl Walker<'_> {
             receiver,
             field.origin,
             span,
-            &owned,
+            owned,
         );
         let entry = CleanupEntry::ReleaseWrittenField(release);
         if self.exits.register(entry).is_err() {

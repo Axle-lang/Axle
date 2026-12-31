@@ -38,6 +38,7 @@ use axle_hir::expr::{HirExpr, HirExprKind, HirTypeCheck};
 use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTypeDef, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind};
 
+use super::class_crates::ClassCrates;
 use super::plan::destructor_on_self;
 use super::teardown_set::TeardownSet;
 
@@ -61,7 +62,7 @@ impl TeardownByRuntimeClass {
     pub(super) fn of_program(
         program: &HirProgram,
         teardowns: &TeardownSet,
-        crate_of: impl Fn(TypeId) -> CrateId,
+        crates: &ClassCrates,
     ) -> Vec<Self> {
         let mut subclasses_of: BTreeMap<TypeId, Vec<Subclass>> = BTreeMap::new();
         for class in teardowns.classes_with_their_own_release() {
@@ -82,7 +83,7 @@ impl TeardownByRuntimeClass {
                     class: base,
                     class_name: name.clone(),
                     span: *span,
-                    crate_id: crate_of(base),
+                    crate_id: crates.crate_of(base),
                     subclasses: subclasses.into_iter().map(|s| s.class).collect(),
                 })
             })

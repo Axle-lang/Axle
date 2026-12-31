@@ -108,7 +108,7 @@ impl DeclaredTypes {
         let struct_values = program.type_ids_where(|def| matches!(def, HirTypeDef::Struct { .. }));
         Self {
             value_destructors: struct_values.intersection(&destructors).copied().collect(),
-            trait_ids: program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. })),
+            trait_ids: program.trait_ids(),
             handle_classes: program.stdlib_handle_classes.clone(),
             owning_enums: collect_owning_enums(program),
             destructors,

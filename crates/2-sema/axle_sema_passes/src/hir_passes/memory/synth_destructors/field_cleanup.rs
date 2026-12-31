@@ -183,6 +183,7 @@ pub(crate) fn is_owned_heap_field(ty: &HirType, traits: &HashSet<TypeId>) -> boo
 }
 
 /// One field to release: its layout index and the cleanup shape.
+#[derive(Clone)]
 pub(crate) struct OwnedField {
     pub(crate) index: FieldIndex,
     pub(crate) ty: HirType,

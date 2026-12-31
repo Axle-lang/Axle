@@ -225,9 +225,7 @@ fn substitute_body_types(
     // A trait-typed element is one owned object too: its slot is acquired by a
     // move and released by the trait's tag dispatch, exactly as a concrete
     // class's is by its destructor.
-    let trait_ids = ctx
-        .program
-        .type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. }));
+    let trait_ids = ctx.program.trait_ids();
     // The element-ownership rewrites answer for a concrete element; an
     // abstract instance has none, and its body is never emitted.
     let rewrites_elements = new_fn.carried_body && !abstract_args;

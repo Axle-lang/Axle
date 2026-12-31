@@ -20,7 +20,7 @@ place that does, and it runs once per instance.
 | Generic collections? | [Stdlib generic collections](#stdlib-generic-collections) |
 
 ```text
- synth_destructors: TeardownSet ─► plan::build_body ─► field_cleanup (one statement per owned field)
+ synth_destructors: TeardownSet ─► PlannedTeardowns ─► field_cleanup (one statement per owned field)
                                                               │
  drop_insertion: prune refuted enum teardowns ────────────────┘
                               ▼
@@ -32,10 +32,12 @@ place that does, and it runs once per instance.
 | Step | File (under `crates/2-sema/axle_sema_passes/src/hir_passes/memory/synth_destructors/`) | Entry point |
 |---|---|---|
 | Who ends with a destructor | `teardown_set.rs` | `TeardownSet` |
-| Body | `plan.rs`, `explicit_tail.rs` | `build_body` |
+| Every function and tail the run adds, decided before any is written | `planned.rs` | `PlannedTeardowns` |
+| Body | `plan.rs`, `explicit_tail.rs` | `DtorPlan`, `ExplicitTail` |
 | Teardown through a base | `runtime_class.rs` | `TeardownByRuntimeClass` |
 | Field shapes | `field_cleanup.rs` | `owned_field_cleanup` |
 | Enum field candidates | `enum_teardown.rs` | `prune` |
+| How a field is released | `field_teardown.rs` | `FieldTeardowns` |
 | Shared-slot and owned-string decision | `field_payloads.rs`, `shared_slots.rs` | `set_field_payloads` |
 
 Related: [`destructors.md`](destructors.md) (index), [`explicit-drop.md`](explicit-drop.md)
@@ -95,7 +97,7 @@ Guard: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/synth_destructors/t
 
 ## The synthesised body
 
-Built by `hir_passes::synth_destructors` (`plan.rs::build_body`):
+Built by `hir_passes::synth_destructors` (`plan.rs`, `DtorPlan`):
 
 1. one cleanup per owned field, in **reverse declaration order** (LIFO, mirroring
    scope exit);
@@ -330,6 +332,20 @@ Example: `self.b[0] = self.a[0]` lists `b`; `self.items[i] = make(v)` with a fre
 - It is solved over the program as `synth_destructors` sees it (`ProgramCallees::solved_returns`, through `hir_analyses::memory`). It omits the taken-element refinement `drop_insertion` applies, which only adds verdicts, so the list can only over-name. `drop_insertion` refuses (`callee_returns_refinement_lost`) a refined solve that drops an early verdict.
 
 **One decision for destructor and reclaim.** The shared-slot list and owned-`string` fields are decided once (`field_payloads.rs`) and stamped on `HirProgram::ownership_proofs` (`set_field_payloads`). The overwrite reclaim (`FieldPlan::build`) reads it through `owns_string_field` / `slots_may_be_shared`; before the stamp exists the doors answer safely (no owned string, every slot possibly shared).
+
+**One table says how a field is released.** `FieldTeardowns` (`field_teardown.rs`) reads that decision and the type of the field. The destructor is written from it, and so is every release of the same field outside a destructor.
+
+```text
+ field_payloads ──stamps──► ownership_proofs ─┐
+ type of the field ───────────────────────────┼─► FieldTeardowns ─► OwnedField
+ classes with a destructor ───────────────────┘        │
+        ┌──────────────────────┬───────────────────────┤
+        ▼                      ▼                       ▼
+ synthesised destructor   tail of a written   store that replaces the field,
+                          `drop()`            constructor that throws
+```
+
+The destructor pass asks before it writes the destructors, a store asks after. Both see one set of classes, which `field_teardown_tests.rs` holds on a program where every shape depends on it.
 
 ## Stdlib generic collections
 

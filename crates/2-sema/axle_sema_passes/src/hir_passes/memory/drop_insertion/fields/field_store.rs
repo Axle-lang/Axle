@@ -41,7 +41,6 @@ use axle_sema_decisions::{Blocker, Outcome};
 use axle_sema_ownership::ledger::Claim;
 
 use super::decline::Decline;
-use super::field_release::FieldRelease;
 use super::snapshot::FieldPlace;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{
     displaced_handed_on_site, displaced_leaked_site, displaced_released_site, DisplacedLeft,
@@ -383,17 +382,12 @@ impl Walker<'_> {
             place.index,
             self.is_straight_line(),
         )?;
-        let release = self.release_planned_for(place)?;
-        Ok(OwnedField {
-            index: place.index,
-            ty: release.ty.clone(),
-            cleanup: release.cleanup.clone(),
-        })
+        self.release_planned_for(place).cloned()
     }
 
     /// The release the whole program allows for what a store into `place` displaces.
     /// A carried field has one only where a flag tells the values apart.
-    fn release_planned_for(&self, place: FieldPlace<'_>) -> Result<&FieldRelease, Decline> {
+    fn release_planned_for(&self, place: FieldPlace<'_>) -> Result<&OwnedField, Decline> {
         let plan = &self.tables.field_plan;
         let FieldPlace {
             receiver,
@@ -494,7 +488,8 @@ mod tests {
         FieldPlan::admitting(
             holder(),
             FieldIndex::new(0),
-            FieldRelease {
+            OwnedField {
+                index: FieldIndex::new(0),
                 ty: HirType::String,
                 cleanup: ReleaseShape::String,
             },

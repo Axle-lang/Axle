@@ -13,24 +13,18 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::positions::FieldIndex;
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{ElementOwnership, FieldSlot, ReleaseShape, SlotOwnership};
+use axle_hir_core::verdict::{FieldSlot, ReleaseShape};
 
-use axle_hir::program::{HirProgram, HirTypeDef};
+use axle_hir::program::HirProgram;
 
 use crate::hir_passes::memory::slot_tables::SlotTables;
-use crate::hir_passes::synth_destructors::field_cleanup::owned_field_cleanup;
+use crate::hir_passes::synth_destructors::field_cleanup::OwnedField;
+use crate::hir_passes::synth_destructors::field_teardown::FieldTeardowns;
 
 use super::field_plan::FieldEvidence;
 
-/// The release a displaced value of an eligible field gets — the cleanup the
-/// destructor emits for the same field, addressed at the store's own receiver.
-pub(super) struct FieldRelease {
-    pub(super) ty: HirType,
-    pub(super) cleanup: ReleaseShape,
-}
-
-/// The release each field's type calls for, read as its destructor reads it.
+/// The release a store may give the value it displaces: the one the destructor gives the
+/// field, where the proofs allow it.
 pub(super) struct FieldReleases<'a> {
     program: &'a HirProgram,
     destructor_classes: HashSet<TypeId>,
@@ -44,7 +38,7 @@ impl<'a> FieldReleases<'a> {
         Self {
             program,
             destructor_classes: program.destructor_classes(),
-            traits: program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. })),
+            traits: program.trait_ids(),
         }
     }
 
@@ -65,7 +59,7 @@ impl<'a> FieldReleases<'a> {
         &self,
         field: FieldSlot,
         evidence: &FieldEvidence,
-    ) -> Option<FieldRelease> {
+    ) -> Option<OwnedField> {
         let release = self.by_its_destructor(field)?;
         let frees_only_its_own = match &release.cleanup {
             ReleaseShape::Value(value) => self.teardown_frees_only_its_own(*value, evidence),
@@ -86,7 +80,7 @@ impl<'a> FieldReleases<'a> {
     ///
     /// The count is the field's own, raised by the store or handed to it, so no proof about
     /// the other holders of the object is asked.
-    pub(super) fn of_counted_field(&self, field: FieldSlot) -> Option<FieldRelease> {
+    pub(super) fn of_counted_field(&self, field: FieldSlot) -> Option<OwnedField> {
         let release = self.by_its_destructor(field)?;
         match &release.cleanup {
             ReleaseShape::Shared(_) | ReleaseShape::Weak => Some(release),
@@ -145,34 +139,11 @@ impl<'a> FieldReleases<'a> {
     }
 
     /// What the destructor of `field`'s owner does with it.
-    ///
-    /// What a field owns of its payload is the decision its destructor was
-    /// written from: asking the program again here could answer differently.
-    fn by_its_destructor(&self, field: FieldSlot) -> Option<FieldRelease> {
-        let program = self.program;
-        let declared = program.type_def(field.origin).declared_fields();
-        let ty = declared.get(field.index.index())?.ty.clone();
-
-        let proofs = &program.ownership_proofs;
-        let elements = ElementOwnership {
-            strings: string_elem_ownership(program, field),
-            objects: match proofs.slots_may_be_shared(field) {
-                true => SlotOwnership::Borrowed,
-                false => SlotOwnership::Owned,
-            },
-            // No field proof reaches a `T[][]`'s inner buffers.
-            buffers: SlotOwnership::Borrowed,
+    fn by_its_destructor(&self, field: FieldSlot) -> Option<OwnedField> {
+        let teardowns = FieldTeardowns {
+            program: self.program,
+            slots: self.slots(),
         };
-        let cleanup =
-            owned_field_cleanup(&ty, self.slots(), elements, proofs.owns_string_field(field))?;
-        Some(FieldRelease { ty, cleanup })
-    }
-}
-
-/// Whether a `string[]` field owns its elements (stamped at instantiation).
-fn string_elem_ownership(program: &HirProgram, field: FieldSlot) -> SlotOwnership {
-    match program.owned_string_array_fields.contains(&field) {
-        true => SlotOwnership::Owned,
-        false => SlotOwnership::Borrowed,
+        teardowns.of_slot(field)
     }
 }

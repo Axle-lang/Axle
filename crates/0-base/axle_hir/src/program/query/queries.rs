@@ -270,6 +270,11 @@ impl HirProgram {
         matches!(self.try_type_def(id), Some(HirTypeDef::Trait { .. }))
     }
 
+    /// Every `trait` of the program.
+    pub fn trait_ids(&self) -> HashSet<TypeId> {
+        self.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. }))
+    }
+
     /// The `FunctionId` of the method named `method` reachable on `class_id`
     /// through its `base` chain — the most-derived class that declares it
     /// wins. Matches either body-name form a class carries: the dotted
