@@ -1,0 +1,79 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: released 0
+// EXPECTED_STDOUT: made in place 1
+// EXPECTED_STDOUT: named first 2
+// EXPECTED_STDOUT: released 1
+// EXPECTED_STDOUT: released 2
+// EXPECTED_STDOUT: released 0
+// EXPECTED_STDOUT: two fields away 3
+// EXPECTED_STDOUT: released 3
+//
+// `set` takes a count of its own for the field it writes. The count `share new` makes in the
+// argument is the caller's, and is given back whatever the receiver of the call is read through.
+
+class Book {
+    pub number : i32;
+
+    Book(number : i32) {
+        self.number = number;
+    }
+    drop() {
+        println("released ${self.number}");
+    }
+}
+
+class Holder {
+    pub book : Shared<Book>;
+
+    Holder() {
+        self.book = share new Book(0);
+    }
+}
+
+class Storage {
+    pub holder : Holder;
+
+    Storage() {
+        self.holder = new Holder();
+    }
+    pub fn set(mut self, book : Shared<Book>) : void {
+        self.holder.book = book;
+    }
+    pub fn number(self) : i32 {
+        return self.holder.book.number;
+    }
+}
+
+class Rules {
+    pub storage : Storage;
+
+    Rules() {
+        self.storage = new Storage();
+    }
+}
+
+class Game {
+    pub rules : Rules;
+
+    Game() {
+        self.rules = new Rules();
+    }
+}
+
+fn play() : void {
+    var game = new Game();
+    game.rules.storage.set(share new Book(1));
+    println("made in place ${game.rules.storage.number()}");
+
+    let book = share new Book(2);
+    game.rules.storage.set(book);
+    println("named first ${game.rules.storage.number()}");
+}
+
+fn main() : i32 {
+    play();
+    var rules = new Rules();
+    rules.storage.set(share new Book(3));
+    println("two fields away ${rules.storage.number()}");
+    return 0;
+}
