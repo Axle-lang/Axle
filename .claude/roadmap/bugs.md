@@ -102,7 +102,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1185` | `fmt` refuses `exception X extends Exception`, which `check` accepts | 🟡 | Requested by a server program |
 | `§1189` | A runtime-built `string` is never freed in fourteen plain shapes | 🟠 | Requested by a server program |
 | `§1190` | An atomic held by a class field is never freed | 🟠 | Requested by a server program |
-| `§1192` | An `own` parameter returned on one path only is never freed on the other | 🟠 | Requested by a server program |
 | `§1194` | An enum or a closure held by an abandoned task keeps what it owns | 🟢 | sema · frame teardown |
 | `§1199` | A choice between two owners still leaks when it is returned, or held in an enum | 🟠 | sema · drop insertion |
 | `§1210` | A named object is leaked when a cleanup raises over its `return` | 🟢 | `drop_insertion` |
@@ -2421,33 +2420,6 @@ that dies. The same atomic in a local is freed (flat at 4.5 MB). `--alloc-stats`
 A chunk column holds one, so a server keeps 16 bytes for every chunk it ever loaded.
 **Workaround**: none found but to do without the field.
 **Guard**: the program above, with a flat peak.
-**Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-23.
-
-### §1192 — An `own` parameter returned on one path only is never freed on the other 🟠
-
-Close to the "two object locals" row of §1172, here with a parameter, and at every level.
-
-**Repro**:
-
-```axle
-class Box { pub data : i32[]; pub n : i32; Box(n : i32) { self.data = new i32[8]; self.n = n; } }
-fn makeBox(n : i32) : Box { let b : Box = new Box(n); return b; }
-fn either(own b : Box, keep : bool) : Box {
-    if (!keep) { let other : Box = new Box(4); return other; }
-    return b;
-}
-fn main() : i32 {
-    var sum : i64 = 0;
-    for (i of 0..1000) { let b : Box = either(makeBox(i), i % 2 == 0); sum += b.n as i64; }
-    println("${sum}");
-    return 0;
-}
-```
-
-`--alloc-stats` at `-O 1`, `-O 2` and `-O 3`: 3001 allocations, 2001 frees.
-**Workaround**: `drop b;` before the other `return`.
-**Guard**: the program above, frees equal to allocations.
 **Size**: to be measured.
 **Source**: requested by a server program, axle 0.25.0, 2026-12-23.
 

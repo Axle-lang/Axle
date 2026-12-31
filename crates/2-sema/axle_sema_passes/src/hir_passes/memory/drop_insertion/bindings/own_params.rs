@@ -448,10 +448,11 @@ fn maybeSink(own xs : i64[], n : i64) : i64 {
         );
     }
 
-    /// A parameter also handed on by a `return` keeps the withholding: the
-    /// returned value is no door a flag marks.
+    /// Handed on in a branch and returned by the other exit: a release after the
+    /// hand-off reads the flag it sets, so it never runs, and the exit that
+    /// returns the parameter has none.
     #[test]
-    fn test_own_param_returned_on_one_path_and_handed_on_on_another_is_withheld() {
+    fn test_own_param_returned_on_one_path_and_handed_on_on_another_is_flagged() {
         let program = tests::analyze_code_uninlined(
             "fn sink(own xs : i64[]) : i64 {
     return xs[0];
@@ -465,7 +466,11 @@ fn sinkOrBack(own xs : i64[], n : i64) : i64[] {
 }
 ",
         );
-        assert_eq!(releases_in(&program, "sinkOrBack"), 0);
+        assert_eq!(
+            guarded_releases_in(&program, "sinkOrBack"),
+            releases_in(&program, "sinkOrBack"),
+            "no release runs unguarded"
+        );
     }
 
     /// An `own` array parameter the body only reads is claimed by the callee and

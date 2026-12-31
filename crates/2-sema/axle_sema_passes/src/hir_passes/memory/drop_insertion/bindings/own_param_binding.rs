@@ -6,7 +6,7 @@
 //! | The body hands it on | Owed | Released through |
 //! |---|---|---|
 //! | along some paths only | on the others | a drop flag |
-//! | after something that may raise | until it leaves | the exits before (`bindings::departing`) |
+//! | past an exit, or by a `return` under a condition | until it leaves | the exits that go without it (`bindings::departing`) |
 //!
 //! `fn f(own a : Node, c : i32) { if (c > 5) { return eat(a); } return 0; }`:
 //! the callee owes `a` on the path that skips `eat`, and only a drop flag says
@@ -25,10 +25,11 @@
 //! (`Walker::flag_intent`), and `enter_body` files the transfer against it
 //! instead of minting a second binding.
 //!
-//! The second shape, `let k = risky(); return eat(a, k);`, needs no more than
-//! the name: a fresh local that leaves by the same statement is released by
-//! every exit ahead of it, a raise in `risky` among them. It serves an owned
-//! object no `drop` names.
+//! The second shape, `let k = risky(); return eat(a, k);` or
+//! `if (c) { return a; } return b;`, needs no more than the name: a fresh local
+//! that leaves by the same statement is released by every exit that goes without
+//! it, a raise in `risky` and the `return` of the other parameter among them. It
+//! serves a value no `drop` names.
 //!
 //! In the first shape a parameter is bound only when the plan would flag its
 //! binding and every way the body hands it on is a door a flag marks in place
@@ -41,9 +42,12 @@
 //! parameter withheld, which leaks and never frees twice.
 //!
 //! Only a parameter a flag can guard the release of is bound: a dynamic array
-//! whose slots own no storage, or an owned object, never written, in a body
-//! whose frame this walk owns. A machine moves its parameters into a
-//! coroutine frame and keeps the withholding.
+//! whose slots own no storage, or an owned object, never written.
+//!
+//! A body that runs as a machine is bound alike. Its binding becomes a frame
+//! field, which the machine clears where the value leaves
+//! (`machine_lowering::frame::departure_hoist`), so the teardown of a task given
+//! up midway releases it only while the frame still holds it.
 //!
 //! Entry: the body with its declarations folded, before any per-body fact is
 //! read. Exit: each bound parameter is read through its binding alone,
@@ -66,7 +70,7 @@ use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
 use axle_sema_facts::ownership::param::capture::MatchOverParam;
 
-use super::departing::leaves_past_a_raise;
+use super::departing::an_exit_goes_without;
 use super::departure_doors::DepartureDoors;
 use super::flag_candidates::{flag_candidates, Departures};
 use super::hand_release::DroppedLocals;
@@ -137,9 +141,6 @@ impl HandedOnParamBinder<'_> {
     /// Bind every parameter of `f` the module documentation admits, minting
     /// the initialisers' node ids from `ids`.
     pub(in super::super) fn bind_in(&self, f: &mut HirFunction, ids: &mut NodeIdAllocator) {
-        if f.is_machine() {
-            return;
-        }
         let bound: Vec<HirParameter> = self
             .admitted(f)
             .into_iter()
@@ -209,15 +210,11 @@ impl HandedOnParamBinder<'_> {
         self.owed_until_it_leaves(&trial, local) || self.flagged(trial, local, param.id)
     }
 
-    /// `true` when `local` of `trial` is an object the body hands on past
-    /// something that may raise.
+    /// `true` when the body of `trial` hands `local` on and some exit goes
+    /// without it.
     fn owed_until_it_leaves(&self, trial: &HirFunction, local: LocalId) -> bool {
-        let is_object = trial
-            .local(local)
-            .is_some_and(|bound| !bound.ty.is_dynamic_array());
-        is_object
-            && !DroppedLocals::in_body(&trial.body).contains(local)
-            && leaves_past_a_raise(&trial.body, local, self.tables.exit_retention.facts)
+        !DroppedLocals::in_body(&trial.body).contains(local)
+            && an_exit_goes_without(&trial.body, local, self.tables.exit_retention.facts)
     }
 
     /// `true` when the plan flags `local` in `trial` and every position that
@@ -318,3 +315,7 @@ impl Walker<'_> {
         adopted
     }
 }
+
+#[cfg(test)]
+#[path = "own_param_binding_tests.rs"]
+mod tests;

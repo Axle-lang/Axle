@@ -206,26 +206,37 @@ impl CandidateScan<'_> {
 }
 
 /// `true` when `local`, declared at the top of `body`, may be handed on by a
-/// statement of that block once something has had the chance to raise.
+/// statement of that block, and some exit of the body goes without it: one
+/// ahead of that statement, or one past it when the statement hands the value on
+/// by a `return` it holds under a condition.
 ///
-/// The statement it leaves by counts: one of its operands may raise before the
-/// value is taken (`unwind::still_owned`).
-pub(in super::super) fn leaves_past_a_raise(
+/// A raise is such an exit, and the statement the value leaves by counts: one of
+/// its operands may raise before the value is taken (`unwind::still_owned`).
+pub(in super::super) fn an_exit_goes_without(
     body: &HirBlock,
     local: LocalId,
     facts: &OwnershipFacts,
 ) -> bool {
-    let mut raised = false;
+    let mut an_exit_is_behind = false;
     for stmt in &body.stmts {
-        raised |= stmt.any_expr(|node| Probe::found_when(unwind::carries_unwind_edge(node)));
+        an_exit_is_behind |=
+            stmt.any_expr(|node| Probe::found_when(unwind::carries_unwind_edge(node)));
         if BeyondUse::new(local, facts, BareReturn::Leaves).in_stmt(stmt) {
-            return raised;
+            return an_exit_is_behind || leaves_by_a_return_within(stmt, local, facts);
         }
+        an_exit_is_behind |= stmt.can_leave_the_function();
     }
     body.result.as_ref().is_some_and(|tail| {
         let leaves = BeyondUse::new(local, facts, BareReturn::Leaves).in_expr(tail);
-        leaves && (raised || unwind::subtree_unwinds(tail))
+        leaves && (an_exit_is_behind || unwind::subtree_unwinds(tail))
     })
+}
+
+/// `true` when `stmt`, which may hand `local` on, does so only by a `return` it
+/// holds: a path that misses that `return` still has the value.
+fn leaves_by_a_return_within(stmt: &HirStmt, local: LocalId, facts: &OwnershipFacts) -> bool {
+    let is_the_return = matches!(stmt.kind, HirStmtKind::Return(_));
+    !is_the_return && !BeyondUse::new(local, facts, BareReturn::SparedByItsExit).in_stmt(stmt)
 }
 
 impl HirVisit for CandidateScan<'_> {

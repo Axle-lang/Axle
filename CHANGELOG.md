@@ -265,6 +265,7 @@ under **Breaking**.
 - **An object made in the middle of an expression is released**: in an argument, a struct literal, the arm of a `match`, a branch of `?:`, a constructor or a deferred call. It is released too when a later argument throws.
 - **A closure written in an argument releases what it captured** once the call is over.
 - **An object taken with `own` is released when something throws before the function gives it away.**
+- **An `own` parameter returned or given away on one path only is released on the others**, in a task too: in `if (c) { return a; } return b;`, the one that is not returned was never freed.
 - **The objects a tuple or an enum holds are released**, with their `drop()`: returned, received from a task, or built in an argument.
 - **A variable that starts at `null`, or without a value, releases what it is given.**
 - **An object held through its base class runs its own `drop()`.**

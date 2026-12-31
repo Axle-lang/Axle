@@ -107,6 +107,39 @@ owner, a **withholding** when the body hands it on — so a later name collapses
 onto that backing and gets whichever of the two it is. The re-bind stops being a
 decision and becomes a lookup.
 
+### An `own` parameter some exits hand on
+
+A parameter handed on along one path is still this scope's on the others. Before
+the walk, `bindings/own_param_binding` gives it the entry binding when one of
+these holds:
+
+| The body | Example | Released by |
+|---|---|---|
+| leaves by an exit ahead of the hand-off, a `return` or a raise | `if (c) { return null; } return a;` | that exit |
+| hands it on by a `return` under a condition | `if (c) { return a; } return b;` | every exit that returns something else |
+| gives it away in a branch and goes on | `if (c) { eat(own a); } …` | the exits, behind a [drop flag](../../sema/transforms/drop-insertion/drop-flags.md) |
+
+```text
+fn pick(own a : Node, own b : Node, c : bool) : Node
+        if (c) ──► return a     releases b
+           └─────► return b     releases a
+```
+
+A body that hands the parameter on by every path keeps it unbound: no exit owes
+it anything. An array qualifies when its slots own no storage.
+
+A body that runs as a machine follows the same rule. The binding is a field of the
+task's frame, cleared where the value leaves
+([`machine-lowering.md`](../../sema/transforms/machine-lowering.md)), so a task given
+up midway releases it only while the frame still holds it.
+
+Still a leak: a parameter handed on under a second name (`let d = a;`) and given
+to a callee on one path, and one given to a `spawn` on one path.
+
+Guards: `tests/samples/compile_pass/memory/own_parameters_each_return_leaves_are_released.axle`,
+`tests/samples/compile_pass/concurrency/task_releases_the_object_it_does_not_hand_back.axle`
+and the tests of `own_param_binding`.
+
 ### A written `own` parameter
 
 A solely-owned parameter the body **writes** — `xs = new i64[4]` — is one

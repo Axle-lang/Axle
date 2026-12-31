@@ -784,13 +784,13 @@ src/
       zeroed_value/                          177  (2 files)
         mod.rs                               177
         tests.rs                             188  [test]
-  query/                                    4781  (51 files)
+  query/                                    4787  (51 files)
     mod.rs                                    40
     classes/                                 291  (3 files)
       exception_coverage.rs                  121
       mod.rs                                   5
       type_relations.rs                      165
-    flow/                                   1149  (11 files)
+    flow/                                   1155  (11 files)
       call_result.rs                          74
       control_flow.rs                        312
       loop_presence.rs                        13
@@ -800,8 +800,8 @@ src/
       search.rs                              163
       statement_count.rs                      31
       trip_count.rs                           55
-      control_flow/                          247  (2 files)
-        jumps.rs                             247
+      control_flow/                          253  (2 files)
+        jumps.rs                             253
         tests.rs                             809  [test]
     inventory/                               382  (4 files)
       emitted_bodies.rs                       76

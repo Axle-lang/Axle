@@ -1,0 +1,133 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+
+// A task takes an object with `own` and hands it back, or gives it away, on some paths
+// only. On the others the object is the task's to destroy, whether the task is awaited,
+// left alone, or given up while it waits. No path destroys it twice.
+//
+// exit codes: the number of the first check of `main` whose count was wrong.
+
+use std::lang::IllegalStateException;
+use std::lang::TimeoutException;
+
+class Tally {
+    pub(file) gone : i32;
+
+    Tally() {
+        self.gone = 0;
+    }
+}
+
+class Card {
+    pub(file) v     : i32;
+    pub(file) tally : Shared<Tally>;
+
+    Card(v : i32, tally : Shared<Tally>) {
+        self.v = v;
+        self.tally = tally;
+    }
+    drop() {
+        self.tally.gone = self.tally.gone + 1;
+    }
+}
+
+fn eat(own c : Card) : i32 {
+    return c.v;
+}
+
+fn check(fails : bool) ! IllegalStateException {
+    if (fails) {
+        throw IllegalStateException("check");
+    }
+}
+
+fn pick(own a : Card, own b : Card, first : bool) : Card {
+    sleep(10);
+    if (first) { return a; }
+    sleep(60);
+    return b;
+}
+
+fn eatOrNot(own c : Card, eaten : bool) : i32 {
+    sleep(10);
+    if (eaten) { return eat(own c); }
+    sleep(60);
+    return 0;
+}
+
+fn eatThenWait(own c : Card, eaten : bool) : i32 {
+    if (eaten) { eat(own c); }
+    sleep(10);
+    return 0;
+}
+
+fn backUnless(own c : Card, fails : bool) : Card ! IllegalStateException {
+    sleep(10);
+    check(fails);
+    return c;
+}
+
+@inline(never)
+fn awaited(t : Shared<Tally>, way : bool) : i32 {
+    let c = await (spawn pick(new Card(1, t), new Card(2, t), way));
+    let n = await (spawn eatOrNot(new Card(3, t), way));
+    let m = await (spawn eatThenWait(new Card(4, t), way));
+    return c.v;
+}
+
+@inline(never)
+fn left(t : Shared<Tally>, way : bool) {
+    let c = spawn pick(new Card(1, t), new Card(2, t), way);
+    let n = spawn eatOrNot(new Card(3, t), way);
+    let m = spawn eatThenWait(new Card(4, t), way);
+}
+
+// The deadline falls in the first wait of the task, or in the second one.
+@inline(never)
+fn givenUp(t : Shared<Tally>, way : bool, deadline : i64) {
+    let c = spawn pick(new Card(1, t), new Card(2, t), way);
+    try {
+        let kept = await c.timeout(deadline);
+    } catch e : TimeoutException {}
+    let n = spawn eatOrNot(new Card(3, t), way);
+    try {
+        let count = await n.timeout(deadline);
+    } catch e : TimeoutException {}
+}
+
+@inline(never)
+fn failed(t : Shared<Tally>, fails : bool) {
+    try {
+        let c = await (spawn backUnless(new Card(1, t), fails));
+    } catch e : IllegalStateException {}
+}
+
+fn main() : i32 {
+    let a = share new Tally();
+    if (awaited(a, true) != 1 || a.gone != 4) {
+        return 1;
+    }
+    let b = share new Tally();
+    if (awaited(b, false) != 2 || b.gone != 4) {
+        return 2;
+    }
+
+    let c = share new Tally();
+    left(c, true);
+    left(c, false);
+    sleep(300);
+    if (c.gone != 8) { return 3; }
+
+    let d = share new Tally();
+    givenUp(d, true, 1);
+    givenUp(d, false, 1);
+    givenUp(d, false, 40);
+    sleep(300);
+    if (d.gone != 9) { return 4; }
+
+    let e = share new Tally();
+    failed(e, true);
+    failed(e, false);
+    if (e.gone != 2) { return 5; }
+    return 0;
+}

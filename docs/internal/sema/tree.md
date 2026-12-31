@@ -1332,7 +1332,7 @@ src/
       return_type.rs                         123
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              90344  (560 files)
+  hir_passes/                              90488  (561 files)
     config.rs                                295
     mod.rs                                    68
     temp_local.rs                            164
@@ -1514,7 +1514,7 @@ src/
         mod.rs                                73
         rewrite.rs                           282
         transform.rs                         225
-    memory/                                56893  (364 files)
+    memory/                                57037  (365 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                            91
       arm_ends.rs                             79
@@ -1544,7 +1544,7 @@ src/
         reach.rs                             284
         view_life.rs                         195
         view_life_tests.rs                   132
-      drop_insertion/                      35031  (225 files)
+      drop_insertion/                      35175  (226 files)
         awaited_tests.rs                     375  [test]
         chosen_names_tests.rs                 75  [test]
         driver.rs                            159
@@ -1554,14 +1554,14 @@ src/
         outlived_names_tests.rs              409  [test]
         test_support.rs                      230  [test]
         tests.rs                            2030  [test]
-        bindings/                           9918  (53 files)
+        bindings/                          10062  (54 files)
           beyond_use.rs                      226
           borrow_alias.rs                     97
           call_moves.rs                      278
           call_positions.rs                   98
           caller_owned_params.rs             218
           classify.rs                        186
-          departing.rs                       333
+          departing.rs                       344
           departure_doors.rs                 424
           departure_kinds.rs                 215
           door_marks.rs                      138
@@ -1577,7 +1577,8 @@ src/
           moved_out.rs                       348
           net_zero_alias.rs                   73
           null_start.rs                      153
-          own_param_binding.rs               320
+          own_param_binding.rs               321
+          own_param_binding_tests.rs         132
           own_params.rs                      370
           owner_set.rs                        60
           parked_locals.rs                   381

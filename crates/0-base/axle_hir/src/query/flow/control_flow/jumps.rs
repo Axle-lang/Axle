@@ -94,6 +94,12 @@ impl HirBlock {
 }
 
 impl HirStmt {
+    /// `true` when some path through this statement leaves the function by a `return`
+    /// or a `throw`, wherever a statement can sit.
+    pub fn can_leave_the_function(&self) -> bool {
+        self.any_stmt(HirStmt::leaves_the_function)
+    }
+
     fn leaves_the_function(&self) -> Probe {
         Probe::found_when(matches!(
             self.kind,

@@ -183,6 +183,7 @@ The programs and the counts are in the evidence folder. Grouped by what would fi
 | A choice with a new value on one arm | `c ? a : new T[n]` stored over a field; `choice` 3/2 and 5/4; two arms, then `return` (`let p = c ? a : b; return p;` 40/0) |
 | A new object in an operand, then a raise | #672 leftovers: choices, a row of an array of arrays (8/6), a literal in a `match` arm (4/2), `arr` 3/2, `arg` 6/5 |
 | An own argument, then a raise | #671 and #674 leftovers: `refilled` 3/2, `arm` 6/4, `arraylit` 10/2, `structlit` 6/2, `elem` 14/6, `field` 10/6, `pinned` 10/6, `pair` 6/2 |
+| An `own` parameter given away on one path only | under a second name (`let d = c; if (k) { return eat(own d); } return d.v;` 1/0); to a `spawn` (`if (k) { return await (spawn g(own c)); } return 0;` 1/0); the caller of a function that eats it or returns it (`if (k) { eat(own c); return new C(9); } return c;`) never releases the result |
 | A `T[N]` literal as an argument, #726 | `look2([made(1), made(2)])` 4/0: it needs a name in `own_arg_temps` |
 | A slot overwritten while somebody may read, #727 | an array lent to a function or a task (8/6), an array walked by its own loop, a slot of an array of structs (9/6), a local `string[]` |
 | Fixed arrays in fields, #726 | a replaced slot or array of a `T[N]` field; `T[2]` and `i32[][]` given to a constructor (6/0, 9/3); `i32[][2]` rows; `string[2]` fields (#663) |
@@ -193,7 +194,7 @@ The programs and the counts are in the evidence folder. Grouped by what would fi
 | Exceptions | a constructor keeping `e.message` keeps its exception (6/0); an exception that owns an array field |
 | Tasks | `awaitdrop`, `awaited`, `eithera` 3/1; `eitherb` 5/1; `copyloop` 4/2; `cancel_part` 3/1; `share_part` 6/3; a task dropped while parked after `let b = a; a = new …` 2/0 |
 | Match binders | `e_twin`, `h_twin`, `for_twin`, `let_twin` keep the holder when an arm returns a new object; `field`, `slot`, `tern` |
-| Older issues with shapes left | #561, #20, #626 rows 4–7, #586, #17/#579, #594 |
+| Older issues with shapes left | #561, #20, #626 rows 4–7, #586, #17, #594 |
 
 `FrameEscapes` seeds neither the arguments of `new` nor those of `super`.
 
