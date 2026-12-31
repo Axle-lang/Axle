@@ -32,6 +32,7 @@ use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
 use axle_sema_ownership::exits::ExitFrames;
 use axle_sema_ownership::ledger::ReleaseLedger;
 use axle_sema_ownership::reach::Reach;
+use axle_sema_ownership::CountTable;
 
 use super::carried_fields::NamedFieldStores;
 use crate::error::SemanticError;
@@ -203,6 +204,9 @@ pub(in super::super) struct Walker<'a> {
     /// What the copies of the deferred and `finally` bodies decided for their
     /// sites: the only decision of a site no fall-through reaches.
     pub(in super::super) decisions_of_copies: SiteDecisions,
+    /// Whether each strong name gives its count back (`walk::strong_count`). The copies of
+    /// a body answer here too: a name settled twice must get the same answer.
+    pub(super) counts: CountTable<LocalId>,
     /// Whether the code being walked runs on an unwind edge.
     pub(super) unwinding: Unwinding,
     /// The fresh bindings the frame owns until they leave their block

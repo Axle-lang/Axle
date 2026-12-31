@@ -617,7 +617,7 @@ src/
     type_id_rewrite.rs                       351
     type_id_rewrite/                           0  (1 files)
       tests.rs                              1177  [test]
-  expr/                                     9287  (63 files)
+  expr/                                     9288  (63 files)
     kind.rs                                  463
     mod.rs                                    79
     node.rs                                   64
@@ -670,7 +670,7 @@ src/
       projection_root.rs                     109
       store_shape.rs                          83
       writes.rs                              242
-    values/                                 2020  (15 files)
+    values/                                 2021  (15 files)
       branching.rs                            95
       carried.rs                              19
       effect.rs                              146
@@ -680,7 +680,7 @@ src/
       mod.rs                                  19
       null_tests.rs                           91
       operand_nullability.rs                 237
-      operand_run.rs                         140
+      operand_run.rs                         141
       pure_leaf.rs                           127
       roundtrip.rs                            71
       shifted_width.rs                       145
@@ -703,7 +703,7 @@ src/
       mod.rs                                 291
       ops.rs                                  45
       stmt.rs                                426
-  program/                                  7913  (66 files)
+  program/                                  7918  (66 files)
     analyses_run.rs                          150
     doors.rs                                 197
     fact_doors.rs                            295
@@ -751,10 +751,10 @@ src/
         object_address.rs                    117
         owned_resource.rs                    156
         value_type.rs                        331
-    query/                                  2258  (26 files)
+    query/                                  2263  (26 files)
       function_scan.rs                        59
       mod.rs                                  19
-      queries.rs                             345
+      queries.rs                             350
       spelled_names.rs                        32
       bindings/                              162  (3 files)
         binding_queries.rs                   117

@@ -39,6 +39,7 @@ use super::stores::first_store;
 use super::stores::nested_store::NestedStores;
 use super::unwind::unwind_stamp::stamp_node_unwind_cleanups;
 use super::walk::for_function::WalkSinks;
+use super::walk::strong_count::StrongNames;
 use super::walk::walker::Walker;
 use crate::error::SemanticError;
 
@@ -124,6 +125,7 @@ impl FunctionRewriter<'_> {
         .bind_in(f, &mut self.ids);
         let sites = AllocationSites::of(&f.body);
         let stores = StoreSites::of(&f.body, self.tables.reclaimable_types());
+        let strong_names = StrongNames::of(&f.body);
         let sinks = WalkSinks {
             ids: &mut self.ids,
             errors: self.errors,
@@ -147,6 +149,7 @@ impl FunctionRewriter<'_> {
         walker.errors.extend(release_audit::unreleased(f, &closed));
         release_audit::report(f, closed);
         walker.close_site_decisions(f, &sites, &stores);
+        walker.close_counts(&strong_names);
         // Return-value temps minted during the walk need a slot, and later
         // analyses must see them.
         walker.minter.commit_to(f);

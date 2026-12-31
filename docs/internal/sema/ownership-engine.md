@@ -41,6 +41,7 @@ fn main() : void {
 | `provenance` | **whose it is** — where a value came from (`StorageProvenance`), and what a literal over several parts or a choice between several values is worth ([below](#whose-a-value-is)) |
 | `ledger` | **origin and arity** — how this body came to hold each storage (`Origin`), and that one storage carries at most one release (`ReleaseLedger`), filed with the plan its allocation determined |
 | `sharing` | **multiplicity** — which families of objects may be held by several owning places and so must be counted (`SharingLedger`, `Arity`), one level above a single backing |
+| `count` | **giving back** — whether a name of a counted object gives one count back when its scope ends (`CountFacts`, `CountTable`), and the facts that contradict each other ([below](#giving-a-count-back)) |
 | `reach` | **pointing into** — which names a value read through a name may reach (`Reach`), and the closure of a set of names under it |
 | `exits` | **where** — the frames a walk is inside, the loops and handlers it is under, and the entries each way out of them runs (`ExitFrames`, `FrameSerial`, `Raise`, `ExitFault`) |
 | `final_release` | **after everything** — what each storage a finished body makes has become at each of its points (`FinalReleases`, `Standing`), and so whether a release is a second one (`ReleaseCheck`) or a storage is never released (`EndCheck`) |
@@ -502,6 +503,45 @@ order, witnesses sorted). It leans towards counting: a producer that cannot
 prove a store unique files it as `Source::Place`, and being wrong costs a count,
 never a double release. What counts as *fresh* or *moved* is the producer's
 policy; the engine holds the lattice only.
+
+## Giving a count back
+
+The ledger releases a storage once, however many names reach it. A count is the
+other discipline: **each name that took one gives one back**. So a `Shared<T>`
+name files no claim; it states three facts, and the engine answers.
+
+```text
+ how the name got its count ─┐
+ was its pair dropped? ──────┼─► CountFacts::settle ─► gives one back, at every exit
+ did a transition take it? ──┘                     ├─► owes nothing
+                                                   └─► refused: the facts contradict each other
+```
+
+| The count | The pair | A transition took it | Answer |
+|---|---|---|---|
+| came with the value, or was raised for the name | standing | no | gives one back |
+| came with the value, or was raised for the name | standing | yes | owes nothing |
+| was never raised (reading twice would call twice) | standing | no | owes nothing |
+| was raised, or never was | dropped | no | owes nothing |
+| came with the value | dropped | no | refused: nobody would give it back |
+| was never raised, or its pair was dropped | either | yes | refused: the count is somebody else's |
+
+`drop_insertion` asks it in one file, `walk/strong_count.rs`, for a `let` and for a
+pattern binder. `CountTable` keeps one answer per name:
+
+- a body copied on several exits settles its names once per copy, and another answer
+  the second time is refused;
+- `close` holds the table against every strong name the body declares. A name nobody
+  settled and a refused one are both internal errors, at the declaration, or on the
+  function when an arm binds the name.
+
+The raise itself is written by `refcount_balance`, from the same classification
+(`RcInitSource::count_origin`). The table trusts that classification: it does not check
+that the statement was written.
+
+Guard: `crates/2-sema/axle_sema_ownership/src/count_tests.rs` replays every
+combination of facts against a counter, so an accepted answer leaves the object
+with the count it had, and a refusal is one no answer would balance.
 
 ## Pointing into: the reach relation
 

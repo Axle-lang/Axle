@@ -231,6 +231,8 @@ This is the **opposite** of `HeapShared`, where each alias is a distinct strong 
 
 `drop_insertion` walks each body and registers a `RefcountDec(Local(id))` for every binding typed `HeapShared` at every exit edge of its scope (fall-through, `Return`, `Throw`, `Break`, `Continue`, `defer` flush). Bindings the exit expression still reads are skipped so the read outlives the decrement.
 
+Whether a binding owes that decrement at all is one rule of the release engine, for a `let` and for a pattern binder: [Giving a count back](../../sema/ownership-engine.md#giving-a-count-back).
+
 ### Single-owner projections
 
 A binding whose init reads a **container-owned projection** (`let e = obj.enumField` of an owning enum, `let b = obj.buf` / `arr[i]` of a `T[]` field, `let w2 = obj.weakField`) is an alias (`init_reads_projection`): it registers no second releaser, so the container frees once. It still claims the slot, so `let f = e` collapses onto it.
@@ -264,7 +266,7 @@ A binding declared in a `match` arm body (`=> { let s = share new T(); s.n }`) i
 | `EnumCtor` payload, struct literal field (nested ones too) | yes, released by `DropEnumPayload` or the struct destructor |
 | plain **call argument** | no: a borrow; the increment lands at the callee's store |
 | **launch** argument | yes: the task outlives the call |
-| `return s`, `return self.item`, `return cells[i]` (explicit or the body's tail) | yes: the caller binds the result as a sole owner (`scope_exit_dec_due` reads a call as `SoleOwner`) and releases it |
+| `return s`, `return self.item`, `return cells[i]` (explicit or the body's tail) | yes: the caller binds the result as a sole owner (`classify_init` reads a call as `SoleOwner`) and releases it |
 | `return` of a local | no: `drop_insertion` skips its decrement, so its own count leaves |
 
 No compile-time check compares the counts (the ownership walk runs before both passes); the `ALLOC_BALANCED` samples catch a mismatched pair.

@@ -61,15 +61,17 @@ CLAIM_ALSO="drop_insertion/fields/field_store.rs"
 CLAIM_ALSO_PASSED="drop_insertion/reclaim/store_rebind.rs"
 AUDIT="drop_insertion/ledger/release_audit.rs"  # the one place an ownership trace is printed
 # A scope entry registered with no claim. The release door, the definitions, the two doors that
-# file one without a claim of their own, the two field-store readers above, and
-# the strong `Shared<T>` binding and match binder, whose count is balanced per
-# alias rather than released once, are the whole list.
+# file one without a claim of their own, the two field-store readers above, the
+# declaration of a task handle, which is a scalar and not storage, and the strong
+# `Shared<T>` names, whose count is settled name by name (`walk/strong_count.rs`),
+# are the whole list.
 REGISTER_ALSO=(
     "${DOOR}"
     "drop_insertion/walk/stmt.rs"
     "drop_insertion/ledger/release/inherited.rs"
     "drop_insertion/handles/stores.rs"
     "drop_insertion/walk/decl.rs"
+    "drop_insertion/walk/strong_count.rs"
     "${CLAIM_ALSO}"
     "${CLAIM_ALSO_PASSED}"
 )

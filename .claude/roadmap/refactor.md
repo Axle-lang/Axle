@@ -2468,14 +2468,11 @@ writer for the release of the thread result), and:
 
 | Decider | What remains |
 |---|---|
-| `refcount_balance` / `object_sharing` | the balance of the counts (`SharingLedger`, the `RefcountInc` of aliases) is not deposited in the `DecisionTable`: only `Counted` is. The exit dec of a strong `Shared<T>` binding (`walk/decl.rs`, the `match` binder in `walk/stmt.rs`) is decided on the spot, without a deposited `CountVerdict` verdict nor closure against the `RefcountInc` placed by `refcount_balance` (the pairing inc → binding is positional, to build). The `Borrows` elision has only one decider left (sema), held by `axle_sema/tests/refcount_borrows_agreement.rs` |
-| `register_cleanup` | the only records without claim that remain are these two strong sites and the two readers of `field_store`; `check_release_filed_through_one_door.sh` refuses any other |
+| `refcount_balance` | whether a name gives its count back is settled in `CountTable`; the `RefcountInc` itself is not matched with the name it was placed for. The increments are prefixed statements located by position, so a naive closure would produce false internal errors: the pass would have to deposit each one under its name |
+| `register_cleanup` | the only records without claim are the counts (`walk/strong_count.rs`), the task handles and the two readers of `field_store`; `check_release_filed_through_one_door.sh` refuses any other |
 
-**Known blockers** (noted while handling this batch):
+**Known blocker** (noted while handling this batch):
 
-- `CountVerdict` per counting site: closing against the `RefcountInc` requires pairing each
-  increment with its binding, yet the increments are prefixed instructions located by
-  position; a naive closure would produce false internal errors;
 - key `(spawn node, argument index)` and single table of the thread result: to be done together,
   in `escape/handover/{stamp,last_use}.rs` and `hir_analyses/memory/thread_result_release.rs`.
 

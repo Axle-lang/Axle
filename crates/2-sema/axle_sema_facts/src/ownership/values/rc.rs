@@ -25,6 +25,8 @@ use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 
+use axle_sema_ownership::CountOrigin;
+
 /// What a binding's initialiser is, for the inc/dec pair.
 pub enum RcInitSource<'e> {
     /// The initialiser hands the binding a count of its own (a fresh
@@ -109,18 +111,15 @@ pub fn classify_init<'e>(
     }
 }
 
-/// `true` when a binding of a strong-refcounted type initialised by
-/// `init` (or by nothing) owes a scope-exit `RefcountDec`.
-///
-/// A total match over [`RcInitSource`]: a fourth state forces a decision here.
-pub fn scope_exit_dec_due(init: Option<&HirExpr>, local_tys: &HashMap<LocalId, HirType>) -> bool {
-    // No initialiser: a later `q = p` raises the count (`refcount_balance::balance_assign`).
-    let Some(init) = init else {
-        return true;
-    };
-    match classify_init(init, local_tys) {
-        RcInitSource::SoleOwner | RcInitSource::AliasIncDue(_) => true,
-        RcInitSource::AliasIncImpossible => false,
+impl RcInitSource<'_> {
+    /// How the binding this initialises got the count it holds, for the rule that says
+    /// whether it gives one back.
+    pub fn count_origin(&self) -> CountOrigin {
+        match self {
+            RcInitSource::SoleOwner => CountOrigin::CameWithTheValue,
+            RcInitSource::AliasIncDue(_) => CountOrigin::RaisedForTheName,
+            RcInitSource::AliasIncImpossible => CountOrigin::NotRaised,
+        }
     }
 }
 
@@ -436,7 +435,10 @@ mod tests {
             classify_init(&shared_call(), &m),
             RcInitSource::SoleOwner
         ));
-        assert!(scope_exit_dec_due(Some(&shared_call()), &m));
+        assert_eq!(
+            classify_init(&shared_call(), &m).count_origin(),
+            CountOrigin::CameWithTheValue
+        );
     }
 
     #[test]
@@ -446,7 +448,10 @@ mod tests {
             classify_init(&shared_local(0), &m),
             RcInitSource::AliasIncDue(_)
         ));
-        assert!(scope_exit_dec_due(Some(&shared_local(0)), &m));
+        assert_eq!(
+            classify_init(&shared_local(0), &m).count_origin(),
+            CountOrigin::RaisedForTheName
+        );
     }
 
     #[test]
@@ -484,17 +489,10 @@ mod tests {
             classify_init(&init, &m),
             RcInitSource::AliasIncImpossible
         ));
-        assert!(
-            !scope_exit_dec_due(Some(&init), &m),
+        assert_eq!(
+            classify_init(&init, &m).count_origin(),
+            CountOrigin::NotRaised,
             "an inc that could not be emitted must not be balanced by a dec"
-        );
-    }
-
-    #[test]
-    fn test_scope_exit_dec_due_without_an_initialiser() {
-        assert!(
-            scope_exit_dec_due(None, &tys(&[])),
-            "the reference arrives through a later assignment, which incs"
         );
     }
 
