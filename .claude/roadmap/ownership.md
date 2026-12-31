@@ -107,14 +107,21 @@ stamps what each body keeps, so only the first builds read the bodies. A hand-of
 passes would cost more to read than it saves. The time is in `drop_insertion` and
 `relational`, near half of sema between them, and both grow a little faster than the program.
 
-| What is rebuilt | Where | Issues |
+**The other tables cost less than the plumbing that would share them.** Clocked on a generated
+program of 23 100 lines (700 classes behind a trait, 700 with a destructor), sema 247 ms:
+
+| Table | Builds | All of them |
 |---|---|---|
-| `final_exit::check`, on every build | after the final releases | |
-| The call graph, five times | `may_throw`, `nofree`, `reached` → `shared/call_graph.rs` | #219 |
-| `DtorIndex`, about ten times; `destructor_classes()` at each call | `axle_hir` query/lookup, `escape`, `element_reclaim` | |
-| `TraitRows::of`, 18 production sites | analyses | |
-| Constructor tables: `CtorIndex` and `call_effects_tables` | facts, analyses | #396 |
-| `ReleasedBodies`, two places; `CallerReach`, twice in `own_arg_temps::run` | passes | |
+| `OwnershipFacts` | 19 | 20.8 ms, the trait rows it builds included |
+| `TraitRows` | 31, of which 19 inside the row above | 9.7 ms |
+| `CallGraph` | 4 | 6.3 ms |
+| `DtorIndex`, `destructor_classes()` | 25 | 3.4 ms |
+| `CalleeReturns` | 6 | 1.9 ms |
+| `CtorIndex` | 9 | 1.3 ms |
+| `ResultSources`, `CallerReach`, `CleanMoveIns` | 6 | 0.9 ms |
+
+Each stays where it is asked. What is left to gain is in `drop_insertion` (89 ms), which grows
+with the program: 19.5, 39 and 89 ms for a quarter, a half and the whole of it.
 
 Also matching: #19 #20 #340 #375 #389 #395 #445 #579 #629.
 
@@ -169,10 +176,14 @@ three oldest reviews survive only as the lines of this file.
 
 ## 6. Lot 9 — runtime and optimisations (later merge request)
 
-- Runtime: #10, #493, #2, #524, #630. Optimisations: #236, #175, #322. `own`: #579, #564, #24.
+- #630, what is left: the wait expires and the task may return a part of the object it was lent
+  (`await (spawn child(new Holder(5))).timeout(5)` with `return b.node;`). Nobody releases the
+  object, 2 allocations and 0 frees. The awaiter is gone, and the task cannot release the object
+  under the part it resolves to. The result nobody takes has to carry its owner: the release of
+  `SpawnResult::Handed { unclaimed }` would name the argument, not the value.
+- Optimisations measured and left as they are: #175, #322.
 - A null-checked release at the first store into a buffer just made, or over a null start, is useless.
 - LLVM: the cost of `REVECTORISE_TAIL` (§1247), redundant pass runs.
-- `HttpClient` overload link bug: `functions/declare.rs::native_declaration`.
 
 ---
 
