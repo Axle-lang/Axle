@@ -93,7 +93,7 @@ impl Descend for JoinEffects<'_> {
     type Node = NodeEffect;
     const HANDLERS: HandlerWiring = HandlerWiring::FromEveryRaise;
 
-    fn raises(&mut self, part: Part<'_>) -> RaisePoint {
+    fn raises(&mut self, part: Part<'_>) -> RaisePoint<NodeEffect> {
         let raising = RaisingSites::of(part);
         if raising == 0 {
             return RaisePoint::Nowhere;

@@ -5,7 +5,7 @@
 
 use axle_hir::stmt::{HirBlock, HirTryCatchStmt};
 
-use axle_sema_kernel::graph::build::Frontier;
+use axle_sema_kernel::graph::build::{Frontier, Shape};
 
 use super::{Descend, Descent, Part};
 
@@ -22,17 +22,20 @@ pub enum HandlerWiring {
 
 /// Where a node can raise, relative to its own effect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RaisePoint {
+pub enum RaisePoint<Node> {
     /// It never raises.
     Nowhere,
     /// Before its effect: a handler sees the state the node was entered with.
     BeforeItsEffect,
     /// With its effect done: a handler sees the state the node leaves.
     AfterItsEffect,
+    /// With an effect of its own, neither none nor the whole: a handler sees what this
+    /// payload does to the state the node was entered with.
+    WithEffect(Node),
 }
 
 impl<D: Descend> Descent<'_, D> {
-    pub(super) fn raises(&mut self, part: Part<'_>) -> RaisePoint {
+    pub(super) fn raises(&mut self, part: Part<'_>) -> RaisePoint<D::Node> {
         match self.open_tries.is_empty() {
             true => RaisePoint::Nowhere,
             false => self.d.raises(part),
@@ -41,7 +44,12 @@ impl<D: Descend> Descent<'_, D> {
 
     /// Lead the raise of the node minted as `node`, entered from `entry`, to the
     /// open handlers. An unreachable construct minted none and raises nothing.
-    pub(super) fn note_raise(&mut self, raises: RaisePoint, entry: &Frontier, node: usize) {
+    pub(super) fn note_raise(
+        &mut self,
+        raises: RaisePoint<D::Node>,
+        entry: &Frontier,
+        node: usize,
+    ) {
         if self.builder.node_count() == node {
             return;
         }
@@ -49,6 +57,7 @@ impl<D: Descend> Descent<'_, D> {
             RaisePoint::Nowhere => return,
             RaisePoint::BeforeItsEffect => entry.clone(),
             RaisePoint::AfterItsEffect => Frontier::at(node),
+            RaisePoint::WithEffect(payload) => self.wire(entry, Shape::Leaf { payload }),
         };
         for raised in &mut self.open_tries {
             raised.push(raised_at.clone());
@@ -84,7 +93,10 @@ impl<D: Descend> Descent<'_, D> {
         }
         self.open_tries.push(Vec::new());
         let mut tails = vec![self.block(&s.try_block, entry)];
-        let raised = Frontier::union(&self.open_tries.pop().unwrap_or_default());
+        let mut raised = Frontier::union(&self.open_tries.pop().unwrap_or_default());
+        if let Some(payload) = self.d.enters_handlers_of(s) {
+            raised = self.wire(&raised, Shape::Leaf { payload });
+        }
         for catch in &s.catches {
             tails.push(self.block(&catch.body, raised.clone()));
         }
