@@ -199,7 +199,6 @@ pub(super) fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, mode: 
         HirStmtKind::Free(_)
         | HirStmtKind::FreeArray { .. }
         | HirStmtKind::StringFree(_)
-        | HirStmtKind::MutexDestroy(_)
         | HirStmtKind::CloseStdlibHandle { .. }
         | HirStmtKind::CancelFutureHandle { .. }
         | HirStmtKind::StackDtor { .. }

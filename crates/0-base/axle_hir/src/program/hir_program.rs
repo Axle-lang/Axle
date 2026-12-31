@@ -50,15 +50,13 @@ pub struct HirProgram {
     /// is its position. Scanned directly by the LSP, codegen and assignability;
     /// written through [`Self::add_type`] (append) and [`Self::types_def_mut`].
     pub types: Vec<(TypeId, HirTypeDef)>,
-    /// The type slots pass 1 has **reserved** and no lowering has filled in.
+    /// The type slots reserved in pass 1 that no lowering has filled in.
     ///
-    /// A reservation carries its declared kind and nothing else (see
-    /// [`HirTypeDef::reserved`]): a *kind* question is answerable from it, a
-    /// *contents* question is not. [`Self::resolved_def`] refuses a reserved slot
-    /// so a rule over fields, variants, methods or base cannot read emptiness as
-    /// an answer — `.iter().all(…)` over nothing is `true`, and for
-    /// [`Self::is_inert_value_type`] that is a double free. Filled by
-    /// [`Self::reserve_type`], emptied by [`Self::set_type`].
+    /// A reservation knows its declared kind, not its contents (see
+    /// [`HirTypeDef::reserved`]). [`Self::resolved_def`] refuses a reserved slot, so a
+    /// rule over fields or methods never reads emptiness as an answer: `.all(…)` over
+    /// nothing is `true`, which for [`Self::is_inert_value_type`] is a double free.
+    /// Filled by [`Self::reserve_type`], emptied by [`Self::set_type`].
     pub reserved_types: HashSet<TypeId>,
     /// Top-level `let` / `const` bindings, addressed by [`axle_hir_core::ids::GlobalId`].
     pub globals: Vec<HirGlobal>,
@@ -86,17 +84,15 @@ pub struct HirProgram {
     /// the sole owner of a handle local. Absent means torn down by no one: a
     /// leak, never a double free (`handles::release` double-frees an aliased `i64`).
     pub stdlib_handle_teardowns: HashMap<TypeId, FunctionId>,
-    /// Per type, the module that **declares** it (`"std/net"`), where known — the
-    /// one identity of a type that survives leaving this compilation. A `TypeId`
-    /// is per program and a bare name is unique only by coincidence, while the
-    /// stdlib merges per-module bitcode blobs: two modules declaring one class
-    /// name would hand LLVM one label for two layouts. Read by codegen when it
-    /// mints a name (`axle_codegen_lowering::read::class::qualified_name`).
+    /// Per type, the module that **declares** it (`"std/net"`), where known.
     ///
-    /// **Declaring, never compiling:** a class declared in `std/net` and named
-    /// from `std/io` is synthesised into the *using* module's HIR, so keying on
-    /// the compiling module would give one type two labels. Absent falls back to
-    /// the bare name.
+    /// This is the identity of a type that survives leaving this compilation: a
+    /// `TypeId` is per program, and two stdlib modules declaring one class name would
+    /// give LLVM one label for two layouts. Codegen reads it when it mints a name.
+    ///
+    /// The declaring module is the key, not the compiling one: a class from `std/net`
+    /// used in `std/io` is synthesised into the using module's HIR. Absent falls back
+    /// to the bare name.
     pub type_modules: HashMap<TypeId, String>,
     /// Stdlib methods whose result carries **no ownership proof**: an Axle body
     /// (not an `#[axle_native]` shim) that hands back a field of its receiver,
@@ -188,12 +184,11 @@ pub struct HirProgram {
     /// finite rather than [`axle_interval::POS_INF`]) and a `Div` /
     /// `Mod` operand (`urem` / `udiv` when *both* operands are listed).
     ///
-    /// Two doors (CONV-040): `hir_analyses::range` **replaces** it
-    /// ([`Self::set_nonneg_values`]), then `hir_analyses::nonneg_params`
-    /// **extends** it ([`Self::extend_nonneg_values`]) with the interprocedural
-    /// marks only it can prove; the schedule keeps `range` first because a later
-    /// replace would wipe them. Empty keeps every guard and the signed form:
-    /// correct, just unoptimised.
+    /// Two doors (CONV-040): `hir_analyses::range` replaces it
+    /// ([`Self::set_nonneg_values`]), then `hir_analyses::nonneg_params` extends it
+    /// ([`Self::extend_nonneg_values`]) with interprocedural marks. The schedule runs
+    /// `range` first, since a later replace would wipe them. Empty keeps every guard
+    /// and the signed form: correct, just slower.
     pub nonneg_values: HashMap<HirNodeId, Interval>,
     /// Per `while` guard, the intervals of its two comparison operands, keyed by
     /// the guard's `HirNodeId`; only `hir_analyses::short_trip` reads them, as a
@@ -383,10 +378,10 @@ pub struct HirProgram {
     /// sema pipeline before its first pass, so every pass and every reader sees
     /// the one value.
     pub planned_simd: SimdCapabilities,
-    /// Trait impl-block method bodies lowered to free functions, one per arm
-    /// and per defaulted method a block omits. Method-call resolution dispatches a trait method
-    /// statically on a concrete (notably primitive) receiver through it, since a
-    /// primitive has no RTTI header for the trait-switch path.
+    /// Trait impl-block method bodies lowered to free functions: one per arm, and one per
+    /// defaulted method the block omits. A call on a concrete receiver, notably a
+    /// primitive, dispatches through it, since a primitive has no RTTI header for the
+    /// trait-switch path.
     pub impl_methods: Vec<ImplMethod>,
     /// Trait default method bodies grafted onto an implementing class that
     /// omitted the method. Each entry's `function` is a free `HirFunction`
@@ -436,12 +431,11 @@ pub struct HirProgram {
     /// Per-**class**, so aliases of one class cannot inc atomically at one site
     /// and non-atomically at another.
     ///
-    /// [`axle_hir_core::verdict::RefcountAtomicity`] is stamped from this set on
-    /// every refcount node and array cleanup. The set stays here for the codegen sites with **no** HIR
-    /// refcount node — a bare-pointer inc/dec in a closure capture, an env-drop,
-    /// `unshare` — via `ProgramCodegen::refcount_atomicity`. Empty
-    /// keeps every class atomic: correct, merely unoptimised. Populated by
-    /// `hir_analyses::thread_locality`.
+    /// [`axle_hir_core::verdict::RefcountAtomicity`] is stamped from this set on every
+    /// refcount node and array cleanup. The set also serves codegen sites with no HIR
+    /// refcount node, such as a closure capture or `unshare`, through
+    /// `ProgramCodegen::refcount_atomicity`. Empty keeps every class atomic. Populated
+    /// by `hir_analyses::thread_locality`.
     pub thread_local_shared_classes: HashSet<TypeId>,
     /// What the program proves about who owns the object a construction builds;
     /// see [`OwnershipProofs`].

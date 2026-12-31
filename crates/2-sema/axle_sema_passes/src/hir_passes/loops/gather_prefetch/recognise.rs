@@ -32,27 +32,19 @@ pub(super) struct Gather {
     pub(super) affine: HirExpr,
     /// Where the table's element count comes from, copied off the real access.
     ///
-    /// The rewrite re-stamps it on the node it mints, because that is the fact
-    /// codegen's size test reads: it weighs `len × sizeof(elem)` against the
-    /// host's last-level cache, and a length it had to re-derive from the
-    /// receiver would be codegen deciding a shape (CONV-001). The same receiver
-    /// is the same buffer, so the real access's stamp is the truth about it.
+    /// The rewrite re-stamps it on the minted node, because codegen's size test reads
+    /// it. Re-deriving it from the receiver would be codegen deciding a shape (CONV-001).
     pub(super) base_len: HirLenSource,
-    /// Where the index array's element count comes from, likewise copied.
+    /// Where the index array's element count comes from, copied likewise.
     ///
-    /// The lookahead clamp reads `len(index)`, and an unstamped length is not
-    /// a missing refinement there: codegen falls back to a header load, which
-    /// on a static array reads the eight bytes *below* the buffer.
+    /// The lookahead clamp reads `len(index)`. Without a stamp codegen falls back to a
+    /// header load, which on a static array reads the bytes below the buffer.
     pub(super) inner_len: HirLenSource,
     /// The table's element type, and the index array's.
     ///
-    /// Carried rather than re-peeled at the two mint sites. Both are peeled
-    /// *here*, where the scalar and integer clauses refuse a receiver that has
-    /// no element type at all — so re-peeling downstream would be asking a
-    /// question already answered, and would need a default for an answer that
-    /// cannot arrive. There is no defensible default: the table's element width
-    /// is what the size test scales the length by and what the address strides
-    /// on, so a wrong one is a wrong verdict and a wrong address, silently.
+    /// Peeled here, where the clauses refuse a receiver with no element type. There is
+    /// no defensible default for a wrong width: it would give a wrong size verdict and a
+    /// wrong address, silently.
     pub(super) elem: HirType,
     /// See [`Self::elem`].
     pub(super) index_elem: HirType,
@@ -95,19 +87,12 @@ struct Scan {
 }
 
 impl HirVisit for Scan {
-    /// Descend only through the statements the body runs on its **own** path.
+    /// Descend only through the statements the body runs on its own path.
     ///
-    /// The hint is placed at `body.stmts[0]`, so a gather the body reaches only
-    /// under a branch — inside an `if`, a `try`, a `defer`, a nested loop — is a
-    /// gather whose index expression the hint would evaluate on iterations the
-    /// program never evaluates it on. That is not a wasted instruction, it is a
-    /// different program: `if (d != 0) { table[index[j / d]] }` divides by zero
-    /// from the head of the body, and a `let` inside the branch is not even in
-    /// scope there.
-    ///
-    /// Straight-line statements only, listed rather than defaulted: a statement
-    /// kind this does not name is not descended into, so a new one costs a hint
-    /// rather than silently widening what the hint may re-evaluate.
+    /// The hint sits at `body.stmts[0]`. A gather under a branch would have its index
+    /// evaluated on iterations the program never runs it on. That is a different program:
+    /// `if (d != 0) { table[index[j / d]] }` would divide by zero from the head of the
+    /// body. Unknown statement kinds are not descended into, so a new kind costs a hint.
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
             HirStmtKind::Expression(e) => self.visit_expr(e),
@@ -131,49 +116,22 @@ impl HirVisit for Scan {
 
         // The same rule one level down: an operator that evaluates a child only
         // sometimes puts that child on a path the head of the body is not on.
-        if evaluates_a_child_conditionally(&expr.kind) {
+        if !expr.kind.runs_every_operand() {
             return;
         }
         walk_hir_expr(self, expr);
     }
 }
 
-/// Whether `kind` evaluates at least one of its children only on some paths.
-///
-/// Named positively and kept short, because the list is the interesting part:
-/// everything else — arithmetic, casts, indexing, calls, field reads — runs all
-/// of its operands whenever it runs at all, so a gather inside one is reached
-/// exactly when the enclosing statement is.
-fn evaluates_a_child_conditionally(kind: &HirExprKind) -> bool {
-    matches!(
-        kind,
-        HirExprKind::Ternary(_)
-            | HirExprKind::LogicBinary(_)
-            | HirExprKind::NullCoalesce(_)
-            | HirExprKind::Match(_)
-            | HirExprKind::MatchType(_)
-            | HirExprKind::Block(_)
-            | HirExprKind::Closure(_)
-    )
-}
-
 /// The gather `expr` is, if it is one.
 ///
-/// The shape is `table[index[j]]` with `j` affine in the loop's induction
-/// variable, and each half matters for a different reason. The outer index is
-/// **scattered**, which is what makes the load unpredictable and therefore
-/// worth anticipating. The inner index is **affine**, which is what makes
-/// anticipating it possible: the value at `j + D` is reachable by shifting an
-/// expression this pass can re-materialise, where a scattered inner index would
-/// have to be run forward to be known.
+/// The shape is `table[index[j]]`, with `j` affine in the induction variable. The outer
+/// index must be **scattered**, which makes the load worth anticipating. The inner index
+/// must be **affine**, so its value at `j + D` can be reached by shifting an expression.
 ///
-/// `table[v]` for a plain non-induction local is scattered too, and is refused
-/// for exactly that reason — there is no `v` at `j + D` to read.
-/// `None` when `expr` is not even a candidate — anything that is not an element
-/// read through a plain local naming the array. That distinction is what keeps
-/// the journal readable: a body full of arithmetic would otherwise file one
-/// refusal per expression, and the answer to "why did this loop get no hint"
-/// would arrive buried under every node that never asked the question.
+/// `table[v]` for a plain local is scattered too, and is refused: there is no `v` at
+/// `j + D` to read. `None` when `expr` is not a candidate at all. Otherwise every
+/// arithmetic node would file a refusal and bury the real answer in the journal.
 fn gather_at(
     expr: &HirExpr,
     induction: LocalId,
@@ -247,11 +205,7 @@ fn qualify(
         return Err(Blocker::IndexElementNotInteger);
     }
 
-    // A table or index array whose length nothing can establish is refused, not
-    // fallen back on: the fallback is a header load from a buffer that may not
-    // carry one, and there is no bound to clamp the lookahead into. Both arrays
-    // are re-emitted at the body top, so both must be in scope there
-    // (`HirBlock::bound_locals`).
+    // Both arrays are re-emitted at the top of the body, so both must be bound outside it.
     if declared_inside(&outer.receiver, body_locals)
         || declared_inside(&inner.receiver, body_locals)
     {
@@ -276,43 +230,18 @@ fn qualify(
     })
 }
 
-/// Whether `e` may be **emitted a second and a third time**.
+/// Whether `e` may be emitted a second and a third time.
 ///
-/// # Why this is not the same question `classify` answers
+/// This is not [`classify`]. That consumer only stamps a directive, so its default of
+/// `Invariant` for unknown shapes merely loses a boost. Here the expression is re-emitted:
+/// `clamped_lookahead` evaluates the index expression three times per iteration. An
+/// unknown call or allocation would then run again, so the answer must be a closed
+/// whitelist. Literals, unchangeable bindings and arithmetic over them pass. Everything
+/// else is refused, loads and branching operators included.
 ///
-/// [`classify`] was written for `random_access`, which reads a verdict and
-/// stamps an unroll directive. Nothing there re-emits the expression, so its
-/// bias — "anything unrecognised is `Invariant`", and an argument-less call or a
-/// field read likewise — is the benign direction *for that consumer*: a lost
-/// boost.
-///
-/// This pass re-emits. `clamped_lookahead` materialises the index expression
-/// once inside the shifted value and once more inside the comparison that
-/// clamps it, so a recognised gather evaluates it **three times per iteration**
-/// counting the real access. Read as a licence to duplicate, `Invariant` stops
-/// being benign: `table[index[bump(j)]]` classifies affine (a call folds over
-/// its arguments), and the hint would call `bump` twice more per iteration. An
-/// assignment or an allocation in that position reads as `Invariant` through the
-/// catch-all arm and would be duplicated outright.
-///
-/// So the question is asked separately, as a closed whitelist of shapes that are
-/// pure, cheap and answer the same thing twice: literals, the bindings a loop
-/// body cannot change under it, and arithmetic over them. **Everything else is
-/// refused**, including loads (`Index` / `Field`) and the branching operators —
-/// a load is pure but doubles memory traffic for a hint, and refusing costs at
-/// most a hint on an unproven shape.
-///
-/// Division is admitted: a re-emitted divide traps on exactly the operands the
-/// original would, in the same iteration and before it, so the trap a program
-/// was going to take is the trap it takes.
-///
-/// A **trapping cast** ([`axle_hir_core::ops::CastKind::is_trapping`]) is not, and the
-/// division argument is exactly what excludes it: the hint runs against the
-/// *lookahead* index, not the operand the body reaches, so a
-/// `narrowChecked<T>` inside a rematerialised index aborts on a value the
-/// source program never narrows. The two shapes are the same question with
-/// opposite answers because one is re-run on the same operands and the other
-/// is not.
+/// Division passes: a re-emitted divide traps on the same operands, in the same iteration,
+/// as the original. A trapping cast is refused, because the hint runs on the lookahead
+/// index and could abort on a value the program never narrows.
 fn rematerialisable(e: &HirExpr) -> bool {
     match &e.kind {
         // Leaves that read no memory the loop body could have written and call
@@ -334,13 +263,10 @@ fn rematerialisable(e: &HirExpr) -> bool {
 
 /// The length a receiver's stamp establishes, `None` when it establishes none.
 ///
-/// One reading, from the stamp `hir_analyses::len_source` left on the access.
-/// A `new T[n]` binding is typed `T[]`, so its index receiver is stamped
-/// `Header` — or `Const(n)` when the count is literal, which is the more
-/// precise description of the same buffer and folds the size test at compile
-/// time. Nothing recovers a length the stamp does not carry: a second answer to
-/// "how long is this buffer" is a second chance to disagree with the guard that
-/// weighs it.
+/// Reads the stamp `hir_analyses::len_source` left on the access, and nothing else. A
+/// second answer to "how long is this buffer" could disagree with the guard that weighs
+/// it. A `new T[n]` binding is stamped `Const(n)` when the count is literal, which folds
+/// the size test at compile time, and `Header` otherwise.
 fn established(stamped: HirLenSource) -> Option<HirLenSource> {
     match stamped {
         HirLenSource::Const(n) => Some(HirLenSource::Const(n)),

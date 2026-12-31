@@ -1,0 +1,101 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: never started 5
+// EXPECTED_STDOUT: no name 5
+// EXPECTED_STDOUT: started or not 5
+// EXPECTED_STDOUT: joined 5
+// EXPECTED_STDOUT: detached 5
+//
+// A thread that is prepared and never started gives back what it was handed, and one that
+// runs gives it back when it ends, joined or not.
+
+use std::concurrent::AtomicI32;
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+// How many jobs were released, counted from any thread.
+class Tally {
+    pub count : AtomicI32;
+    Tally() { self.count = new AtomicI32(0); }
+}
+
+const TURNS : i32 = 5;
+
+class Job {
+    pub v : i32;
+    released : Shared<Tally>;
+
+    Job(v : i32, released : Shared<Tally>) {
+        self.v = v;
+        self.released = released;
+    }
+
+    drop() {
+        self.released.count.incrementAndGet();
+    }
+}
+
+@inline(never)
+fn worker(job : Shared<Job>) : void {
+    if (job.v < 0) {
+        println("negative");
+    }
+}
+
+@inline(never)
+fn never_started(n : i32, released : Shared<Tally>) : void {
+    let job = share new Job(n, released);
+    let t = Thread::create(worker, job);
+}
+
+@inline(never)
+fn no_name(n : i32, released : Shared<Tally>) : void {
+    let job = share new Job(n, released);
+    Thread::create(worker, job);
+}
+
+@inline(never)
+fn started_or_not(n : i32, released : Shared<Tally>) : void ! IllegalStateException {
+    let job = share new Job(n, released);
+    let t = Thread::create(worker, job);
+    if (n > 2) {
+        t.run();
+        t.join();
+    }
+}
+
+@inline(never)
+fn joined(n : i32, released : Shared<Tally>) : void ! IllegalStateException {
+    let job = share new Job(n, released);
+    let t = Thread::run(worker, job);
+    t.join();
+}
+
+@inline(never)
+fn detached(n : i32, released : Shared<Tally>) : void {
+    let job = share new Job(n, released);
+    Thread::run(worker, job);
+}
+
+fn main() : i32 ! IllegalStateException {
+    let a = share new Tally();
+    for (i of 0..TURNS) { never_started(i, a); }
+    println(`never started ${a.count.get()}`);
+
+    let b = share new Tally();
+    for (i of 0..TURNS) { no_name(i, b); }
+    println(`no name ${b.count.get()}`);
+
+    let c = share new Tally();
+    for (i of 0..TURNS) { started_or_not(i, c); }
+    println(`started or not ${c.count.get()}`);
+
+    let d = share new Tally();
+    for (i of 0..TURNS) { joined(i, d); }
+    println(`joined ${d.count.get()}`);
+
+    let e = share new Tally();
+    for (i of 0..TURNS) { detached(i, e); }
+    while (e.count.get() < TURNS) { sleep(1); }
+    println(`detached ${e.count.get()}`);
+    return 0;
+}

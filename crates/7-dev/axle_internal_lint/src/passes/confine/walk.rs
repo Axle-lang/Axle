@@ -86,6 +86,18 @@ impl Walk<'_> {
         (tail.iter().zip(want).all(|(a, b)| a == b)).then(|| want.join("::"))
     }
 
+    /// Report `path`, named as a value, when it is a variant this shape confines.
+    fn note_construction(&mut self, path: &syn::Path) {
+        let Shape::Constructs { of, variants } = self.shape else {
+            return;
+        };
+        for variant in *variants {
+            if let Some(found) = Self::path_matches(path, &[of, variant]) {
+                self.out.push((line_of(path.span()), found));
+            }
+        }
+    }
+
     fn note_path(&mut self, path: &syn::Path) {
         match self.shape {
             Shape::PathSuffix(want) => {
@@ -116,6 +128,7 @@ impl Walk<'_> {
             | Shape::HirNodeFieldWrite
             | Shape::DistinctMatchArms(_)
             | Shape::CallArgLiteral { .. }
+            | Shape::Constructs { .. }
             | Shape::FunctionNameAsIdentity => {}
         }
     }
@@ -269,6 +282,17 @@ impl<'ast> Visit<'ast> for Walk<'_> {
             _ => {}
         }
         visit::visit_expr_field(self, field);
+    }
+
+    fn visit_expr_struct(&mut self, built: &'ast syn::ExprStruct) {
+        self.note_construction(&built.path);
+        visit::visit_expr_struct(self, built);
+    }
+
+    /// The callee of `Kind::V(…)`, and the variant handed over as a function.
+    fn visit_expr_path(&mut self, named: &'ast syn::ExprPath) {
+        self.note_construction(&named.path);
+        visit::visit_expr_path(self, named);
     }
 
     fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {

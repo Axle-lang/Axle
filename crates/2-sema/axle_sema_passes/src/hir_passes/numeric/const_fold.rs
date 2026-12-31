@@ -126,10 +126,8 @@ pub(in crate::hir_passes) fn fold_program(
     };
     folder.visit_program(program);
 
-    // The visitor's skip is what makes the `Keep` row's `FactSet::NONE` true, so
-    // it is checked rather than trusted: an edit that reaches an allocation
-    // operand from another arm would otherwise restore a stale plan in release
-    // with only this line to have said so.
+    // The visitor's skip is what makes the `Keep` row's `FactSet::NONE` true. It is
+    // checked, not trusted: a release build would otherwise keep a stale drop plan.
     debug_assert!(
         allocations == AllocationOperands::Fold || !folder.froze_an_allocation,
         "the allocation-preserving fold froze an allocation operand — the row declares it destroys nothing, and the drop plan is drawn"
@@ -150,19 +148,12 @@ struct OperandConstness {
 }
 
 impl OperandConstness {
-    /// The operands of `expr` when it is one of the two allocation shapes whose
-    /// count is an expression a fold can reach, `None` for any other node.
-    /// `ArrayInit`'s count is its literal element list and `ArenaAlloc`'s size
-    /// is a runtime value: neither has a subtree this pass could turn into a
-    /// literal.
+    /// The operands of `expr` when it is an allocation whose count a fold can reach,
+    /// `None` for any other node. `ArrayInit` and `ArenaAlloc` have no such subtree.
     ///
-    /// Literalness rather than the analysis's own `const_count` /
-    /// `byte_replicable_fill_byte`: those live in `hir_analyses` and a transform
-    /// reaching into an analysis to re-ask its question is the drift this repo
-    /// spends its watchdogs on. Being a literal is the precondition both of them
-    /// start from, so this answers the same question one step earlier, and errs
-    /// toward reporting, which for a detector keeps a real change from passing
-    /// unnoticed.
+    /// This tests literalness, not the analysis's own `const_count`. A transform that
+    /// re-asks an analysis question is drift. Literalness is the precondition both
+    /// answers start from, and it errs toward reporting a change.
     fn of(expr: &HirExpr) -> Option<OperandConstness> {
         if let HirExprKind::ArrayRepeat { value, count, .. } = &expr.kind {
             return Some(OperandConstness {
@@ -278,16 +269,14 @@ impl HirVisitMut for ConstFolder {
     }
 
     fn visit_expr(&mut self, expr: &mut HirExpr) {
-        // `&local` stays whole: substituting the literal makes `AddrOf(IntLiteral)`,
-        // the address of a non-lvalue codegen cannot lower. A `Local` has no rvalue
-        // children, and `&arr[i]` is not one, so it still folds its sub-expressions.
+        // `&local` stays whole: a substituted literal would make `AddrOf(IntLiteral)`,
+        // the address of a non-lvalue that codegen cannot lower. `&arr[i]` still folds.
         if self.leaves_untouched(expr) {
             return;
         }
 
-        // Read the allocation operands before the walk and again after it. The
-        // fold that matters happens while visiting the *count* child, so the
-        // node itself is the only place both sides of that change are visible.
+        // The count fold happens while visiting the count child, so the node is the only
+        // place both sides of the change are visible. Read the operands before and after.
         let before = OperandConstness::of(expr);
 
         // Children first, so `(2 + 3) + dynamic` still folds its inner add when

@@ -16,12 +16,12 @@ use axle_hir_core::ids::{ParamId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
-use axle_hir_core::verdict::{ElementOwnership, LocalRole, PointerNullability, ReleaseShape};
+use axle_hir_core::verdict::{ElementOwnership, LocalRole, ReleaseShape};
 
-use axle_hir::build::NodeBuilder;
+use axle_hir::build::{HeldValue, Release};
 use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
 use axle_hir::program::NodeIdAllocator;
-use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl, ReleasedStorage};
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 
 use crate::hir_passes::memory::slot_tables::SlotTables;
 use crate::hir_passes::LocalMinter;
@@ -183,6 +183,7 @@ pub(crate) fn is_owned_heap_field(ty: &HirType, traits: &HashSet<TypeId>) -> boo
 }
 
 /// One field to release: its layout index and the cleanup shape.
+#[derive(Clone)]
 pub(crate) struct OwnedField {
     pub(crate) index: FieldIndex,
     pub(crate) ty: HirType,
@@ -234,7 +235,7 @@ pub(crate) fn field_cleanup_stmts_with_receiver(
         HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), field.index, class_id)),
     );
     match &field.cleanup {
-        ReleaseShape::Enum(enum_ty) => enum_payload_release(minter, field_expr, *enum_ty, span),
+        ReleaseShape::Enum(_) => bound_release(ids, minter, field_expr, &field.cleanup, span),
         ReleaseShape::Array(_)
         | ReleaseShape::Slots(_)
         | ReleaseShape::Shared(_)
@@ -242,19 +243,21 @@ pub(crate) fn field_cleanup_stmts_with_receiver(
         | ReleaseShape::Weak
         | ReleaseShape::String
         | ReleaseShape::Value(_) => {
-            vec![field_cleanup_stmt_over(ids, field_expr, span, field)]
+            let release = Release::Owned(field.cleanup.clone());
+            vec![release.statement_over(HeldValue::unproven(field_expr), ids, span)]
         }
     }
 }
 
-/// `let copy = <held>; DropEnumPayload(copy)`: the tag-keyed release reads a
-/// local, so the enum value is bound first. The copy is not a second owner; its
+/// `let copy = <held>; release(copy)`: the release of an enum reads its tag off a
+/// name, so the value is bound first. The copy is not a second owner; its
 /// release is this statement and nothing registers another, because the
 /// declaration reads a field place the container owns.
-fn enum_payload_release(
+fn bound_release(
+    ids: &mut NodeIdAllocator,
     minter: &mut LocalMinter,
     held: HirExpr,
-    enum_ty: TypeId,
+    shape: &ReleaseShape,
     span: axle_diagnostics::Span,
 ) -> Vec<HirStmt> {
     let ty = held.ty.clone();
@@ -268,116 +271,16 @@ fn enum_payload_release(
         HirStmtKind::VariableDecl(HirVariableDecl {
             local,
             name: naming::field_release_temp(local),
-            ty,
+            ty: ty.clone(),
             init: Some(held),
             mutability: Mutability::Immutable,
         }),
         span,
     );
-    let release = HirStmtKind::DropEnumPayload {
-        storage: ReleasedStorage::Local(local),
-        enum_ty,
-    };
-    vec![declaration, HirStmt::new(release, span)]
-}
-
-/// The cleanup statement for one owned field's value, read through `field_expr`: the
-/// field place itself, or a snapshot of what it held.
-///
-/// A snapshot lets the release run after the store that displaced the value,
-/// so the value being stored is computed, and the field rebound, while the old
-/// one is still alive and no longer the field's.
-///
-/// An enum field's release is keyed on a local, so `field_expr` has to be the
-/// snapshot local's read; any other operand is evaluated and left, which leaks
-/// and never releases twice.
-pub(crate) fn field_cleanup_stmt_over(
-    ids: &mut NodeIdAllocator,
-    field_expr: HirExpr,
-    span: axle_diagnostics::Span,
-    field: &OwnedField,
-) -> HirStmt {
-    match &field.cleanup {
-        // The nested value's own teardown, over the field's address. A
-        // destructor's `self` always crosses as a pointer, and this field is
-        // storage rather than a pointer to storage.
-        ReleaseShape::Value(inner) => {
-            let addr = HirExpr::new(
-                ids.fresh(),
-                span,
-                HirType::heap_owned_class(*inner),
-                HirExprKind::AddrOf(Box::new(field_expr)),
-            );
-            HirStmt::new(
-                HirStmtKind::StackDtor {
-                    class: *inner,
-                    ptr: addr,
-                },
-                span,
-            )
-        }
-        ReleaseShape::String => HirStmt::new(HirStmtKind::StringFree(field_expr), span),
-        ReleaseShape::Array(element_cleanup) => HirStmt::new(
-            HirStmtKind::FreeArray {
-                ptr: field_expr,
-                element_cleanup: element_cleanup.clone(),
-            },
-            span,
-        ),
-        ReleaseShape::Slots(slots) => ids.build_slot_releases(&field_expr, slots, span),
-        ReleaseShape::Shared(class) => {
-            let dec = HirExpr::new(
-                ids.fresh(),
-                span,
-                HirType::Unit,
-                HirExprKind::RefcountDec {
-                    // Guarded whatever the field type says: `zero_init` zeroes a
-                    // `Shared<T>` the constructor leaves unwritten, so an unguarded
-                    // decrement would release through null. `Object` below and
-                    // the array walk read the same way.
-                    nullability: PointerNullability::MaybeNull,
-                    class_id: *class,
-                    last_drop: Default::default(),
-                    inner: Box::new(field_expr),
-                    atomicity: Default::default(),
-                },
-            );
-            HirStmt::new(HirStmtKind::Expression(dec), span)
-        }
-
-        // POD element → `Free`; element-with-dtor → `DropOwnedObject` (calls `<class>::__dtor`
-        // then frees). `nullable: true` guards the dtor+free, matching the null-safe
-        // `Free` path: an unset `HeapOwned<T>` field is zeroed by `zero_init`, so an
-        // unguarded dtor would deref null.
-        ReleaseShape::Object(None) => HirStmt::new(HirStmtKind::Free(field_expr), span),
-        ReleaseShape::Object(Some(class)) => HirStmt::new(
-            HirStmtKind::DropOwnedObject {
-                class_id: Some(*class),
-                ptr: field_expr,
-                nullable: true,
-            },
-            span,
-        ),
-        ReleaseShape::Weak => {
-            let dec = HirExpr::new(
-                ids.fresh(),
-                span,
-                HirType::Unit,
-                HirExprKind::WeakDec(Box::new(field_expr)),
-            );
-            HirStmt::new(HirStmtKind::Expression(dec), span)
-        }
-        ReleaseShape::Enum(enum_ty) => match field_expr.reads_local() {
-            Some(local) => HirStmt::new(
-                HirStmtKind::DropEnumPayload {
-                    storage: ReleasedStorage::Local(local),
-                    enum_ty: *enum_ty,
-                },
-                span,
-            ),
-            None => HirStmt::new(HirStmtKind::Expression(field_expr), span),
-        },
-    }
+    let copy = HirExpr::new(ids.fresh(), span, ty, HirExprKind::Local(local));
+    let release =
+        Release::Owned(shape.clone()).statement_over(HeldValue::unproven(copy), ids, span);
+    vec![declaration, release]
 }
 
 #[cfg(test)]

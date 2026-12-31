@@ -97,7 +97,6 @@ impl<'a> HirVisit for BreakContinueChecker<'a> {
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::CloseStdlibHandle { .. }
             | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::ReclaimSlot { .. }

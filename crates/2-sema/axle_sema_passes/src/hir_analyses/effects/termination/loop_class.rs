@@ -61,7 +61,6 @@ pub(super) fn loop_class(kind: &HirStmtKind, addr_taken: &AddressTaken) -> LoopC
         | HirStmtKind::FreeArray { .. }
         | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
-        | HirStmtKind::MutexDestroy(_)
         | HirStmtKind::CloseStdlibHandle { .. }
         | HirStmtKind::CancelFutureHandle { .. }
         | HirStmtKind::StackDtor { .. }

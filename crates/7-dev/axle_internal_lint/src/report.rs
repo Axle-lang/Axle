@@ -124,6 +124,8 @@ pub enum Rule {
     /// function can spell the same one — so a comparison against it decides
     /// about a spelling, not about a function.
     FunctionNameAsIdentity,
+    /// A release statement spelled anywhere but in the one writer of them.
+    ReleaseWrittenOutsideDoor,
     /// A `HirType` variant the classifier names and the handle-slot contract
     /// tests never sweep (or the reverse).
     HandleSlotListArity,
@@ -182,6 +184,7 @@ impl Rule {
             Rule::HirModuleDirection => "hir-module-direction",
             Rule::HirShapeFreeFnInSema => "hir-shape-free-fn-in-sema",
             Rule::FunctionNameAsIdentity => "function-name-as-identity",
+            Rule::ReleaseWrittenOutsideDoor => "release-written-outside-door",
             Rule::HandleSlotListArity => "handle-slot-list-arity",
         }
     }
@@ -243,6 +246,7 @@ impl Rule {
             Rule::HirModuleDirection => "the HIR's modules read downward",
             Rule::HirShapeFreeFnInSema => "CONV-041",
             Rule::FunctionNameAsIdentity => "a display name is not an identity",
+            Rule::ReleaseWrittenOutsideDoor => "a release is spelled in one place",
             Rule::HandleSlotListArity => "every classified variant is swept",
         }
     }
@@ -295,6 +299,7 @@ impl Rule {
         Rule::RawBuilderInCodegen,
         Rule::DeadSsotEntry,
         Rule::FunctionNameAsIdentity,
+        Rule::ReleaseWrittenOutsideDoor,
         Rule::RuntimeAttrClaim,
         Rule::RuntimeModuleCycle,
         Rule::HirModuleDirection,

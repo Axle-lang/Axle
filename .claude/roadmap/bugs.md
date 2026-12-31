@@ -16,7 +16,6 @@ An entry stays open as long as the blocker described below is not lifted
 |---|---|---|---|
 | `§280` | An abandoned task handle leaks on copy by assignment and in a partially drained `Future<T>[]` | 🟡 | sema · handle_flow |
 | `§841` | A value stored after the fact in a field that a struct literal carries sometimes stays unreleased | 🟢 | sema · drop_insertion |
-| `§843` | The environment of a closure passed directly as an argument is never released at `-O 0` | 🟢 | sema · escape × drop_insertion (closures) |
 | `§580` | A native function that fills a buffer is held to `mut` only by its declaration | 🟢 | stdlib · native declarations |
 | `§641` | A checked `throw` of a local bound from a call is reported twice | 🟢 | sema · hir_checks/ownership |
 | `§524` | `mut` is accepted on a scalar or enum parameter, where it changes nothing | 🟢 | sema · hir_checks/ownership |
@@ -34,7 +33,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§414` | TLS: all failures indistinguishable, negative timeout unspecified | 🟢 | tls |
 | `§417` | `#[axle_native]`: no panic → exception safety net in front of the C ABI | 🟢 | stdlib · macros |
 | `§433` | Generic instantiation loses the unwind snapshots: the frame's owned locals leak on the raising path of stdlib generics | 🟡 | sema + codegen · generics × unwind |
-| `§435` | A thread prepared by `Thread::create` and never launched leaks its argument block | 🟢 | codegen + runtime · spawn |
 | `§535` | A value stored behind a trait, or a conversion box to a trait, is not released | 🟡 | sema · drop_insertion × traits |
 | `§536` | The exception path leaves an allocation unreleased | 🟡 | sema · drop_insertion × exceptions ; runtime · exception |
 | `§537` | The HTTP client leaves buffers unreleased | 🟡 | stdlib · net ; sema · drop_insertion |
@@ -433,9 +431,9 @@ handle to a second name, the reservation follows the owner of the handle, and a 
 by any name settles the alias set — a cancel is due exactly when
 no name reads it on any path. The target of a declared copy dies at the latest
 with its source, so a cancel at the source's exit finds no surviving name.
-Overlap by assignment (`h = g;`) remains a leak: the lifetimes of the two
-names are not ordered there, and the reservation is abandoned rather than emitting a
-cancel under a surviving name.
+An assignment (`g = h;`) gives up the task `g` named. When no path reads `g` nor `h`
+afterwards, the task `h` named leaks: the lifetimes of the two names are not ordered, and
+the reservation is abandoned rather than emitting a cancel under a surviving name.
 
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/shared/handle_flow/flow.rs`
 (`Flow::rebind`, `Flow::settle`, `Flow::revive_release`),
@@ -1112,36 +1110,6 @@ site » comparing the replay of the original and of the instance.
 
 **Depends on** : none.
 
-### §435 — A thread prepared by `Thread::create` and never started leaks its argument block 🟢
-
-A launch that its door refuses returns what it had been handed: each door receives the
-resume function of the block it publishes and calls it before raising
-(`LaunchReclaim::refuse`), including at the `run()` of a prepared thread. What remains is
-the thread prepared by `Thread::create` whose `run()` is never called: its entry is discarded
-with the table at the end of the thread that filed it, and the block and the arguments handed
-over (a `Shared` count raised, a transferred value) leak.
-
-**Where** : `crates/4-runtime/axle_runtime/src/concurrency/task/table.rs`
-(`UnstartedThread`), `crates/4-runtime/axle_runtime/src/concurrency/thread/os_pair.rs`
-(`axle_thread_create`).
-
-**Docs** : `docs/internal/codegen/lowering/concurrency.md` (« A launch the door refuses »).
-
-**Repro** : `let t = Thread::create(worker, sharedObj);` without `t.run()`, in a loop inside a
-worker thread that ends: the object keeps a raised count and the block is never released.
-
-**What blocks** : deciding where the resume runs. It executes the program's destructors; when a
-thread's table is destroyed, the state those destructors read (task table, arena, per-thread
-cells) is being taken down. The right point is the scope exit of the unstarted `Thread` handle,
-on the sema side, as for an abandoned task handle (§280).
-
-**Guard** : a runtime test that files a thread, does not start it, and counts the call of the
-resume at the chosen point.
-
-**Severity** : 🟢 (leak, never a wrong release).
-
-**Depends on** : §280 (the abandoned handle), §174.
-
 ## Evidence and context
 
 *Recorded on 2026-10-24, on `target/debug/axle.exe` rebuilt after the rework of sema and
@@ -1290,32 +1258,6 @@ With two `Shape` traits (one in the dependency `geo`, one in `app`), the message
 (`Argument type mismatch`), `crates/2-sema/axle_sema_core/src/error/msg/oop.rs` (`impl_method_ambiguous`).
 **Guard**: a two-crate diagnostic test that requires `geo::Shape` in the text.
 **Severity**: 🟢 (misleading message, never a wrong binary).
-
-### §843 — The environment of a closure passed directly as an argument is never released at `-O 0` 🟢
-
-```axle
-fn apply(f : () => i32) : i32 {
-    return f();
-}
-fn once(n : i32) : i32 {
-    let m : i32 = n;
-    let seen : i32 = apply(() => m);
-    return seen;
-}
-fn main() : i32 {
-    return once(3) - 3;
-}
-```
-
-**Repro**: `axle build repro.axle -O 0 --alloc-stats`, then run the binary → one 4-byte allocation with no release per call to `once`. The HIR shows `apply(closure#N[Heap](..))`: the environment is stamped on the heap, and no release is placed for a closure bound to no name. `tests/samples/compile_pass/functions/closure_capture_escaping_heap.axle` has the same shape (`apply((x : i32) => x + bias, 2)`) and leaks likewise at `-O 0` and `-O 1`.
-
-**Why nothing saw it**: the `alloc_balanced` sweep builds each sample at `-O 2` (`alloc_stats.rs`, `build_sample_and_run`), where LLVM removes the allocation nothing reads; the leak exists only at the levels where the allocation survives.
-
-**Lead**: either escape keeps on the stack an environment that a call does not retain (the parameter of `apply` is borrowed), or `drop_insertion` places the release of a temporary closure after the statement that carries it. And make the sweep count at `-O 0`, where the release plan is the one sema wrote.
-
-**Guard**: the shape above as a `compile_pass/functions/` sample with `EXPECTED_EXIT: 0`, and an `alloc_balanced` sweep that counts at `-O 0`.
-
-**Severity**: 🟢 (leak, never a double free).
 
 ### §772 — An accessor that returns a field of its receiver leaks the receiver at `-O 0` 🟢
 

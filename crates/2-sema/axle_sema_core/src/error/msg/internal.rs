@@ -14,6 +14,7 @@ use axle_hir_core::positions::FieldIndex;
 use axle_diagnostics::Span;
 
 use axle_sema_ownership::decide::Refusal;
+use axle_sema_ownership::CountRefusal;
 
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, SemanticError};
@@ -242,6 +243,33 @@ impl SemanticError {
             format!(
                 "internal: `drop_insertion` could not decide who releases this \
                  allocation ({reason}). This is a compiler bug — please report it"
+            ),
+            span,
+        )
+    }
+
+    def_error!(
+        count_without_verdict() = E0001,
+        "internal: `drop_insertion` never settled whether this `Shared` name gives its \
+         count back. This is a compiler bug — please report it"
+    );
+
+    /// The count rule refused a name: what was seen of it cannot all be true.
+    pub fn count_refused(refusal: CountRefusal, span: Span) -> Self {
+        let reason = match refusal {
+            CountRefusal::DroppedWithoutARaise => {
+                "its count came with the value, yet the raise and the return were both dropped"
+            }
+            CountRefusal::ConsumedWithoutACount => {
+                "a transition consumes a count this name never took"
+            }
+            CountRefusal::SettledTwice => "two walks of its declaration answered differently",
+        };
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "internal: `drop_insertion` could not decide whether this `Shared` name \
+                 gives its count back ({reason}). This is a compiler bug — please report it"
             ),
             span,
         )

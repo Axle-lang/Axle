@@ -34,7 +34,8 @@ pub(in super::super) enum Decline {
     /// through `self` alone.
     NotSelfReceiver,
     /// A constructor's first top-level store into a field something else may
-    /// already have written: a store in a branch, or the base constructor for
-    /// a field a base class declares. Whether a value is displaced is not known.
+    /// already have written: a store in a branch, or for a field a base class
+    /// declares, a `super(..)` not known to have completed. Whether a value is
+    /// displaced is not known.
     EarlierWriteUnplaced,
 }

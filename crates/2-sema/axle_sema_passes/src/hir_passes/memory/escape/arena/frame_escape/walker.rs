@@ -239,11 +239,9 @@ impl<'a> FrameWalker<'a> {
     /// arena) lifetime would let the arena reset reclaim a block the destructor
     /// also frees.
     ///
-    /// A `borrow` / inline argument is tied to the container. A
-    /// function-valued argument escapes whatever the ownership says: the object
-    /// may store the closure and call it after this frame is gone.
+    /// A `borrow` / inline argument is tied to the container.
     pub(super) fn place_ctor_arg(&mut self, container: HirNodeId, arg: ConstructorArgument<'_>) {
-        if arg.may_be_used_later() {
+        if arg.retains() {
             self.mark_frame(arg.value, EscapeRoute::KeptByTheObjectBuilt);
         } else {
             self.add_alloc_dep(container, arg.value);

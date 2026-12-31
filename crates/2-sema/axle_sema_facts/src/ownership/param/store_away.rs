@@ -26,16 +26,17 @@
 //! # Two stages
 //!
 //! Each body settles what it can alone and records the argument positions it
-//! forwards a parameter into. Those edges over `(function, parameter)` pairs
-//! are flattened to node numbers by [`ParamIndex`] (the kernel driver never
-//! learns what a node stands for, R-09) and saturated by
-//! `dataflow::propagate_joined`, from the callee's parameter to the caller's,
-//! the direction inheritance flows.
+//! forwards a parameter into. [`KeepInheritance`] then carries what each callee
+//! keeps back to the parameters it was handed.
+//!
+//! A parameter whose rung is stated already ([`HirParameter::body_keep`]) is not read
+//! again: a function all of whose parameters are is a seed, and its body is left alone.
 //!
 //! The label is a [`Keep`], not a bit: an owned buffer is taken, a `Shared<T>` is
 //! only co-owned, and a consumer on the boolean would reject every
 //! `Shared`-storing constructor (see [`super::keep`]).
 
+use std::cell::LazyCell;
 use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
@@ -47,23 +48,20 @@ use axle_hir::program::{HirFunction, HirParameter, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirSuperCall};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
-use axle_sema_kernel::dataflow::{propagate_joined, ExpansionCap, Unsettled};
-
 use crate::call::edge::CallEdge;
-use crate::call::param_index::{param_flow_graph, ParamIndex};
-use crate::call::resolve::{
-    resolve_alloc, resolve_target, CtorIndex, FunctionIndex, ALLOC_SELF_OFFSET,
-};
+use crate::call::resolve::{resolve_alloc, resolve_target, CtorIndex, ALLOC_SELF_OFFSET};
 use crate::call::trait_rows::TraitRows;
 use crate::place::escape::trivial_struct_types;
 
 use super::keep::Keep;
 
 use body_flows::{BodyFlows, Forward, Slot};
+use inheritance::KeepInheritance;
 use unfollowed::UnfollowedUses;
 
 mod body_flows;
 mod forward;
+mod inheritance;
 mod launch;
 mod payload_transfer;
 mod target;
@@ -86,72 +84,32 @@ pub(crate) type StoreAwayTable = Vec<Vec<Keep>>;
 /// `trait_rows` names the bodies a trait slot can run, so a parameter handed
 /// through one inherits what each declarer does with it.
 pub(crate) fn build(program: &HirProgram, trait_rows: &TraitRows) -> StoreAwayTable {
-    let tables = ScanTables::build(program, trait_rows);
-    let functions = FunctionIndex::new(program);
-    let index = ParamIndex::new(program);
-    let Ok(mut edges) = param_flow_graph(&index) else {
-        // No edge is trustworthy without one node per parameter: everything reads
-        // `Retained`, which leaks rather than double-frees (`Sole` would consume on
-        // an unsupported claim).
-        return program
-            .functions
-            .iter()
-            .map(|f| vec![Keep::Retained; f.params.len()])
-            .collect();
+    let Some(mut inheritance) = KeepInheritance::between_parameters_of(program) else {
+        return everything_retained(program);
     };
-    let mut seeds: Vec<(u32, Keep)> = Vec::new();
+    let tables = LazyCell::new(|| ScanTables::build(program, trait_rows));
 
-    for (fid, f) in program.functions.iter().enumerate() {
-        // Nothing passed, nothing to keep.
-        if f.params.is_empty() {
+    for (position, function) in program.functions.iter().enumerate() {
+        if function.states_what_it_keeps() {
+            inheritance.start_from(position, &Keep::stated_by(function));
             continue;
         }
-        let (stored, forwards) = Scan::new(program, &tables).keeps_of(f);
-        for (param, &keep) in stored.iter().enumerate() {
-            if keep.may_be_kept() {
-                if let Some(n) = index.of(fid, param) {
-                    seeds.push((n as u32, keep));
-                }
-            }
-        }
-
-        // The edge runs callee → our parameter (`add_edge(from, to)` makes `to`
-        // inherit). An edge that cannot be made is a retention nobody learns, so
-        // our parameter reads as retained instead.
+        let (kept, forwards) = Scan::new(program, &tables).keeps_of(function);
+        inheritance.start_from(position, &kept);
         for forward in &forwards {
-            let Some(ours) = index.of(fid, forward.ours.index()) else {
-                continue;
-            };
-            let theirs = functions
-                .of(forward.callee)
-                .and_then(|callee| index.of(callee, forward.callee_param));
-            let inherits = theirs.is_some_and(|theirs| edges.add_edge(theirs, ours).is_ok());
-            if !inherits {
-                seeds.push((ours as u32, Keep::Retained));
-            }
+            inheritance.inherit(position, forward);
         }
     }
+    inheritance.settled()
+}
 
-    // The kernel owns propagation; what a node means and which edge inherits stay here.
-    let successors = edges.succ();
-    let labels = propagate_joined(
-        index.len(),
-        Keep::Nothing,
-        seeds,
-        |n| {
-            successors
-                .get(n as usize)
-                .map_or(&[][..], |d| d.as_slice())
-                .iter()
-                .map(|&t| t as u32)
-        },
-        |held, incoming| held.join(*incoming),
-        ExpansionCap::RECOMMENDED,
-    );
-    // A keep says what a call *may* hold on to, so a join that did not settle
-    // is answered by its over-approximation, never by a weaker rung.
-    let labels = labels.unwrap_or_else(Unsettled::over_approximation);
-    index.explode_labels(&labels)
+/// The answer when no table can be derived: it leaks, where [`Keep::Sole`] would take an
+/// argument away from its caller on an unsupported claim.
+fn everything_retained(program: &HirProgram) -> StoreAwayTable {
+    let functions = program.functions.iter();
+    functions
+        .map(|function| vec![Keep::Retained; function.params.len()])
+        .collect()
 }
 
 /// The walk of one body, recording where each value it may own goes.
@@ -237,10 +195,8 @@ impl<'a> Scan<'a> {
     /// The rung `f` keeps each of its parameters at, and the callees it hands
     /// them to.
     ///
-    /// Each parameter starts at what the build that compiled the body derived
-    /// ([`HirParameter::body_keep`](axle_hir::program::HirParameter::body_keep)). A
-    /// declaration with no body here has nothing else to be read from, and a
-    /// row left at `Nothing` is the claim "the callee does not keep this".
+    /// Each parameter starts at what is stated of it: an exported constructor states
+    /// every parameter but its receiver.
     fn keeps_of(mut self, f: &'a HirFunction) -> (Vec<Keep>, Vec<Forward>) {
         self.enter_frame_of(f);
         walk_hir_block(&mut self, &f.body);
@@ -250,11 +206,7 @@ impl<'a> Scan<'a> {
         {
             walk_hir_block(&mut UnfollowedUses { scan: &mut self }, &f.body);
         }
-        let mut stored: Vec<Keep> = f
-            .params
-            .iter()
-            .map(|param| Keep::imported(param.body_keep))
-            .collect();
+        let mut stored = Keep::stated_by(f);
         let forwards = self.flows.settle(&mut stored);
         (stored, forwards)
     }
@@ -334,7 +286,7 @@ impl<'a> Scan<'a> {
     /// cast may have changed.
     fn keep_stored(&mut self, value: &HirExpr) {
         for held in value.values_put_in_place() {
-            self.keep(held, Keep::of_stored_type(&held.ty, self.program));
+            self.keep(held, Keep::of_parked_value(&held.ty, self.program));
         }
     }
 
@@ -476,7 +428,7 @@ mod tests {
     fn test_build_seeds_a_bodiless_declaration_from_its_exported_keeps() {
         let mut program = empty_program();
         let stamped = |keep: BodyKeep| HirParameter {
-            body_keep: keep,
+            body_keep: Some(keep),
             ..Default::default()
         };
         let declaration = program.push_function(HirFunction {
@@ -493,6 +445,69 @@ mod tests {
             table[declaration.index()],
             vec![Keep::Nothing, Keep::Sole, Keep::Retained]
         );
+    }
+
+    /// `keep` stores what it is given, which only reading its body tells.
+    const KEEPS_ITS_ARGUMENT: &str =
+        "class Box { pub data : i64[]; Box() { self.data = new i64[1]; } }
+fn keep(mut b : Box, xs : i64[]) : void { b.data = xs; }
+fn pass(mut b : Box, xs : i64[]) : void { keep(mut b, xs); }
+";
+
+    /// The parameter `xs` of `keep`, and of `pass`.
+    const GIVEN: usize = 1;
+
+    /// [`KEEPS_ITS_ARGUMENT`] with every parameter stated to be only read.
+    fn stated_to_keep_nothing() -> HirProgram {
+        let mut program = analyze_code(KEEPS_ITS_ARGUMENT).expect("the fixture compiles");
+        let params = program.functions.iter_mut().flat_map(|f| &mut f.params);
+        params.for_each(|param| param.set_body_keep(BodyKeep::Nothing));
+        program
+    }
+
+    /// What `function` keeps of [`GIVEN`].
+    fn kept_by(program: &HirProgram, function: &str) -> Keep {
+        let position = program.functions.iter().position(|f| f.name == function);
+        let position = position.expect("the fixture declares it");
+        build(program, &TraitRows::of(program))[position][GIVEN]
+    }
+
+    /// The statement is the answer: a body read again would say `Sole` here.
+    #[test]
+    fn test_build_does_not_read_a_body_whose_parameters_are_stated() {
+        let program = stated_to_keep_nothing();
+        assert_eq!(kept_by(&program, "keep"), Keep::Nothing);
+        assert_eq!(kept_by(&program, "pass"), Keep::Nothing);
+    }
+
+    /// A pass that puts another parameter in place of a stated one leaves nothing to
+    /// believe, and the callers that are not stated hear the new answer.
+    #[test]
+    fn test_build_reads_the_body_again_once_one_parameter_states_nothing() {
+        let mut program = stated_to_keep_nothing();
+        for function in &mut program.functions {
+            if let Some(given) = function.params.get_mut(GIVEN) {
+                given.body_keep = None;
+            }
+        }
+        assert_eq!(kept_by(&program, "keep"), Keep::Sole);
+        assert_eq!(kept_by(&program, "pass"), Keep::Sole);
+    }
+
+    /// A caller whose body is read inherits what its callee states.
+    #[test]
+    fn test_build_a_read_caller_inherits_a_stated_rung() {
+        for rung in [BodyKeep::Unfollowed, BodyKeep::Retained, BodyKeep::Sole] {
+            let mut program = stated_to_keep_nothing();
+            for function in &mut program.functions {
+                match function.name.as_str() {
+                    "keep" => function.params[GIVEN].set_body_keep(rung),
+                    "pass" => function.params[GIVEN].body_keep = None,
+                    _ => {}
+                }
+            }
+            assert_eq!(kept_by(&program, "pass"), Keep::stated(rung));
+        }
     }
 
     /// A field store of a parameter that carries ownership is seen, and at the

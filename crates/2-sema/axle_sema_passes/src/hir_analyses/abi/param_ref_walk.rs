@@ -374,7 +374,6 @@ impl HirVisit for ParamAccessWalk {
             | S::FreeArray { .. }
             | S::ReclaimSlot { .. }
             | S::StringFree(_)
-            | S::MutexDestroy(_)
             | S::CloseStdlibHandle { .. }
             | S::CancelFutureHandle { .. }
             | S::StackDtor { .. }

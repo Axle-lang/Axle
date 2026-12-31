@@ -1,0 +1,85 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 7
+// EXPECTED_STDOUT: 7
+// EXPECTED_STDOUT: 321
+// EXPECTED_STDOUT: 7 8
+// EXPECTED_STDOUT: 15
+//
+// A closure reads the object it captured, whatever becomes of the name it was read from:
+// the name takes another object, on every path or on one.
+
+class P {
+    pub v : i32;
+    P(v : i32) { self.v = v; }
+}
+
+@inline(never)
+fn call(f : () => i32) : i32 {
+    return f();
+}
+
+// Takes the block a released object left, so a stale read shows.
+@inline(never)
+fn noise(n : i32) : i32 {
+    let p = share new P(n);
+    return p.v;
+}
+
+@inline(never)
+fn replaced(n : i32) : i32 {
+    var p : Shared<P> = share new P(n);
+    let f = () => p.v;
+    p = share new P(n + 100);
+    let other = noise(n + 200);
+    return f() + p.v - 100 - n + other - other;
+}
+
+@inline(never)
+fn replaced_then_lent(n : i32) : i32 {
+    var p = share new P(n);
+    let f = () => p.v;
+    p = share new P(n + 100);
+    let other = noise(n + 200);
+    return call(f) + other - other;
+}
+
+@inline(never)
+fn replaced_at_each_turn(n : i32) : i32 {
+    var p = share new P(n);
+    var sum = 0;
+    for (i of 0..3) {
+        let f = () => p.v;
+        p = share new P(n + (i + 1) * 100);
+        let other = noise(1);
+        sum += f() + other - other;
+    }
+    return sum;
+}
+
+@inline(never)
+fn replaced_on_one_path(n : i32, c : bool) : i32 {
+    var p = share new P(n);
+    let f = () => p.v;
+    if (c) {
+        p = share new P(n + 100);
+    }
+    let other = noise(n + 200);
+    return f() + other - other;
+}
+
+// The name keeps its object: nothing has to be counted twice.
+@inline(never)
+fn kept(n : i32) : i32 {
+    let p = share new P(n);
+    let f = () => p.v;
+    return f() + call(() => p.v + 1);
+}
+
+fn main() : i32 {
+    println("${replaced(7)}");
+    println("${replaced_then_lent(7)}");
+    println("${replaced_at_each_turn(7)}");
+    println("${replaced_on_one_path(7, true)} ${replaced_on_one_path(8, false)}");
+    println("${kept(7)}");
+    return 0;
+}

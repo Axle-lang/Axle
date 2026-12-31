@@ -17,10 +17,11 @@
 use std::collections::HashSet;
 use std::ptr;
 
-use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
+use axle_hir_core::ids::{LocalId, TypeId};
 use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStructInit};
+use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
@@ -44,10 +45,9 @@ pub(super) struct FieldDisqualifier<'a> {
     /// What the body knows of a value stored into a field, and of the fields of a
     /// struct literal.
     pub(super) stored_values: MoveInPremises<'a, LiteralSources<'a>>,
-    /// The function being walked: the accessor a bare field return makes it.
-    pub(super) function: FunctionId,
-    /// Its body, whose tail is the function's result.
-    pub(super) body: &'a HirBlock,
+    /// The function being walked: the accessor a bare field return makes it, and the
+    /// body whose tail is its result.
+    pub(super) walked: &'a HirFunction,
     /// The enum types of the program: a whole read of a field of one, like one
     /// of a buffer of scalars, is a view the solve may keep, where any other
     /// type's is an alias that disqualifies.
@@ -101,14 +101,27 @@ impl FieldDisqualifier<'_> {
         self.disqualified
             .extend(named.into_iter().filter(|key| !viewed.contains(key)));
         self.views
-            .hold_in_local(&self.callees, self.function, local, init);
+            .hold_in_local(&self.callees, self.walked.id, local, init);
         self.hold_what_encloses(local, init);
         for key in viewed {
             self.views
-                .hold_source_in_local(self.function, local, ViewSource::Field(key));
+                .hold_source_in_local(self.walked.id, local, ViewSource::Field(key));
         }
         self.share_views_of_names(local, init);
         self.bind_literal_parts(local, init);
+    }
+
+    /// `binder` names something inside `scrutinee`: it views every field the scrutinee can
+    /// be, those it is read out of, and what the names it goes through view already.
+    pub(super) fn bind_inside(&mut self, binder: LocalId, scrutinee: &HirExpr) {
+        self.views
+            .hold_in_local(&self.callees, self.walked.id, binder, scrutinee);
+        for key in self.callees.fields_named_by(scrutinee) {
+            self.views
+                .hold_source_in_local(self.walked.id, binder, ViewSource::Field(key));
+        }
+        self.hold_what_encloses(binder, scrutinee);
+        self.share_views_of_names(binder, scrutinee);
     }
 
     /// `local` is initialised from `init`: it also views everything `init` is read
@@ -116,10 +129,10 @@ impl FieldDisqualifier<'_> {
     fn hold_what_encloses(&mut self, local: LocalId, init: &HirExpr) {
         for holder in self.callees.values_enclosing(init) {
             self.views
-                .hold_in_local(&self.callees, self.function, local, holder);
+                .hold_in_local(&self.callees, self.walked.id, local, holder);
             if let Some(key) = holder.whole_field_key() {
                 self.views
-                    .hold_source_in_local(self.function, local, ViewSource::Inside(key));
+                    .hold_source_in_local(self.walked.id, local, ViewSource::Inside(key));
             }
         }
     }
@@ -154,12 +167,12 @@ impl FieldDisqualifier<'_> {
     /// out of with it. The views outlive the expression, though not the function.
     fn iterate(&mut self, iterable: &HirExpr) {
         self.views
-            .iterate_result(&self.callees, self.function, iterable);
+            .iterate_result(&self.callees, self.walked.id, iterable);
         for holder in self.callees.values_enclosing(iterable) {
             self.views
-                .iterate_result(&self.callees, self.function, holder);
+                .iterate_result(&self.callees, self.walked.id, holder);
             if let Some(key) = holder.whole_field_key() {
-                self.views.iterate(self.function, ViewSource::Inside(key));
+                self.views.iterate(self.walked.id, ViewSource::Inside(key));
             }
         }
         self.mark_read_in_place(iterable);
@@ -190,12 +203,12 @@ impl FieldDisqualifier<'_> {
     /// view another accessor gave is kept.
     pub(super) fn escape_through_return(&mut self, expr: &HirExpr) {
         for key in self.callees.fields_named_by(expr) {
-            self.views.record_return(self.function, key);
+            self.views.record_return(self.walked.id, key);
         }
         self.views.bind_result(&self.callees, expr);
         for holder in self.callees.values_enclosing(expr) {
             if let Some(key) = holder.whole_field_key() {
-                self.views.record_return(self.function, key);
+                self.views.record_return(self.walked.id, key);
             }
             self.views.bind_result(&self.callees, holder);
         }
@@ -221,7 +234,7 @@ impl FieldDisqualifier<'_> {
 impl HirVisit for FieldDisqualifier<'_> {
     fn visit_block(&mut self, block: &HirBlock) {
         if let Some(tail) = block.result.as_ref() {
-            match ptr::eq(block, self.body) {
+            match ptr::eq(block, &self.walked.body) {
                 true => self.escape_through_return(tail),
                 false => self.disqualify_escaping(tail),
             }

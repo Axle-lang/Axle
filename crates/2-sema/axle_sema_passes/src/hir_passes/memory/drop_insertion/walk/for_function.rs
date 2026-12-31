@@ -26,6 +26,7 @@ use axle_hir::program::{HirFunction, NodeIdAllocator};
 
 use axle_sema_decisions::recording;
 use axle_sema_ownership::exits::ExitFrames;
+use axle_sema_ownership::CountTable;
 
 use super::body_facts::{ElementOwners, ExitReleases, LeavingNames, SharedNames, StoreReleases};
 use super::carried_fields::NamedFieldStores;
@@ -128,6 +129,7 @@ impl<'a> Walker<'a> {
             departures,
             decisions: SiteDecisions::default(),
             decisions_of_copies: SiteDecisions::default(),
+            counts: CountTable::default(),
             unwinding: Unwinding::NotStarted,
             departing: exits.departing,
             departure_watch: DepartureWatch::default(),

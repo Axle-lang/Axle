@@ -195,8 +195,8 @@ the slot as a plain pointer and the consumer's poll drops the handle unread.
   - `run()` (`start_created_thread`) takes it out and launches it under the same
     handle.
   - A second `run()`, or a `join()` before `run()`, raises `IllegalStateException`.
-  - A thread dropped unstarted leaks its argument block, whose size only the
-    unrun thunk knows.
+  - A thread dropped unstarted gives its arguments back
+    ([below](#a-thread-nobody-joins)).
 - **`axle_thread_await`** is called as a Rust function (codegen emits no call to
   it). It joins the OS thread, consumes the entry and re-stashes any exception the
   worker captured.
@@ -334,7 +334,6 @@ the task and hands its carrier to the next one; a plain frame drives its loop.
 |---|---|
 | `axle_mutex_lock(lock_ptr)` | acquire, keyed by treating `lock_ptr` as an opaque `usize` |
 | `axle_mutex_unlock(lock_ptr)` | release; raises `IllegalStateException` on an unknown key (`UnknownLock`) or on a caller that does not hold the lock (`NotLockHolder`) |
-| `axle_mutex_destroy(lock_ptr)` | the registry-entry removal `HirStmtKind::MutexDestroy` lowers to — a statement no sema pass synthesises, so it is never emitted at scope exit (the registry self-evicts on the final unlock). It removes an entry only when no acquisition is outstanding, so it can never strip a held lock |
 
 **No single-thread elision on the registry.** A `synchronized` block whose
 operand is a confined local is proved unobservable and lowers to its body alone
@@ -361,6 +360,30 @@ are those of a single map.
 
 ---
 
+## A thread nobody joins
+
+`Thread` declares `__release`, so the compiler gives its handle back where the last name of
+it dies, as for any handle class (`CloseStdlibHandle`). The runtime side is
+`give_up_thread`
+([`give_up.rs`](/crates/4-runtime/axle_runtime/src/concurrency/thread/give_up.rs)):
+
+```text
+ Thread::run    ─► row in the table ──┬─ join()  ─► result taken, row gone
+                                      └─ give up ─► row gone, the thread runs on, detached
+ Thread::create ─► unstarted thread ──┬─ run()   ─► a row, as above
+                                      └─ give up ─► its arguments are released
+```
+
+| The handle names | Giving it up |
+|---|---|
+| a running thread | drops the platform handle, which detaches the thread |
+| a thread never started | calls the launch's own reclaim: each argument is released, then the block is freed |
+| a thread already joined, or one of another table | nothing |
+
+The reclaim runs once the table's borrow is over: the destructor of an argument may enter
+the runtime. `Thread::create(f, x);` written as a statement has no name, so
+`own_arg_temps` gives it one in a block of its own and the handle is given up at once.
+
 ## See also
 
 - [`handle-space.md`](handle-space.md) — `TaskEntry::Stackful` in the shared table
@@ -369,13 +392,12 @@ are those of a single map.
 - [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md) — thunk IR
 - [`../sema/checks/range-and-double-await.md`](../sema/checks/range-and-double-await.md) — E0510
 - [`../codegen/runtime-interface/synchronized.md`](../codegen/runtime-interface/synchronized.md) — `synchronized` block lowering
-- `crates/4-runtime/axle_runtime/src/concurrency/synchronized/` — `entries.rs` (`axle_mutex_lock`/`_unlock`/`_destroy`) and `registry.rs` (the sharded registry)
+- `crates/4-runtime/axle_runtime/src/concurrency/synchronized/` — `entries.rs` (`axle_mutex_lock`/`_unlock`) and `registry.rs` (the sharded registry)
 
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Dropping an unstarted `Thread::create` handle | `UnstartedThread` holds the argument block as a bare address and has no release, so the block leaks. Only the unrun thunk knows its size. | A release reachable from the table's drop of unstarted rows, paired with the size the thunk records. |
-| `axle_mutex_destroy` emitted from a sema pass | `HirStmtKind::MutexDestroy` exists in HIR, but no pass that synthesises it was traced; the registry instead self-evicts on the final unlock. | A sema stamp that asks for destruction at scope exit, lowered by `axle_codegen_lowering/src/stmt/synchronized.rs`. |
+| The exception of a detached thread | the outcome of a thread that throws after its handle was given up stays with nobody, and the exception object leaks | the finish of `thread_finish`, once it knows nobody will join |
 
 

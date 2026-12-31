@@ -22,7 +22,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::AccessBytes;
 
-use axle_hir::build::{refresh_subtree_ids, NodeBuilder};
+use axle_hir::build::{refresh_subtree_ids, HeldValue, NodeBuilder, Release};
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirTryCatchStmt};
 
@@ -34,7 +34,6 @@ use crate::hir_passes::memory::drop_insertion::decision::journal::{
 };
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ContainerSlot, Withheld};
 use crate::hir_passes::memory::drop_insertion::program::collectors::{FieldHolder, RootedField};
-use crate::hir_passes::memory::drop_insertion::program::owned_object::OwnedObjectKind;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 impl Walker<'_> {
@@ -162,22 +161,11 @@ impl Walker<'_> {
     /// The release for a `drop` whose operand is not a tracked local, read off
     /// the operand's own type.
     fn operand_release(&mut self, ptr: HirExpr, span: Span) -> HirStmt {
-        let Some(owned) = self.owned_object_drop(&ptr.ty) else {
-            return HirStmt::new(HirStmtKind::Free(ptr), span);
+        let release = match self.owned_object_drop(&ptr.ty) {
+            Some(object) => object.release_of(&ptr.ty),
+            None => Release::Pointer,
         };
-        let kind = match owned.kind {
-            OwnedObjectKind::Class => HirStmtKind::DropOwnedObject {
-                class_id: ptr.ty.peel_class_id(),
-                ptr,
-                nullable: true,
-            },
-            OwnedObjectKind::Trait(trait_id) => HirStmtKind::DropTraitObject {
-                trait_id,
-                ptr,
-                nullable: true,
-            },
-        };
-        HirStmt::new(kind, span)
+        release.statement_over(HeldValue::unproven(ptr), self, span)
     }
 
     /// The store that empties the slot a `drop a[i]` just released.

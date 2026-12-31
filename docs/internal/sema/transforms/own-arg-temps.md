@@ -19,6 +19,7 @@ field can be released by the callee that reads it.
 | Arguments of `super(…)` | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/super_args.rs` ([below](#the-arguments-of-super)) |
 | Index of an emptied slot | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/emptied_slot.rs` ([below](#the-index-of-an-emptied-slot)) |
 | Handles held | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/held_handles.rs` for an operand, `held_views.rs` beside it for a name; both ask `crates/2-sema/axle_sema_passes/src/hir_passes/memory/caller_reach/` |
+| Plain objects held | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/held_objects.rs`: an argument a later one may free ([below](#an-object-a-later-argument-may-free)) |
 | Row | a blocking-checks schedule row, after `ownership` and before `drop_insertion`, whose vocabulary it widens |
 
 ## Why it exists
@@ -60,6 +61,13 @@ meets it: `super_args.rs` hands its operands to the same ordered walk.
 
 Without the name, the count the value was made with has no owner, and the object the field
 holds outlives the derived object.
+
+## A closure written in the argument
+
+`call(() => p.v)` names the closure when its environment is on the heap, and so does
+`call(made(3))` for the closure a call hands back. The name releases the environment, unless the
+callee keeps it. A closure whose environment is in the frame has nothing to release and stays
+where it is.
 
 ## A struct or an enum built in the argument
 
@@ -382,7 +390,7 @@ another owner releases is a double free.
 | Declined | Why |
 |---|---|
 | a call result that may be one of the call's arguments | it has an owner already ([below](#what-is-not-named)) |
-| a struct or an enum that owns a resource, behind an operand that pins the order | its name has no null to wait at |
+| a struct or an enum behind an operand that pins the order, whether it owns a resource or [a later argument may free what it looks at](#an-object-a-later-argument-may-free) | its name has no null to wait at |
 | the operand of `&`, `*`, `++` or `--` | the operand is a place, and a block would hand back a copy of it |
 | the arguments of a launch | they are the task's |
 
@@ -459,9 +467,8 @@ Storing a number, a string or an array of either releases no object, so a method
 updates such fields is called on the field directly. A body the call cannot name (a trait
 method, an override, a function value, a native that parks the task) may release anything.
 
-A **plain** object read from a field needs none of this: a field somebody reads while it
-can be replaced is refused its release at the store
-([`drop-insertion/reclaim.md`](drop-insertion/reclaim.md)).
+A **plain** object has no count to take. It is named when a later argument may free it
+([below](#an-object-a-later-argument-may-free)).
 
 ### A name given to what a handle keeps alive
 
@@ -515,6 +522,44 @@ A second turn of a loop gives back the handle of the turn before.
 
 A `for` over an array is covered by the same rule, being a loop over
 `let x = array[i]` by then, with the array itself bound to a name.
+
+## An object a later argument may free
+
+Arguments are evaluated in order. A plain object read out of a field is only a look at it, and
+a later argument may store over that field:
+
+```text
+ join(h.part, h.replace(8))       h.part ──► Part 7
+                                  `replace` stores Part 8 and frees Part 7
+                                  `join` reads freed memory
+
+ let t = h.part;                  t ──────► Part 7
+ join(t, h.replace(8))            the store leaves Part 7 alone: `join` reads 7
+```
+
+The name owns nothing. A field that a name may still look at is refused its release at the
+store ([`drop-insertion/reclaim.md`](drop-insertion/reclaim.md)), and an argument that is
+already evaluated is a look no name shows. The price is the one `let p = h.part;` pays: the
+object the store displaces is not released.
+
+`Binder::holds_of` gives each operand one answer:
+
+| `Hold` | The operand | Named |
+|---|---|---|
+| `Nothing` | nothing is released before its use, or it is a copy, a text, or taken over by the callee | as the rest of this page says |
+| `ItsHandle` | is read through a counted handle that a place holds | the handle |
+| `Itself` | is a plain object, an array or a struct that a place holds, and a later operand may release it | the operand, and the handle it is read through |
+
+| The first argument | A look at a stored object |
+|---|---|
+| `h.part`, `h.parts[i]`, `c ? h.part : other` | yes |
+| `h.look()`, a call that may hand back one of its arguments | yes |
+| `new Part(1)`, a local, a number, a text | no |
+
+A store the callee does itself (`swap(mut h, h.part)`) needs no name here: the parameter that
+received the part is already a name for it, in the body where the store stands.
+
+Guard: `tests/samples/compile_pass/memory/an_argument_whose_field_is_replaced_before_the_call_stays_readable.axle`.
 
 ## What is not named
 

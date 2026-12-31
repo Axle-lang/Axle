@@ -505,9 +505,9 @@ twice (`nonneg_values`, `assume_suppressed`, `discharged_faults`, `call_site_unw
 program (call resolution, ownership table per parameter, plus the interprocedural
 saturation of `param::store_away`). Its per-stage reconstruction by reader is
 **intentional**: the header of `crates/2-sema/axle_sema_facts/src/ownership/retention.rs`
-says "one build per reader … rewrites leave a stale table". What remains to be redone
-is `TypeIndices::compute` (see the sites below), and `escape/mod.rs`
-(`stamp_escapes`, `promote_stack_allocations`) which builds twice between stages.
+says "one build per reader … rewrites leave a stale table". Its expensive half,
+what each body keeps of its arguments, is stated once on the parameters (`param_keeps`).
+What remains to be redone is `TypeIndices::compute` (see the sites below).
 
 This is not a divergence — it is the same answer recomputed, so the cost
 is compilation time and nothing else. The shape of the fix is not
@@ -519,8 +519,7 @@ self-contained snapshot because it survives a mutable borrow of the program.
 (l.38), `crates/2-sema/axle_sema_passes/src/hir_checks/ctor_field_init/no_constructor.rs` (l.24),
 `crates/2-sema/axle_sema_passes/src/hir_checks/exceptions/exception_check.rs` (l.69),
 `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/driver.rs` (l.72),
-`.../drop_insertion/moved_out.rs` (l.541), `crates/3-codegen/axle_codegen_lowering/src/ctx/program_codegen.rs` (l.394) ;
-`escape/mod.rs` (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/mod.rs`, `stamp_escapes`, `promote_stack_allocations`).
+`.../drop_insertion/moved_out.rs` (l.541), `crates/3-codegen/axle_codegen_lowering/src/ctx/program_codegen.rs` (l.394).
 > **To reconfirm:** line numbers to reread; `handover/entry.rs` and `call/resolve.rs` (DtorIndex) not re-verified.
 **Docs**: `docs/internal/sema/analyses/` (escape, ownership) > **To reconfirm:** exact page.
 **Proposal**: one index table per run, set once and read by the stages; the
@@ -2452,7 +2451,7 @@ one that carries none is an internal error (`store_without_release_verdict`). Re
 |---|---|
 | reading of the decision | the reclaims conclude then deposit; they do not read the deposited decision to emit the release |
 | declared leaks of the storages | `DisplacedOwnerUnproven` (local that `local_reclaim` does not prove sole owner alone, `q = p` towards a nullable, array of arrays) and `DisplacedValueShared` on the local side (`s ??= v`, `x = f(x)`) remain declared leaks; `AXLE_OWNERSHIP_AUDIT` lists them |
-| writes of the base constructor | a first storage of an inherited field is declared `DisplacedStoreUnplaced` for lack of knowing whether `super(..)` wrote it; a method call on `self` that writes the field before the first storage is not seen |
+| writes made by a method | a method call on `self` that writes a field before the constructor's first storage of it is not seen |
 
 Still retained by §696: a member of an alias set stored under a branch or in a loop
 that an output value names, that a later copy names, or that flows into a non-primitive
@@ -2469,18 +2468,11 @@ writer for the release of the thread result), and:
 
 | Decider | What remains |
 |---|---|
-| `refcount_balance` / `object_sharing` | the balance of the counts (`SharingLedger`, the `RefcountInc` of aliases) is not deposited in the `DecisionTable`: only `Counted` is. The exit dec of a strong `Shared<T>` binding (`walk/decl.rs`, the `match` binder in `walk/stmt.rs`) is decided on the spot, without a deposited `CountVerdict` verdict nor closure against the `RefcountInc` placed by `refcount_balance` (the pairing inc → binding is positional, to build). The `Borrows` elision has only one decider left (sema), held by `axle_sema/tests/refcount_borrows_agreement.rs` |
-| `register_cleanup` | the only records without claim that remain are these two strong sites and the two readers of `field_store`; `check_release_filed_through_one_door.sh` refuses any other |
-| destructor per type | `owned_strings` / `shared_slots` are a single decision (`synth_destructors/field_payloads.rs`) read by the destructor and by `FieldPlan`; the shape of a field's release is still chosen by its type (`owned_field_cleanup`), recomputed by `synth_destructors/plan.rs` and by `fields/field_plan.rs`: a `FieldReleases` computed once first awaits an agreement check of the two on the corpus |
+| `refcount_balance` | whether a name gives its count back is settled in `CountTable`; the `RefcountInc` itself is not matched with the name it was placed for. The increments are prefixed statements located by position, so a naive closure would produce false internal errors: the pass would have to deposit each one under its name |
+| `register_cleanup` | the only records without claim are the counts (`walk/strong_count.rs`), the task handles and the two readers of `field_store`; `check_release_filed_through_one_door.sh` refuses any other |
 
-**Known blockers** (noted while handling this batch):
+**Known blocker** (noted while handling this batch):
 
-- destructor per type computed once (`FieldReleases`): `synth_destructors/plan.rs` and
-  `fields/field_plan.rs` run on two programmes (before and after the transformations);
-  an agreement check on the corpus first, then a design of the table;
-- `CountVerdict` per counting site: closing against the `RefcountInc` requires pairing each
-  increment with its binding, yet the increments are prefixed instructions located by
-  position; a naive closure would produce false internal errors;
 - key `(spawn node, argument index)` and single table of the thread result: to be done together,
   in `escape/handover/{stamp,last_use}.rs` and `hir_analyses/memory/thread_result_release.rs`.
 
@@ -2777,19 +2769,6 @@ MISSING FACT: either every final-binary emission path is required to set the kno
 **Where**: `crates/3-codegen/axle_codegen/src/compiler/mod.rs`, `crates/3-codegen/axle_codegen/src/compiler/pipeline.rs`, `crates/3-codegen/axle_codegen/src/compiler/emit.rs`, `crates/6-tools/axle_cli/src/pipeline/mod.rs`, `crates/7-dev/axle_mcp/src/compile/mod.rs`.
 **Size**: S
 **Source**: `.claude/audit/perf/linker/PERF_LINKER_SYMBOL_VISIBILITY_2026-07-13.md` (S4 knob).
-
-### §896 — The `Stack` closure tier is safe only if the escape analysis is complete; two escape routes have no sample 🟡
-
-A closure whose environment is classed `EnvTier::Stack` puts its environment in the creator's frame (`crates/3-codegen/axle_codegen_lowering/src/closures/mod.rs`, `build_entry_alloca`). The tier is downgraded from `Heap` only when the escape promoter (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/promoter.rs`) proves the closure does not escape. If one escape route is missed, a closure that outlives its frame keeps a dangling environment: a use-after-free at the first capture read. The codegen transcribes the tier and has no guard of its own. The two routes the sample set does not exercise are a capture into another closure and a store into a heap object's field; the sema code for them exists (`store_lands_in_frame` / `mark_if_heap` and the E0700/E0731 refusals) but no `compile_pass` sample holds it.
-
-Repro: a program that captures a local into a closure, passes that closure into a second closure, and stores a closure into a field of a heap object; run it under `--alloc-stats` and a sanitizer; each escaping environment must be tiered `Heap`.
-
-MISSING FACT: none in the analysis; the missing part is the guard, which is a sample per route plus a fail-safe rule: whenever the escape analysis cannot decide, the tier falls back to `Heap`, and that fallback is an asserted default rather than a convention.
-
-**Guard**: two `compile_pass` samples (capture-into-closure; store-into-heap-field) whose run reads the captured value after the creator returns, and an assertion test that an undecided escape yields `Heap`.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/promoter.rs`, `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/collector/mod.rs`, `crates/3-codegen/axle_codegen_lowering/src/closures/mod.rs`, `tests/samples/compile_pass/functions/` (new samples beside `closure_capture_*.axle`).
-**Size**: S
-**Source**: `.claude/audit/contract/CONTRACT_CLOSURE_CAPTURE_2026-07-13.md` (S1 F2 latent; the `environment-layout` part is in §623).
 
 ### §897 — The enum discriminant is not cross-checked against the payload variant in codegen, and the union alignment coupling is implicit 🟢
 

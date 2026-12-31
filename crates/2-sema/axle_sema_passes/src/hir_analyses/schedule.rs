@@ -1,23 +1,18 @@
 //! The analyses table — the ordered list of read-only stamps.
 //!
-//! The *policy* half of the analyses phase: which analyses run, in which order,
-//! and which `analyses_run` bit each flips. The *mechanism* (run in order, time
-//! each, fire `on_ran`, validate order) is
-//! [`axle_sema_kernel::pass::Pipeline`].
+//! The policy of the analyses phase: which analyses run, in which order, and which
+//! `analyses_run` bit each one flips. The mechanism (run in order, fire `on_ran`,
+//! validate the order) is [`axle_sema_kernel::pass::Pipeline`].
 //!
-//! Order is load-bearing and authored here as data. The `requires` column names
-//! the real intra-phase data dependencies;
-//! [`Pipeline::try_new`](axle_sema_kernel::pass::Pipeline::try_new) rejects a
-//! violated order in every build profile. A dependency on a pass outside this
-//! phase (`alloc_routing` reading the `unzeroed_alloc` transform) is honoured by
-//! phase ordering in `orchestrate`, not expressible here.
+//! The order is load-bearing, so it is authored here as data. `requires` names the
+//! intra-phase data dependencies, and
+//! [`Pipeline::try_new`](axle_sema_kernel::pass::Pipeline::try_new) rejects a violated
+//! order in every build profile. A dependency on an earlier phase (`alloc_routing`
+//! reading the `unzeroed_alloc` transform) is held by the phase order in `orchestrate`.
 //!
 //! Most rows derive facts and destroy none, so their invalidation set is empty
-//! by construction ([`StampPass`]). The seven that **rewrite** (`realloc_idiom`,
-//! `fault_lower`, `accessor_coalesce`, `narrowing_roundtrip`, `mersenne_modulo`,
-//! `trait_box_synth`, `field_inline`) declare theirs ([`RewritePass`]) —
-//! "destroys nothing, and here is why" is a different statement from "nobody
-//! looked".
+//! ([`StampPass`]). The seven that rewrite declare theirs ([`RewritePass`]): a row
+//! that destroys nothing says so, and that is not the same as a row nobody checked.
 
 use axle_hir::program::HirProgram;
 
@@ -51,11 +46,9 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             requires = &["error_numbering"],
             flips = may_throw
         ),
-        // Which read-only arguments are the caller's own read-only parameter,
-        // passed on — the `ReadOnlyArgSource` stamp codegen reads to skip the
-        // copy, and `tail_call` reads to know the storage is not this frame's.
-        // Raises no `analyses_run` bit: an absent stamp is `FreshCopy`, the
-        // conservative answer, so the row owes none.
+        // Read-only arguments that are the caller's own read-only parameter, passed on.
+        // Codegen skips the copy for them, and `tail_call` learns the storage is not this
+        // frame's. An absent stamp is `FreshCopy`, so the row owes no bit.
         analysis!("read_only_forwarding", read_only_forwarding::run),
         // Tail-call sites — read by codegen's `tail` qualifier.
         analysis!(
@@ -82,8 +75,8 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         analysis!(cold_fn::PASS_NAME, cold_fn::run, flips = cold_fn),
         // Per-fn arena usage — drives `emit_arena_reset_if_used`.
         analysis!("arena_usage", arena_usage::compute, flips = arena_usage),
-        // Call-graph `nofree`. Optional: it only adds a `nofree`. Requires
-        // `arena_usage` for correctness — a missed arena reset is a UAF.
+        // Call-graph `nofree`. Optional: it only adds a `nofree`. It needs
+        // `arena_usage`, since a missed arena reset is a use-after-free.
         optional(analysis!(
             nofree::PASS_NAME,
             nofree::run,
@@ -115,10 +108,9 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             loop_arena_scope::compute,
             flips = loop_arena_scope
         ),
-        // Per-loop trip-count bound — read by codegen's `!prof` weight and by
-        // `loop_unroll` below. Mandatory: `loop_unroll` is a `Lower` pass that
-        // reads this stamp, and a `Lower` pass may not depend on an `Optimise`
-        // one.
+        // Per-loop trip-count bound, read by codegen's `!prof` weight and by `loop_unroll`.
+        // Mandatory: `loop_unroll` is a `Lower` pass, and a `Lower` pass may not depend on
+        // an `Optimise` one.
         analysis!("trip_count", trip_count::run),
         // Per-loop unroll/vectorize directive. Reads the trip count above.
         analysis!(
@@ -164,10 +156,9 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
     ]);
     rows.extend(fault_rows());
     rows.extend(vec![
-        // Div guard elision for a variable divisor `range` proved `>= 1`. Folds into
-        // the plan the `div_guard` transform row wrote, which ran in an earlier
-        // phase and so cannot be named in a `requires`; the whole-pipeline order
-        // test pins that position.
+        // Div guard elision for a variable divisor that `range` proves `>= 1`. It folds into
+        // the plan the `div_guard` transform wrote in an earlier phase, so no `requires`
+        // can name it; the whole-pipeline order test pins the position.
         optional(analysis!(
             "positive_range",
             positive_range::run,
@@ -281,8 +272,8 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             shared_weak_usage::run,
             flips = shared_weak_usage
         ),
-        // The write summary again, a trait call followed into every body its
-        // rows can run, on the bodies the hoist below reads.
+        // The write summary again, with a trait call followed into every body its rows can
+        // run. The hoist below reads it.
         optional(analysis!(
             "callee_writes_final",
             callee_writes::after_dispatch,
@@ -295,12 +286,11 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
                 "field_inline"
             ]
         )),
-        // One preheader precheck for a counted loop's guard; after
-        // `template_body`, so templates are skipped, and reads the access's
-        // stamped `HirLenSource`. A callee is admitted on its write summary, the
-        // final exception set and the termination proof, so all three are read
-        // after they settle. A trait call is admitted on the bodies of its
-        // dispatch rows.
+        // One preheader precheck for a counted loop's guard. It runs after `template_body`,
+        // so templates are skipped, and reads the access's `HirLenSource`. A callee is
+        // admitted on its write summary, its final exception set and its termination
+        // proof, so all three must have settled. A trait call is admitted on the bodies of
+        // its dispatch rows.
         optional(analysis!(
             "loop_bounds_hoist",
             loop_bounds_hoist::run,
@@ -372,12 +362,11 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             assume_utility::run,
             requires = &["range", "nonneg_params"]
         )),
-        // `x % (2^k - 1)` on a dividend `range` bounded inside `[0, 2^(2k) - 2]`
-        // becomes a mask, a shift and one conditional subtract. After
-        // `assume_utility`, the last reader of `range`'s intervals: the folded
-        // shape carries none. Destroys nothing: a node is replaced by an
-        // equal-valued tree and no storage moves. Skipped at the floor, where the
-        // remainder is the conservative answer.
+        // `x % (2^k - 1)` on a dividend `range` bounds to `[0, 2^(2k) - 2]` becomes a mask,
+        // a shift and one conditional subtract. It runs after `assume_utility`, the last
+        // reader of `range`'s intervals. It destroys nothing: the node is replaced by an
+        // equal-valued tree and no storage moves. At the floor the remainder is the
+        // conservative answer, so the rewrite is skipped there.
         optional(rewrite!(
             "mersenne_modulo",
             mersenne_modulo::run,

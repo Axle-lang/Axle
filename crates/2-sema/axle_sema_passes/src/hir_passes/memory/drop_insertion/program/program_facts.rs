@@ -108,7 +108,7 @@ impl DeclaredTypes {
         let struct_values = program.type_ids_where(|def| matches!(def, HirTypeDef::Struct { .. }));
         Self {
             value_destructors: struct_values.intersection(&destructors).copied().collect(),
-            trait_ids: program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. })),
+            trait_ids: program.trait_ids(),
             handle_classes: program.stdlib_handle_classes.clone(),
             owning_enums: collect_owning_enums(program),
             destructors,
@@ -356,8 +356,12 @@ impl ProgramFacts {
 
     /// Stamp each constructor's raising-path owner, now that the field plan
     /// says which fields it may release.
-    pub(in super::super) fn stamp_unwind_owners(&self, functions: &mut [HirFunction]) {
-        unwind_owners::stamp(functions, &self.field_plan);
+    pub(in super::super) fn stamp_unwind_owners(
+        &self,
+        functions: &mut [HirFunction],
+        types: &[(TypeId, HirTypeDef)],
+    ) {
+        unwind_owners::stamp(functions, types, &self.field_plan);
     }
 
     /// The tables a body reads. `types` and `handle_teardowns` are the program's

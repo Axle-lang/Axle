@@ -7,6 +7,7 @@
 //!        ├── p.value, p == null, valueOf(p)     looked at in place: the view stays
 //!        ├── p.cells[0], p.cells.length         and so is what it is read out of
 //!        ├── let c = p.cells, let q = p         `c` holds the view too, judged in turn
+//!        ├── match (p.slot) { Full(c) => … }    and so does what a pattern binds
 //!        └── return p, q = p, k.kept = p        the view leaves: the field is left alone
 //! ```
 //!
@@ -21,6 +22,7 @@ use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::expr::{ExprWrite, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch};
+use axle_hir::pattern::HirPattern;
 
 use super::disqualifier::FieldDisqualifier;
 
@@ -74,11 +76,11 @@ impl FieldDisqualifier<'_> {
             self.mark_read_in_place(operand);
         }
         if let HirExprKind::Match(matched) = &expr.kind {
-            self.project_scrutinee_into_binders(matched);
+            self.give_views_to_binders(matched);
         }
         if let HirExprKind::Local(local) = &expr.kind {
             if !self.read_in_place.remove(&ptr::from_ref(expr)) {
-                self.views.local_escapes(self.function, *local);
+                self.views.local_escapes(self.walked.id, *local);
             }
         }
     }
@@ -93,7 +95,7 @@ impl FieldDisqualifier<'_> {
             let root = self.mark_read_in_place(leaf);
             if let HirExprKind::Local(name) = root.kind {
                 self.views
-                    .project_into_binders(self.function, name, &[local]);
+                    .project_into_binders(self.walked.id, name, &[local]);
             }
         }
     }
@@ -131,7 +133,7 @@ impl FieldDisqualifier<'_> {
             {
                 vec![&read.receiver]
             }
-            HirExprKind::Match(matched) if matched.scrutinised_local().is_some() => {
+            HirExprKind::Match(matched) if self.is_looked_into(matched) => {
                 vec![&matched.scrutinee]
             }
             HirExprKind::Call(call) => self.arguments_only_lent(call, &expr.ty),
@@ -154,18 +156,20 @@ impl FieldDisqualifier<'_> {
             .collect()
     }
 
-    /// A `match` over a view-holding local hands the view to each binder, which is
-    /// judged by how it is read in turn.
-    fn project_scrutinee_into_binders(&mut self, matched: &HirMatch) {
-        let Some(scrutinee) = matched.scrutinised_local() else {
-            return;
-        };
-        let binders: Vec<LocalId> = matched
-            .arms
-            .iter()
-            .flat_map(|arm| arm.pattern.bound_locals())
-            .collect();
-        self.views
-            .project_into_binders(self.function, scrutinee, &binders);
+    /// Whether the scrutinee of `matched` is read where it stands: whatever its patterns
+    /// bind in it holds the views it was read through ([`Self::give_views_to_binders`]).
+    fn is_looked_into(&self, matched: &HirMatch) -> bool {
+        matched.scrutinised_local().is_some() || self.is_viewable(&matched.scrutinee.ty)
+    }
+
+    /// Each name a pattern of `matched` binds inside the scrutinee holds a view of what the
+    /// scrutinee is, and is judged by how it is read in turn.
+    fn give_views_to_binders(&mut self, matched: &HirMatch) {
+        let patterns = matched.arms.iter().map(|arm| &arm.pattern);
+        for binder in patterns.flat_map(HirPattern::bound_locals) {
+            if self.walked.binds_inside_what_it_matches(binder) {
+                self.bind_inside(binder, &matched.scrutinee);
+            }
+        }
     }
 }

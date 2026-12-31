@@ -8,7 +8,6 @@
 //! fall-through.
 
 use axle_hir_core::naming::ctor_of;
-use axle_hir_core::positions::FieldIndex;
 
 use axle_hir_core::verdict::{LeakReason, UnwindOwner};
 
@@ -57,6 +56,16 @@ fn field_releases_in(program: &HirProgram, class: &str) -> Vec<u32> {
     let mut releases = FieldReleases::default();
     releases.visit_block(&constructor(program, class).body);
     releases.indices
+}
+
+/// The fields the raising paths of `ctor` owe a release for, by place in the layout.
+fn fields_owed_by(ctor: &HirFunction) -> Vec<u32> {
+    match &ctor.unwind_owner {
+        Some(UnwindOwner::Allocation { fields }) => {
+            fields.iter().map(|slot| slot.index.into()).collect()
+        }
+        other => panic!("the constructor releases its block: {other:?}"),
+    }
 }
 
 const PRELUDE: &str = "
@@ -233,12 +242,7 @@ class Holder {
 }",
     );
     let ctor = constructor(&program, "Holder");
-    assert_eq!(
-        ctor.unwind_owner,
-        Some(UnwindOwner::Allocation {
-            fields: vec![FieldIndex::new(1)]
-        })
-    );
+    assert_eq!(fields_owed_by(ctor), vec![1]);
 }
 
 /// A raise after the constructor's last store is the only exit that releases
@@ -258,10 +262,8 @@ class Holder {
     );
     let ctor = constructor(&program, "Holder");
     assert_eq!(
-        ctor.unwind_owner,
-        Some(UnwindOwner::Allocation {
-            fields: vec![FieldIndex::new(0)]
-        }),
+        fields_owed_by(ctor),
+        vec![0],
         "the raising edge of `raise_if` releases the field"
     );
     assert_eq!(
@@ -269,4 +271,92 @@ class Holder {
         Vec::<u32>::new(),
         "the fall-through carries no release of the field"
     );
+}
+
+/// A base class that owns one object, and its base constructor.
+const BASE: &str = "
+class Base {
+    pub low : Node;
+    Base(own low : Node) { self.low = low; }
+}";
+
+/// `super(..)` completes with the fields of the base written, so a raise after it releases
+/// them with the ones of the class.
+#[test]
+fn test_written_field_of_the_base_released_once_super_completed() {
+    let program = program_with(&format!(
+        "{BASE}
+class Holder extends Base {{
+    pub high : Node;
+    Holder(fail : bool) ! Boom {{
+        super(new Node(1));
+        self.high = new Node(2);
+        if (fail) {{ throw Boom(\"x\"); }}
+    }}
+}}"
+    ));
+    assert_eq!(
+        fields_owed_by(constructor(&program, "Holder")),
+        vec![0, 1],
+        "the base's first"
+    );
+    let mut released = field_releases_in(&program, "Holder");
+    released.sort_unstable();
+    assert_eq!(released, vec![0, 1]);
+}
+
+/// Every level of the hierarchy is built once the nearest `super(..)` returns.
+#[test]
+fn test_written_field_of_a_base_of_the_base_released_once_super_completed() {
+    let program = program_with(&format!(
+        "{BASE}
+class Middle extends Base {{
+    pub mid : Node;
+    Middle() {{ super(new Node(1)); self.mid = new Node(2); }}
+}}
+class Holder extends Middle {{
+    Holder(fail : bool) ! Boom {{
+        super();
+        if (fail) {{ throw Boom(\"x\"); }}
+    }}
+}}"
+    ));
+    let mut released = field_releases_in(&program, "Holder");
+    released.sort_unstable();
+    assert_eq!(released, vec![0, 1]);
+}
+
+/// The base constructor raises: it releases what it wrote, and the derived one releases
+/// nothing on that edge.
+#[test]
+fn test_written_field_of_a_base_that_raises_released_by_the_base_alone() {
+    let program = program_with(
+        "
+class Base {
+    pub low : Node;
+    Base(fail : bool) ! Boom { self.low = new Node(1); if (fail) { throw Boom(\"x\"); } }
+}
+class Holder extends Base {
+    Holder(fail : bool) ! Boom { super(fail); }
+}",
+    );
+    assert_eq!(field_releases_in(&program, "Base"), vec![0]);
+    assert_eq!(field_releases_in(&program, "Holder"), Vec::<u32>::new());
+}
+
+/// A field of the base stored again by the derived class: the slot holds one object at the
+/// raise, and it is released once.
+#[test]
+fn test_written_field_of_the_base_stored_again_is_released_once() {
+    let program = program_with(&format!(
+        "{BASE}
+class Holder extends Base {{
+    Holder(fail : bool) ! Boom {{
+        super(new Node(1));
+        self.low = new Node(2);
+        if (fail) {{ throw Boom(\"x\"); }}
+    }}
+}}"
+    ));
+    assert_eq!(field_releases_in(&program, "Holder"), vec![0]);
 }

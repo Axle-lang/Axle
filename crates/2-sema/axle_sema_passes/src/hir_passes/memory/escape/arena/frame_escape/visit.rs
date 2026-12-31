@@ -6,8 +6,6 @@
 
 use std::mem;
 
-use axle_hir_core::ty::HirType;
-
 use axle_hir::expr::{HirArraySegment, HirCallExpr, HirExpr, HirExprKind, HirSpawn};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -17,16 +15,14 @@ use super::walker::FrameWalker;
 
 impl FrameWalker<'_> {
     /// Frame-escape only the args the callee keeps: `own` params, args it moves
-    /// into a container it owns, function values it may store. An unknown or
+    /// into a container it owns, values it stores. An unknown or
     /// machine target keeps everything — under-marking reads the reset arena,
     /// over-marking costs a tier. The stack-escape pass reads the same holders,
     /// but leaves with its frame an argument an awaited call does not take
     /// over; here that argument stays off the arena, which only costs the tier.
     fn mark_retained_call_args(&mut self, call: &HirCallExpr) {
         for (i, arg) in call.args.iter().enumerate() {
-            if self.facts.holders_of(&call.target, i).any()
-                || matches!(arg.ty, HirType::Function(_))
-            {
+            if self.facts.holders_of(&call.target, i).any() {
                 self.mark_frame(arg, EscapeRoute::KeptByTheCallee);
             }
         }
@@ -80,7 +76,7 @@ impl HirVisit for FrameWalker<'_> {
             HirStmtKind::Throw(t) => self.mark_frame(&t.value, EscapeRoute::Thrown),
             HirStmtKind::SuperCall(call) => {
                 for arg in self.facts.constructor_args(call.base_ctor, &call.args) {
-                    if arg.may_be_used_later() {
+                    if arg.retains() {
                         self.mark_frame(arg.value, EscapeRoute::HandedToBaseConstructor);
                     }
                 }
@@ -111,7 +107,6 @@ impl HirVisit for FrameWalker<'_> {
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::CloseStdlibHandle { .. }
             | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::ReclaimSlot { .. }

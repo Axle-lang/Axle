@@ -110,12 +110,6 @@ Another holder — a sibling task on the same carrier included — waits: a task
 
 An unlock by a holder that does not own the key — another task, or a double unlock — raises `IllegalStateException` and releases nothing.
 
-**`axle_mutex_destroy(lock_ptr)`** is a third FFI symbol: it removes a registry
-entry only when its liveness count is zero. An entry still held is kept, and
-its holder's unlock evicts it; an unknown key is a silent no-op. Codegen carries the lowerer (`HirStmtKind::MutexDestroy` →
-`lower_mutex_destroy`), but no sema pass produces that statement, so it is
-never emitted at scope exit.
-
 **The registry is self-evicting.** Each entry carries a `refs` liveness count (the `lock` calls not balanced by an `unlock`) and is evicted when the final `unlock` drops it to zero.
 
 The registry is therefore bounded by the concurrent lock count, not by the total of distinct addresses — a long-running program that mints fresh monitors does not leak it (pinned by `lock_then_unlock_self_evicts_entry` and `test_mutex_fresh_address_loop_stays_bounded`).
@@ -157,6 +151,5 @@ object's key.
 | Item | State | Where it would plug in |
 |---|---|---|
 | The E0770 hint names primitives, strings, array slots and handle classes but not value types, though the check refuses them | Diagnostic text gap | The hint of `synchronized_operand_not_a_reference` in `error/msg/launches.rs` |
-| No sema pass produces `HirStmtKind::MutexDestroy`, so `axle_mutex_destroy` is never emitted at scope exit | Lowerer and runtime present, no producer | The scope-exit insertion in `memory/drop_insertion`, once a user `Mutex` type exists |
 | The `synchronized` operand is only proved confined when it is a bare local | Fields, indices and receivers always keep the monitor | A stamp for those operand shapes in `memory/monitor_exclusion.rs`, behind a proof that the object is not reachable from another context |
-| No user-facing `Mutex` type exists; the registry is reached only through `synchronized` | Not wired | The language's lock surface, once it lands; the `MutexDestroy` producer above follows it |
+| No user-facing `Mutex` type exists; the registry is reached only through `synchronized` | Not wired | The language's lock surface, once it lands |

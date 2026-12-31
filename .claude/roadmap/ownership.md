@@ -85,7 +85,7 @@ Most were measured while the branch moved: **measure again before working on one
 Rule since 2026-12-29: on this branch, only what **crashes or corrupts memory** is still
 fixed. A leak becomes an issue.
 
-Rows 1 to 4 therefore wait for a later merge request. The node a list pop takes off still
+Rows 1 to 3 therefore wait for a later merge request. The node a list pop takes off still
 leaks (`Decline::PartGivenAway`): emptying its `next` first would let it be released.
 
 | # | Work | Notes |
@@ -93,8 +93,7 @@ leaks (`Decline::PartGivenAway`): emptying its `next` first would let it be rele
 | 1 | #654: strings of a `string[]` carried by an enum variant | needs a stamp saying whether the array owned its strings |
 | 2 | #416: tie `ReleaseOwner::Counted` to `ClassSharing` | one corpus test, red when the `Counted` arm of `axle_sema_ownership/src/decide/rules.rs` goes, with a floor like `release_owner_verifier.rs`. `ClassFacts.sharing` is read by no release decision today: decide what to pin, or write why not. The other half (slot drop kinds ↔ decoders) is done |
 | 3 | Journal the holes of §8 | with Lot 8: every one leaks, none frees twice. A hole is stamped and journalled, never silent |
-| 4 | #738: a `Shared<T>` field written before its constructor throws keeps its count | leaks, never frees twice; `FieldPlan::sole_fields_of` names no counted field, so the raising path files no release for it |
-| 5 | Replay every probe folder, compare the IR, measure text memory | commands in the evidence folder |
+| 4 | Replay every probe folder, compare the IR, measure text memory | commands in the evidence folder |
 
 ---
 
@@ -104,7 +103,7 @@ leaks (`Decline::PartGivenAway`): emptying its `next` first would let it be rele
 
 | What is rebuilt | Where | Issues |
 |---|---|---|
-| `OwnershipFacts::build` (18 sites), `final_exit::check` on every build | every pass that reads it | #216, #444 |
+| `final_exit::check`, on every build | after the final releases | |
 | The call graph, five times | `may_throw`, `nofree`, `reached` → `shared/call_graph.rs` | #219 |
 | `DtorIndex`, about ten times; `destructor_classes()` at each call | `axle_hir` query/lookup, `escape`, `element_reclaim` | |
 | `TraitRows::of`, 18 production sites | analyses | |
@@ -119,8 +118,6 @@ Also matching: #19 #20 #340 #375 #389 #395 #445 #579 #629.
 |---|---|
 | `Walker` | 68 fields, `handle_stmt` over 150 lines with an inner `_`: split by question |
 | Relational `eval` | one 365-line match: a function per arm |
-| "The operands may not run", #733 | five lists that disagree → one method on `HirExprKind`. Readers: `materialize_temps::defers_evaluation`, `place_aliases::enter_expr`, joins, `own_arg_temps`, unconditional calls |
-| "Is this statement a release", #734 | `FieldWriters::is_a_release` misses `MutexDestroy`, `CloseStdlibHandle`, `CancelFutureHandle` → a method on `HirStmtKind`; three readers |
 | The spine of a statement | asked five ways |
 | Call results | `CallMoves`, `TakenFields`, `CalleeReturns`, `ReturnedStorage` are imported by the escape pass out of `drop_insertion` → a `memory/call_results/` folder |
 | `string_array_release` | runs outside the schedule table; declines in silence |
@@ -146,7 +143,6 @@ Also matching: #19 #20 #340 #375 #389 #395 #445 #579 #629.
 | "The only value returned" | `sole_returned_value` could serve `trivial_return_expr`, `returns_only_null`, `returns_only_constant` |
 | Free buffer predicates | `owns_its_slots`, `is_fresh_buffer`, `allocates_fresh_buffer`, `is_filled_by_its_callee`, `is_returned_by_a_producer` |
 | Probably dead | `rebound_shared_params.rs`, part of `caller_owned_params.rs`: E0004 refuses to reassign a parameter. Prove it, then delete |
-| `HirStmtKind::MutexDestroy` | built by nobody; about sixty arms, docs, a schema bump: its own commit |
 | `ElementReclaim::prove`, `unzeroed_alloc/local_uses.rs`, `safe_nav.rs` | too long to read: named steps |
 | Lints | `bare-id` does not see slices nor every HIR domain; `hir-shape-free-fn-in-sema` has a ceiling to lower |
 

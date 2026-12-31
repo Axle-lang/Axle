@@ -23,19 +23,18 @@
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{LocalId, TypeId};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, LastDrop};
+use axle_hir_core::verdict::{
+    ArrayElementCleanup, ElementOwnership, LastDrop, PointerNullability, ReleaseShape,
+};
 
-use axle_hir::build::NodeBuilder;
-use axle_hir::expr::{EnvTier, HirExpr, HirExprKind};
-use axle_hir::stmt::{HirStmt, HirStmtKind, ReleasedStorage};
+use axle_hir::build::{HeldValue, NodeBuilder, Release};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 
 use super::carried_fields::StructPlace;
 use super::walker::Walker;
 use crate::error::SemanticError;
 use crate::hir_analyses::alloc_routing::ArrayBufferDrop;
-use crate::hir_passes::memory::drop_insertion::program::owned_object::{
-    OwnedObjectDrop, OwnedObjectKind,
-};
 
 /// A name about to be released.
 struct ReleasedName {
@@ -98,16 +97,15 @@ impl Walker<'_> {
     /// The release the allocation settled, when the ledger kept a plan for it.
     fn release_by_plan(&mut self, name: &ReleasedName) -> Option<HirStmt> {
         if let Some(layout) = self.closure_env_layout(name.shaped_by) {
-            let teardown = HirStmtKind::DropClosureEnv {
-                storage: ReleasedStorage::Local(name.read_from),
-                tier: EnvTier::Heap,
+            let environment = Release::Environment {
                 field_tys: layout.field_tys,
                 owned_fields: layout.owned_fields,
             };
-            return Some(HirStmt::new(teardown, name.span));
+            return Some(self.release_as(name, environment));
         }
         if let Some(plan) = self.buffer_plan(name.shaped_by) {
-            return Some(self.release_buffer(name, plan));
+            let buffer = self.release_of_buffer(name, plan);
+            return Some(self.release_as(name, buffer));
         }
         self.stack_dtor_class(name.shaped_by)
             .map(|class| self.release_frame_storage(name, class))
@@ -115,13 +113,12 @@ impl Walker<'_> {
 
     /// Free a buffer at the tier and offset its allocation chose.
     ///
-    /// Only `FreeArray` walks the slots first, and only over a libc buffer with its
-    /// header. Elements that owe a release in any other buffer are left.
+    /// The slots are walked only over a libc buffer with its header. Elements that owe a
+    /// release in any other buffer are left.
     ///
-    /// `DropArray` has no null guard: a name with a plan holds a `T[]`, and sema refuses
+    /// `Release::Buffer` tests no null: a name with a plan holds a `T[]`, and sema refuses
     /// `null` there.
-    fn release_buffer(&mut self, name: &ReleasedName, plan: ArrayBufferDrop) -> HirStmt {
-        let ptr = self.read_released(name);
+    fn release_of_buffer(&mut self, name: &ReleasedName, plan: ArrayBufferDrop) -> Release {
         let element = name.ty.array_element().or_else(|| name.ty.peel_pointer());
         let element_cleanup = element.map_or(ArrayElementCleanup::None, |element| {
             self.emit_elements_release(element, name.shaped_by)
@@ -130,22 +127,18 @@ impl Walker<'_> {
         let walks_its_slots = plan.has_header
             && plan.huge_size.is_none()
             && !matches!(element_cleanup, ArrayElementCleanup::None);
-        let release = match walks_its_slots {
-            true => HirStmtKind::FreeArray {
-                ptr,
-                element_cleanup,
-            },
-            false => HirStmtKind::DropArray {
-                ptr,
+        match walks_its_slots {
+            true => Release::Owned(ReleaseShape::Array(element_cleanup)),
+            false => Release::Buffer {
                 has_header: plan.has_header,
-                free_size: plan.huge_size,
+                mapped_size: plan.huge_size,
             },
-        };
-        HirStmt::new(release, name.span)
+        }
     }
 
     /// Run the destructor of `class` over storage the frame reclaims.
     ///
+    /// A class name holds a pointer to the object already; a struct name *is* the storage.
     /// A struct whose literal only carried some fields empties those first, and its
     /// destructor skips a null.
     fn release_frame_storage(&mut self, name: &ReleasedName, class: TypeId) -> HirStmt {
@@ -153,8 +146,13 @@ impl Walker<'_> {
             !name.ty.is_dynamic_array(),
             "a dynamic array is released by its slot walk, never by a class destructor"
         );
-        let ptr = self.address_for_destructor(name);
-        let destructor = HirStmt::new(HirStmtKind::StackDtor { class, ptr }, name.span);
+        let is_the_storage =
+            matches!(&name.ty, HirType::User(id) if self.tables.struct_values.contains(id));
+        let release = match is_the_storage {
+            true => Release::Owned(ReleaseShape::Value(class)),
+            false => Release::ObjectInPlace(class),
+        };
+        let destructor = self.release_as(name, release);
 
         let carried = self.stack_dtor_carried(name.shaped_by);
         if carried.is_empty() {
@@ -168,19 +166,6 @@ impl Walker<'_> {
         self.carried_cleared_before(&place, &carried, destructor, name.span)
     }
 
-    /// The `self` a destructor is called with. A class name holds a pointer already. A
-    /// struct name *is* the storage: read, it would hand the destructor a copy.
-    fn address_for_destructor(&mut self, name: &ReleasedName) -> HirExpr {
-        let value = self.read_released(name);
-        match &name.ty {
-            HirType::User(id) if self.tables.struct_values.contains(id) => {
-                let address = HirType::HeapOwned(Box::new(name.ty.clone()));
-                self.build_expr(name.span, address, HirExprKind::AddrOf(Box::new(value)))
-            }
-            _ => value,
-        }
-    }
-
     /// The release the type of the name settles by itself.
     fn release_by_type(&mut self, name: &ReleasedName) -> HirStmt {
         if let HirType::User(id) = name.ty {
@@ -188,114 +173,95 @@ impl Walker<'_> {
                 return self.release_frame_storage(name, id);
             }
         }
-        if let Some(release) = self.release_of_registered_type(name) {
-            return HirStmt::new(release, name.span);
+        let release = self.release_of_type(name);
+        self.release_as(name, release)
+    }
+
+    fn release_of_type(&mut self, name: &ReleasedName) -> Release {
+        if let Some(release) = self.release_of_registered_type(&name.ty) {
+            return release;
         }
         if let Some(slots) = self.inline_elements(&name.ty) {
-            let array = self.read_released(name);
-            return self.build_slot_releases(&array, &slots, name.span);
+            return Release::Owned(ReleaseShape::Slots(slots));
         }
-
-        let release = if name.ty.is_future_handle() {
-            HirStmtKind::CancelFutureHandle {
-                handle: self.read_released(name),
-            }
-        } else if name.ty.carries_string() {
-            HirStmtKind::StringFree(self.read_released(name))
-        } else if let Some(element) = name.dynamic_array_element() {
-            self.release_of_unplanned_array(name, element)
-        } else if let Some(object) = self.owned_object_drop(&name.ty) {
-            self.release_of_object(name, &object)
-        } else {
-            HirStmtKind::Expression(self.give_count_back(name))
-        };
-        HirStmt::new(release, name.span)
+        if name.ty.is_future_handle() {
+            return Release::Task;
+        }
+        if name.ty.carries_string() {
+            return Release::Owned(ReleaseShape::String);
+        }
+        if let Some(element) = name.dynamic_array_element() {
+            let elements = self.elements_of_unplanned_array(name, element);
+            return Release::Owned(ReleaseShape::Array(elements));
+        }
+        if let Some(object) = self.owned_object_drop(&name.ty) {
+            return object.release_of(&name.ty);
+        }
+        match &name.ty {
+            HirType::HeapWeak(_) => Release::Owned(ReleaseShape::Weak),
+            counted => Release::Owned(ReleaseShape::Shared(counted.peel_class_id())),
+        }
     }
 
     /// The release of a type the program tables name: an enum whose payloads own
     /// storage, or a stdlib handle, whose registry slot is closed.
-    fn release_of_registered_type(&mut self, name: &ReleasedName) -> Option<HirStmtKind> {
-        let HirType::User(id) = &name.ty else {
+    fn release_of_registered_type(&self, ty: &HirType) -> Option<Release> {
+        let HirType::User(id) = ty else {
             return None;
         };
         if self.tables.owning_enums.contains(id) {
-            return Some(HirStmtKind::DropEnumPayload {
-                storage: ReleasedStorage::Local(name.read_from),
-                enum_ty: *id,
-            });
+            return Some(Release::Owned(ReleaseShape::Enum(*id)));
         }
         let teardown = *self.tables.handle_teardowns.get(id)?;
-        Some(HirStmtKind::CloseStdlibHandle {
-            handle: self.read_released(name),
-            teardown,
-        })
+        Some(Release::StdlibHandle { teardown })
     }
 
-    /// Free a `T[]` nobody kept a plan for. The runtime reads the tier off the header,
-    /// and skips the null of a `T[] | null`.
-    fn release_of_unplanned_array(
+    /// What each slot of a `T[]` nobody kept a plan for is owed. The runtime reads the
+    /// tier of the buffer off its header, and skips the null of a `T[] | null`.
+    fn elements_of_unplanned_array(
         &mut self,
         name: &ReleasedName,
         element: &HirType,
-    ) -> HirStmtKind {
+    ) -> ArrayElementCleanup {
         // The variant owned the array outright, which is more than a local's own buffer
         // can prove of its elements.
         let taken_from_an_enum =
             self.binder_owns_payload.contains(&name.shaped_by) && name.ty.is_dynamic_array();
-        let element_cleanup = match taken_from_an_enum {
+        match taken_from_an_enum {
             true => self
                 .tables
                 .slots()
                 .cleanup_of(element, ElementOwnership::owns_objects()),
             false => self.emit_elements_release(element, name.shaped_by),
-        };
-
-        let buffer = name.ty.peel_nullable().clone();
-        HirStmtKind::FreeArray {
-            ptr: self.build_expr(name.span, buffer, HirExprKind::Local(name.read_from)),
-            element_cleanup,
         }
     }
 
-    /// Release one object. A trait value has no single destructor to name: its release is
-    /// a dispatch at run time.
+    /// The statement that performs `release` over the storage `name` reads.
+    fn release_as(&mut self, name: &ReleasedName, release: Release) -> HirStmt {
+        // A walk over slots is typed by the array, and not by the `T[] | null` around it.
+        let ty = match name.dynamic_array_element() {
+            Some(_) => name.ty.peel_nullable(),
+            None => &name.ty,
+        };
+        let read = self.build_expr(name.span, ty.clone(), HirExprKind::Local(name.read_from));
+        let held = HeldValue {
+            nullability: self.nullability_of_released(name, &read),
+            last_drop: self.last_drop_of(name.shaped_by),
+            read,
+        };
+        release.statement_over(held, self, name.span)
+    }
+
+    /// Whether `name` may hold a null where it is released.
     ///
-    /// A name declared without a value holds a null until its first store, whatever its
-    /// type says, and a destructor may not run over that null.
-    fn release_of_object(&mut self, name: &ReleasedName, object: &OwnedObjectDrop) -> HirStmtKind {
-        let ptr = self.read_released(name);
-        let nullable = object.nullable || self.null_starts.contains(name.shaped_by);
-        match object.kind {
-            // The class of the object, whether or not it has a destructor: codegen picks
-            // the free that matches the allocation by it.
-            OwnedObjectKind::Class => HirStmtKind::DropOwnedObject {
-                class_id: name.ty.peel_class_id(),
-                ptr,
-                nullable,
-            },
-            OwnedObjectKind::Trait(trait_id) => HirStmtKind::DropTraitObject {
-                trait_id,
-                ptr,
-                nullable,
-            },
+    /// A name declared without a value holds one until its first store, whatever its type
+    /// says, and a destructor may not run over that null.
+    fn nullability_of_released(&self, name: &ReleasedName, read: &HirExpr) -> PointerNullability {
+        match self.owned_object_drop(&name.ty) {
+            Some(_) if self.null_starts.contains(name.shaped_by) => PointerNullability::MaybeNull,
+            Some(object) => object.nullability,
+            None => read.operand_nullability_with(|id| self.local_nullability.get(&id).copied()),
         }
-    }
-
-    /// Give back the count `name` holds, weak or strong.
-    fn give_count_back(&mut self, name: &ReleasedName) -> HirExpr {
-        let handle = self.read_released(name);
-        let release = match &name.ty {
-            HirType::HeapWeak(_) => HirExprKind::WeakDec(Box::new(handle)),
-            _ => HirExprKind::RefcountDec {
-                nullability: handle
-                    .operand_nullability_with(|id| self.local_nullability.get(&id).copied()),
-                class_id: name.ty.peel_class_id(),
-                inner: Box::new(handle),
-                atomicity: Default::default(),
-                last_drop: self.last_drop_of(name.shaped_by),
-            },
-        };
-        self.build_expr(name.span, HirType::Unit, release)
     }
 
     /// Whether giving `local`'s count back can be the last of its object: it cannot when
@@ -305,14 +271,6 @@ impl Walker<'_> {
             true => LastDrop::RuledOut,
             false => LastDrop::Possible,
         }
-    }
-
-    fn read_released(&mut self, name: &ReleasedName) -> HirExpr {
-        self.build_expr(
-            name.span,
-            name.ty.clone(),
-            HirExprKind::Local(name.read_from),
-        )
     }
 }
 

@@ -72,8 +72,6 @@
 | `§257` | An exception wrap loses the cause, and nothing converts at propagation | — | Exceptions and errors |
 | `§301` | « Bug-adjacent » error families require a declaration | — | Exceptions and errors |
 | `§117` | A FIFO's open or close and a destructor's flush hold the carrier | 🟠 | Concurrency, async and I/O |
-| `§130` | A `Thread` that is not joined keeps its registry slot forever | 🟠 | Concurrency, async and I/O |
-| `§86` | `axle_mutex_destroy` has no producer | 🟢 | Concurrency, async and I/O |
 | `§139` | The offload pool has a ceiling: beyond it, the blocking spellings queue up there | 🟢 | Concurrency, async and I/O |
 | `§5.13` | Socket streams are handles, and need not be | — | Concurrency, async and I/O |
 | `§5.9` | Async — remaining ergonomic & cooperative work | — | Concurrency, async and I/O |
@@ -2013,86 +2011,6 @@ first waits. **Missing guard**: this sample, red without the routing of the open
 **Severity**: 🟠.
 **Depends on**: `§139` (offload pool).
 
-### §130 — A `Thread` that is not joined keeps its registry slot forever 🟠
-
-`class Thread` (`crates/5-stdlib/axle_stdlib/axle/concurrent/concurrent.axle:59`)
-is the **only** stdlib class with a registry slot that does not declare its
-`extern "C" fn __release(self) : void;` — the other eight (mutex, channel,
-`StringBuilder`, file streams…) declare it, and the comment that accompanies them says where
-it comes from: `drop_insertion` calls it at the death of the binding. Without it, the slot that
-`axle_thread_spawn` / `axle_thread_create` took in the thread's task table is released by no one.
-
-**What leaks, and what does not.** `axle_thread_await` (the Rust entry that the stdlib's
-`Thread.join` calls) does indeed do `map.remove(&handle)` under the same borrow that decides
-(`crates/4-runtime/axle_runtime/src/concurrency/thread/os_pair.rs:187`) — a **joined**
-`Thread` leaves nothing. What leaks is the only path that the class's doc presents as normal:
-"dropping the handle detaches the thread" (`concurrent.axle:56`). A `Thread` whose binding
-dies without `join()` keeps its `TaskEntry::Thread(ThreadHandle<ThreadOutcome>)`
-(`crates/4-runtime/axle_runtime/src/concurrency/task/table.rs:74`) — so the
-`ThreadHandle`, and the slot — until the end of the process. A program that detaches in a
-loop grows without bound.
-
-**Why nothing turned red**, and it is the root of the pattern:
-`tools/watchdogs/check_handle_release_is_compiler_owned.sh` holds exactly this rule — "a handle
-class declares `__release`" — but it restricts it to `Closeable` classes, because its argument
-is that of the `Box`: the slot of a class with `close()` *is* the address of a Rust `Box`, and
-releasing it twice is a double `free`. `Thread` closes nothing and its slot is a task-table key,
-not a `Box` — so the gate is right to ignore it, and that is precisely why the leak got
-through. The mechanism of `Thread` is the same as that of the other eight; the proof that covers
-it is not.
-
-**What blocks the closing, and this is where the entry is worth its place.** Writing `__release`
-is not enough: there is **no runtime symbol to call**. The `axle_thread_*` family
-(`crates/0-base/axle_common/src/abi/symbol.rs:399-403`) carries `THREAD_SPAWN` and `THREAD_CREATE`,
-not abandon; and the generic `handles::release::<T>` of the other classes does a
-`Box::from_raw`, which on a task-table key is undefined behaviour and not a release. The
-closing therefore requires **one more symbol** (`THREAD_ABANDON` or equivalent, the counterpart
-of `axle_thread_await` without the `join()`) and its non-vacuity test.
-
-**Open decision, and it is a user-facing one.** The remedy can also be explicit acceptance: the
-slot of a detached thread is a thread that still runs, and the cost is bounded by the number of
-live detached threads. What is not defensible is the current state — the doc promises
-detachment, the code leaks; one of the two lies.
-
-**Guard that would keep it closed**: a sample that detaches N `Thread` and reads the size of the
-thread's task table (or, failing a read gate, a count of live entries exposed by the runtime) —
-it must stay bounded. Without this gate, the guard is that of the whole class. The
-`thread_*.axle` of `tests/samples/compile_pass/concurrency/` exercise the class, but none
-detaches without joining — the leak therefore stays out of their reach.
-
-**Where**: `crates/5-stdlib/axle_stdlib/axle/concurrent/concurrent.axle` (`class Thread`),
-`crates/4-runtime/axle_runtime/src/concurrency/task/table.rs` (`TaskEntry::Thread`),
-`crates/4-runtime/axle_runtime/src/concurrency/thread/os_pair.rs` (`axle_thread_await`),
-`crates/0-base/axle_common/src/abi/symbol.rs` (family `axle_thread_*`),
-`tools/watchdogs/check_handle_release_is_compiler_owned.sh` (gate restricted to `Closeable`).
-**Docs**: `docs/internal/concurrency/` (threads, detachment); `docs/internal/memory/` (release of registry slots).
-**Repro**: detach N `Thread` without `join()`; the thread's task table keeps each entry.
-**What blocks**: no runtime abandon symbol (`THREAD_ABANDON` or equivalent) exists;
-`handles::release::<T>` does a `Box::from_raw` which is undefined on a table key. Open decision:
-an abandon symbol, or explicit acceptance and documentation.
-**Guard**: the sample that detaches N `Thread` and bounds the size of the table, described above.
-**Size**: M.
-**Severity**: 🟠.
-**Depends on**: none.
-
-### §86 — `axle_mutex_destroy` has no producer 🟢
-
-The runtime FFI, the `HirStmtKind::MutexDestroy` variant and its codegen lowering
-exist; the producer side (recognising a binding whose lifetime owns a mutex slot)
-is the open hook. No user surface produces such a binding today — `synchronized (lock)`
-operates on stable globals or fields — so the runtime registry does not grow. To be
-wired the day a user `Mutex<T>` API arrives.
-
-**Where**: `crates/0-base/axle_common/src/abi/symbol.rs` (symbol), `crates/0-base/axle_hir/src/stmt/mod.rs`
-(`HirStmtKind::MutexDestroy`), `crates/3-codegen/axle_codegen_lowering/src/stmt/cleanup.rs` (lowering).
-**Docs**: `docs/internal/concurrency/` (`synchronized`, lock lifetimes).
-**Repro**: none; no producer of `MutexDestroy` exists in sema.
-**What blocks**: a user `Mutex<T>` surface that produces a binding owning a mutex slot.
-**Guard**: a sema test that makes `MutexDestroy` be produced at the end of life of a `Mutex` binding, red without the producer.
-**Size**: S (the producer, once the surface exists).
-**Severity**: 🟢.
-**Depends on**: the `Mutex<T>` surface (not decided).
-
 ### §139 — The offload pool has a ceiling: beyond it, blocking spellings queue up 🟢
 
 **The fd path consumes no worker**: a launched `accept` arms the reactor on the descriptor and the task parks. What takes a worker is a **blocking** spelling — `accept()`, `connect()`, a read or a write made on a stack, a name resolution — and it holds it until the kernel hands control back. The pool grows by one worker when a job finds none free (`coro/offload/pool.rs`), and a surplus worker left idle retires.
@@ -2238,7 +2156,7 @@ state machines (`hir_passes/concurrency/machine_lowering`, runtime pump in
   shrinks the frame (trait ready: `frame_resident` set).
 - **Cancellation / drop of an unconsumed handle** — a never-consumed handle
   leaks what its backing holds: a coroutine frame, a stackful task's owned
-  result (§280), a `Thread`'s table row (§130).
+  result (§280).
 - **Sharpen `may_throw`'s conservative Await taint** — an `await` taints its
   enclosing function with more than the awaited handle can actually raise.
   An exception crossing a handle propagates on its own (the settled row's
@@ -2257,7 +2175,7 @@ state machines (`hir_passes/concurrency/machine_lowering`, runtime pump in
 - **What blocks**: (1) multi-loop reactor: `SO_REUSEPORT` or a hand-off channel, not built; (2) E0721 / E0722: suspension CFG, not built; (3) async recursion without a base case: TRE-style frame reuse, not built; (4) no work-stealing: an architecture decision for the carrier (`carrier_registry`); (5) `await` in lazy operands: `normalize` does not hoist through short-circuit positions; (6) minimal-liveness frames: not built; (7) never-consumed handle: leak of frame / result / `Thread` row (refers to §280 and §130); (8) `may_throw` over-approximated by the `await`: residual = `StashedException`; (9) spawn contract form: `Future<T>` matched instead of a field.
 - **Guard**: one test per bullet (`compile_pass` / `compile_fail` E0721, E0722; a test of `may_throw`).
 - **Size**: (1) M; (2) L; (3) M; (4) L (decision); (5) M; (6) M; (7) M; (8) S; (9) S.
-- **Depends on**: (7) §280 and §130; (2) and (5) §5.9.
+- **Depends on**: (7) §280; (2) and (5) §5.9.
 - > **To reconfirm:** (6) “`frame_resident`” was not found; the absence is inferred, not read; (8) the wording “the whole residual” still needs rereading.
 
 ---

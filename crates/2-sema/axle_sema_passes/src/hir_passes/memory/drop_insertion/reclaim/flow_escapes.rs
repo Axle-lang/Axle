@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use axle_hir_core::ids::LocalId;
 
-use axle_hir::expr::{HirExpr, HirExprKind, OperatorRef};
+use axle_hir::expr::{HirExpr, HirExprKind, OperandRun};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_pattern, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::cfg::descent::Part;
@@ -109,8 +109,10 @@ impl HirVisit for CandidateUnderAChoice<'_> {
         if let HirExprKind::Local(id) = &expr.kind {
             self.found |= self.choices > 0 && self.cand_index.contains_key(id);
         }
-        let short_circuits = matches!(expr.as_operator(), Some(OperatorRef::Logic(_)));
-        let chooses = short_circuits || expr.as_control_flow().is_some();
+        let chooses = match expr.kind.operand_run() {
+            OperandRun::OnSomePaths | OperandRun::InItsBlock => true,
+            OperandRun::InPlace | OperandRun::Apart => false,
+        };
         self.choices += u32::from(chooses);
         walk_hir_expr(self, expr);
         self.choices -= u32::from(chooses);

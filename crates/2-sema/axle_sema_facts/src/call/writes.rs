@@ -233,7 +233,7 @@ impl HirVisit for BodyWrites<'_> {
             return;
         }
         match stmt.kind.side_effect() {
-            StmtSideEffect::Releases
+            StmtSideEffect::Releases(_)
             | StmtSideEffect::RunsBaseConstructor
             | StmtSideEffect::Synchronizes => self.note(CalleeWrites::Anything),
             StmtSideEffect::WritesElements { target, element } => {

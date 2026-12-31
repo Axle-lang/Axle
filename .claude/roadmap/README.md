@@ -44,7 +44,6 @@ The table below says where each id lives today. It is the only place to update w
 | id | Subject | File |
 |---|---|---|
 | `§841` | A value stored afterwards in a field that a struct literal carries sometimes remains unreleased | [`bugs.md`](bugs.md) |
-| `§843` | The environment of a closure passed directly as an argument is never released at `-O 0` | [`bugs.md`](bugs.md) |
 | `§772` | An accessor that returns a field of its receiver leaks the receiver at `-O 0` | [`bugs.md`](bugs.md) |
 | `§775` | Four silent or unproven refusals in `drop_insertion`: leak or unproven read | [`bugs.md`](bugs.md) |
 | `§824` | Leaks that the reread of `main..fix/ledger-sweep` probed | [`bugs.md`](bugs.md) |
@@ -169,7 +168,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§81` | Collections that own a class element: the reclaim machinery closes in one block | [`refactor.md`](refactor.md) |
 | `§83` | A trait-typed field carries no property | [`features.md`](features.md) |
 | `§84` | Enum modernisation: what still blocks | [`features.md`](features.md) |
-| `§86` | `axle_mutex_destroy` has no producer | [`features.md`](features.md) |
 | `§88` | Cross-platform codegen: the tests are thin | [`tooling.md`](tooling.md) |
 | `§94` | A foreign symbol linked twice, on both sides of a boundary | [`tooling.md`](tooling.md) |
 | `§95` | No measurement of heap drift over time | [`perf.md`](perf.md) |
@@ -180,7 +178,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§121` | Some sites wait for a child outside the watchdog, so a sample that does not return still freezes the suite | [`tooling.md`](tooling.md) |
 | `§125` | `Console::print*` pays a round trip per call, and the numeric half pays none | [`perf.md`](perf.md) |
 | `§127` | The program entry: the design is settled, nothing is built | [`features.md`](features.md) |
-| `§130` | A `Thread` that is never joined keeps its register slot for ever | [`features.md`](features.md) |
 | `§139` | The offload pool caps out: beyond that, the blocking spellings queue on it | [`features.md`](features.md) |
 | `§145` | The injector is a single `Mutex<VecDeque>`, taken by every frame `spawn` | [`perf.md`](perf.md) |
 | `§146` | The end of a coroutine offload job wakes every carrier parked on its condvar | [`perf.md`](perf.md) |
@@ -304,7 +301,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§526` | Reassigning a `mut` parameter does not have the same effect for a class and for a struct | [`bugs.md`](bugs.md) |
 | `§527` | A `for … of` variable or a `try` resource cannot be written | [`bugs.md`](bugs.md) |
 | `§528` | Class invariants are checked by re-resolving each method on every pass | [`perf.md`](perf.md) |
-| `§530` | Ownership facts are rebuilt by every pass that reads them | [`perf.md`](perf.md) |
 | `§640` | An image stencil keeps a trap per load when the index is not the counter | [`perf.md`](perf.md) |
 | `§546` | `x as i32` on a bounded float remains an `fptosi.sat` | [`perf.md`](perf.md) |
 | `§547` | A by-value struct helper is not inlined into the per-pixel loop | [`perf.md`](perf.md) |
@@ -381,7 +377,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§417` | `#[axle_native]`: no panic safety net → exception ahead of the C ABI | [`bugs.md`](bugs.md) |
 | `§418` | The native scan of `build.rs` checks only the name and the arity: neither the parameter types, nor the order, nor the return type | [`tooling.md`](tooling.md) |
 | `§433` | Generic instantiation loses the unwind snapshots: the owned locals of the frame leak on the throwing path of stdlib generics | [`bugs.md`](bugs.md) |
-| `§435` | A thread prepared by `Thread::create` and never launched leaks its argument block | [`bugs.md`](bugs.md) |
 | `§449` | `loop_bounds_hoist` is declared `StampPass` "never adds" but rewrites `check` and retargets `call.target` | [`refactor.md`](refactor.md) |
 | `§450` | Three missing `requires` edges in the schedule: the order depends on the declaration, not on the contract | [`refactor.md`](refactor.md) |
 | `§452` | `set_declared_array_uninit_ok`: two writers of the same fact in two phases with no edge between them | [`refactor.md`](refactor.md) |
@@ -474,7 +469,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§891` | A `match` arm carries no branch weight, so its cold arms are laid out as likely | [`perf.md`](perf.md) |
 | `§893` | The `switch` of the enum drop and of the trait dispatch carries no weight (deferred) | [`perf.md`](perf.md) |
 | `§894` | A `tail` call is not a guarantee: mutual tail recursion grows the stack on every backend level | [`perf.md`](perf.md) |
-| `§896` | The `Stack` closure tier is safe only if the escape analysis is complete; two escape routes have no sample | [`refactor.md`](refactor.md) |
 | `§897` | The enum discriminant is not cross-checked against the payload variant in codegen, and the union alignment coupling is implicit | [`refactor.md`](refactor.md) |
 | `§898` | A user downcast (`as`) is trusted at run time: no compile_fail sample holds the reassignment between the `is` proof and the cast | [`refactor.md`](refactor.md) |
 | `§899` | The tier of a stack-promoted value is pinned only by a comment; no single `tier_of(alloc_expr)` door guards it against `type_tier()` | [`refactor.md`](refactor.md) |

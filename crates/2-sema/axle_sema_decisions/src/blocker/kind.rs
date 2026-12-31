@@ -160,6 +160,9 @@ pub enum Blocker {
     /// The value shares a name or a choice with an object made elsewhere: a
     /// callee's, which is on the heap, or one that already had an owner.
     SharesAHeapSlot,
+    /// The closure captures a counted handle whose count is given back before the
+    /// frame ends, so its environment takes a count of its own.
+    CapturedHandleEndsEarlier,
     /// A choice yields an object this frame made on one branch and somebody
     /// else's on another, so no one release serves both.
     ChoiceMixesOwners,

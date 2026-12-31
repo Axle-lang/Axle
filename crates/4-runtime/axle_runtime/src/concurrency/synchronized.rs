@@ -17,12 +17,11 @@
 //! the other failure: the owner, parked on the same carrier, could never run
 //! to its unlock.
 //!
-//! Three `#[no_mangle]` symbols back the codegen ([`entries`]):
+//! Two `#[no_mangle]` symbols back the codegen ([`entries`]):
 //!
 //! ```text
 //!   axle_mutex_lock(lock_ptr)     // may block
 //!   axle_mutex_unlock(lock_ptr)
-//!   axle_mutex_destroy(lock_ptr)  // keeps a still-acquired entry
 //! ```
 //!
 //! The `lock_ptr` is an opaque key — the runtime never dereferences it. One
@@ -62,4 +61,4 @@ mod tests;
 // The `#[no_mangle]` entries are exported whatever the module's visibility; the
 // path `crate::mutex::axle_mutex_*` is what the in-crate stress test names.
 #[cfg(test)]
-pub(crate) use entries::{axle_mutex_destroy, axle_mutex_lock, axle_mutex_unlock};
+pub(crate) use entries::{axle_mutex_lock, axle_mutex_unlock};

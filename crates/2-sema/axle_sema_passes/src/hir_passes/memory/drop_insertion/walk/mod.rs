@@ -29,6 +29,7 @@ pub(super) mod return_exit;
 pub(super) mod rewrite;
 pub(super) mod site_decision;
 pub(super) mod stmt;
+pub(super) mod strong_count;
 pub(super) mod throw_exit;
 pub(super) mod walker;
 pub(super) mod walker_ops;

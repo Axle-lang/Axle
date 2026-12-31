@@ -45,6 +45,8 @@
 //! unchanged.
 
 mod arena;
+#[cfg(test)]
+mod closure_tests;
 mod collector;
 #[cfg(test)]
 mod conditional_tests;
@@ -83,7 +85,7 @@ use axle_sema_facts::ownership::retention::OwnershipFacts;
 use arena::promote_arena_allocations;
 use collector::{collect_escaped_block, EscapeBody};
 use frame_confinement::stamp_frame_confinement;
-use promoter::StackPromoter;
+use promoter::{LastingBindings, StackPromoter};
 use result_tables::ResultTables;
 use stamp::EscapeStamper;
 
@@ -133,7 +135,7 @@ pub(crate) fn stamp_escapes(program: &mut HirProgram) {
         }
     }
     handover::stamp_handovers(program, &facts, &torn_down, &results);
-    stamp_frame_confinement(program);
+    stamp_frame_confinement(program, &facts);
 }
 
 /// Rewrite each `HeapAlloc` that does not outlive its frame to a `StackAlloc`, then
@@ -153,7 +155,8 @@ pub(crate) fn promote_stack_allocations(program: &mut HirProgram) {
         // against the un-promoted shape. `is_rewritable_body` names the three
         // refusals.
         for function in functions.iter_mut().filter(|f| f.is_rewritable_body()) {
-            StackPromoter::new(stdlib_handle_classes).visit_block(&mut function.body);
+            let lasting = LastingBindings::of(function);
+            StackPromoter::new(stdlib_handle_classes, lasting).visit_block(&mut function.body);
         }
     }
 

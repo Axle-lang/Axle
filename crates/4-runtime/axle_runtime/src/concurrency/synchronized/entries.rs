@@ -99,22 +99,3 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
     UNLOCKS.fetch_add(1, Ordering::Relaxed);
     wait::wake(next);
 }
-
-/// Remove the registry entry of `lock_ptr` once nothing holds or awaits it.
-///
-/// The final [`axle_mutex_unlock`] already evicts an entry, so an entry still
-/// present has an outstanding acquisition, and removing it would make its
-/// holder's unlock raise and let the next acquirer of a reused address walk past
-/// the exclusion. Such an entry is kept and its own unlock evicts it; an unknown
-/// or already-evicted key is a no-op. Retained for the runtime ABI.
-///
-/// # Safety
-/// `lock_ptr` is used as an opaque key. It need not dereference.
-#[no_mangle]
-pub unsafe extern "C" fn axle_mutex_destroy(lock_ptr: *const c_void) {
-    let key = lock_ptr as usize;
-    let mut shard = KEYS.shard_of(key).lock();
-    if shard.map.get(&key).is_some_and(|entry| entry.refs == 0) {
-        shard.map.remove(&key);
-    }
-}

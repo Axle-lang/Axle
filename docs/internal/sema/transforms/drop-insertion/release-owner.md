@@ -169,8 +169,8 @@ What each row covers:
 - **Shared.** The field is not proven sole-held, the element place is not proven owned,
   or the local's new value may be the displaced one (`x ??= v`, `x = f(x)`).
 - **No place to run.** The place cannot be read twice, the store is a block's value,
-  whether an earlier store ran is unknown (a branch store, or a base field `super(..)`
-  may have written), or a store into an alias set outside the name's block.
+  whether an earlier store ran is unknown (a branch store, or a base field with no
+  `super(..)` known to have completed), or a store into an alias set outside the name's block.
 - **Owner unproven.** No other name holds the local's release and the new value
   survives it, the target is a parameter left on the caller's name or a place behind a
   pointer, a split store's snapshot was refused, or the element kind has no per-slot

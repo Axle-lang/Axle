@@ -80,7 +80,19 @@ The decline reasons are `Decline` in `fields/decline.rs`, the constructor and sp
 | `FirstStore` | nothing is displaced: the slot holds what `zero_init` left |
 | `NotStraightLine` | a constructor store inside a branch or nested block, where whether an earlier store ran is not known |
 | `NotSelfReceiver` | a constructor store whose receiver is neither `self` nor a parameter |
-| `EarlierWriteUnplaced` | a constructor's first top-level store into a field something else may have written: a store of `self` to it in a branch, or the base constructor for a field a base class declares |
+| `EarlierWriteUnplaced` | a constructor's first top-level store into a field something else may have written: a store of `self` to it in a branch, or for a field a base class declares, a `super(..)` not known to have completed |
+
+`super(..)` settles the question for the fields the base classes declare (`BaseFields`):
+
+```text
+ super(new Tag(1))         Base wrote `kept`        ──► `kept` holds a value, or a null
+ self.kept = new Tag(2)    displaces the first tag  ──► released after the store
+ self.kept = new Tag(3)    displaces the second     ──► released after the store
+```
+
+A field the base left unwritten holds the null of the zeroed object, and a release skips a null. The
+zero-fill is dropped only when the base constructor writes every field it declares
+([`shape.md`](../../analyses/shape.md#ctor_initrs)), so the slot never holds stray memory here.
 
 `field_plan`'s eligibility is whole-program, and it is solved before any body is
 rewritten. A field qualifies when it is a single-owner owned slot, when no value is ever aliased out of it, and when every store moves a unique
@@ -239,6 +251,20 @@ may be released under it (`ViewLife::may_release_a_holder_under`).
 | a buffer of scalars (`let data = self.data;`, indexed in a hot loop) | a view |
 | a buffer whose slots hold objects | never a view, see below |
 
+**A view a pattern binds.** `match (h.slot) { Full(p) => … }` names the object the field
+owns, as `let t = h.slot` followed by a `match` on `t` does. Each name the pattern binds
+holds a view of the field and of every field on the way to it
+(`fields/local_views.rs::give_views_to_binders`). A number is a copy, and a payload the
+binder took away is its own (`HirFunction::binds_inside_what_it_matches`): neither holds
+one.
+
+```text
+ match (h.slot) {
+     Full(p) => { h.replace(8); show(p); }     read across a store: disqualified
+     Full(p) => { show(p); h.replace(8); }     `p` is dead by then: released
+ }
+```
+
 **A view carried by a struct.** A struct is a value, so a literal that carries a field
 is a view of it under another shape. Binding or returning the literal is binding or
 returning each of its parts (`fields/literal_views.rs`), nested literals included:
@@ -285,7 +311,7 @@ Two facts decide, both gathered by the field walk:
   | `raw[i]` read or written, `raw.length`, `for (x of raw)` | stays |
   | the same through a field, `p.cells[i]`, `p.cells.length`, for a buffer of scalars | `p` stays |
   | `p.value`, `p?.value`, when the field is a number | stays |
-  | `p == null`, `match t { … }` (each binder is judged in turn) | stays |
+  | `p == null`, `match t { … }`, `match p.slot { … }` (each binder is judged in turn) | stays |
   | `valueOf(p)`, `p.doubled()`, when the callee keeps nothing and its result cannot name `p` | stays |
   | `let q = p`, `let next = p.next`, `let cells = p.cells` | the new name holds it too, judged in turn |
   | `return p`, `return p.next`, `q = p`, `k.kept = p`, `keep(own p)` | leaves |
@@ -318,7 +344,9 @@ Two facts decide, both gathered by the field walk:
   ```
 
   A life is counted in whole statements, so `f(p, replace(h))` keeps `p` alive until
-  the call. It is longer than the text suggests in two places: a name read in a loop
+  the call. A `match` that is a whole statement, or the whole value of a `let` or a
+  `return`, counts the statements of its arms like the branches of an `if`, and a name an
+  arm binds lives in that arm only. A life is longer than the text suggests in two places: a name read in a loop
   that does not declare it lives until that loop ends, and one a `defer` reads lives
   until the body ends (`caller_reach/name_lives.rs`). A view a loop iterates, and one a
   caller lends, have no name to follow: any store the function may reach counts.

@@ -2,14 +2,12 @@
 //! silently `return`-guarded) counterpart of the read channel in
 //! `recognise` / `lower` modules.
 //!
-//! A *bounded write* `recv.set(i, v)` faults (`throw`s `IndexOutOfBounds`, or
-//! returns `false` without writing) on an out-of-range index and otherwise stores
-//! `v` into `self.<data>[i]`. In a
-//! statement context (its result discarded), a call whose fault this pass
-//! discharges (`0 <= i < recv.<F>`) is retargeted to the raw unchecked store —
-//! the same proof the read channel uses, applied to the store instead of the
-//! read. Recognised only when the whole non-fault tail is a single direct
-//! `self.<D>[i] = v` store, so it can be spliced verbatim.
+//! A bounded write `recv.set(i, v)` faults on an out-of-range index, by throwing
+//! `IndexOutOfBounds` or by returning `false`. Otherwise it stores `v` into
+//! `self.<data>[i]`. In statement context (the result discarded), a call whose fault
+//! this pass discharges (`0 <= i < recv.<F>`) is retargeted to the raw unchecked store.
+//! This is the proof the read channel uses, applied to the store. It is recognised only
+//! when the non-fault tail is one direct `self.<D>[i] = v` store, so it splices verbatim.
 
 use std::collections::HashMap;
 
@@ -243,27 +241,14 @@ impl TailScan {
 /// Replace every `Local(l)` by its recorded definition, repeatedly, so a chain of
 /// bindings collapses.
 ///
-/// The convergence loop and its budget are the kernel's
-/// ([`iterate_to_fixpoint`]); the state is the running count of substitution
-/// rounds, so a round that changes nothing leaves it equal and *is* the
-/// fixpoint.
-///
-/// The cap is one round per binding plus one, which no chain of
-/// distinct bindings can outrun — a self-referential definition, impossible
-/// here, would be what exhausts it.
-///
-/// **A cap exhausted without convergence is not a failure to react to.** The
-/// expression keeps whatever `Local`s remain unsubstituted, and the caller
-/// reads a residual `Local` as a term it cannot resolve — the same reading it
-/// gives a binding that was never recorded.
-///
-/// Nothing downstream treats a partially inlined tree as a proof, so the
-/// outcome flag is deliberately not consulted.
+/// The loop runs under [`iterate_to_fixpoint`]. A round that changes nothing is the
+/// fixpoint. The cap is one round per binding plus one, which no chain of distinct
+/// bindings can outrun. A cap hit without convergence leaves residual `Local`s, which the
+/// caller reads as unresolvable, the same as an unrecorded binding. Nothing treats a
+/// partly inlined tree as a proof, so the outcome flag is not consulted.
 fn inline_locals(e: &mut HirExpr, lets: &HashMap<LocalId, HirExpr>) {
-    // A `lets` table with more than `u32::MAX` bindings cannot arise from a
-    // function body, and the saturation errs generously anyway: too large a cap
-    // costs rounds that substitute nothing, while too small a one leaves a
-    // `Local` standing and the retarget declines. Neither drops a guard.
+    // Saturation only errs toward more rounds, which substitute nothing extra. A cap
+    // that is too small leaves a `Local` standing, and the retarget declines.
     let cap = u32::try_from(lets.len())
         .unwrap_or(u32::MAX)
         .saturating_add(1);
@@ -341,20 +326,14 @@ fn can_be_dropped(e: &HirExpr) -> bool {
 }
 
 impl Lower<'_> {
-    /// If `e` is a **statement-context** `recv.set(i, v)` call whose out-of-range
-    /// fault this proof discharges, return the spliced raw unchecked store
-    /// `recv.<data>[i] = v` (its index-check `Elided`). Only a discarded-result
-    /// set is retargeted — a `let x = recv.set(i, v)` or `if (!recv.set(i, v))`
-    /// whose result (the previous element, or the success flag) is used keeps the
-    /// call, since the raw store yields no such value.
+    /// If `e` is a statement-context `recv.set(i, v)` whose fault this proof discharges,
+    /// return the spliced raw store `recv.<data>[i] = v`, with its index check `Elided`.
     ///
-    /// For a scalar element the accessor's non-fault path *is* the store — it
-    /// releases and retains nothing — so the splice is the whole call. An owned
-    /// element is refused above: the checked path reclaims the overwritten one.
-    ///
-    /// The proof is run on the guards the call's **arguments** leave standing,
-    /// not on the raw incoming set: the arguments are evaluated before the store,
-    /// so one that mutates before it would invalidate the bound the guard states.
+    /// Only a discarded result is retargeted. A call whose result is used keeps the call,
+    /// since the raw store yields no such value. For a scalar element the non-fault path
+    /// is the store, so the splice is the whole call. The proof runs on the guards that
+    /// the arguments leave standing, because an argument that mutates the container would
+    /// invalidate the bound the guard states.
     pub(super) fn try_retarget_set(&mut self, e: &HirExpr, guards: &[LenGuard]) -> Option<HirExpr> {
         let HirExprKind::Call(c) = &e.kind else {
             return None;
@@ -362,20 +341,16 @@ impl Lower<'_> {
         let fid = self.program.table.callee(c)?;
         let write = self.program.writes.get(&fid)?;
 
-        // An owned element store must keep the checked path — an unchecked store
-        // would drop the overwritten element without reclaiming it.
+        // An unchecked store of an owned element would drop the old one unreclaimed.
         if !write.elem_scalar {
             return None;
         }
         let recv = c.args.first()?;
         let idx = c.args.get(write.bound.index_param)?;
 
-        // The arguments are evaluated before the store, so an effect in one must
-        // not outlive the guard the proof rests on. The receiver and index are
-        // bare bindings the proof already reduces (`binding` / `idx_binding`), so
-        // only the value — or any further argument — can carry one: `set(i, f())`
-        // whose `f()` shrinks the container would otherwise store past the stale
-        // `i < recv.len()` the guard established.
+        // An argument with an effect, such as `set(i, f())` where `f()` shrinks the container,
+        // would store past the `i < recv.len()` the guard established. So each argument
+        // retires the guards it can invalidate.
         let mut arg_guards = guards.to_vec();
         for arg in &c.args {
             self.retain_surviving_expr(&mut arg_guards, arg);

@@ -1,0 +1,73 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: released 2
+// EXPECTED_STDOUT: same box 2
+// EXPECTED_STDOUT: released 3
+// EXPECTED_STDOUT: new box 6
+// EXPECTED_STDOUT: released 4
+// EXPECTED_STDOUT: always the argument 4
+// EXPECTED_STDOUT: released 5
+// EXPECTED_STDOUT: one number of it 10
+//
+// `pick` may return its struct argument, and the function hands that result on. Two numbers can
+// hold nothing of `brush`, the other argument, so `brush` is released on the way out.
+
+struct Box {
+    pub low : i32;
+    pub high : i32;
+}
+
+class Brush {
+    pub kept : i32[];
+    pub origin : i32;
+
+    Brush(origin : i32) {
+        self.kept = [origin, origin];
+        self.origin = origin;
+    }
+    drop() {
+        println("released ${self.origin}");
+    }
+}
+
+fn pick(brush : Brush, box : Box) : Box {
+    if (box.low % 2 == 0) {
+        return box;
+    }
+    return Box { low: box.low + brush.origin, high: box.high };
+}
+
+fn same(brush : Brush, box : Box) : Box {
+    if (brush.kept.length == 0) {
+        println("empty");
+    }
+    return box;
+}
+
+fn picked(box : Box) : Box {
+    let brush = new Brush(box.low);
+    let out = pick(brush, box);
+    return out;
+}
+
+fn always_the_argument(box : Box) : Box {
+    let brush = new Brush(box.low);
+    let out = same(brush, box);
+    return out;
+}
+
+fn one_number(box : Box) : i32 {
+    let brush = new Brush(box.low);
+    let out = pick(brush, box);
+    return out.low;
+}
+
+fn main() : i32 {
+    let even = picked(Box { low: 2, high: 1 });
+    println("same box ${even.low}");
+    let odd = picked(Box { low: 3, high: 1 });
+    println("new box ${odd.low}");
+    let given = always_the_argument(Box { low: 4, high: 1 });
+    println("always the argument ${given.low}");
+    println("one number of it ${one_number(Box { low: 5, high: 1 })}");
+    return 0;
+}

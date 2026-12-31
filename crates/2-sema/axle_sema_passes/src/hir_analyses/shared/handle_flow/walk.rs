@@ -263,7 +263,6 @@ impl HirVisit for DoubleConsume<'_> {
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::CloseStdlibHandle { .. }
             | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StackDtor { .. }

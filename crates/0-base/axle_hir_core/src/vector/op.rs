@@ -1,15 +1,12 @@
-//! Vector builtin op classifier (`VectorOp`).
+//! The vector builtin operations (`VectorOp`) and their classification.
 //!
-//! It lives, beside its [`VectorShape`], on
-//! [`super::call_target::HirCallTarget::VectorBuiltin`]. Keeping them
-//! `Copy + Eq + Hash` lets the enclosing `HirCallTarget` stay
-//! collection-key-friendly even though [`axle_hir_core::ty::HirType`] is
-//! `PartialEq`-only (the `Vec` payload only ever wraps a numeric
-//! scalar, so a restricted `VectorElem` is both safer and cheaper).
+//! A `VectorOp` sits beside its [`VectorShape`] on
+//! [`super::call_target::HirCallTarget::VectorBuiltin`]. It is `Copy + Eq + Hash`, so the
+//! enclosing call target stays usable as a key. The `Vec` payload wraps only a numeric
+//! scalar, which is why [`VectorElem`] is a restricted enum.
 //!
-//! See [`crate::expr::call_target`] for how the variant fits into
-//! the call-target enum, and the sema `vector_builtins` dispatch
-//! module for the surface-syntax → variant rules.
+//! See [`crate::expr::call_target`] for how the variant fits the call-target enum. The
+//! sema `vector_builtins` dispatch maps surface syntax to variants.
 
 use super::shape::{VectorElem, VectorShape};
 
@@ -119,8 +116,7 @@ pub enum VectorOp {
     /// the reading (`slt` on a signed lane, `ult` on an unsigned one), and a
     /// NaN lane answers `0`.
     ///
-    /// `Lt` and `Gt` sit after `Insert` because bincode writes a variant
-    /// index: appending moves no index a serialised stdlib blob already holds.
+    /// `Lt` and `Gt` come after `Insert`: the metadata blob tags a variant by its index.
     Lt,
     /// `a.gt(b)` — lane-wise `>`, on the rules of [`Self::Lt`].
     Gt,

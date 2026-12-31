@@ -175,6 +175,10 @@ under **Breaking**.
 - **A variable declared in a `defer` or a `finally` is released.** What such a block allocated for itself was kept on some exits until the program ended.
 - **A lock taken inside a `try` is released before its `finally` on a `return` too**, as when the block completes.
 - **A `close()` written under a condition in a `finally` no longer counts for every path.** `E0511` accepted it on a `return`, though the resource stayed open when the condition was false.
+- **An object taken out of an enum by a `match` stays readable after the enum is replaced.** `match (h.slot) { Slot::Full(p) => { h.replace(8); read(p); } … }` read freed memory, and so did a `match` on a variable the arm assigns. The replaced object is now kept until the program ends; one the arm no longer reads is still released at once.
+- **An object given as an argument stays alive when a later argument replaces it.** `join(h.part, h.replace(8))` freed the first part before `join` read it. The replaced object is now kept until the program ends, as when a `let` holds it.
+- **A closure keeps the `Shared` it captured.** Once the captured variable took another object, or its block ended, the closure read a freed one.
+- **A closure given to a function that stores it stays alive** when the function that made it returns.
 - **An argument keeps the value it read when a later one assigns the variable.** `f(x, make(x = 5))` handed `f` the new `x` when `make` returns an object. The same held for the left side of an operator, the target of `+=` and the index of a store.
 - **Calls run in the order they are written when one of them waits.** In `first() + second()` with a `second` that waits, `second` ran before `first`, and still ran when `first` threw. A call's arguments, a store's target and value, and an array's or a tuple's elements were reordered the same way.
 - **A name that takes its own object on one path and somebody else's on another releases the right one.** `let x = c ? new Node(1) : theirs;`, `if (c) { x = theirs; }` or a `match` that yields either never released the object made here. Two forms released the lent one instead, which its owner then released again.
@@ -199,6 +203,9 @@ under **Breaking**.
 - **An object lent to a function that waits stays its caller's.** `await read(o)`, where `o` is not `own`, released `o` when the call finished: reading it afterwards, or lending it a second time, used freed memory. The caller now keeps it and releases it once.
 - **An object lent to `await spawn f(o)` is released.** Awaited on the spot, the launch left `o` to nobody and its `drop()` never ran; through `let t = spawn f(o); await t;` it already did. The same holds when what `f` returns may be `o` itself or a part of it.
 - **A task whose variable takes a new `spawn` no longer leaks its result.** After `var g = spawn a(); g = spawn b();` nobody could await the first task and what it returned was never released. It still runs to its end, and its result is then released.
+- **A task whose variable takes another task no longer leaks its result.** `g = h;` between two tasks left the one `g` named to nobody.
+- **A `Thread` prepared and never run gives back what it was handed.** The arguments of `Thread::create(f, x)` stayed allocated for the life of the program when nothing called `run()`.
+- **A detached `Thread` gives its place back.** A program that launched threads without joining them kept a record of each one.
 - **A join kept in a variable releases its array.** `let j = Future::all(fs); let got = await j;` never gave `got` back; only a join awaited where it was written did.
 - **An object awaited from a handle kept in a variable is released.** `let h = spawn f(x); return await h;` never gave the object back to anyone; `return await spawn f(x);` did. The objects inside an array a task returns are released the same way.
 - **An array returned around objects somebody else holds releases none of them.** With a `held(h)` that hands back an object of `h`, a function ending in `return [ held(h) ];` made its caller release that object with the array. `h` released it again and the program crashed.
@@ -240,8 +247,12 @@ under **Breaking**.
 *Memory never freed.* These grew with each turn of a loop.
 
 - **A value replaced in a field is released in many more cases**: a field declared by a base class, filled by a struct literal, given its value by an `own` parameter or a function, walked by a `for`, tested against `null` first, or replaced in the arm of a `match`.
+- **A `Shared` or a `Weak` put in a field by a constructor that then throws is given back.** The object it named was never released.
+- **The fields of a base class are released when the derived constructor throws after `super(...)`.** Everything the base had built was lost.
+- **A field of a base class that the derived constructor sets again after `super(...)` releases its first value.** The object, the array, the text or the `Shared` the base had stored was lost.
 - **An array releases the objects it alone holds**, after it was passed to a function, filled from named objects, or replaced by a literal. So does a `T[N]`, nested or held in a struct.
 - **An object made in the middle of an expression is released**: in an argument, a struct literal, the arm of a `match`, a branch of `?:`, a constructor or a deferred call. It is released too when a later argument throws.
+- **A closure written in an argument releases what it captured** once the call is over.
 - **An object taken with `own` is released when something throws before the function gives it away.**
 - **The objects a tuple or an enum holds are released**, with their `drop()`: returned, received from a task, or built in an argument.
 - **A variable that starts at `null`, or without a value, releases what it is given.**

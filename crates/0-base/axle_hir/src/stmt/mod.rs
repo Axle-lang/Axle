@@ -4,7 +4,7 @@
 //! `LocalId`, types by `HirType`, children as `HirExpr` / `HirStmt`).
 //! Beyond those source-mirror variants, `HirStmtKind` carries a family
 //! of *compiler-inserted* scope-exit releases — `Free`, `FreeArray`,
-//! `DropArray`, `StringFree`, `MutexDestroy`, `StackDtor`,
+//! `DropArray`, `StringFree`, `StackDtor`,
 //! `CloseStdlibHandle`, `CancelFutureHandle`, `DropOwnedObject`,
 //! `DropTraitObject`, `DropEnumPayload` — synthesised by the
 //! drop-insertion passes; these have no source equivalent. Decoration
@@ -42,7 +42,7 @@ pub use payloads::{
     HirWhileStmt, LoopRole, NestedItemRef, ReleasedStorage,
 };
 pub use select_diamond::SelectVerdict;
-pub use side_effect::StmtSideEffect;
+pub use side_effect::{Released, StmtSideEffect};
 
 use axle_common::DataInit;
 use axle_diagnostics::Span;
@@ -95,6 +95,15 @@ impl HirStmt {
         };
 
         Some(value)
+    }
+
+    /// The value this statement is, declares a name with, or returns: nothing the statement
+    /// evaluates before it still waits for it.
+    pub fn whole_value(&self) -> Option<&HirExpr> {
+        let declared = self.as_variable_decl().and_then(|decl| decl.init.as_ref());
+        declared
+            .or_else(|| self.as_expression())
+            .or_else(|| self.as_returned_value())
     }
 
     /// The value this statement returns, when it is a `return` that has one.

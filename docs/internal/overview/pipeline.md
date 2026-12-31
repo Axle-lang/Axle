@@ -384,7 +384,7 @@ The HIR-level passes that run by default:
 
 The longer catalogue rows, by pass:
 
-- `drop_insertion`: the cleanups are `RefcountDec` / `Free` / `FreeArray` / `DropArray` / `StringFree` / `MutexDestroy` / `StackDtor` / `DropOwnedObject` / `DropTraitObject` / `DropEnumPayload` / `WeakDec`.
+- `drop_insertion`: the cleanups are `RefcountDec` / `Free` / `FreeArray` / `DropArray` / `StringFree` / `StackDtor` / `DropOwnedObject` / `DropTraitObject` / `DropEnumPayload` / `WeakDec`.
 
 ## Runtime safety hygiene
 

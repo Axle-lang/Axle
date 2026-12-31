@@ -93,10 +93,12 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         self.load(addr.holds(), addr.ptr(), name)
     }
 
-    /// Store `value` at `ptr` with **no alignment guarantee** — the write
-    /// half of [`Self::load_unaligned`], and byte alignment for the same
-    /// reason: the natural alignment is a promise about the address, and an
-    /// address computed as a byte offset into a buffer does not make it.
+    /// Store `value` at `ptr` with byte alignment, the write half of
+    /// [`Self::load_unaligned`].
+    ///
+    /// The natural alignment is a promise about the address. A byte offset into a buffer
+    /// does not make that promise.
+    ///
     /// # Errors
     /// [`IrError::Shape`] when the emitted store refuses the alignment.
     pub fn store_unaligned(
@@ -156,18 +158,11 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Store `value` into field `index` of `struct_ty` at `base` — checked
     /// against the type that field is declared to hold.
     ///
-    /// The check is the whole reason this exists beside [`Self::store`]. A
-    /// pointer carries no pointee type, so storing an `i8` into a slot the
-    /// struct declares as `{ i1, i8 }` is well-formed IR: it writes one byte at
-    /// the field's base and leaves the rest of it holding whatever was there.
-    /// LLVM refuses nothing, nothing faults, and the program answers wrongly —
-    /// which is the costliest way to be wrong, because only a test that reads
-    /// the value back can see it.
-    ///
-    /// The struct type is already in hand to do the GEP, so the field can be
-    /// asked what it expects. A caller that has a value of a different shape
-    /// has a conversion to emit first, and that conversion is a decision about
-    /// the language, which is why this refuses rather than adapts.
+    /// A pointer carries no pointee type. Storing an `i8` into a field declared `{ i1, i8 }`
+    /// is well-formed IR: it writes one byte, leaves the rest as it was, and the program
+    /// answers wrongly with nothing to fault. So the field's declared type is checked here. A
+    /// value of another shape needs a conversion first, which is a language decision, so this
+    /// refuses rather than adapts.
     /// # Errors
     /// [`IrError::IllegalArgument`] when `index` names no field, or when
     /// `value` is not of the field's type; otherwise propagates the GEP's
@@ -264,12 +259,9 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Load a `pointee_ty` value from an address with **no alignment
     /// guarantee** — byte alignment, which every address satisfies.
     ///
-    /// A plain [`Self::load`] carries the pointee type's natural alignment, and
-    /// that is a promise about the address, not a description of it: reading a
-    /// 64-bit word from an arbitrary byte offset into a buffer is legal only as
-    /// an unaligned load. On every target we emit for, the instruction is the
-    /// same; what differs is that the optimiser may no longer assume the low
-    /// bits are clear, and no sanitiser reports a violation that is not one.
+    /// A plain [`Self::load`] promises the pointee's natural alignment. Reading a 64-bit word
+    /// at an arbitrary byte offset is only sound as an unaligned load. The optimiser then
+    /// stops assuming the low bits are clear.
     /// # Errors
     /// [`IrError::Shape`] when the emitted value is not an instruction the
     /// alignment can be set on.

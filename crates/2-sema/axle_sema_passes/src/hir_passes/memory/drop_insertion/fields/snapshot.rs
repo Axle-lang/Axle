@@ -16,12 +16,12 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{LocalId, TypeId};
 use axle_hir_core::positions::FieldIndex;
 
-use axle_hir::build::{refresh_subtree_ids, NodeBuilder};
+use axle_hir::build::{refresh_subtree_ids, HeldValue, NodeBuilder, Release};
 use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
 use axle_hir::stmt::HirStmt;
 
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
-use crate::hir_passes::synth_destructors::field_cleanup::{field_cleanup_stmt_over, OwnedField};
+use crate::hir_passes::synth_destructors::field_cleanup::OwnedField;
 
 /// The field a store writes: its receiver, its flattened index and the class
 /// that declares it.
@@ -59,6 +59,10 @@ impl Walker<'_> {
         let held = self.build_expr(span, field.ty.clone(), HirExprKind::Field(read));
         let snapshot = self.snapshot_into_temp(held, span, out);
         let displaced = self.build_expr(span, field.ty.clone(), HirExprKind::Local(snapshot));
-        field_cleanup_stmt_over(self.ids, displaced, span, field)
+        Release::Owned(field.cleanup.clone()).statement_over(
+            HeldValue::unproven(displaced),
+            self,
+            span,
+        )
     }
 }

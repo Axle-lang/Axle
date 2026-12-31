@@ -36,7 +36,7 @@ return / tail value / fall-through of the body
         ▼
   codegen, emit_function_exit (exit/clean.rs):
       1. cleanup::steps::emit, in this order:
-           emit_pending_cleanups               synchronized unlocks, MutexDestroy
+           emit_pending_cleanups               synchronized unlocks
            emit_owned_ffi_string_frees         libc buffers behind AxleStrings
            emit_caught_exception_frees         objects of the handlers being left (floor 0)
            emit_arena_rewind_if_used           rewind to the frame's mark
@@ -57,7 +57,7 @@ emits anything cannot disagree with the emission.
 
 | Step | What runs | Emitted by |
 |---|---|---|
-| `emit_pending_cleanups` | `synchronized` unlock and `MutexDestroy` for each open frame | codegen, [`synchronized`](../../codegen/runtime-interface/synchronized.md) |
+| `emit_pending_cleanups` | `synchronized` unlock for each open frame | codegen, [`synchronized`](../../codegen/runtime-interface/synchronized.md) |
 | `emit_owned_ffi_string_frees` | `axle_string_free` of owned C-buffer strings | codegen |
 | `emit_caught_exception_frees` | the object of each handler being left | codegen; floor 0 on a clean exit |
 | `emit_arena_rewind_if_used` | `axle_arena_reset_to_mark` to the frame's mark, draining finalizers | codegen, [`../tiers/arena.md`](../tiers/arena.md) |

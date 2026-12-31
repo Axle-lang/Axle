@@ -6,13 +6,10 @@
 //! codegen reads" contract (CONV-001): the analysis owns the decision, the
 //! field carries it, and the two cannot drift.
 //!
-//! Per-*function* facts (whole-program purity, termination, arena usage)
-//! are NOT here — codegen reads those at the callee's declaration, keyed
-//! by its `FunctionId`, never at a `Call` node. Putting them here would
-//! create a field with no reader and a future drift channel. The
-//! call-site facts below are different: they depend on *this* call's
-//! arguments (e.g. whether they could alias a caller local), so they
-//! genuinely belong on the node, not the callee.
+//! Per-function facts (purity, termination, arena usage) are not here. Codegen reads
+//! those at the callee's declaration, keyed by its `FunctionId`. The facts here depend
+//! on this call's arguments, such as whether one could alias a caller local, so they
+//! belong on the node.
 
 use axle_hir_core::tables::vector_math::VectorMath;
 use axle_hir_core::verdict::{
@@ -25,30 +22,19 @@ use crate::stmt::HirStmt;
 
 /// Per-call-site facts stamped on a [`HirCallExpr`](crate::expr::HirCallExpr).
 ///
-/// Defaults to the pessimistic summary (no tail position, no claim about a
-/// buffer's bytes); sema's `hir_analyses::call_effects` pass overwrites it,
-/// and `hir_analyses::access_bytes` stamps [`Self::buffer_bytes`].
+/// Defaults to the pessimistic summary: no tail position, no claim about a buffer's
+/// bytes. Sema's `hir_analyses::call_effects` overwrites it.
 ///
-/// # Why the variable-length facts live here
+/// The variable-length facts live on the node, not in a table keyed by its id. Inlining
+/// and monomorphisation renumber the nodes they copy, so a table entry is either orphaned
+/// or moved to an unrelated node. An unwind edge with no cleanups leaks every owned local
+/// in its frame.
 ///
-/// The unwind cleanups and the argument bounds each describe one call, and a map
-/// keyed by that call's node id cannot hold them: inlining a body into a call
-/// site and monomorphising a generic template both renumber the nodes they copy,
-/// so an entry is either orphaned (its fact lost) or reissued against an
-/// unrelated node (its fact transplanted). For these two the loss is not a
-/// missed optimisation — an unwind edge with no cleanups leaks every owned local
-/// in the frame. Carried on the node, each travels with the call it describes.
+/// The discharged fault is not here. It is the program-level `discharged_faults` set on
+/// [`HirProgram`](crate::program::HirProgram), read before any body is renumbered.
 ///
-/// The discharged fault is not carried here: it is a program-level bridge on
-/// [`HirProgram`](crate::program::HirProgram) — the `discharged_faults` set — rebuilt
-/// every compile alongside `call_interface_facts`, and read before any body is
-/// renumbered.
-///
-/// Neither `Copy` nor `Eq`: [`Self::unwind_cleanups`] is a statement list, which
-/// has no size known in advance and no equality (an [`crate::stmt::HirStmt`] is a tree
-/// of spans and ids, not a value two of which are meaningfully "the same"). The
-/// summary is read through a shared borrow at its one consumer, which is what a
-/// call-site fact wants anyway.
+/// Neither `Copy` nor `Eq`: [`Self::unwind_cleanups`] is a statement list with no size
+/// known in advance, and a statement has no meaningful equality.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct CallEffect {
     /// Tail-position eligibility for the LLVM `tail` qualifier.
@@ -113,14 +99,11 @@ pub struct CallEffect {
     pub site: Option<Box<CallSiteFacts>>,
 }
 
-/// The call-site facts that are absent on most calls, grouped so
-/// [`CallEffect`] can hold them behind one pointer.
+/// The call-site facts that are absent on most calls, grouped so [`CallEffect`] can hold
+/// them behind one pointer.
 ///
-/// They live on the node rather than in a `HirNodeId`-keyed table for one
-/// reason: a cloned subtree gets fresh ids, so a table entry does not follow
-/// the clone and the fact is silently lost — an unwind edge that replays no
-/// cleanup leaks every owned local in the frame. A field is copied with the
-/// node it describes.
+/// They live on the node because a cloned subtree gets fresh ids, so a table entry would
+/// not follow the clone.
 // Not serialised: the whole group is `#[serde(skip)]` on `CallEffect`,
 // because none of these facts means anything in another compilation.
 #[derive(Debug, Clone, Default)]

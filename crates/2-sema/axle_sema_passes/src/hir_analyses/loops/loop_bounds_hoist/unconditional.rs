@@ -136,33 +136,6 @@ pub(super) fn checked_word_read(call: &HirCallExpr) -> Option<WordRead<'_>> {
     })
 }
 
-/// Whether `kind` may leave part of its subtree unevaluated. A wrong `false`
-/// admits an access the precheck would trap for and the program would not.
-///
-/// `Await` defers too but already abandons the loop in `scan::BodyScan`. A
-/// `Call` reaches here only to a stable callee, which always returns
-/// (`stable_callees`), so it leaves nothing after it unevaluated.
-///
-/// A `Block` is here because post-dominance is computed over the loop body's
-/// statements, not one nested in an expression.
-pub(super) fn defers(kind: &HirExprKind) -> bool {
-    matches!(
-        kind,
-        HirExprKind::LogicBinary(_)
-            | HirExprKind::Ternary(_)
-            | HirExprKind::Match(_)
-            | HirExprKind::MatchType(_)
-            | HirExprKind::NullCoalesce(_)
-            | HirExprKind::SafeField(_)
-            | HirExprKind::Block(_)
-            | HirExprKind::Closure(_)
-            | HirExprKind::Spawn(_)
-            | HirExprKind::CoroCreate(_)
-            | HirExprKind::JoinCreate(_)
-            | HirExprKind::AwaitTimeout(_)
-    )
-}
-
 /// Collects the `Checked` accesses **one** statement evaluates at its own graph
 /// node, in an unconditionally evaluated position.
 ///
@@ -200,7 +173,10 @@ impl HirVisit for OwnExprs {
             }
             _ => {}
         }
-        let defer = defers(&expr.kind);
+        // A wrong `false` would admit an access the precheck traps for and the program
+        // does not. A block is deferred too: post-dominance is computed over the
+        // statements of the loop body, not over those nested in an expression.
+        let defer = !expr.kind.runs_every_operand();
         self.deferred += u32::from(defer);
         walk_hir_expr(self, expr);
         self.deferred -= u32::from(defer);

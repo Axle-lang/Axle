@@ -3,21 +3,17 @@
 //!
 //! # Role
 //!
-//! Three shapes recur: a taint that flows along edges, a taint that flows with a
-//! **label** joined at each node, and a membership predicate over a whole set.
-//! The unbounded spellings of all three make the caller responsible for
-//! something the engine could own — [`propagate_bounded`] takes the universe so
-//! an invented id cannot extend the frontier, [`propagate_joined`] adds the
-//! label's lattice so the ascent has a height, and [`grow_worklist`] takes the
-//! dependency edges so a candidate is re-tested when something it rests on
-//! enters, instead of every candidate being re-tested every round.
+//! Two shapes recur: a taint that flows along edges, and a taint that flows with a
+//! **label** joined at each node. The unbounded spellings of both make the caller
+//! responsible for something the engine could own — [`propagate_bounded`] takes the
+//! universe so an invented id cannot extend the frontier, and [`propagate_joined`] adds
+//! the label's lattice so the ascent has a height.
 //!
 //! Language-agnostic (L0, R-09): the id and the label are the caller's own types,
 //! the relations are closures. An engine that answers in a table indexed by the id
 //! asks for one that converts to its number.
 
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::hash::Hash;
+use std::collections::VecDeque;
 
 use crate::error::{defaults, KernelError};
 
@@ -291,58 +287,6 @@ where
         }
     }
     run
-}
-
-/// The least set of `candidates` closed under `admits`, driven by the
-/// dependency edges the caller declares instead of by rescanning.
-///
-/// `depends_on(c)` names the candidates whose membership `admits(c, ..)` can
-/// look at. When one of them enters the set, `c` is re-tested; otherwise it is
-/// not.
-///
-/// Each candidate enters at most once and each dependency edge triggers at most
-/// one re-test, so `admits` is called `O(candidates + edges)` times against the
-/// `O(candidates²)` of a rescanning loop — and `admits` is typically the
-/// expensive part, since it is where the caller inspects its own structure.
-///
-/// # Which way an under-declared dependency runs
-/// A candidate whose `depends_on` omits an edge is never re-tested when that
-/// edge's target enters, so it can be left **out** of the set that a rescanning
-/// loop would have included. For a taint that exists to reject, that is the
-/// anti-conservative direction. `depends_on` must therefore over-declare:
-/// naming a candidate that is not really depended on costs one wasted re-test,
-/// naming one too few costs a fact.
-pub fn grow_worklist<N, D, A, I>(candidates: &[N], depends_on: D, mut admits: A) -> HashSet<N>
-where
-    N: Copy + Eq + Hash,
-    D: Fn(N) -> I,
-    I: IntoIterator<Item = N>,
-    A: FnMut(N, &HashSet<N>) -> bool,
-{
-    // Reverse the declared dependencies once: "who must be re-tested when `d`
-    // enters" is the direction the worklist reads, and deriving it per insertion
-    // would restore the quadratic scan this exists to remove.
-    let mut dependents: HashMap<N, Vec<N>> = HashMap::new();
-    for &c in candidates {
-        for d in depends_on(c) {
-            dependents.entry(d).or_default().push(c);
-        }
-    }
-
-    let mut set: HashSet<N> = HashSet::new();
-    let mut work: VecDeque<N> = candidates.iter().copied().collect();
-    while let Some(c) = work.pop_front() {
-        if set.contains(&c) || !admits(c, &set) {
-            continue;
-        }
-        set.insert(c);
-        for &dep in dependents.get(&c).into_iter().flatten() {
-            if !set.contains(&dep) {
-                work.push_back(dep);
-            }
-        }
-    }
-    set
 }
 
 #[cfg(test)]
@@ -742,157 +686,6 @@ mod tests {
             expansions, 1,
             "a self loop must not re-enqueue its own node"
         );
-    }
-
-    /// The rescanning oracle for [`grow_worklist`]: re-test every candidate
-    /// until a whole round adds nothing. Ignores the declared dependency edges
-    /// entirely, which is exactly what makes it an oracle for them.
-    fn grow_oracle(
-        candidates: &[u32],
-        admits: &dyn Fn(u32, &HashSet<u32>) -> bool,
-    ) -> HashSet<u32> {
-        let mut set = HashSet::new();
-        loop {
-            let mut grew = false;
-            for &c in candidates {
-                if !set.contains(&c) && admits(c, &set) {
-                    set.insert(c);
-                    grew = true;
-                }
-            }
-            if !grew {
-                return set;
-            }
-        }
-    }
-
-    #[test]
-    fn test_grow_worklist_over_every_three_node_dependency_graph_matches_the_rescanning_oracle() {
-        // `admits(c, set)` here is "some declared dependency of `c` is already
-        // in the set, or `c` is a seed" — a monotone predicate whose least
-        // fixpoint the two engines must agree on, over every graph including
-        // the cyclic ones a chain-shaped test never builds.
-        let candidates = [0u32, 1, 2];
-        for succ in all_digraphs::<3>() {
-            for seed_mask in 0u32..8 {
-                let deps = |c: u32| succ.get(c as usize).cloned().unwrap_or_default();
-                let admits = |c: u32, set: &HashSet<u32>| {
-                    seed_mask & (1 << c) != 0 || deps(c).iter().any(|d| set.contains(d))
-                };
-                let got = grow_worklist(&candidates, deps, admits);
-                assert_eq!(
-                    got,
-                    grow_oracle(&candidates, &admits),
-                    "grow_worklist disagrees on deps={succ:?} seeds={seed_mask:b}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn test_grow_worklist_returns_the_same_set_whatever_order_the_candidates_arrive_in() {
-        // A least fixpoint does not depend on the order it is computed in. If it
-        // did, the answer would depend on how the caller happened to collect its
-        // candidates — which is a fact that changes under an unrelated refactor
-        // and takes a diagnostic with it.
-        let deps = |c: u32| match c {
-            1 => vec![0u32],
-            2 => vec![1],
-            3 => vec![2, 4],
-            _ => vec![],
-        };
-        let admits = |c: u32, set: &HashSet<u32>| c == 0 || deps(c).iter().any(|d| set.contains(d));
-        let expected: HashSet<u32> = [0u32, 1, 2, 3].into_iter().collect();
-        for order in [
-            vec![0u32, 1, 2, 3, 4],
-            vec![4u32, 3, 2, 1, 0],
-            vec![3u32, 1, 4, 0, 2],
-            vec![2u32, 0, 3, 4, 1],
-        ] {
-            assert_eq!(
-                grow_worklist(&order, deps, admits),
-                expected,
-                "the fixpoint moved with the candidate order {order:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn test_grow_worklist_admits_a_duplicated_candidate_exactly_once() {
-        // A caller that collects its candidates without deduplicating must get
-        // the same set, and must not pay for the duplicate: a second insertion
-        // would re-push every dependent and, on a cycle, do it forever.
-        let tests = RefCell::new(0u32);
-        let set = grow_worklist(
-            &[0u32, 0, 1, 1, 0],
-            |c| if c == 1 { vec![0u32] } else { vec![] },
-            |c, s| {
-                *tests.borrow_mut() += 1;
-                c == 0 || s.contains(&0)
-            },
-        );
-        assert_eq!(set, [0u32, 1].into_iter().collect::<HashSet<_>>());
-        assert!(
-            *tests.borrow() <= 8,
-            "a duplicated candidate multiplied the re-tests: {}",
-            tests.borrow()
-        );
-    }
-
-    #[test]
-    fn test_grow_worklist_on_a_dependency_cycle_settles_instead_of_re_testing_forever() {
-        // Two candidates each declaring the other as a dependency: every
-        // insertion re-pushes the other one. Termination rests on the
-        // `set.contains` guard before the re-push, not on the graph being
-        // acyclic — a caller's dependency graph routinely has cycles.
-        let deps = |c: u32| vec![1 - c];
-        let admits = |_: u32, _: &HashSet<u32>| true;
-        assert_eq!(
-            grow_worklist(&[0u32, 1], deps, admits),
-            [0u32, 1].into_iter().collect::<HashSet<_>>()
-        );
-    }
-
-    #[test]
-    fn test_grow_worklist_that_admits_nothing_never_grows_and_never_re_tests() {
-        // The error case: a predicate that refuses everything must yield ⊥ and
-        // must not spin. A worklist that re-pushed on a *refusal* rather than on
-        // an insertion would loop here.
-        let tests = RefCell::new(0u32);
-        let set = grow_worklist(
-            &[0u32, 1, 2],
-            |_| vec![0u32, 1, 2],
-            |_, _| {
-                *tests.borrow_mut() += 1;
-                false
-            },
-        );
-        assert!(set.is_empty());
-        assert_eq!(
-            *tests.borrow(),
-            3,
-            "each candidate is tested once and dropped"
-        );
-    }
-
-    #[test]
-    fn test_grow_worklist_with_an_undeclared_dependency_can_lose_an_element() {
-        // Which way the omission runs, stated as a test rather than as prose: a
-        // candidate whose `depends_on` omits an edge is never re-tested when
-        // that edge's target enters, so it is left OUT of a set a rescanning
-        // loop would have included. For a taint that exists to reject, that is
-        // the anti-conservative direction — over-declare.
-        let candidates = [1u32, 0];
-        let admits = |c: u32, set: &HashSet<u32>| c == 0 || set.contains(&0);
-        let honest = grow_worklist(
-            &candidates,
-            |c| if c == 1 { vec![0u32] } else { vec![] },
-            admits,
-        );
-        let silent = grow_worklist(&candidates, |_| Vec::<u32>::new(), admits);
-        assert_eq!(honest, [0u32, 1].into_iter().collect::<HashSet<_>>());
-        assert_eq!(silent, [0u32].into_iter().collect::<HashSet<_>>());
-        assert_eq!(honest, grow_oracle(&candidates, &admits));
     }
 
     #[test]

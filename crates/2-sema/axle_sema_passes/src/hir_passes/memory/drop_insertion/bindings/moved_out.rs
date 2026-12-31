@@ -2,20 +2,17 @@
 //!
 //! # Pipeline role
 //!
-//! One of `program::collectors`' pre-walks, split out because it is the one
-//! that reasons about a *callee*: move or borrow is read off the callee's
-//! parameter ownership, and a constructor argument is read off what the class
-//! does with it. Its answer seeds the release ledger's withholdings
-//! (`ledger::withheld`) before a single claim is filed.
+//! One of `program::collectors`' pre-walks. It reads a move or a borrow off the callee's parameter
+//! ownership, and a constructor argument off what the class does with it. Its answer seeds the
+//! release ledger's withholdings (`ledger::withheld`) before any claim is filed.
 //!
 //! # Entry / exit invariants
 //!
-//! Entry: the body is untouched, so every appearance of a local is one the
-//! author wrote. Exit: a local in the set has a *new* owner that releases it;
-//! a local absent from it does not.
+//! Entry: the body is untouched, so every appearance of a local is one the author wrote. Exit: a
+//! local in the set has a new owner that releases it. A local outside the set does not.
 //!
-//! **Conservative towards leaking**: an unknown callee counts as a move, which
-//! at worst leaves the value unreleased — never released twice.
+//! Conservative towards leaking: an unknown callee counts as a move. The worst case is an
+//! unreleased value, never a double release.
 
 use std::collections::{HashMap, HashSet};
 
@@ -38,39 +35,28 @@ mod walk;
 pub(in super::super) struct MovedLocals {
     /// Every local moved out of its scope.
     pub(in super::super) all: HashSet<LocalId>,
-    /// The locals of [`Self::all`] that leave **only** as an argument of a call
-    /// the statement evaluates unconditionally, and never through a store, a
-    /// spawn, an enum payload, a constructor or a deferred body. Each
-    /// such departure is one the walk sees, so a value stored into the name
-    /// afterwards can be given its release back (`bindings::hand_release`);
-    /// a departure the walk cannot see would release that value twice.
+    /// The locals of [`Self::all`] that leave **only** as an argument of a call the statement
+    /// evaluates unconditionally. Each such departure is one the walk sees, so a value stored into
+    /// the name afterwards can get its release back (`bindings::hand_release`). An unseen departure
+    /// would release that value twice.
     pub(in super::super) rebindable: HashSet<LocalId>,
     /// The locals that leave **only** through doors the walk can mark
-    /// (`bindings::departure_doors`), each in code the walk reads in place: on
-    /// a spine or off it, but never inside a deferred body, a closure or
-    /// a launch. A drop flag can mark every such departure
-    /// where it happens (`bindings::flag_in_place`). A `share` operand is one
-    /// of these doors though its name is not in [`Self::all`]: the transition
-    /// withholds it, and a flag answers for that too.
+    /// (`bindings::departure_doors`). Each door sits in code the walk reads in place, never
+    /// in a deferred body, a closure or a launch. A drop flag marks every such departure
+    /// where it happens (`bindings::flag_in_place`). A `share` operand is a door too, though
+    /// its name is not in [`Self::all`].
     pub(in super::super) flaggable: HashSet<LocalId>,
-    /// How many times each door is passed: the departures the walk must reach,
-    /// door by door, for a name it flags.
+    /// How many times each door is passed. The walk must reach each departure for a flagged name.
     pub(in super::super) doors: HashMap<Door, usize>,
 }
 
-/// Collect every local that is *moved out* of its scope — passed to an
-/// `own` parameter of a call, stored into a field / array slot / through
-/// a pointer, or spawned. Its new owner is responsible for freeing it, so
-/// a `Shared.try_unwrap` recovery, a heap array buffer, or a `Call`-init
-/// owned object in this set must be skipped by the scope-exit drop to
-/// avoid a double-free.
+/// Collects every local that is moved out of its scope: passed to an `own` parameter, stored into
+/// a field, array slot or pointer, or spawned. The new owner frees it, so the scope-exit drop must
+/// skip it.
 ///
-/// Move vs borrow is read off the callee's parameter ownership
-/// (`CallMoves`, over the ownership facts): an argument to an **`own`** param
-/// is a move; to a **borrowed** param or method receiver it is not — so a
-/// `let m = make(); m.use();` binding stays freeable here. An unknown
-/// callee (constructor / builtin / lambda / import — no param list) is
-/// conservatively treated as a move, which at worst leaks (memory-safe).
+/// Move or borrow is read off the callee's parameter ownership (`CallMoves`). An argument to a
+/// borrowed parameter, or a method receiver, stays freeable here. An unknown callee (constructor,
+/// builtin, lambda, import) counts as a move.
 pub(in super::super) fn collect_moved_out(
     body: &HirBlock,
     sources: MoveSources<'_>,
@@ -207,13 +193,11 @@ impl MovedOutCollector<'_> {
         }
     }
 
-    /// Count the doors at `node`, read from the one table the walk marks from.
+    /// Counts the doors at `node`, read from the table the walk marks from.
     ///
-    /// A constructor whose object this body never tears down takes nothing
-    /// over ([`Self::teardown_will_run`]), so its arguments do not leave; the
-    /// table, which reads the node alone, still lists them, and a flag on such
-    /// a name would be set at a door nothing walks through. The name is refused
-    /// a flag instead.
+    /// A constructor whose object is never torn down takes nothing over
+    /// ([`Self::teardown_will_run`]). Its arguments do not leave, so a flag on them would sit
+    /// at a door nothing walks through.
     fn count_doors(&mut self, node: &HirExpr) {
         let object = match node.allocation_ctor_type() {
             Some(class) if !self.teardown_will_run(class) => ObjectTeardown::Never,
@@ -280,15 +264,11 @@ impl MovedOutCollector<'_> {
         }
     }
 
-    /// Will something release what this object keeps?
+    /// Will a teardown release what this object keeps?
     ///
-    /// Moving an argument out hands its release to the object's teardown, so
-    /// the reading is not "does the constructor keep it" alone — it is "does
-    /// the constructor keep it **and** will a teardown later release what it
-    /// kept". Answering yes when no teardown runs suppresses the source
-    /// release and leaks; answering no when one does runs both and double
-    /// frees. Neither direction is safe by default, which is why this asks the
-    /// same two questions `classify` asks rather than defaulting either way.
+    /// Moving an argument out hands its release to the object's teardown. Answering yes when no
+    /// teardown runs suppresses the source release and leaks. Answering no when one does runs both
+    /// and double-frees. So this asks the same two questions `classify` asks.
     fn teardown_will_run(&self, class: TypeId) -> bool {
         if !self.teardown.destructors.contains(&class) {
             return false;
@@ -300,18 +280,11 @@ impl MovedOutCollector<'_> {
             .is_none_or(|l| !self.teardown.rebound_locals.contains(&l))
     }
 
-    /// Note the arguments of a `new Class(args)` site that the constructor
-    /// keeps past the call.
+    /// Notes the arguments of a `new Class(args)` site that the constructor keeps past the call.
     ///
-    /// A strong-refcounted argument is **co-owned, not moved**: storing it in
-    /// a field raises a `RefcountInc` (`refcount_balance`) and the source
-    /// local keeps its own scope-exit dec, balanced against the object's
-    /// teardown dec. Marking it moved would suppress the source dec and leak
-    /// the block — the same exclusion the `EnumCtor` payload arm makes, and
-    /// for the same reason.
-    ///
-    /// The name is read through the wrappers of the same storage: a `T | null`
-    /// local checked against `null` and given as a `T` arrives under a cast.
+    /// A strong-refcounted argument is co-owned, not moved. Marking it moved would suppress the
+    /// source's own dec and leak the block. The name is read through casts of the same storage, so
+    /// a `T | null` local given as a `T` still counts.
     fn note_ctor_args(&mut self, alloc: &HirExpr) {
         let Some(class) = alloc.allocation_ctor_type() else {
             return;

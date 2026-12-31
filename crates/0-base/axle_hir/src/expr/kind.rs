@@ -140,14 +140,10 @@ pub enum HirExprKind {
     /// `HeapOwned<elem>` because sema heap-allocates these arrays
     /// rather than letting them inflate the caller's stack frame.
     ///
-    /// `fill_elision` is set to [`FillElision::Elided`] by the `unzeroed_alloc` sema transform when
-    /// the allocation is provably overwritten in full by an
-    /// immediately-following `for (i of 0..count) arr[i] = …` loop
-    /// before any read of `arr` — codegen can then skip the
-    /// zero-fill and emit `malloc` instead of `calloc`/`memset`.
-    /// Default is [`FillElision::Written`] (conservative): every fresh ArrayRepeat
-    /// keeps zero-init semantics until the transform proves it safe
-    /// to drop.
+    /// `fill_elision` becomes [`FillElision::Elided`] when the `unzeroed_alloc` transform
+    /// proves a following `for (i of 0..count) arr[i] = …` loop overwrites every slot
+    /// before any read. Codegen then emits `malloc` instead of `calloc`. The default,
+    /// [`FillElision::Written`], keeps zero-init.
     ArrayRepeat {
         value: Box<HirExpr>,
         count: Box<HirExpr>,
@@ -285,12 +281,9 @@ pub enum HirExprKind {
     // === Memory ===
     Deref(Box<HirExpr>),
     AddrOf(Box<HirExpr>),
-    /// Compiler-inserted: increment refcount when a `shared<T>` value
-    /// is stored into a collection. `class_id` is the resolved
-    /// `User(class)` peeled from `inner.ty` at construction time;
-    /// `None` when the shared payload has no registered class
-    /// (e.g. primitive-shared, not currently producible). Codegen
-    /// reads the field directly instead of peeling `inner.ty`.
+    /// Compiler-inserted: increment the refcount when a `shared<T>` value is stored into a
+    /// collection. `class_id` is the class peeled from `inner.ty` at construction, and
+    /// `None` when the payload has no registered class.
     RefcountInc {
         class_id: Option<TypeId>,
         inner: Box<HirExpr>,
@@ -321,11 +314,10 @@ pub enum HirExprKind {
         /// constructor never wrote is torn down on every instance.
         #[serde(default)]
         nullability: axle_hir_core::verdict::PointerNullability,
-        /// Whether this decrement can be the one that frees the object —
-        /// [`axle_hir_core::verdict::LastDrop`], stamped by `drop_insertion` from the release
-        /// order of the frame that emits it. Read by codegen's
-        /// `alloc::refcount::dec`, which emits the drop diamond only when
-        /// nothing rules this site out.
+        /// Whether this decrement can be the one that frees the object; see
+        /// [`axle_hir_core::verdict::LastDrop`]. `drop_insertion` stamps it from the release
+        /// order of the emitting frame. Codegen emits the drop diamond only when nothing
+        /// rules the site out.
         #[serde(default)]
         last_drop: axle_hir_core::verdict::LastDrop,
     },
@@ -386,23 +378,22 @@ pub enum HirExprKind {
     /// whatever backing minted it. A `Thread` is consumed with `.join()`;
     /// `await` on one is E0719, so no `Await` over a thread handle lowers.
     Await(HirAwait),
-    /// Non-driving readiness peek on a `Future<T>` handle — `true` once
-    /// consuming it would not block, or its deadline has passed. The re-entry guard the machine-lowering
-    /// transform plants before every suspension consume, and nothing else.
+    /// Non-driving readiness peek on a `Future<T>` handle: `true` once consuming it would
+    /// not block, or its deadline has passed. Machine lowering plants it before every
+    /// suspension consume, and nowhere else.
     ///
-    /// A handle this thread's table does not hold answers *ready* — a waiting
-    /// guard would re-poll forever, and the consume raises the miss — while
-    /// liveness answers it *alive* when it names the running task itself. So
-    /// [`HirExprKind::HandleIsAlive`] is a second node, not this one negated.
+    /// A handle this thread's table does not hold answers *ready*. A waiting guard would
+    /// otherwise re-poll forever, and the consume raises the miss. Liveness answers
+    /// *alive* for the running task itself, so [`HirExprKind::HandleIsAlive`] is a second
+    /// node, not this one negated.
     HandleIsDone(HirWaitOver),
     /// `t.isAlive()` — non-driving liveness peek on a `Future<T>` handle:
     /// `true` while the handle is still owed a result, `false` once it has
     /// settled or been consumed. Minted by the `Future` method dispatch.
     HandleIsAlive(Box<HirExpr>),
-    /// `t.timeout(ms)` — resolve-with-deadline, or throw
-    /// `TimeoutException` on expiry, whatever backs the handle. The work it
-    /// stopped waiting for runs on to its end.
-    /// Minted by sema's Future-method dispatch; typed as the handle's payload `T`.
+    /// `t.timeout(ms)`: resolves with the handle's value, or throws `TimeoutException` on
+    /// expiry. The work it stopped waiting for runs on to its end. Typed as the handle's
+    /// payload `T`.
     AwaitTimeout(HirAwaitTimeout),
     /// Call site of a machine after the machine-lowering transform:
     /// allocate the coroutine frame, move the evaluated `args` into

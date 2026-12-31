@@ -88,7 +88,7 @@ fn make_adder(n : i32) : (i32) => i32 {
 }
 ```
 
-Captures are restricted to **by-value scalars** and `Shared<T>` handles. A `Shared<T>` is co-owned into the closure's environment, and its refcount is balanced like any other alias. Each restriction has its own diagnostic:
+Captures are restricted to **by-value scalars** and `Shared<T>` handles. A `Shared<T>` stays alive as long as the closure can read it, even after the captured variable takes another object. Each restriction has its own diagnostic:
 
 | Rejected shape | Error | Sample (under `tests/samples/compile_fail/`) |
 |---|---|---|

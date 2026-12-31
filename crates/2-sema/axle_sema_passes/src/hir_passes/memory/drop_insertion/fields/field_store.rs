@@ -41,7 +41,6 @@ use axle_sema_decisions::{Blocker, Outcome};
 use axle_sema_ownership::ledger::Claim;
 
 use super::decline::Decline;
-use super::field_release::FieldRelease;
 use super::snapshot::FieldPlace;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{
     displaced_handed_on_site, displaced_leaked_site, displaced_released_site, DisplacedLeft,
@@ -383,17 +382,12 @@ impl Walker<'_> {
             place.index,
             self.is_straight_line(),
         )?;
-        let release = self.release_planned_for(place)?;
-        Ok(OwnedField {
-            index: place.index,
-            ty: release.ty.clone(),
-            cleanup: release.cleanup.clone(),
-        })
+        self.release_planned_for(place).cloned()
     }
 
     /// The release the whole program allows for what a store into `place` displaces.
     /// A carried field has one only where a flag tells the values apart.
-    fn release_planned_for(&self, place: FieldPlace<'_>) -> Result<&FieldRelease, Decline> {
+    fn release_planned_for(&self, place: FieldPlace<'_>) -> Result<&OwnedField, Decline> {
         let plan = &self.tables.field_plan;
         let FieldPlace {
             receiver,
@@ -435,7 +429,9 @@ mod tests {
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
-    use crate::hir_passes::memory::drop_insertion::fields::store_rule::FieldStoreRule;
+    use crate::hir_passes::memory::drop_insertion::fields::store_rule::{
+        BaseFields, FieldStoreRule,
+    };
     use crate::hir_passes::memory::drop_insertion::ledger::release::FieldReaders;
     use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
     use crate::hir_passes::memory::drop_insertion::program::collectors::FieldHolder;
@@ -492,7 +488,8 @@ mod tests {
         FieldPlan::admitting(
             holder(),
             FieldIndex::new(0),
-            FieldRelease {
+            OwnedField {
+                index: FieldIndex::new(0),
                 ty: HirType::String,
                 cleanup: ReleaseShape::String,
             },
@@ -706,10 +703,14 @@ mod tests {
     /// other fixture node.
     const AFTER_BRANCH_STORE: HirNodeId = HirNodeId::new(7);
 
+    /// A class the fixture's holder is a base of.
+    const DERIVED: TypeId = TypeId::new(2);
+
     /// The field rule of a constructor of `class`, before any store.
     fn constructor_of(class: TypeId) -> FieldStoreRule {
         FieldStoreRule::Constructor {
             class,
+            base_fields: BaseFields::MayHoldAValue,
             stored: HashSet::new(),
             reached: HashSet::new(),
         }
@@ -751,12 +752,54 @@ mod tests {
         });
     }
 
-    /// A field a base class declares may hold what `super(..)` stored.
+    /// `super(..)` left a value in the field, and the first store after it displaces it.
     #[test]
-    fn test_field_store_constructor_first_store_of_a_base_field_is_a_declared_leak() {
+    fn test_field_store_constructor_store_of_a_built_base_field_releases_what_super_left() {
         with_field_plan(eligible(), |w| {
             open_scope(w);
-            w.field_stores = constructor_of(TypeId::new(2));
+            w.field_stores = constructor_of(DERIVED);
+            w.field_stores.record_base_built();
+            assert_eq!(released_after(w, &store(self_recv(), other_value())), 1);
+            assert_eq!(
+                released_after(w, &store(self_recv(), other_value())),
+                1,
+                "the second store displaces the first one's value, once"
+            );
+        });
+    }
+
+    /// `super(..)` writes the base classes' fields and none of the class's own: the first
+    /// store into one of those still displaces nothing.
+    #[test]
+    fn test_field_store_constructor_built_base_says_nothing_of_its_own_fields() {
+        with_field_plan(eligible(), |w| {
+            open_scope(w);
+            w.field_stores = constructor_of(holder());
+            w.field_stores.record_base_built();
+            let first = store(self_recv(), other_value());
+            assert_eq!(released_after(w, &first), 0);
+            assert_eq!(verdict_of(w, &first), Some(ReleaseOwner::StoreReclaims));
+        });
+    }
+
+    /// A store in a branch may not run, whatever `super(..)` left in the field.
+    #[test]
+    fn test_field_store_constructor_store_of_a_built_base_field_in_a_branch_releases_nothing() {
+        with_field_plan(eligible(), |w| {
+            open_scope(w);
+            w.field_stores = constructor_of(DERIVED);
+            w.field_stores.record_base_built();
+            open_scope(w);
+            assert_eq!(released_after(w, &store(self_recv(), other_value())), 0);
+        });
+    }
+
+    /// No `super(..)` ran yet: nothing says whether the field holds a value.
+    #[test]
+    fn test_field_store_constructor_store_of_a_base_field_before_super_is_a_declared_leak() {
+        with_field_plan(eligible(), |w| {
+            open_scope(w);
+            w.field_stores = constructor_of(DERIVED);
             let first = store(self_recv(), other_value());
             assert_eq!(released_after(w, &first), 0);
             assert_eq!(

@@ -41,6 +41,7 @@ fn main() : void {
 | `provenance` | **whose it is** — where a value came from (`StorageProvenance`), and what a literal over several parts or a choice between several values is worth ([below](#whose-a-value-is)) |
 | `ledger` | **origin and arity** — how this body came to hold each storage (`Origin`), and that one storage carries at most one release (`ReleaseLedger`), filed with the plan its allocation determined |
 | `sharing` | **multiplicity** — which families of objects may be held by several owning places and so must be counted (`SharingLedger`, `Arity`), one level above a single backing |
+| `count` | **giving back** — whether a name of a counted object gives one count back when its scope ends (`CountFacts`, `CountTable`), and the facts that contradict each other ([below](#giving-a-count-back)) |
 | `reach` | **pointing into** — which names a value read through a name may reach (`Reach`), and the closure of a set of names under it |
 | `exits` | **where** — the frames a walk is inside, the loops and handlers it is under, and the entries each way out of them runs (`ExitFrames`, `FrameSerial`, `Raise`, `ExitFault`) |
 | `final_release` | **after everything** — what each storage a finished body makes has become at each of its points (`FinalReleases`, `Standing`), and so whether a release is a second one (`ReleaseCheck`) or a storage is never released (`EndCheck`) |
@@ -503,6 +504,45 @@ prove a store unique files it as `Source::Place`, and being wrong costs a count,
 never a double release. What counts as *fresh* or *moved* is the producer's
 policy; the engine holds the lattice only.
 
+## Giving a count back
+
+The ledger releases a storage once, however many names reach it. A count is the
+other discipline: **each name that took one gives one back**. So a `Shared<T>`
+name files no claim; it states three facts, and the engine answers.
+
+```text
+ how the name got its count ─┐
+ was its pair dropped? ──────┼─► CountFacts::settle ─► gives one back, at every exit
+ did a transition take it? ──┘                     ├─► owes nothing
+                                                   └─► refused: the facts contradict each other
+```
+
+| The count | The pair | A transition took it | Answer |
+|---|---|---|---|
+| came with the value, or was raised for the name | standing | no | gives one back |
+| came with the value, or was raised for the name | standing | yes | owes nothing |
+| was never raised (reading twice would call twice) | standing | no | owes nothing |
+| was raised, or never was | dropped | no | owes nothing |
+| came with the value | dropped | no | refused: nobody would give it back |
+| was never raised, or its pair was dropped | either | yes | refused: the count is somebody else's |
+
+`drop_insertion` asks it in one file, `walk/strong_count.rs`, for a `let` and for a
+pattern binder. `CountTable` keeps one answer per name:
+
+- a body copied on several exits settles its names once per copy, and another answer
+  the second time is refused;
+- `close` holds the table against every strong name the body declares. A name nobody
+  settled and a refused one are both internal errors, at the declaration, or on the
+  function when an arm binds the name.
+
+The raise itself is written by `refcount_balance`, from the same classification
+(`RcInitSource::count_origin`). The table trusts that classification: it does not check
+that the statement was written.
+
+Guard: `crates/2-sema/axle_sema_ownership/src/count_tests.rs` replays every
+combination of facts against a counter, so an accepted answer leaves the object
+with the count it had, and a refusal is one no answer would balance.
+
 ## Pointing into: the reach relation
 
 `Backings` says two names are one storage. `Reach<K>` holds the weaker fact: a
@@ -678,6 +718,50 @@ carrying the `Decline` that says why it is left alone.
 Because the reader's release and the reclaim are claims on one backing in one
 registry, the ceiling runs between them: both cannot be granted.
 
+## Writing the release
+
+Deciding ends with a **name**, never with a statement. A pass that concludes a value is
+owed a release names a `Release`, and `Release::statement_over`
+([`release.rs`](/crates/0-base/axle_hir/src/build/release.rs)) is the one place that spells
+the HIR statement.
+
+```text
+ the engine: is it owed, where, by whom?      the writer: with which statement?
+
+ exit of a scope    emit_dec       ─┐
+ destructor         field_cleanup  ─┤                        ┌─► StringFree, FreeArray, …
+ `drop x`           explicit_free  ─┼─► Release ─► statement ┼─► DropOwnedObject, StackDtor, …
+ displaced value    snapshot       ─┤     ▲                  └─► RefcountDec, WeakDec
+ task handle        handles        ─┘     │
+                                     HeldValue: the read, may it be null,
+                                     can this count be the last one
+```
+
+| `Release` | What is released | Statement |
+|---|---|---|
+| `Owned(ReleaseShape)` | what a field, a payload or a name owns | by shape: `StringFree`, `FreeArray`, `DropOwnedObject`, `DropEnumPayload`, `StackDtor` over the value's address, one release per slot of a `T[N]`, or a count given back |
+| `Slot(cleanup)` | what one slot of an array holds | `ReclaimSlot` |
+| `TraitObject(trait)` | a value whose class is read at run time | `DropTraitObject` |
+| `ObjectInPlace(class)` | an object whose block goes back with somebody else | `StackDtor` |
+| `Buffer { .. }` | an array buffer whose allocation said how it is freed | `DropArray` |
+| `Environment { .. }` | the environment of a closure | `DropClosureEnv` |
+| `Task`, `StdlibHandle { .. }` | a handle | `CancelFutureHandle`, `CloseStdlibHandle` |
+| `Pointer` | a block no type describes | `Free` |
+
+Three rules hold there, once, for every caller:
+
+- **Null.** A value nobody proved (`HeldValue::unproven`) is tested first: a field and a slot
+  start zeroed, whatever their type says.
+- **No name, no guess.** The payload of an enum and an environment are read through a name.
+  Handed anything else, the writer evaluates the value and leaves it: a leak, never a second
+  release.
+- **`Free` is what the program wrote.** An object without a class is still a
+  `DropOwnedObject`, so a pass that reads a `Free` may take it for a `drop`.
+
+The rule `release-written-outside-door` of `axle_internal_lint` refuses a release statement
+built anywhere else. Its two other doors are what the program writes itself: `drop x` and
+the count intrinsic of an `unsafe` block, before any pass has shaped them.
+
 ## The caller handover
 
 `ownership::handover` answers what no body can: whether **every** caller hands a
@@ -783,9 +867,10 @@ The raising side is its own type: it never refuses and never names a flag or a
 join, and `decide_unwind` answers it from the constructor alone, for a caller
 that knows nothing yet of the normal path.
 
-`F` is the key of a field of the object the constructor builds (a flattened
-layout index in the compiler); the fields are those the class's teardown would
-release as sole holder, so the verdict is stamped once the field plan exists
+`F` is the key of a field of the object the constructor builds: in the compiler, the class
+that declares it and its index there (`FieldSlot`). The fields are those the class's teardown
+would give back, the ones of its base classes first: a value the field owns alone, or the
+count a `Shared<T>` field holds. The verdict is stamped once the field plan exists
 (`drop_insertion::program::unwind_owners`).
 
 A value a store takes out of the place it was written to is a site of its own,

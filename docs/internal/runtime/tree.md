@@ -155,13 +155,13 @@ src/
   strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             19057  (137 files)
+  concurrency/                             19093  (138 files)
     frame_pool.rs                            196
     refusal.rs                               210
     result_drop.rs                           152
     resume_cells.rs                           34
     shard.rs                                  40
-    synchronized.rs                           65
+    synchronized.rs                           64
     blocker/                                 293  (5 files)
       call.rs                                131
       call_tests.rs                          221  [test]
@@ -271,24 +271,25 @@ src/
         oneshot.rs                           119
         publish_once.rs                       88
         rwlock.rs                            119
-    synchronized/                            230  (3 files)
-      entries.rs                             120
+    synchronized/                            211  (3 files)
+      entries.rs                             101
       registry.rs                            110
-      tests.rs                               416  [test]
-    task/                                   1928  (10 files)
+      tests.rs                               382  [test]
+    task/                                   1950  (10 files)
       context_state.rs                        74
       fault.rs                               117
       handle_bind.rs                         136
       mod.rs                                  18
       side.rs                                251
-      table.rs                               276
+      table.rs                               285
       table_abandon.rs                        92
       table_wake.rs                          152
-      table_write.rs                         416
+      table_write.rs                         429
       tcb.rs                                 396
-    thread/                                 1407  (12 files)
+    thread/                                 1441  (13 files)
       finish.rs                              126
-      mod.rs                                  66
+      give_up.rs                              31
+      mod.rs                                  69
       os_pair.rs                             267
       os_sys_unix.rs                          90
       os_sys_windows.rs                      109
@@ -296,7 +297,7 @@ src/
       spawn_args.rs                          204
       spawn_latch.rs                         105
       tasks.rs                               109
-      tests.rs                               116  [test]
+      tests.rs                               190  [test]
       thread_names.rs                         35
       wake.rs                                 38
     wait/                                   1326  (12 files)

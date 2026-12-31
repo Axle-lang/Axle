@@ -124,33 +124,19 @@ pub enum HirStmtKind {
     /// every binding sema flagged as owning an FFI-returned string.
     StringFree(HirExpr),
 
-    /// Removal of a lock's entry from the runtime registry
-    /// (`axle_mutex_destroy(lock_ptr)`). No sema pass emits it: the registry
-    /// evicts an entry on its last unlock, and the language has no lock type
-    /// whose scope exit would ask for one.
-    MutexDestroy(HirExpr),
-
-    /// Compiler-inserted release of a stdlib **handle-class** instance
-    /// (an `i64` box address — `HirType::User(id)` with
-    /// `id ∈ stdlib_handle_classes`) at its owning scope-exit. `handle`
-    /// reads the owning local; `teardown` is the class's native `__release`
-    /// FFI [`axle_hir_core::ids::FunctionId`] — *not* its `close`, which releases the
-    /// resource and which the `Closeable` contract lets a program call twice —
-    /// resolved once by
+    /// Compiler-inserted release of a stdlib **handle-class** instance (an `i64` box address
+    /// — `HirType::User(id)` with `id ∈ stdlib_handle_classes`) at its owning scope-exit.
+    /// `handle` reads the owning local; `teardown` is the class's native `__release` FFI
+    /// [`axle_hir_core::ids::FunctionId`] — *not* its `close`, which releases the resource
+    /// and which the `Closeable` contract lets a program call twice — resolved once by
     /// `axle_sema_passes::hir_passes::drop_insertion` off
-    /// [`crate::program::HirProgram::stdlib_handle_teardowns`] and copied here so
-    /// codegen needs no second lookup. Codegen lowers it to a single
-    /// `__release(handle)` call: the throwing FFI's exception slot and its
-    /// (never-taken) post-call poll ride the ordinary call path, yet the
-    /// statement is invisible to the non-silence exception checker —
-    /// exactly like [`Self::StackDtor`] carrying a throwing user `~T()`.
+    /// [`crate::program::HirProgram::stdlib_handle_teardowns`], copied here so codegen needs
+    /// no second lookup. Codegen lowers it to one `__release(handle)` call. The statement
+    /// stays invisible to the non-silence exception checker, as [`Self::StackDtor`] does.
     ///
-    /// Emitted for a **single owner** only. A `let m2 = m` alias copies the
-    /// scalar `i64`, so drop-insertion collapses the alias onto the backing
-    /// local (registering NO second teardown) the way it collapses a
-    /// `Weak<T>` slot — otherwise the shared handle would be released twice
-    /// (`handles::release` reconstructs a `Box`, so a double call is a
-    /// double-free / SIGSEGV, never a silent no-op).
+    /// Emitted for a single owner only. A `let m2 = m` alias copies the scalar `i64`, so
+    /// drop insertion folds the alias onto the backing local. A second release would be a
+    /// double free: `handles::release` rebuilds a `Box`.
     CloseStdlibHandle {
         handle: HirExpr,
         teardown: FunctionId,
@@ -183,32 +169,17 @@ pub enum HirStmtKind {
     /// the LLVM frame.
     StackDtor { class: TypeId, ptr: HirExpr },
 
-    /// Compiler-inserted teardown of a heap `HeapOwned<T>` object at
-    /// scope exit: the class destructor when there is one, then the
-    /// release of the allocation. Distinct from [`Self::StackDtor`] (dtor
-    /// only, no free) and [`Self::FreeArray`] (array layout, header
-    /// offset). `ptr` is the single allocation — no `[capacity|length]`
-    /// header. When `nullable` is `true` the operand is
-    /// `Nullable<HeapOwned<T>>` (e.g. the value `unshare`
-    /// recovers) and codegen guards the teardown behind a null check.
-    /// Inserted only for bindings whose init is a real heap allocation
-    /// (never a stack/arena-promoted one — freeing those corrupts the
-    /// frame), so this release is always the sole one.
+    /// Compiler-inserted teardown of a heap `HeapOwned<T>` object at scope exit: the class
+    /// destructor when there is one, then the free. `ptr` is the single allocation, with no
+    /// array header. A `nullable` operand (such as the value `unshare` recovers) is guarded
+    /// by a null check. Inserted only for a real heap allocation, never a stack or arena
+    /// one, so this release is always the sole one.
     ///
-    /// **`class_id` is the class of the object, not the presence of a
-    /// destructor.** It is `Some` whenever the pointee is a class, POD or
-    /// not, and `None` only for a non-class pointee such as
-    /// `HeapOwned<i32>`.
-    ///
-    /// The two are different questions, and the field answers the first. A
-    /// release site that needs a size, a layout or a tier gets it from the
-    /// class; whether a destructor runs is asked of the member registry,
-    /// which is the thing that knows. Both answers reach the same emitted
-    /// release for a class with no destructor, so nothing observable rests on
-    /// the distinction — it is stated because a field carrying the *second*
-    /// question under the name of the first hands a release site the wrong
-    /// fact on the one axis where wrong is a mismatched free rather than a
-    /// slower program.
+    /// `class_id` is the class of the object. It is `Some` for any class pointee, POD or
+    /// not, and `None` only for a non-class pointee such as `HeapOwned<i32>`. Whether a
+    /// destructor runs is a separate question, asked of the member registry. Keeping the
+    /// two apart matters: a field that carried the destructor question under the class
+    /// name would hand a release site a wrong free.
     DropOwnedObject {
         class_id: Option<TypeId>,
         ptr: HirExpr,

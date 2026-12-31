@@ -188,16 +188,9 @@ The shard lock is held to find or insert the key's `Arc` and to try the lock; on
 
 An evicted lock that is free and unshared goes to the shard's few spares (`SPARE_LOCKS_PER_SHARD`), which the next new key takes, so an uncontended `synchronized` neither allocates on entry nor frees on exit, while the registry stays bounded by the locks held concurrently.
 
-The C entries are `axle_mutex_lock`, `axle_mutex_unlock` and `axle_mutex_destroy`.
+The C entries are `axle_mutex_lock` and `axle_mutex_unlock`.
 They live in `synchronized/entries.rs`; the shards, spares and debug counters in
 `synchronized/registry.rs`; `synchronized.rs` is the `//!` and the wiring.
-
-**`axle_mutex_destroy` never removes an acquired entry.** An entry is evicted by
-its last unlock, so one still present has an outstanding acquisition; removing
-it would make the holder's unlock raise `UnknownLock` and let the next acquirer
-of a reused address walk past the exclusion. Destroy removes an entry only at a
-zero count and is otherwise a no-op, which no codegen path reaches (no sema
-pass synthesises `MutexDestroy`).
 
 ## `concurrency/sync/` — the locks the runtime and the stdlib are built on
 

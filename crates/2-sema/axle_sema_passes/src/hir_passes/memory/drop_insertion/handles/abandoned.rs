@@ -71,6 +71,9 @@ pub(super) trait HandleMove {
 
     /// The local `local = <launch>` overwrites.
     fn local_overwritten_by_launch(&self) -> Option<LocalId>;
+
+    /// The local `local = other` overwrites, `other` being another local.
+    fn local_overwritten_by_copy(&self) -> Option<LocalId>;
 }
 
 impl HandleMove for HirExpr {
@@ -90,6 +93,16 @@ impl HandleMove for HirExpr {
         };
         match (&assign.target, assign.value.is_launch()) {
             (HirLValue::Local(local), true) => Some(*local),
+            _ => None,
+        }
+    }
+
+    fn local_overwritten_by_copy(&self) -> Option<LocalId> {
+        let HirExprKind::Assign(assign) = &self.kind else {
+            return None;
+        };
+        match (&assign.target, &assign.value.kind) {
+            (HirLValue::Local(local), HirExprKind::Local(other)) if local != other => Some(*local),
             _ => None,
         }
     }
@@ -259,7 +272,6 @@ impl HirVisit for HandleStoreScan {
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::CloseStdlibHandle { .. }
             | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::StackDtor { .. }

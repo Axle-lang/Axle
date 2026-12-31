@@ -92,7 +92,6 @@ impl Cfg<'_> {
             // method (`__growTo`) stays modellable and `data.length == cap` verifiable.
             HirStmtKind::Free(_)
             | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
             | HirStmtKind::ArrayMove(_)

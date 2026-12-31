@@ -100,6 +100,7 @@ impl Blocker {
             | Blocker::EscapesFrame
             | Blocker::OutlivesItsSlot
             | Blocker::SharesAHeapSlot
+            | Blocker::CapturedHandleEndsEarlier
             | Blocker::ChoiceMixesOwners
             | Blocker::SlotMayHaveAnotherOwner
             | Blocker::LoanNoFlagFollows

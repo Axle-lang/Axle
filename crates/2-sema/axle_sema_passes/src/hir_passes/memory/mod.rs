@@ -15,6 +15,7 @@ pub(crate) mod exception_message;
 pub mod materialize_temps;
 pub mod own_arg_temps;
 pub(crate) mod owning_tuples;
+pub(crate) mod param_keeps;
 pub(crate) mod param_rc_convention;
 pub(crate) mod payload_binder_move;
 pub mod ptr_offset;

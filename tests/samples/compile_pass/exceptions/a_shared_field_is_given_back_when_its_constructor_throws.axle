@@ -1,0 +1,161 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: released 10
+// EXPECTED_STDOUT: released 10
+// EXPECTED_STDOUT: given 10 0
+// EXPECTED_STDOUT: released 20
+// EXPECTED_STDOUT: released 20
+// EXPECTED_STDOUT: released 20
+// EXPECTED_STDOUT: pair 20 0 0
+// EXPECTED_STDOUT: released 30
+// EXPECTED_STDOUT: released 31
+// EXPECTED_STDOUT: released 30
+// EXPECTED_STDOUT: released 31
+// EXPECTED_STDOUT: twice 31 0
+// EXPECTED_STDOUT: released 40
+// EXPECTED_STDOUT: released 40
+// EXPECTED_STDOUT: watch 40 0
+// EXPECTED_STDOUT: released 60
+// EXPECTED_STDOUT: released 60
+// EXPECTED_STDOUT: shared 60 0
+// EXPECTED_STDOUT: released 70
+// EXPECTED_STDOUT: lent 70
+// EXPECTED_STDOUT: released 51
+// EXPECTED_STDOUT: released 50
+// EXPECTED_STDOUT: built 101
+// EXPECTED_STDOUT: released 50
+// EXPECTED_STDOUT: base threw 0
+//
+// A constructor puts a `Shared` or a `Weak` in a field and then throws. The object is not
+// built, so its destructor does not run: the constructor gives the count back itself.
+
+class Tag {
+    pub n : i32;
+
+    Tag(n : i32) {
+        self.n = n;
+    }
+    drop() {
+        println("released ${self.n}");
+    }
+}
+
+fn check(n : i32) : void ! Exception {
+    if (n < 0) {
+        throw Exception("negative");
+    }
+}
+
+class Given {
+    pub held : Shared<Tag>;
+
+    Given(own held : Shared<Tag>, n : i32) ! Exception {
+        self.held = held;
+        check(n);
+    }
+}
+
+class Pair {
+    pub first : Shared<Tag>;
+    pub second : Shared<Tag> | null;
+
+    Pair(tag : Shared<Tag>, n : i32) ! Exception {
+        self.first = tag;
+        check(n);
+        self.second = tag;
+        check(n - 1);
+    }
+}
+
+class Twice {
+    pub held : Shared<Tag>;
+
+    Twice(n : i32) ! Exception {
+        self.held = share new Tag(30);
+        self.held = share new Tag(31);
+        check(n);
+    }
+}
+
+class Watch {
+    pub seen : Weak<Tag>;
+
+    Watch(tag : Shared<Tag>, n : i32) ! Exception {
+        self.seen = downgrade tag;
+        check(n);
+    }
+}
+
+class Base {
+    pub low : Shared<Tag>;
+
+    Base(own low : Shared<Tag>, n : i32) ! Exception {
+        self.low = low;
+        check(n);
+    }
+}
+
+class Derived extends Base {
+    pub high : Shared<Tag>;
+
+    Derived(n : i32, m : i32) ! Exception {
+        super(share new Tag(50), n);
+        self.high = share new Tag(51);
+        check(m);
+    }
+}
+
+fn given(n : i32) : i32 ! Exception {
+    let g = new Given(share new Tag(10), n);
+    return g.held.n;
+}
+
+fn pair(n : i32) : i32 ! Exception {
+    let tag = share new Tag(20);
+    let p = new Pair(tag, n);
+    return p.first.n;
+}
+
+fn twice(n : i32) : i32 ! Exception {
+    let t = new Twice(n);
+    return t.held.n;
+}
+
+fn watch(n : i32) : i32 ! Exception {
+    let tag = share new Tag(40);
+    let w = new Watch(tag, n);
+    return tag.n;
+}
+
+fn shared_holder(n : i32) : i32 ! Exception {
+    let g = share new Given(share new Tag(60), n);
+    return g.held.n;
+}
+
+/// The object is still held by the caller once the constructor threw.
+fn lent_then_read() : i32 {
+    let tag = share new Tag(70);
+    let built = pair_of(tag) catch _ { 0; };
+    return tag.n + built;
+}
+
+fn pair_of(tag : Shared<Tag>) : i32 ! Exception {
+    let p = new Pair(tag, -1);
+    return p.first.n;
+}
+
+fn derived(n : i32, m : i32) : i32 ! Exception {
+    let d = new Derived(n, m);
+    return d.low.n + d.high.n;
+}
+
+fn main() : i32 {
+    println("given ${given(1) catch _ { 0; }} ${given(-1) catch _ { 0; }}");
+    println("pair ${pair(1) catch _ { 0; }} ${pair(0) catch _ { 0; }} ${pair(-1) catch _ { 0; }}");
+    println("twice ${twice(1) catch _ { 0; }} ${twice(-1) catch _ { 0; }}");
+    println("watch ${watch(1) catch _ { 0; }} ${watch(-1) catch _ { 0; }}");
+    println("shared ${shared_holder(1) catch _ { 0; }} ${shared_holder(-1) catch _ { 0; }}");
+    println("lent ${lent_then_read()}");
+    println("built ${derived(1, 1) catch _ { 0; }}");
+    println("base threw ${derived(-1, 1) catch _ { 0; }}");
+    return 0;
+}

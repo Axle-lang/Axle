@@ -51,12 +51,19 @@ impl HirType {
             | HirType::TypeParam(_) => &[],
         }
     }
+
+    /// Whether this type is a function value or holds one, a declared type answering for
+    /// its name alone.
+    pub fn holds_function_value(&self) -> bool {
+        let is_one = matches!(self, HirType::Function(_));
+        is_one || self.held_types().iter().any(HirType::holds_function_value)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::ids::TypeId;
-    use crate::ty::{ArraySize, TupleShape};
+    use crate::ty::{ArraySize, FnAbi, FunctionSig, TupleShape};
 
     use super::*;
 
@@ -87,6 +94,32 @@ mod tests {
         };
         assert_eq!(pair.held_types(), [NODE, HirType::I32]);
         assert_eq!(reader.held_types(), [HirType::I32, NODE]);
+    }
+
+    #[test]
+    fn test_holds_function_value_sees_through_every_wrapper() {
+        let function = HirType::Function(FunctionSig {
+            params: vec![NODE],
+            return_type: Box::new(HirType::I32),
+            is_variadic: false,
+            abi: FnAbi::default(),
+        });
+        let pair = TupleShape::unlabelled(vec![HirType::I32, function.clone()]);
+        let holders = [
+            function.clone(),
+            HirType::Nullable(Box::new(function.clone())),
+            HirType::Tuple(pair),
+            HirType::Array {
+                elem: Box::new(function),
+                size: ArraySize::Static(2),
+            },
+        ];
+        for holder in holders {
+            assert!(holder.holds_function_value(), "{holder:?}");
+        }
+        for other in [NODE, HirType::I32, HirType::String] {
+            assert!(!other.holds_function_value(), "{other:?}");
+        }
     }
 
     /// A raw pointer names an instance somebody else holds.

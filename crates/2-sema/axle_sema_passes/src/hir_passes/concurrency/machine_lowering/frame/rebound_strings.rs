@@ -15,8 +15,9 @@ use std::mem;
 
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ReleaseShape;
 
-use axle_hir::build::NodeBuilder;
+use axle_hir::build::{HeldValue, NodeBuilder, Release};
 use axle_hir::expr::HirExprKind;
 use axle_hir::program::{HirFunction, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
@@ -77,7 +78,8 @@ impl ReboundStrings<'_> {
         let local = bound_by(stmt).filter(|local| self.owned.contains(local))?;
         let span = synth(stmt.span);
         let previous = self.build_expr(span, HirType::String, HirExprKind::Local(local));
-        Some(HirStmt::new(HirStmtKind::StringFree(previous), span))
+        let release = Release::Owned(ReleaseShape::String);
+        Some(release.statement_over(HeldValue::unproven(previous), self, span))
     }
 }
 

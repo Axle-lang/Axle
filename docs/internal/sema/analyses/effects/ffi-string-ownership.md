@@ -198,7 +198,7 @@ made and freed only on the path that needs it:
 
 | Point | Detail |
 |---|---|
-| operands | enumerated by `walk_hir_expr_mut`; a hand-written exhaustive `defers_evaluation` names only the forms whose operands may not run (short-circuit, `??`, ternary, match arms, lambda bodies) |
+| operands | enumerated by `walk_hir_expr_mut`; `HirExprKind::operand_run` says which may not run (short-circuit, `??`, ternary, match arms, lambda bodies) |
 | not covered | the scrutinee of a `match`, which a pattern may bind and an arm hand out, and a loop's condition, evaluated again each turn |
 | why that polarity | a whitelist of eager shapes omitting arithmetic leaves `acc + j.toString().length` unbound and never freed |
 | left in place | a statement's root value and an **assignment's right-hand side**, which land in a place of their own; binding the latter would erase the shape `string_array_release` matches on |

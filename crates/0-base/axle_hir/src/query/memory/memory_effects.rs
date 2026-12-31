@@ -101,7 +101,7 @@ impl MemoryEffects {
 impl HirVisit for MemoryEffects {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match stmt.kind.side_effect() {
-            StmtSideEffect::Releases
+            StmtSideEffect::Releases(_)
             | StmtSideEffect::RunsBaseConstructor
             | StmtSideEffect::Synchronizes => self.opaque = true,
             StmtSideEffect::WritesElements { .. } => self.element_stores = true,

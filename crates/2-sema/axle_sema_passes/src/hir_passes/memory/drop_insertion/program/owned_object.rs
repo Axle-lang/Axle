@@ -29,6 +29,9 @@
 
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{PointerNullability, ReleaseShape};
+
+use axle_hir::build::Release;
 
 /// How a single heap object is released.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -48,7 +51,7 @@ pub(in super::super) struct OwnedObjectDrop {
     pub(in super::super) kind: OwnedObjectKind,
     /// The free is guarded by a null check: the `Nullable<…>` spelling, whose
     /// value may be the null `unshare` yields or a cleared slot.
-    pub(in super::super) nullable: bool,
+    pub(in super::super) nullability: PointerNullability,
 }
 
 /// `true` for a binding whose scope-exit cleanup must tear down a single heap
@@ -92,18 +95,31 @@ pub(in super::super) fn owned_object_drop(
     }
 }
 
+impl OwnedObjectDrop {
+    /// The release of the object a binding of type `ty` holds.
+    ///
+    /// Its class is named whether or not it has a destructor: codegen picks the free that
+    /// matches the allocation by it.
+    pub(in super::super) fn release_of(self, ty: &HirType) -> Release {
+        match self.kind {
+            OwnedObjectKind::Class => Release::Owned(ReleaseShape::Object(ty.peel_class_id())),
+            OwnedObjectKind::Trait(trait_id) => Release::TraitObject(trait_id),
+        }
+    }
+}
+
 impl OwnedObjectKind {
     fn never_null(self) -> OwnedObjectDrop {
         OwnedObjectDrop {
             kind: self,
-            nullable: false,
+            nullability: PointerNullability::NonNull,
         }
     }
 
     fn or_null(self) -> OwnedObjectDrop {
         OwnedObjectDrop {
             kind: self,
-            nullable: true,
+            nullability: PointerNullability::MaybeNull,
         }
     }
 }
@@ -133,7 +149,7 @@ mod tests {
         let ty = HirType::User(TRAIT);
         let drop = owned_object_drop(&ty, is_trait).expect("a trait value is owned");
         assert_eq!(drop.kind, OwnedObjectKind::Trait(TRAIT));
-        assert!(!drop.nullable);
+        assert_eq!(drop.nullability, PointerNullability::NonNull);
 
         let applied = HirType::TraitObject {
             trait_id: TRAIT,
@@ -159,6 +175,6 @@ mod tests {
         let ty = HirType::Nullable(Box::new(HirType::User(TRAIT)));
         let drop = owned_object_drop(&ty, is_trait).expect("a nullable trait value is owned");
         assert_eq!(drop.kind, OwnedObjectKind::Trait(TRAIT));
-        assert!(drop.nullable);
+        assert_eq!(drop.nullability, PointerNullability::MaybeNull);
     }
 }

@@ -55,6 +55,9 @@ impl ArgsOwner {
     /// destructed. Naming the temp balances both — a borrowing callee leaves the
     /// temp's count to its scope exit, a co-owning one has already raised it.
     ///
+    /// A closure on the heap owns its environment, which a name releases as long as no
+    /// callee keeps it.
+    ///
     /// And the expression must not already have an owner: [`HirExpr::already_has_an_owner`] for
     /// the names and views, and a value **assigned somewhere** is owned by that
     /// destination — `depth(self.a = share new Node(1))` stores a count into a
@@ -77,7 +80,8 @@ impl ArgsOwner {
                     size: ArraySize::Dynamic,
                     ..
                 } | HirType::HeapOwned(_)
-            );
+            )
+            || arg.may_be_an_unnamed_environment();
         let holds_nothing = matches!(arg.peel_casts().kind, HirExprKind::NullLiteral);
         if !owned || holds_nothing || arg.already_has_an_owner() {
             return false;

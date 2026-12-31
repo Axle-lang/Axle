@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 7
+// EXPECTED_STDOUT: 7
+//
+// A closure with two names, or stored in a variable of an outer block, still reads the object it
+// captured once the captured name is gone.
+//
+// Such a closure has no single owner: nobody releases it.
+
+class P {
+    pub v : i32;
+    P(v : i32) { self.v = v; }
+}
+
+// Takes the block a released object left, so a stale read shows.
+@inline(never)
+fn noise(n : i32) : i32 {
+    let p = share new P(n);
+    return p.v;
+}
+
+@inline(never)
+fn replaced_under_two_names(n : i32) : i32 {
+    var p = share new P(n);
+    let f = () => p.v;
+    let g = f;
+    p = share new P(n + 100);
+    let other = noise(n + 200);
+    return g() + f() - n + other - other;
+}
+
+@inline(never)
+fn made_in_a_block_that_ends(n : i32) : i32 {
+    var f = () => 1;
+    {
+        let p = share new P(n);
+        f = () => p.v;
+    }
+    let other = noise(n + 200);
+    return f() + other - other;
+}
+
+fn main() : i32 {
+    println("${replaced_under_two_names(7)}");
+    println("${made_in_a_block_that_ends(7)}");
+    return 0;
+}

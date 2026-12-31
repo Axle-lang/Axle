@@ -1,7 +1,9 @@
 //! Unit tests of the `synth_destructors` module.
 
+use std::collections::HashSet;
+
 use axle_diagnostics::Span;
-use axle_hir_core::ids::{HirNodeId, ParamId};
+use axle_hir_core::ids::{CrateId, HirNodeId, ParamId, TypeId};
 use axle_hir_core::naming::{self, Visibility};
 use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
@@ -10,9 +12,11 @@ use axle_hir_core::verdict::{
 };
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
-use axle_hir::program::{HirField, HirFunction, HirParameter};
+use axle_hir::program::{HirField, HirFunction, HirParameter, HirTypeDef};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
+use super::class_crates::ClassCrates;
+use super::plan::DtorFacts;
 use super::*;
 
 fn class_with_fields(name: &str, fields: Vec<(&str, HirType)>) -> HirTypeDef {
@@ -847,7 +851,7 @@ fn test_run_struct_holding_an_owning_struct_by_value_gets_a_destructor() {
 /// A class holding an owning enum gets the teardown of it as a candidate in its
 /// plan: the field plan solved late, not the synthesiser, decides which stay.
 #[test]
-fn test_plan_for_class_writes_every_owning_enum_field_as_a_candidate() {
+fn test_plans_write_every_owning_enum_field_as_a_candidate() {
     let enum_id = TypeId::new(0);
     let holder = TypeId::new(1);
     let types = vec![
@@ -872,23 +876,56 @@ fn test_plan_for_class_writes_every_owning_enum_field_as_a_candidate() {
             class_with_fields("Holder", vec![("slot", HirType::User(enum_id))]),
         ),
     ];
-    let no_types = HashSet::new();
-    let no_fields = HashSet::new();
-    let torn_down = HashSet::from([holder]);
+    let mut program = HirProgram::new();
+    program.types = types;
+    let teardowns = TeardownSet::of(&program, &HashSet::new());
     let facts = DtorFacts {
-        explicit: &no_types,
-        slots: SlotTables {
-            destructors: &torn_down,
-            traits: &no_types,
-            types: &types,
-            handle_classes: &no_types,
-        },
-        owned_string: &no_fields,
-        owned_strings: &no_fields,
-        shared_slots: &no_fields,
+        teardowns: &teardowns,
+        fields: teardowns.fields_of(&program),
+        crates: &ClassCrates::of(&program),
     };
-    let plan = plan_for_class(&facts, holder, &types[1].1, 0, None)
-        .expect("a candidate enum field keeps the plan");
+    let plans = facts.plans();
+    let [plan] = plans.as_slice() else {
+        panic!("one type owns something, not {}", plans.len());
+    };
+    assert_eq!(plan.class_id, holder);
     assert_eq!(plan.owned.len(), 1);
     assert!(plan.owned[0].cleanup.is_enum());
+}
+
+/// A dependency's class keeps its crate on the destructor sema writes for it: the symbol
+/// is mangled with it, and another crate would call a name that does not exist.
+#[test]
+fn test_run_a_synthesised_destructor_keeps_the_crate_of_its_class() {
+    let dependency = CrateId::new(3);
+    let from_a_dependency = TypeId::new(0);
+    let with_no_function = TypeId::new(1);
+    let buffer = || HirType::Array {
+        elem: Box::new(HirType::I32),
+        size: ArraySize::Dynamic,
+    };
+    let mut program = HirProgram::new();
+    for (class, name) in [(from_a_dependency, "Theirs"), (with_no_function, "Bare")] {
+        let def = class_with_fields(name, vec![("data", buffer())]);
+        program.types.push((class, def));
+    }
+    program.push_function(HirFunction {
+        name: "size".into(),
+        kind: HirFunctionKind::Method {
+            class: from_a_dependency,
+            self_param: ParamId::new(0),
+        },
+        crate_id: dependency,
+        ..Default::default()
+    });
+
+    run(&mut program);
+
+    let crate_of_destructor = |class| {
+        let mut functions = program.functions.iter();
+        let destructor = functions.find(|f| f.kind.destructor_class() == Some(class));
+        destructor.map(|f| f.crate_id)
+    };
+    assert_eq!(crate_of_destructor(from_a_dependency), Some(dependency));
+    assert_eq!(crate_of_destructor(with_no_function), Some(CrateId::ROOT));
 }

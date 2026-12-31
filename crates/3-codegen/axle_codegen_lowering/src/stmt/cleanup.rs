@@ -1,7 +1,7 @@
 //! Scope-exit cleanup statement lowerings.
 //!
 //! The compiler-inserted teardown statements `drop_insertion` stamps on
-//! the HIR (`StringFree`, `MutexDestroy`, `StackDtor`) lower to a single
+//! the HIR (`StringFree`, `StackDtor`) lower to a single
 //! runtime call / destructor invocation each. They live here, beside the
 //! `dispatcher`, so the dispatcher stays a pure router (the `free_stmt` /
 //! `array_free` siblings already own `Free` / `FreeArray` / `DropArray` /
@@ -33,21 +33,6 @@ pub(crate) fn lower_string_free<'ctx, 'hir>(
     RuntimeCall::new(cg, symbol::STRING_FREE)
         .arg(ptr)
         .build(labels::LL_FFI_STR_FREE_CALL)?;
-    Ok(())
-}
-
-/// `HirStmtKind::MutexDestroy(e)` lowering — emit
-/// `axle_mutex_destroy(lock_ptr)` so the runtime registry releases its
-/// per-key entry at the owning scope-exit.
-pub(crate) fn lower_mutex_destroy<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    operand: &axle_hir::expr::HirExpr,
-) -> Result<(), CodegenError> {
-    let v = cg.lower_expr(operand)?;
-    let ptr = v.expect_pointer("mutex_destroy")?;
-    RuntimeCall::new(cg, symbol::MUTEX_DESTROY)
-        .arg(ptr)
-        .build(labels::LL_SYNC_CALL)?;
     Ok(())
 }
 
@@ -217,20 +202,6 @@ mod tests {
         );
     }
 
-    /// `MutexDestroy` must lower to a direct call to the runtime's
-    /// mutex-destroy symbol on the lock pointer.
-    #[test]
-    fn test_lower_mutex_destroy_calls_runtime_mutex_destroy_symbol() {
-        let stmt = HirStmt::new(HirStmtKind::MutexDestroy(ptr_param_expr()), sp());
-        let mut hir = HirProgram::new();
-        hir.push_function(fn_with_ptr_param("f", stmt));
-        let ir = compile(&hir, "mutex_destroy");
-        assert!(
-            ir.contains(&format!("call void @{}(ptr", symbol::MUTEX_DESTROY)),
-            "MutexDestroy must call the runtime mutex-destroy symbol on the pointer:\n{ir}"
-        );
-    }
-
     /// `CancelFutureHandle { handle }` must lower to a direct call to the
     /// runtime's handle-death symbol on the `i64` index — the verb a `.timeout`
     /// expiry edge also uses — so the task a `Future<T>` local dies with is
@@ -354,21 +325,6 @@ mod tests {
         let mut hir = HirProgram::new();
         hir.push_function(fn_with_i64_param("f", stmt));
         let errs = refusals(&hir, "string_free_integer");
-        assert!(
-            errs.iter()
-                .any(|e| matches!(e, CodegenError::Internal { .. })),
-            "{errs:?}"
-        );
-    }
-
-    /// A `mutex_destroy` operand is the lock pointer; an integer is refused the
-    /// same way as for `string_free`.
-    #[test]
-    fn test_lower_mutex_destroy_on_an_integer_operand_returns_internal_err() {
-        let stmt = HirStmt::new(HirStmtKind::MutexDestroy(handle_param_expr()), sp());
-        let mut hir = HirProgram::new();
-        hir.push_function(fn_with_i64_param("f", stmt));
-        let errs = refusals(&hir, "mutex_destroy_integer");
         assert!(
             errs.iter()
                 .any(|e| matches!(e, CodegenError::Internal { .. })),

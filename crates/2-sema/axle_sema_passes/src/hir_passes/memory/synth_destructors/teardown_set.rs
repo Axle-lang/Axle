@@ -43,6 +43,8 @@ use axle_hir::program::{HirField, HirProgram, HirTypeDef};
 use axle_sema_kernel::dataflow;
 
 use super::field_cleanup::is_owned_heap_field;
+use super::field_teardown::FieldTeardowns;
+use crate::hir_passes::memory::slot_tables::SlotTables;
 
 /// The types a run leaves with a destructor.
 pub(super) struct TeardownSet {
@@ -57,6 +59,8 @@ pub(super) struct TeardownSet {
     releasing: HashSet<TypeId>,
     /// Every type with a destructor once the run is done.
     all: HashSet<TypeId>,
+    /// The types that name a trait: a slot typed by one is released by the object it holds.
+    traits: HashSet<TypeId>,
     layouts: Layouts,
 }
 
@@ -87,7 +91,7 @@ impl TeardownSet {
             bases,
             field_counts,
         };
-        let traits = program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. }));
+        let traits = program.trait_ids();
         let mut owners = HashSet::new();
         for (tid, def) in &program.types {
             let owns_a_field = layouts.own_fields(*tid, def).any(|(index, field)| {
@@ -115,6 +119,7 @@ impl TeardownSet {
             own_release,
             releasing,
             all,
+            traits,
             layouts,
         }
     }
@@ -153,6 +158,19 @@ impl TeardownSet {
 
     pub(super) fn all(&self) -> &HashSet<TypeId> {
         &self.all
+    }
+
+    /// How each field of `program` is released once these types have their destructor.
+    pub(super) fn fields_of<'a>(&'a self, program: &'a HirProgram) -> FieldTeardowns<'a> {
+        FieldTeardowns {
+            program,
+            slots: SlotTables {
+                destructors: &self.all,
+                traits: &self.traits,
+                types: &program.types,
+                handle_classes: &program.stdlib_handle_classes,
+            },
+        }
     }
 
     /// The index of `tid`'s first own field: the fields before it are its

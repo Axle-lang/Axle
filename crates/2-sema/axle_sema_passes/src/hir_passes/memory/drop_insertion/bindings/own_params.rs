@@ -1,31 +1,23 @@
 //! What this scope owns because a parameter was transferred to it.
 //!
-//! `own` moves storage across the call: the caller drops its release
-//! (`collect_moved_out`) and the callee owes it. A ledger that knew locals alone
-//! would fail both ways: a parameter the body never binds would be released by
-//! nobody, and one the body hands on could still be released by a name bound to
-//! it (`let c = xs; drop xs;`).
+//! `own` moves storage across the call: the caller drops its release (`collect_moved_out`) and
+//! the callee owes it. A ledger that knew only locals would fail both ways. A parameter the body
+//! never binds would be released by nobody, and one the body hands on could still be released by
+//! a name bound to it (`let c = xs; drop xs;`).
 //!
-//! So a parameter's verdict is written into the ledger
-//! under [`Backed::Param`] before the walk — a **claim** when this scope is
-//! sole owner, a **withholding** when the body hands it on — and every later
-//! name collapses onto that backing and gets that verdict rather than a fresh
-//! release nobody refused.
+//! So each parameter's verdict goes into the ledger under [`Backed::Param`] before the walk. It is
+//! a claim when this scope is the sole owner, and a withholding when the body hands it on. Every
+//! later name collapses onto that backing and gets the same verdict.
 //!
-//! A solely-owned parameter is retargeted onto its entry binding, receiver
-//! included, so what an exit value names of it is a local the exit's tests can
-//! see. One the body **writes** also has each value it holds treated as an
-//! ordinary local's — the one shape every reclaim already releases.
+//! A solely-owned parameter is retargeted onto its entry binding, receiver included, so an exit
+//! value that names it names a local. A parameter the body writes also has each value it holds
+//! treated as an ordinary local's.
 //!
-//! A `borrowed` enum parameter joins them when a `match` over it hands a payload
-//! binder on ([`SurrenderedScrutinees`]): every caller gave the enum up, so this
-//! scope is its only releaser, and the payload of the arm that yields nothing
-//! would otherwise be released by nobody.
+//! A `borrowed` enum parameter joins them when a `match` over it hands a payload binder on
+//! ([`SurrenderedScrutinees`]). Every caller gave the enum up, so this scope is its only releaser.
 //!
-//! Entry: the body as the author wrote it. Exit: every `own` parameter of a
-//! released type carries a ledger verdict, a name reaching one can only get that
-//! verdict, and a claimed or taken-over one is named only through its entry
-//! binding.
+//! Entry: the body as the author wrote it. Exit: every `own` parameter of a released type carries
+//! a ledger verdict. A claimed or taken-over parameter is named only through its entry binding.
 
 use std::collections::{HashMap, HashSet};
 
@@ -52,47 +44,27 @@ use crate::hir_passes::memory::drop_insertion::program::owned_object::is_drop_ow
 use crate::hir_passes::memory::drop_insertion::reclaim::local_reclaim::ReclaimInputs;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
-/// The `own` parameters of a type the ledger releases, each with the verdict
-/// its body earns.
+/// The `own` parameters of a type the ledger releases, each with the verdict its body earns.
 ///
-/// `own` transfers: the caller drops its release (`collect_moved_out`) and the
-/// callee owes it — unless the callee hands it on in turn. Which of the two it
-/// is, is one question, and the answer is filed against the backing.
+/// The question of whether the body hands a parameter on is
+/// [`captured_params`](axle_sema_facts::ownership::param::capture::captured_params). It is an
+/// over-approximation: any pointer that reaches a position other than a pure load counts. An
+/// unmodelled shape reads as handed on, which withholds and leaks. The opposite error double-frees,
+/// so the complete enumeration is what matters.
 ///
-/// The question is
-/// [`captured_params`](axle_sema_facts::ownership::param::capture::captured_params), the
-/// shared over-approximation of a pointer reaching a position that is not a
-/// pure load-through. Every hand-off is one of its positions — `drop xs`,
-/// `return xs`, `sink(own xs)`, `new Holder(xs)`, `spawn`, a closure capture,
-/// `&xs`, a `throw` — and reading the *complete* enumeration rather than the
-/// list of shapes this pass happens to model is the point: an unmodelled shape
-/// reads as handed on, which withholds, which leaks. The other direction
-/// double-frees.
+/// The policy relaxes `let b = xs` and `&xs[i]` ([`captured_by_body`]). The ledger pays for that:
+/// a second name is aliased onto the backing, and a backing carries at most one release.
 ///
-/// The policy relaxes `let b = xs` and `&xs[i]` ([`captured_by_body`]), and the
-/// ledger is what pays for it: a second name is `alias`d onto the backing, and a backing
-/// carries at most one release, so a re-bind cannot *become* a second releaser.
-/// Counting it as a hand-off protected nothing and hid the parameter from the
-/// only producer that could file for it — which is why `let c = b; return c.v;`
-/// on an `own` object leaked while the same shape on an `own i64[]` did not.
+/// An enum whose payload owns a resource is included. The payload pointer is this scope's to
+/// release through the entry binding's teardown. A payload binder never hands it on, because the
+/// ownership check refuses that for a parameter.
 ///
-/// An enum whose payload owns a resource is one of these types too: it is an
-/// inline value, so the payload pointer the caller handed in is this scope's to
-/// release through the entry binding's tag-keyed teardown. A `match` binder that
-/// handed the payload on would be a second releaser, and the ownership check
-/// refuses it for a parameter, so a payload binder here only ever reads.
+/// A struct whose fields hold storage is included too. Its declared `own` is the only
+/// statement that this body owns its buffers.
 ///
-/// A struct value whose fields hold storage is one of these types. The value
-/// has no header to say who releases its buffers, so the declared `own` is the
-/// only statement that this body does, and the entry binding's teardown the
-/// only place it can.
-///
-/// Three types stay out. A `Shared<T>` is off the ledger entirely (its
-/// discipline is exactly-*balanced*, and a parameter's convention is
-/// `rc_convention`'s to settle); a `Weak<T>` is released by a `WeakDec` that has
-/// no `WeakInc` at an alias, so a claim here would double-decrement; a handle
-/// class is a copied `i64` registry index whose transfer the `close` gate
-/// decides.
+/// Three types stay out. `Shared<T>` is off the ledger, since its discipline is balanced, not
+/// once-only. `Weak<T>` would double-decrement under a claim. A handle class is an `i64` registry
+/// index, and the `close` gate decides its transfer.
 fn owned_param_verdicts(
     f: &HirFunction,
     trait_ids: &HashSet<TypeId>,
@@ -143,19 +115,12 @@ fn owned_param_verdicts(
     transferred.chain(taken_over).collect()
 }
 
-/// The parameters of `f` the body hands on: returns, parks, passes to a
-/// retaining callee, drops, spawns or captures.
+/// The parameters of `f` that the body hands on: returns, parks, passes to a retaining callee,
+/// drops, spawns or captures.
 ///
-/// An argument a proven non-retaining parameter lends is a read, not a
-/// hand-off: counting it as one withheld the release of every value the body
-/// so much as passed to a getter — a trait method's receiver included.
-///
-/// An element or field address (`&xs[0] as ptr`) is a read too. A parameter
-/// left clean is named through its entry binding, so the pointer is an alias
-/// of that binding like a local's element address: an exit handing it out
-/// keeps the storage, any other exit releases it after the pointer's last
-/// read. Counting it as a hand-off withheld the release on every path, and
-/// nothing else released it.
+/// An argument that a non-retaining parameter lends is a read, not a hand-off. An element or field
+/// address (`&xs[0] as ptr`) is a read too. The pointer aliases the entry binding, so an exit that
+/// hands it out keeps the storage and any other exit releases it after the pointer's last read.
 pub(super) fn captured_by_body(
     f: &HirFunction,
     facts: &OwnershipFacts,
@@ -177,9 +142,7 @@ pub(super) fn captured_by_body(
 /// How the body names a parameter this scope releases.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ParamNaming {
-    /// Read in place: every reading goes through the entry binding, so an exit
-    /// value that names the parameter's storage names a local, and the
-    /// local-keyed retention and alias tests see it.
+    /// Read in place: every reading goes through the entry binding, so exit tests see a local.
     Read,
     /// Stored into: the name holds more than the value the caller transferred,
     /// so every reading and store goes through the entry binding.
@@ -195,8 +158,7 @@ pub(super) struct OwnedParam {
     pub(super) id: ParamId,
     pub(super) ty: HirType,
     pub(super) name: String,
-    /// The body hands the storage on, so this scope releases nothing — and
-    /// neither does any name that reaches it.
+    /// The body hands the storage on, so this scope and every name reaching it release nothing.
     pub(super) handed_on: bool,
     pub(super) naming: ParamNaming,
 }
@@ -235,24 +197,15 @@ impl Walker<'_> {
         self.releases
             .originate(Backed::Param(param), Origin::Acquired);
     }
-    /// File every `own` parameter's verdict against its backing, and return the
-    /// entry bindings the claimed ones need.
+    /// Files every `own` parameter's verdict against its backing, and returns the entry bindings
+    /// the claimed ones need.
     ///
-    /// A withholding needs no binding: it says nothing here releases the
-    /// storage, and the ledger enforces that against every later name by
-    /// itself.
+    /// A withholding needs no binding, since the ledger enforces it on every later name. A claim
+    /// needs one, because a scope releases what it holds through a declaration. The pass writes
+    /// that binding itself, so every exit path carries it.
     ///
-    /// A claim needs one, because a scope releases what it holds
-    /// through a **declaration** — the ledger is filed at one and the scope
-    /// stack is keyed by one. So the binding an author writes to obtain the
-    /// release (`let b = xs;`) is written by the pass instead, and every exit
-    /// path — returns, fall-through, the unwind edge — carries it without
-    /// learning a second kind of name.
-    ///
-    /// A parameter the author copied into a `var` the body overwrites, and reads
-    /// nowhere else, is named by that copy instead (`adoptable`): the copy is the
-    /// entry binding written by hand, so it takes the claim, and every value it
-    /// is given later is an ordinary local's to release.
+    /// A parameter the author copied into a `var` that the body overwrites and reads nowhere else
+    /// is named by that copy instead (`adoptable`).
     fn file_owned_params(
         &mut self,
         params: &[OwnedParam],
@@ -285,8 +238,7 @@ impl Walker<'_> {
             let local = self.minter.fresh(|_| name.clone(), p.ty.clone(), span);
             self.local_tys.insert(local, p.ty.clone());
 
-            // A scrutinised parameter is read through its binding alone, so no
-            // exit value can reach it by a name the local-keyed tests miss.
+            // A scrutinised parameter is read through its binding alone.
             if p.naming != ParamNaming::Scrutinised {
                 self.adopted_params.insert(local);
             }
@@ -296,11 +248,8 @@ impl Walker<'_> {
 
             self.originate_transferred_param(p.id);
 
-            // No claim against the parameter itself: the entry binding below is
-            // a declaration, and the declaration path files the claim through
-            // `join_backing`, which `alias`es the local onto this backing.
-            // Filing here too would make that one come back `Held` with no
-            // cleanup registered.
+            // No claim on the parameter itself. The declaration below files it through
+            // `join_backing`, and a second filing would come back `Held` with no cleanup.
             let init = self.build_expr(span, p.ty.clone(), HirExprKind::Param(p.id));
             let through_binding = RetargetedParam {
                 param: p.id,
@@ -355,12 +304,9 @@ impl Walker<'_> {
     /// bindings the claimed ones need spliced in at the top, and the written
     /// ones retargeted onto theirs.
     ///
-    /// The verdicts are read off the source, before the entry bindings exist —
-    /// which is what makes "the body hands this parameter on" a statement about
-    /// what the author wrote. The retarget runs before the splice, so the
-    /// bindings' own `Param` initialisers stay the one reading of each slot.
-    /// A parameter handed on along some paths only already has its binding
-    /// (`bindings::own_param_binding`) and is only filed here.
+    /// The verdicts are read before the entry bindings exist, so "the body hands this parameter on"
+    /// describes what the author wrote. The retarget runs before the splice, so each binding's own
+    /// `Param` initialiser stays the one reading of its slot.
     pub(in super::super) fn enter_body(&mut self, f: &mut HirFunction) {
         // A parameter bound before the plan is read through its binding alone,
         // so the verdict below would read it as never handed on.

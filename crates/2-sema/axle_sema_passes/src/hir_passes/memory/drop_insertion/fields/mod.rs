@@ -25,6 +25,8 @@ mod literal_view_tests;
 mod literal_views;
 mod local_views;
 #[cfg(test)]
+mod match_view_tests;
+#[cfg(test)]
 mod object_view_tests;
 mod snapshot;
 #[cfg(test)]
@@ -36,6 +38,8 @@ pub(super) mod taken_field;
 #[cfg(test)]
 mod taken_field_tests;
 mod whole_values;
+#[cfg(test)]
+mod written_counted_fields_tests;
 pub(super) mod written_fields;
 #[cfg(test)]
 mod written_fields_tests;

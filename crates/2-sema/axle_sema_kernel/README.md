@@ -150,7 +150,8 @@ panic. Design: [`pass-scheduler.md`](/docs/internal/overview/kernels/pass-schedu
 |---|---|---|
 | `grow_fixpoint(candidates, admits)` | upward | least fixpoint of a whole-set membership predicate over the caller's ids |
 | `propagate(seeds, successors)` | upward | worklist reachability over a sparse edge relation; each node enqueued once |
-| `worklist::propagate_bounded` / `propagate_joined` / `grow_worklist` | upward | the same three set-growth shapes with the universe, a label lattice, or the dependency edges handed to the engine, so termination and cost do not rest on the caller's discipline |
+| `worklist::propagate_bounded` / `propagate_joined` | upward | the same reachability with the universe or a label lattice handed to the engine, so termination and cost do not rest on the caller's discipline |
+| `worklist::climb_worklist` | upward | one value per node, asked again only when a value it reads rose; a lattice taller than announced is a refusal |
 | `solve_forward` + `ForwardPlan` + `FixpointSpec` | upward | the general forward solve over a `BuiltCfg`: re-evaluates only what a change reached, under a **proved** budget |
 | `arriving_at` | — | the in-state a node is entered with, merged through the solve's own `meet` and the graph's `seeds` |
 | `iterate_to_fixpoint` → `Fixpoint` | upward | folds an arbitrary state under a caller step and a hard cap; reports whether it converged |

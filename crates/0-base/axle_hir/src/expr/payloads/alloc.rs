@@ -1,6 +1,7 @@
-//! Allocation payloads: the node shapes that create a value (`new`, arena and heap allocation, struct and array construction).
+//! Allocation payloads: the node shapes that create a value, such as `new`, arena and heap
+//! allocation, and struct and array construction.
 //!
-//! Each carries the strategy and teardown facts sema stamps; codegen reads them.
+//! Each carries the strategy and teardown facts sema stamps. Codegen reads them.
 
 use axle_common::DataInit;
 use axle_diagnostics::Span;
@@ -276,48 +277,32 @@ pub struct HirNewArray {
     /// and grow every `HirExpr` in the program.
     #[serde(skip)]
     pub count_proof: Box<ArrayCountProof>,
-    /// What the data region holds on return — see [`DataInit`]. Zeroed unless
-    /// the author wrote `new unzeroed T[n]` or `unzeroed_alloc` proved the buffer
-    /// fully written before any read or teardown. The builder states the written
-    /// request in the literal; after it, [`Self::set_data_init`] has two callers,
-    /// both run before `alloc_routing` derives the tier from it:
-    /// [`crate::stmt::HirStmt::set_declared_array_unwritten`], the door of the proofs
-    /// (`unzeroed_alloc` and the calloc elision of `array_idioms`, which only move
-    /// toward `Unzeroed`), and [`Self::settle_unzeroed_request`], which moves a
-    /// request back to `Zeroed` for an element that owns something.
+    /// What the data region holds on return; see [`DataInit`]. `Zeroed` unless the author
+    /// wrote `new unzeroed T[n]`, or `unzeroed_alloc` proved the buffer is fully written
+    /// before any read or teardown. Both moves happen before `alloc_routing` picks the tier:
+    /// the proofs move toward `Unzeroed` through
+    /// [`crate::stmt::HirStmt::set_declared_array_unwritten`], and
+    /// [`Self::settle_unzeroed_request`] moves back to `Zeroed` for an element that owns
+    /// something.
     ///
-    /// The header records `length = count`, so the scope-exit per-element walk
-    /// over an owning-element buffer visits every slot: zeroed slots read as
-    /// null and release nothing (an `ArrayList` capacity beyond its length), where
-    /// an uninitialised slot would be a garbage pointer.
+    /// The header records `length = count`, so a scope-exit walk over owning elements
+    /// reads zeroed slots as null and releases nothing.
     ///
-    /// Persisted: a generic body carried in the stdlib metadata arrives with the
-    /// proof already made, and a decoded default would put the clearing pass
-    /// back. [`DataInit::Zeroed`] is the safe direction for a blob that predates it.
+    /// Persisted, so a carried generic body keeps the proof already made. `Zeroed` is the
+    /// safe direction for a blob that predates the field.
     #[serde(default)]
     pub data_init: DataInit,
-    /// The buffer this allocation **supersedes**, when the surrounding
-    /// allocate / copy / free is one `realloc` written out — see
-    /// [`crate::expr::HirReallocSource`]. Stamped by
-    /// `axle_sema_passes::hir_passes::idioms::realloc_idiom`, which also deletes the copy and
-    /// the free it subsumes, so a consumer that ignores this field would emit an
-    /// allocation whose contents are never carried over.
+    /// The buffer this allocation **supersedes**, when the surrounding allocate, copy and
+    /// free is one `realloc` written out; see [`crate::expr::HirReallocSource`]. Stamped by
+    /// `hir_passes::idioms::realloc_idiom`, which deletes the copy and the free. A consumer
+    /// that ignores this field emits an allocation whose contents are never carried over.
     ///
-    /// Defaults to `None`, the conservative value: an unrecognised shape stays
-    /// four independent statements and behaves exactly as before.
+    /// `None` keeps an unrecognised shape as the four statements it is.
     ///
-    /// **Never serialised**, and the recogniser is barred from the stdlib build
-    /// because of it. The payload holds node ids from the body it was recognised
-    /// in, and a generic stdlib method is monomorphised per user compile — a
-    /// carried stamp would name a numbering the instance does not share.
-    ///
-    /// Unlike [`crate::program::HirFunction::accessor`], which is also skipped, this stamp
-    /// cannot simply be re-derived: recognising it **deletes** the copy and the
-    /// free, so a serialised body that had been rewritten would arrive with the
-    /// shape consumed and the stamp gone — an allocation nothing fills. The two
-    /// halves travel together or not at all, which is why
-    /// `axle_sema_passes::hir_passes::idioms::realloc_idiom` returns early on
-    /// `HirProgram::is_stdlib_build`.
+    /// Never serialised, and the recogniser skips the stdlib build. The payload holds node
+    /// ids of one body, and a monomorphised instance has its own numbering. The stamp
+    /// cannot be re-derived from a body whose copy and free are already gone, so the two
+    /// halves travel together or not at all.
     #[serde(skip)]
     pub supersedes: Option<Box<HirReallocSource>>,
     /// Whether the buffer is reachable only from the frame that allocates it —

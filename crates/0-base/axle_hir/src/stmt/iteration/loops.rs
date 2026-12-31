@@ -63,7 +63,6 @@ macro_rules! not_a_loop {
             | HirStmtKind::Free(_)
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::CloseStdlibHandle { .. }
             | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::StackDtor { .. }

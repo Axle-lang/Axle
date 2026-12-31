@@ -1,0 +1,165 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: field by a method 1
+// EXPECTED_STDOUT: field in the arm 2
+// EXPECTED_STDOUT: through an accessor 3
+// EXPECTED_STDOUT: through another object 4
+// EXPECTED_STDOUT: variable 5
+// EXPECTED_STDOUT: kept by a name 6
+// EXPECTED_STDOUT: read before the store 7
+// EXPECTED_STDOUT: state machine 6
+//
+// A pattern names the object an enum owns. Replacing the enum in the arm, or while a name taken
+// out of it is alive, must leave that object readable.
+//
+// ALLOC_UNBALANCED: the object a pattern still names when the enum is replaced has no owner left
+
+class Part {
+    pub v : i32;
+
+    Part(v : i32) {
+        self.v = v;
+    }
+}
+
+enum Slot {
+    Empty,
+    Full(Part),
+}
+
+class Holder {
+    pub slot : Slot;
+
+    Holder(v : i32) {
+        self.slot = Slot::Full(new Part(v));
+    }
+    pub fn replace(mut self) : void {
+        self.slot = Slot::Full(new Part(80));
+    }
+    pub fn view(self) : Slot {
+        return self.slot;
+    }
+}
+
+class Outer {
+    pub inner : Holder;
+
+    Outer(v : i32) {
+        self.inner = new Holder(v);
+    }
+}
+
+@inline(never)
+fn read(p : Part) : i32 {
+    return p.v;
+}
+
+fn by_a_method() : i32 {
+    var h = new Holder(1);
+    return match (h.slot) {
+        Slot::Full(p) => {
+            h.replace();
+            read(p);
+        }
+        Slot::Empty => 0,
+    };
+}
+
+fn in_the_arm() : i32 {
+    var h = new Holder(2);
+    match (h.slot) {
+        Slot::Full(p) => {
+            h.slot = Slot::Full(new Part(80));
+            return read(p);
+        }
+        Slot::Empty => {}
+    }
+    return 0;
+}
+
+fn through_an_accessor() : i32 {
+    var h = new Holder(3);
+    match (h.view()) {
+        Slot::Full(p) => {
+            h.replace();
+            return read(p);
+        }
+        Slot::Empty => {}
+    }
+    return 0;
+}
+
+fn through_another_object() : i32 {
+    var o = new Outer(4);
+    match (o.inner.slot) {
+        Slot::Full(p) => {
+            o.inner = new Holder(80);
+            return read(p);
+        }
+        Slot::Empty => {}
+    }
+    return 0;
+}
+
+fn variable() : i32 {
+    var s = Slot::Full(new Part(5));
+    match (s) {
+        Slot::Full(p) => {
+            s = Slot::Full(new Part(80));
+            return read(p);
+        }
+        Slot::Empty => {}
+    }
+    return 0;
+}
+
+fn kept_by_a_name() : i32 {
+    var s = Slot::Full(new Part(6));
+    let kept = match (s) {
+        Slot::Full(p) => p,
+        Slot::Empty => new Part(0),
+    };
+    s = Slot::Full(new Part(80));
+    return read(kept);
+}
+
+fn before_the_store() : i32 {
+    var s = Slot::Full(new Part(7));
+    var seen = 0;
+    match (s) {
+        Slot::Full(p) => {
+            seen = read(p);
+            s = Slot::Full(new Part(80));
+        }
+        Slot::Empty => {}
+    }
+    return seen;
+}
+
+fn state_machine() : i32 {
+    var s = Slot::Empty;
+    var sum = 0;
+    for (i of 0..8) {
+        match (s) {
+            Slot::Full(p) => {
+                sum += read(p);
+                s = Slot::Empty;
+            }
+            Slot::Empty => {
+                s = Slot::Full(new Part(i / 2));
+            }
+        }
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    println("field by a method ${by_a_method()}");
+    println("field in the arm ${in_the_arm()}");
+    println("through an accessor ${through_an_accessor()}");
+    println("through another object ${through_another_object()}");
+    println("variable ${variable()}");
+    println("kept by a name ${kept_by_a_name()}");
+    println("read before the store ${before_the_store()}");
+    println("state machine ${state_machine()}");
+    return 0;
+}

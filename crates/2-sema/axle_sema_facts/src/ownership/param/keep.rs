@@ -34,7 +34,7 @@ use axle_hir_core::tables::builtins::builtin_retains_arg;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::BodyKeep;
 
-use axle_hir::program::{HirParameter, HirProgram};
+use axle_hir::program::{HirFunction, HirParameter, HirProgram};
 
 /// The type-definition questions [`Keep::of_stored_type`] cannot answer from
 /// the `HirType` alone.
@@ -111,9 +111,9 @@ impl Keep {
         }
     }
 
-    /// The rung a body this program cannot see keeps its parameter at, read
-    /// off the stamp its own build exported.
-    pub(crate) fn imported(stamp: BodyKeep) -> Keep {
+    /// The rung a parameter is stated to be kept at, by this build or by the one that
+    /// compiled its body.
+    pub(crate) fn stated(stamp: BodyKeep) -> Keep {
         match stamp {
             BodyKeep::Nothing => Keep::Nothing,
             BodyKeep::Unfollowed => Keep::Unfollowed,
@@ -122,8 +122,17 @@ impl Keep {
         }
     }
 
-    /// The rung as the stamp an export carries to the programs that receive
-    /// this body as a declaration.
+    /// The rung `function` states for each of its parameters, the weakest where it states
+    /// nothing.
+    pub(crate) fn stated_by(function: &HirFunction) -> Vec<Keep> {
+        let params = function.params.iter();
+        params
+            .map(|param| param.body_keep.map(Keep::stated).unwrap_or_default())
+            .collect()
+    }
+
+    /// The rung as the stamp a parameter states, and an export carries to the programs
+    /// that receive this body as a declaration.
     pub fn exported(self) -> BodyKeep {
         match self {
             Keep::Nothing => BodyKeep::Nothing,
@@ -216,6 +225,19 @@ impl Keep {
             None => Keep::Nothing,
         }
     }
+
+    /// The rung a callee keeps a value of type `ty` at once it put it somewhere that
+    /// outlives the call.
+    ///
+    /// [`Keep::of_stored_type`] answers for what the value owns. A function value owns
+    /// nothing a type can show, and still names the environment of the closure it may be:
+    /// the maker of that environment must not reclaim it while the callee can call it.
+    pub(crate) fn of_parked_value(ty: &HirType, program: &HirProgram) -> Keep {
+        match Keep::of_stored_type(ty, program) {
+            Keep::Nothing if program.carries_function_value(ty) => Keep::Retained,
+            owned => owned,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -254,12 +276,46 @@ fn guard() : void {}
             .unwrap_or_else(|| panic!("no type named {name}"))
     }
 
+    /// A function value owns nothing, and the callee that parks one keeps it all the same:
+    /// bare, in a tuple, in a struct, or in a struct of a struct.
+    #[test]
+    fn test_keep_of_parked_value_keeps_a_function_value_in_any_wrapping() {
+        let p = analyze_code(
+            "struct Named { f : () => i32; n : i32; }
+struct Outer { named : Named; }
+struct Point { x : i32; y : i32; }
+class Holder {
+    pub bare : () => i32;
+    pub pair : (() => i32, i32);
+    pub plain : (i32, i32);
+    Holder() { self.bare = one; self.pair = (one, 1); self.plain = (1, 1); }
+}
+fn one() : i32 { return 1; }
+fn guard() : void {}
+",
+        )
+        .expect("the guard program must compile");
+        let holder = p.type_def(id_of(&p, "Holder")).declared_fields();
+        let [bare, pair, plain] = [0, 1, 2].map(|field| holder[field].ty.clone());
+        let named = HirType::User(id_of(&p, "Named"));
+        let outer = HirType::User(id_of(&p, "Outer"));
+        for carrier in [bare, pair, named, outer] {
+            assert_eq!(Keep::of_stored_type(&carrier, &p), Keep::Nothing);
+            assert_eq!(Keep::of_parked_value(&carrier, &p), Keep::Retained);
+        }
+        for number in [plain, HirType::User(id_of(&p, "Point")), HirType::I32] {
+            assert_eq!(Keep::of_parked_value(&number, &p), Keep::Nothing);
+        }
+        let object = HirType::User(id_of(&p, "Holder"));
+        assert_eq!(Keep::of_parked_value(&object, &p), Keep::Sole);
+    }
+
     /// What a build proves of a body reaches its importers unchanged. A rung lost on
     /// the way would answer "dead after the call" for an object still alive.
     #[test]
-    fn test_exported_every_rung_is_imported_as_itself() {
+    fn test_exported_every_rung_is_stated_as_itself() {
         for rung in [Keep::Nothing, Keep::Unfollowed, Keep::Retained, Keep::Sole] {
-            assert_eq!(Keep::imported(rung.exported()), rung);
+            assert_eq!(Keep::stated(rung.exported()), rung);
         }
     }
 

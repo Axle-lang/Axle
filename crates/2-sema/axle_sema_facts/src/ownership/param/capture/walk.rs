@@ -52,10 +52,7 @@ impl ParamCaptureWalk<'_> {
         self.position = outer;
     }
 
-    /// A launch keeps every argument for the whole run of the task, so none of
-    /// them is a read-through even when the callee's own signature would be:
-    /// the policy answers for a call that returns, not for one that outlives
-    /// this frame. The target and any non-argument operand walk as usual.
+    /// A launch keeps every argument for the task's whole run, so none is a read-through.
     fn visit_launch(&mut self, spawn: &HirSpawn) {
         let outer = std::mem::replace(&mut self.position, CaptureChannel::Spawned);
         match &spawn.call.kind {
@@ -83,10 +80,8 @@ impl ParamCaptureWalk<'_> {
         }
     }
 
-    /// `arg` is lent to a call the policy reads through. Under
-    /// [`CapturePolicy::lent_place_address`] an address inside what a
-    /// parameter points at is lent as the parameter is: the place is read for
-    /// its operands, so an index that leaks is still seen.
+    /// `arg` is lent to a read-through call. Under [`CapturePolicy::lent_place_address`] an
+    /// interior address is read as its place, so an index that leaks is still seen.
     fn lent_use(&mut self, arg: &HirExpr) {
         if let HirExprKind::AddrOf(place) = &arg.kind {
             let lent_as_the_param = match self.policy.lent_place_address {
@@ -102,16 +97,9 @@ impl ParamCaptureWalk<'_> {
 
     /// The address-of node `expr`, which takes the address of `place`.
     ///
-    /// `&p.f` / `&p[i]` mints an interior pointer carrying the parameter's
-    /// provenance and hands it out. It is not a load-through: nothing is read
-    /// here, an address is produced, and whoever receives it may write through
-    /// it or retain it past the call. Intercepting before the generic descent
-    /// is the point — the `Field` / `Index` arms would absorb the receiver as a
-    /// read and leave the parameter provably clean, which it is not.
-    ///
-    /// Under [`InteriorAddress::FollowedByTheLedger`] the consumer follows the
-    /// pointer itself, so an interior address is the read of its place; `&p`
-    /// is the parameter's own slot and is still taken.
+    /// This must run before the generic descent. The `Field` and `Index` arms would otherwise
+    /// absorb the receiver as a read. Under [`InteriorAddress::FollowedByTheLedger`] an interior
+    /// address is the read of its place. `&p` is the parameter's own slot and is still taken.
     fn address_of(&mut self, expr: &HirExpr, place: &HirExpr) {
         let followed = match self.policy.interior_address {
             InteriorAddress::FollowedByTheLedger => true,
@@ -145,23 +133,17 @@ impl HirVisit for ParamCaptureWalk<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         use HirExprKind as K;
         match &expr.kind {
-            // Descent is per-arm here, so the hint has to ask for it. This walk
-            // is the over-approximation backstop `nocapture` rests on, and an
-            // unvisited subtree is not an over-approximation — it is a
+            // Descent is per arm, so each arm must ask for it. An unvisited subtree is a
             // parameter use nobody classified.
             HirExprKind::Prefetch(_) => walk_hir_expr(self, expr),
-            // A bare reference reaching the generic path leaks the pointer
-            // through a non-read position → captured (the backstop that
-            // keeps the over-approximation sound).
+            // A bare reference reaching the generic path leaks through a non-read position.
             K::Param(id) => self.capture(*id, self.position),
             K::SelfExpr => {
                 if let Some(s) = self.self_id {
                     self.capture(s, self.position);
                 }
             }
-            // Load-through positions: the receiver's pointee is read, not
-            // captured. `read_use` absorbs a bare receiver / descends a
-            // computed one.
+            // Load-through positions: the pointee is read, not captured.
             K::Field(f) | K::SafeField(f) => self.read_use(&f.receiver),
             K::Index(i) => {
                 self.read_use(&i.receiver);
@@ -192,9 +174,8 @@ impl HirVisit for ParamCaptureWalk<'_> {
             }
             K::Unary(u) => self.read_use(&u.operand),
             K::TypeCheck(t) => self.read_use(&t.expr),
-            // A capturing closure moves its captured bindings into an
-            // environment; a captured PARAMETER's reference escapes the
-            // frame. A captured local is irrelevant to parameter facts.
+            // A captured parameter's reference escapes the frame. A captured local is irrelevant
+            // here.
             K::Closure(c) => {
                 for cap in &c.captures {
                     match cap.source {
@@ -210,10 +191,7 @@ impl HirVisit for ParamCaptureWalk<'_> {
                     }
                 }
             }
-            // Leaves carrying no parameter reference: a `Lambda` / `FnValue`
-            // is a hoisted-body reference with no enclosing parameter, and
-            // an `EnvCapture` reads the closure environment inside the
-            // hoisted body — never a parameter of the analysed function.
+            // These leaves carry no reference to a parameter of the analysed function.
             K::IntLiteral(_)
             | K::LayoutQuery(_)
             | K::FloatLiteral(_)
@@ -227,10 +205,8 @@ impl HirVisit for ParamCaptureWalk<'_> {
             | K::FnValue(_)
             | K::EnvCapture(_)
             | K::Error => {}
-            // Enumerated (no wildcard): a new variant must break the build and
-            // face the read-vs-leak decision. An indirect call carries its
-            // callee as an expression, not an argument — descended separately,
-            // it is the escape route a call node has besides its arguments.
+            // No wildcard: a new variant must face the read-or-leak decision. An indirect callee
+            // is an escape route of its own, so it is visited separately.
             K::Call(c) => {
                 if let HirCallTarget::Indirect(callee) = &c.target {
                     self.visit_expr(callee);
@@ -252,8 +228,7 @@ impl HirVisit for ParamCaptureWalk<'_> {
                 }
             }
             K::AddrOf(inner) => self.address_of(expr, inner),
-            // The parameter ends up inside the value being built or in the place
-            // assigned to.
+            // The parameter ends up inside the value being built, or in the assigned place.
             K::EnumCtor { .. }
             | K::StackAlloc(_)
             | K::ArenaAlloc(_)
@@ -302,11 +277,8 @@ impl HirVisit for ParamCaptureWalk<'_> {
     }
 
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        // `let b = p` gives the parameter's storage a second *name*; whether
-        // that is an escape or an alias is the consumer's structure to answer,
-        // not this walk's (see [`CapturePolicy::decl_rebind_is_alias`]). An
-        // alias absorbs the declaration whole, so the bare parameter never
-        // reaches the backstop arm below; anything else is descended into.
+        // `let b = p` is an alias or an escape, as the policy says (see
+        // [`CapturePolicy::decl_rebind_is_alias`]). An alias absorbs the declaration whole.
         if self.policy.decl_rebind_is_alias {
             if let HirStmtKind::VariableDecl(d) = &stmt.kind {
                 if let Some(init) = &d.init {
@@ -316,31 +288,20 @@ impl HirVisit for ParamCaptureWalk<'_> {
                 }
             }
         }
-        // `super(args)` is a call whose receiver is not written down:
-        // [`HirSuperCall`](axle_hir::stmt::HirSuperCall) carries the arguments only,
-        // and codegen synthesises the `self` pointer at the call site. A walk
-        // that classifies *occurrences of the spelling* therefore reads a
-        // constructor whose `self` is never used and answers "clean" — which
-        // is a `readonly` on a pointer the base constructor writes through, and
-        // permission for `-O2` to delete every store it made.
-        //
-        // The question the walk answers is whether the pointer reaches a
-        // position that is not a pure load-through. Handing it to a callee is
-        // such a position whether or not the argument list spells it out.
+        // `super(args)` passes the receiver without spelling it. Handing the pointer to a
+        // callee is a leak whether or not the argument list shows it.
         if let (HirStmtKind::SuperCall(call), Some(receiver)) = (&stmt.kind, self.self_id) {
             let read_through = (self.policy.super_call_is_read_through)(call);
             if !read_through {
                 self.capture(receiver, CaptureChannel::PassedToCall);
             }
         }
-        // Every statement names its own position, so a statement nested in a
-        // value block does not inherit the enclosing expression's.
+        // Each statement names its own position, so a nested one does not inherit the outer.
         let channel = match &stmt.kind {
             HirStmtKind::Return(Some(_)) => CaptureChannel::Returned,
             HirStmtKind::Throw(_) => CaptureChannel::Thrown,
             HirStmtKind::VariableDecl(_) => CaptureChannel::BoundToLocal,
-            // Named rather than swallowed by a `_`: a statement kind added later has
-            // to say which position a value in it is in.
+            // Named, not `_`: a new statement kind must say which position its values are in.
             HirStmtKind::Return(None)
             | HirStmtKind::Expression(_)
             | HirStmtKind::If(_)
@@ -357,7 +318,6 @@ impl HirVisit for ParamCaptureWalk<'_> {
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::CloseStdlibHandle { .. }
             | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::StackDtor { .. }
@@ -381,12 +341,8 @@ impl HirVisit for ParamCaptureWalk<'_> {
     }
 
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {
-        // A store *through* a parameter (`p.f = …`, `p[i] = …`, `*p = …`)
-        // reads the pointer to compute the address but does not capture it —
-        // treat the write base as a read receiver. A bare local / param slot
-        // rebind writes through no pointee. The stored VALUE descends
-        // separately (via the `Assign` value in `walk_hir_expr`), so a
-        // parameter *stored into* a place is still captured by `visit_expr`.
+        // A store through a parameter reads the pointer to compute the address, and does not
+        // capture it. The stored value is visited separately and is still captured.
         match lvalue {
             HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
             HirLValue::Field { receiver, .. } => self.read_use(receiver),

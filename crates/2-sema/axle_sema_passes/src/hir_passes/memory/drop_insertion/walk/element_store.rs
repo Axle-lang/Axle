@@ -53,7 +53,7 @@ use axle_hir_core::verdict::{
     IndexSignedness, LeakReason, SlotOwnership,
 };
 
-use axle_hir::build::{refresh_subtree_ids, NodeBuilder};
+use axle_hir::build::{refresh_subtree_ids, HeldValue, NodeBuilder, Release};
 use axle_hir::expr::{HirExpr, HirExprKind, HirIndexExpr, HirLValue};
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 
@@ -229,7 +229,7 @@ impl Walker<'_> {
                 bytes: AccessBytes::default(),
             }),
         );
-        HirStmt::new(HirStmtKind::ReclaimSlot { place, cleanup }, span)
+        Release::Slot(cleanup).statement_over(HeldValue::unproven(place), self, span)
     }
 
     /// The trait a slot's declared element type names, when it names one.

@@ -39,6 +39,7 @@ use super::stores::first_store;
 use super::stores::nested_store::NestedStores;
 use super::unwind::unwind_stamp::stamp_node_unwind_cleanups;
 use super::walk::for_function::WalkSinks;
+use super::walk::strong_count::StrongNames;
 use super::walk::walker::Walker;
 use crate::error::SemanticError;
 
@@ -59,7 +60,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     facts.check_refinement(program, errors);
     facts.settle_enum_teardowns(program, errors);
     facts.stamp_return_freshness(&mut program.functions);
-    facts.stamp_unwind_owners(&mut program.functions);
+    facts.stamp_unwind_owners(&mut program.functions, &program.types);
     facts.stamp_caller_elements(&mut program.functions);
     let tables = facts.tables(&program.types, &program.stdlib_handle_teardowns);
     tables.stamp_returned_arrays(&mut program.functions);
@@ -124,6 +125,7 @@ impl FunctionRewriter<'_> {
         .bind_in(f, &mut self.ids);
         let sites = AllocationSites::of(&f.body);
         let stores = StoreSites::of(&f.body, self.tables.reclaimable_types());
+        let strong_names = StrongNames::of(&f.body);
         let sinks = WalkSinks {
             ids: &mut self.ids,
             errors: self.errors,
@@ -147,6 +149,7 @@ impl FunctionRewriter<'_> {
         walker.errors.extend(release_audit::unreleased(f, &closed));
         release_audit::report(f, closed);
         walker.close_site_decisions(f, &sites, &stores);
+        walker.close_counts(&strong_names);
         // Return-value temps minted during the walk need a slot, and later
         // analyses must see them.
         walker.minter.commit_to(f);

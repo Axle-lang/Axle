@@ -39,12 +39,9 @@ impl Walker<'_> {
 
     /// File the release an arm's stamped payload binder owes at the arm's end.
     ///
-    /// A strong-refcounted binder is exactly-*balanced*: its dec pairs with the
-    /// call-site inc when the arm hands it on, so it registers directly — the
-    /// move-withholding concerns a single block, never a count. Every other
-    /// shape files through the one release door, which withholds it when the
-    /// arm gave the payload away: that receiver releases it and the arm owes
-    /// nothing.
+    /// A strong binder settles its count like any other name of the object. Every other
+    /// shape files through the one release door, which withholds it when the arm gave the
+    /// payload away: that receiver releases it and the arm owes nothing.
     pub(in super::super) fn register_binder_cleanup(&mut self, local: LocalId) {
         let Some(ty) = self.local_tys.get(&local).cloned() else {
             self.errors.push(SemanticError::cleanup_local_type_missing(
@@ -54,9 +51,7 @@ impl Walker<'_> {
             return;
         };
         if ty.is_strong_refcounted() {
-            if !self.consumed_by_transition(local) {
-                self.register_cleanup(local);
-            }
+            self.settle_binder_count(local);
             return;
         }
         // The binder took the field out of the scrutinee's union, so the move
@@ -200,7 +195,11 @@ impl Walker<'_> {
                     self.stamp_throwing_calls(argument, span);
                 }
                 self.stamp_super_call(&mut call, span);
+                self.file_base_field_releases(span);
                 self.walk_parts(HirStmtKind::SuperCall(call), span, out);
+                if self.is_straight_line() {
+                    self.field_stores.record_base_built();
+                }
             }
             // Enumerated (no `other =>`): a new loop-bearing statement must
             // break compilation rather than skip `walk_loop_body`'s refcount
@@ -214,7 +213,6 @@ impl Walker<'_> {
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::CloseStdlibHandle { .. }
             | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::ReclaimSlot { .. }

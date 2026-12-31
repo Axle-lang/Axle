@@ -142,15 +142,34 @@ exit, where the object is built and its destructor owns the field.
 | a raise before the store | nothing: the slot was never written |
 | two stores, a raise between | the first field only |
 | a field stored twice, then a raise | the value it holds, once; the displaced one is the overwrite reclaim's |
+| a `Shared` or a `Weak` stored, then a raise | the count the field holds, whoever else names the object |
 | a store in a branch, a loop or a `try` | nothing: the store does not dominate the raise, a declared leak (`FieldWrittenOffSpine`) |
-| a field written by `super(..)` | nothing: the base constructor releases its own |
+| `super(..)` that raises | nothing: the base constructor releases its own |
+| `super(..)`, then a raise | the fields the class wrote, then every field its base classes declare |
 | a receiver the constructor parks | nothing: neither the block nor a field (`ReceiverParked`) |
 
+`super(..)` counts as a store of each field the base classes declare:
+
+```text
+ super(new Node(1))      Base wrote `low`            ──► file the release of `low`
+ self.high = new Node(2) Derived wrote `high`        ──► file the release of `high`
+ throw                   the object is not built     ──► release `high`, then `low`
+```
+
+A field the base left unwritten may be null, and only in an object zeroed first, where the
+release skips it (E0740 refuses any other).
+
 Which fields owe the release is `HirFunction::unwind_owner`, `Allocation { fields }`: the
-kernel's `decide_unwind` over the field plan's sole-held fields of the class, so a field
-handed on, aliased out or moved in from something else is not named. It is stamped in the
-prologue, right after the plan is solved, and read by the walk to file the entries. A
-`try` inside the constructor withholds the entry like any scope entry below its floor: it runs
+kernel's `decide_unwind` over what the field plan names for the class
+and for its base classes (`FieldPlan::fields_released_on_raise`):
+
+| The field holds | Named when |
+|---|---|
+| an object, an array, a text, an enum | the field is the only name of the value: one handed on, aliased out or moved in from something else is not |
+| a `Shared` or a `Weak` | always: the count is the field's own |
+
+It is stamped in the prologue, right after the plan is solved, and read by the walk to file
+the entries. A `try` inside the constructor withholds the entry like any scope entry below its floor: it runs
 only if the exception leaves the frame. Each entry is filed `Released` in the
 constructor's `FieldDecisions` table (`FieldScope::Constructor`), and a named field the
 body writes only off its own statement list is filed `Leaked { FieldWrittenOffSpine }`.

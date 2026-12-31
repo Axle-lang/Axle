@@ -249,6 +249,17 @@ impl HirProgram {
         structs
     }
 
+    /// Whether a value of `ty` carries a function value: `ty` spells one, or a struct it
+    /// lays out by value has one in a field. An object only reached through a pointer
+    /// answers for itself.
+    pub fn carries_function_value(&self, ty: &HirType) -> bool {
+        let in_a_field = |id: TypeId| {
+            let fields = self.type_def(id).declared_fields();
+            fields.iter().any(|field| field.ty.holds_function_value())
+        };
+        ty.holds_function_value() || self.structs_laid_out_in(ty).into_iter().any(in_a_field)
+    }
+
     fn collect_structs_laid_out_in(
         &self,
         ty: &HirType,

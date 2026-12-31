@@ -35,7 +35,8 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::field_cleanup::{field_cleanup_stmts_with_receiver, OwnedField};
-use super::plan::{destructor_on_self, DtorFacts};
+use super::field_teardown::FieldTeardowns;
+use super::plan::destructor_on_self;
 use super::teardown_set::TeardownSet;
 use crate::hir_passes::LocalMinter;
 
@@ -53,14 +54,12 @@ pub(super) struct ExplicitTail {
 impl ExplicitTail {
     /// The tail of every explicit destructor that owes one.
     pub(super) fn of_program(
-        program: &HirProgram,
+        field_teardowns: FieldTeardowns<'_>,
         teardowns: &TeardownSet,
-        facts: &DtorFacts<'_>,
         ownership: &OwnershipFacts,
     ) -> Vec<Self> {
-        program
-            .functions
-            .iter()
+        let functions = field_teardowns.program.functions.iter();
+        functions
             .enumerate()
             .filter_map(|(function, f)| {
                 let HirFunctionKind::Destructor { class, self_param } = f.kind else {
@@ -69,7 +68,7 @@ impl ExplicitTail {
                 let base = teardowns
                     .nearest_base_with_destructor(class)
                     .filter(|base| !ends_with_chain_to(&f.body, *base));
-                let fields = released_by_tail(program, teardowns, facts, f, class)
+                let fields = released_by_tail(field_teardowns, teardowns, f, class)
                     .map(|owned| {
                         let kept = FieldsKeptByBody::of(f, self_param, ownership);
                         owned
@@ -138,13 +137,13 @@ fn ends_with_chain_to(body: &HirBlock, base: TypeId) -> bool {
 /// whose body is compiled elsewhere, a template body, never emitted, or an
 /// abstract instance's.
 fn released_by_tail(
-    program: &HirProgram,
+    releases: FieldTeardowns<'_>,
     teardowns: &TeardownSet,
-    facts: &DtorFacts<'_>,
     f: &HirFunction,
     class: TypeId,
 ) -> Option<Vec<OwnedField>> {
     let compiled_here = !f.is_native && f.link_symbol.is_none() && !f.is_template_body;
+    let program = releases.program;
     if !compiled_here || program.class_is_abstract_instance(class) {
         return None;
     }
@@ -155,7 +154,7 @@ fn released_by_tail(
         | HirTypeDef::Trait { .. }
         | HirTypeDef::Alias { .. } => return None,
     };
-    Some(facts.owned_fields(class, fields, teardowns.own_fields_from(class)))
+    Some(releases.of_own_fields(class, fields, teardowns.own_fields_from(class)))
 }
 
 /// The fields of `self` a destructor body releases, aliases, overwrites or

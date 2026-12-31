@@ -71,10 +71,11 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::ArrayElementCleanup;
+use axle_hir_core::verdict::{ArrayElementCleanup, ReleaseShape};
 
+use axle_hir::build::{HeldValue, Release};
 use axle_hir::expr::HirExpr;
-use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{
     walk_hir_block_mut, walk_hir_function, walk_hir_stmt, HirVisit, HirVisitMut,
@@ -87,12 +88,14 @@ use disqualify::disqualified_arrays;
 /// payloads, in every user function.
 pub(crate) fn run(program: &mut HirProgram) {
     let facts = OwnedStringFacts::build(program);
+    let mut ids = program.take_node_id_allocator();
     for f in program.iter_user_functions_mut() {
-        upgrade_function(f, &facts);
+        upgrade_function(f, &facts, &mut ids);
     }
+    program.restore_node_id_allocator(ids);
 }
 
-fn upgrade_function(f: &mut HirFunction, facts: &OwnedStringFacts) {
+fn upgrade_function(f: &mut HirFunction, facts: &OwnedStringFacts, ids: &mut NodeIdAllocator) {
     let candidates = candidate_arrays(f);
     if candidates.is_empty() {
         return;
@@ -102,7 +105,10 @@ fn upgrade_function(f: &mut HirFunction, facts: &OwnedStringFacts) {
     if owning.is_empty() {
         return;
     }
-    let mut rewriter = CleanupUpgrade { owning: &owning };
+    let mut rewriter = CleanupUpgrade {
+        owning: &owning,
+        ids,
+    };
     rewriter.visit_block(&mut f.body);
 }
 
@@ -188,6 +194,7 @@ fn string_array_local(ptr: &HirExpr) -> Option<LocalId> {
 /// walk.
 struct CleanupUpgrade<'a> {
     owning: &'a HashSet<LocalId>,
+    ids: &'a mut NodeIdAllocator,
 }
 
 impl HirVisitMut for CleanupUpgrade<'_> {
@@ -199,11 +206,9 @@ impl HirVisitMut for CleanupUpgrade<'_> {
             if !string_array_local(released).is_some_and(|id| self.owning.contains(&id)) {
                 continue;
             }
-            let ptr = released.clone();
-            stmt.kind = HirStmtKind::FreeArray {
-                ptr,
-                element_cleanup: ArrayElementCleanup::FreeString,
-            };
+            let array = HeldValue::unproven(released.clone());
+            let walked = ReleaseShape::Array(ArrayElementCleanup::FreeString);
+            *stmt = Release::Owned(walked).statement_over(array, self.ids, stmt.span);
         }
         walk_hir_block_mut(self, block);
     }

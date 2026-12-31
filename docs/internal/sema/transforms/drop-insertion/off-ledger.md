@@ -65,16 +65,25 @@ joins the set (`handles::abandoned::HandleStoreScan::handed_over_once`).
   the declaration, a store in a `defer` or a value-position block, a store into
   another local.
 
-### Overwritten by a launch
+### Overwritten by a launch or a copy
 
-On `x = spawn …` the task `x` held loses its only name, so the displaced handle is
-cancelled **after** the new launch has been evaluated: a right-hand side that raises
-leaves `x` naming the old task.
+On `x = spawn …` or `x = other` the task `x` held loses its only name, so the
+displaced handle is cancelled **after** the right-hand side has been evaluated: one
+that raises leaves `x` naming the old task.
 
-- Eligible: a handle handed over by a store (above), and one whose every write is a
-  launch and every read the operand of an `await`
+```text
+ var x = spawn a();   x ─► a
+ x = spawn b();       a is cancelled, x ─► b      x holds a task of its own again
+ x = other;           b is cancelled, x ─► the task of `other`
+                                                  from here nothing may cancel x
+```
+
+- Eligible: a handle handed over by a store (above), and one launched at its
+  declaration whose every read is the operand of an `await`
   (`handles::relaunched::RelaunchScan`). An `await` consumes the handle, so a cancel
   after one finds no row.
+- Its stores are either all launches, or one copy that no loop repeats. After a copy
+  two names hold one task, and a second store would cancel the task of the other name.
 - A copy, an argument, a capture or any other read may be a second owner: the
   displaced task is left alone, which leaks its result and never cancels a task
   another name awaits.

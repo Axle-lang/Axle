@@ -28,11 +28,11 @@ pub(crate) struct ArgKeys {
     /// `own` was reached through a **narrowing** cast that `size_ctx`'s width
     /// gate admitted (`X as TP`, `TP >= the receiver's size width`).
     ///
-    /// Carried to the point where the obligation's verdict is known, because
-    /// only there do both halves of the width witness exist: the gate says the
-    /// cast cannot truncate anything the size bounds, and the verdict says this
-    /// index *is* bounded by the size. Read by
-    /// [`width_stamp`](crate::hir_analyses::relational::dataflow::width_stamp), never by the solver.
+    /// Carried to the point where the obligation's verdict is known, because only there do
+    /// both halves of the width witness exist. The gate says the cast cannot truncate
+    /// anything the size bounds, and the verdict says this index *is* bounded by the size.
+    /// Read by [`width_stamp`](crate::hir_analyses::relational::dataflow::width_stamp),
+    /// never by the solver.
     pub(crate) own_via_narrowing_peel: bool,
     /// The key of `ContainerSize(arg)` when the argument is a bare place.
     pub(crate) container_size: Option<u32>,
@@ -79,12 +79,16 @@ impl PendingCall {
     }
 }
 
-/// A resolved call site recorded during the CFG build — the bridge the
-/// interprocedural size entry-fact ([`crate::hir_analyses::relational::fault::interproc_fault`]) queries: at this
-/// CFG node, for a candidate `(recv_pos, size_pos)` argument pair, does the
-/// converged dataflow prove `arg[size_pos] <= ContainerSize(arg[recv_pos])`? The
-/// per-arg keys are interned into the function's [`crate::hir_analyses::relational::domain::terms::KeyMap`] at
-/// build time so the query rides the same key space as the solved facts.
+/// A resolved call site recorded during the CFG build.
+///
+/// It is the bridge the interprocedural size entry-fact queries, in
+/// [`interproc_fault`](crate::hir_analyses::relational::fault::interproc_fault).
+/// The question, for a candidate `(recv_pos, size_pos)` pair at this node: does the solved
+/// dataflow prove `arg[size_pos] <= ContainerSize(arg[recv_pos])`?
+///
+/// The keys of the arguments are interned into the function's
+/// [`KeyMap`](crate::hir_analyses::relational::domain::terms::KeyMap) at build time, so
+/// the query and the solved facts share one key space.
 ///
 /// Every field but `node` means exactly its [`PendingCall`] namesake.
 pub(crate) struct CallSiteRec {
@@ -215,9 +219,8 @@ pub(crate) struct Payload {
     /// that survives the kill. A subset of [`Self::writes`]; a self-shift
     /// (`i = i - 1`) is handled by [`Self::shifts`] instead and is never here.
     pub(crate) projects: Vec<u32>,
-    /// `slot = X & mask` recognitions from this node: the
-    /// solver bounds `slot` into `[0, mask]` at this node **iff** it can prove
-    /// the mask non-negative there (Stage 2 masked-index elision).
+    /// `slot = X & mask` recognitions from this node. The solver bounds `slot` into
+    /// `[0, mask]` at this node **iff** it can prove the mask non-negative there.
     pub(crate) masks: Vec<MaskRec>,
     /// Grow-call candidates (`self.__m(self.F * k)`) — the capacity-doubling
     /// transfer, validated against the grow-helper set in the solver.

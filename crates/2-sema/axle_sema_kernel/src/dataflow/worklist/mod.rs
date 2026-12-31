@@ -50,12 +50,14 @@
 //! Language-agnostic (L0, R-09): the state is a caller [`Lattice`], the graph is
 //! a [`BuiltCfg`] of bare indices, the transfers are closures.
 
+mod climb;
 mod forward;
 pub mod sets;
 mod spec;
 
+pub use climb::climb_worklist;
 pub use forward::{arriving_at, solve_forward, ForwardPlan};
-pub use sets::{grow_worklist, propagate_bounded, propagate_joined, ExpansionCap, Unsettled};
+pub use sets::{propagate_bounded, propagate_joined, ExpansionCap, Unsettled};
 pub use spec::{FixpointSpec, GraphSize, Solved};
 
 // `tests` reaches these through `use super::*`, and the solve they exercise is

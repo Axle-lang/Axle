@@ -167,32 +167,21 @@ impl ArrayElementCleanup {
 
     /// Pick the per-slot cleanup for a dynamic-array element of type `elem`.
     ///
-    /// Order matters (see the inline comments): `Shared<U>` and then `Weak<U>`,
-    /// each with or without `| null`, both match before the plain-class dtor
-    /// lookup, so a class is routed by its ownership wrapper — refcount,
-    /// weak-only, or [`Self::DtorThenFree`] — and never dropped twice.
+    /// Shared by `drop_insertion` (a local `T[]` at scope exit), `synth_destructors` (an
+    /// owned `T[]` field) and `alloc_routing` (whether a `new T[n]` buffer must be zeroed).
     ///
-    /// The one classifier shared by `hir_passes::drop_insertion` (a
-    /// local `T[]`'s scope-exit cleanup), `hir_passes::synth_destructors`
-    /// (an owned `T[]` field's destructor cleanup) and
-    /// `hir_analyses::alloc_routing` (whether a `new T[n]` buffer must be
-    /// zeroed for that walk).
+    /// `Shared<U>` and `Weak<U>` match before the plain-class lookup, so a class is routed
+    /// by its ownership wrapper and never dropped twice.
     ///
-    /// `owns` is the evidence, and it gates the arms that **release storage** —
-    /// [`Self::FreeString`], [`Self::DtorThenFree`] and [`Self::FreeBuffer`].
-    /// Without it none can be named, whatever the element type says: an element type
-    /// states what a slot *is*, never who is entitled to free it, and the whole
-    /// family of double frees this gate exists to prevent came from reading the
-    /// first as an answer to the second. [`Self::RefcountDec`] and
-    /// [`Self::WeakDec`] are ungated — each balances a count the store
-    /// incremented, so a second decrement on a shared slot is arithmetic rather
-    /// than a release.
+    /// `owns` gates the arms that release storage: [`Self::FreeString`],
+    /// [`Self::DtorThenFree`] and [`Self::FreeBuffer`]. An element type says what a slot
+    /// is, not who may free it. [`Self::RefcountDec`] and [`Self::WeakDec`] are ungated,
+    /// since each balances a count the store incremented.
     ///
-    /// `has_dtor(class)` reports whether a user class owns a destructor
-    /// (explicit or synthesised). A heap class **without** one still owns its
-    /// allocation: the `HeapOwned<User(class)>` spelling states that about the
-    /// type, and a bare `User(class)` needs [`Self::classify_with_facts`] to
-    /// tell a class from a struct or a handle.
+    /// `has_dtor(class)` reports whether a user class has a destructor. A heap class
+    /// without one still owns its allocation, which the `HeapOwned<User(class)>` spelling
+    /// states. A bare `User(class)` needs [`Self::classify_with_facts`] to tell a class
+    /// from a struct or a handle.
     pub fn classify(
         elem: &HirType,
         has_dtor: impl Fn(TypeId) -> bool,
@@ -317,33 +306,22 @@ impl ArrayElementCleanup {
             return Self::RefcountDec(class, RefcountAtomicity::default());
         }
 
-        // A `Weak<U>` element releases only its weak count. MUST precede the
-        // `peel_class_id` lookup below: `peel_class_id` traverses `HeapWeak`
-        // down to `U`, so a `Weak<UserClass>` whose `U` owns a `drop()` would
-        // otherwise misclassify as `DtorThenFree` and double-free `U`.
+        // Order matters: `peel_class_id` looks through `HeapWeak`, `Borrow` and struct
+        // ids, so each of the three arms below must come before the class arm.
         if elem.is_weak_handle() {
             return Self::WeakDec;
         }
 
-        // A borrowed element names an object another owner releases. MUST
-        // precede the class arm for the same reason: `peel_class_id` traverses
-        // `Borrow`, and evidence about the array says nothing of who owns what
-        // a borrow points at.
         if matches!(elem, HirType::Borrow(_)) {
             return Self::None;
         }
 
-        // A struct is laid out in the slot. MUST precede the class arm below:
-        // `peel_class_id` reads a struct id as a class, and `DtorThenFree`
-        // would load the slot's first word as an object pointer.
         if let Some(verdict) = Self::of_struct_slot(elem, &facts, owns) {
             return verdict;
         }
 
-        // An owned class: runs `__dtor` (when registered) + `libc::free` on
-        // every live slot, emitted only against proof no other owner holds them
-        // (`peel_class_id` can't tell the two apart from the element type
-        // alone).
+        // An owned class frees each live slot. `peel_class_id` cannot tell an owned
+        // slot from a borrowed one, so the object evidence gates this arm.
         if matches!(owns.objects, SlotOwnership::Owned) {
             if let Some(class) = elem.peel_class_id() {
                 let answers = facts.answers(class);

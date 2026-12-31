@@ -201,14 +201,13 @@ pub const MEMCPY_INLINE_MAX_BYTES: u64 = 64;
 /// `InlineHint::Hint` (soft inline suggestion). Above it the decision falls
 /// back to `InlineHint::None` and LLVM's cost model takes over.
 ///
-/// Measured on the **expanded** count, because that is the body LLVM's cost
-/// model sees — its `alwaysinline` callees have already landed in it. Wider than
-/// [`INLINE_ALWAYS_STMT_THRESHOLD`], since "worth suggesting" contains "small
-/// enough to force".
+/// Counted on the **expanded** body, which is what LLVM's cost model sees: its
+/// `alwaysinline` callees have already landed in it. Wider than
+/// [`INLINE_ALWAYS_STMT_THRESHOLD`], since "worth suggesting" contains "small enough
+/// to force".
 ///
-/// Sized so that two hot helpers of similar shape, such as a heap's push and
-/// pop, both stay inside it: a budget that separates a matched pair leaves the
-/// larger with no hint at all.
+/// Sized so that two hot helpers of similar shape, such as a heap's push and pop, both
+/// stay inside it.
 pub const INLINE_HINT_STMT_THRESHOLD: usize = 32;
 
 /// Maximum recursive statement count (statements at every nesting depth, not
@@ -597,11 +596,11 @@ pub const SIMD_DISPATCH_SHAPES: &[(&str, u32)] = &[("f32", 4), ("f32", 8), ("f64
 
 // ── Arena mark bit-packing ────────────────────────────────────────────────
 //
-// A `mark` snapshots the allocator state into one `u64` that `reset_to_mark`
-// rewinds to, packed and unpacked in two places that must agree bit-for-bit —
-// the runtime (`axle_arena_mark` / `axle_arena_reset_to_mark`) and the
-// codegen-inlined fast path (`axle_codegen_lowering::alloc::arena_inline`) — or a rewind restores a
-// fabricated state, freeing a live object or leaking.
+// A `mark` snapshots the allocator state into one `u64` that `reset_to_mark` rewinds to.
+// The runtime (`axle_arena_mark` / `axle_arena_reset_to_mark`) and the codegen-inlined
+// fast path (`axle_codegen_lowering::alloc::arena_inline`) pack and unpack it, and must
+// agree bit for bit. A disagreement restores a fabricated state, which frees a live
+// object or leaks.
 //
 //   bits 48..64 — `chunks.len()`     (saturating 16-bit)
 //   bits 32..48 — `big_allocs.len()` (saturating 16-bit)

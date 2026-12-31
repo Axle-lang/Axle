@@ -1,42 +1,36 @@
-//! Insert `RefcountInc` at every alias site of a `HeapShared` binding, so the
-//! strong count stays consistent with the live reference set.
+//! Inserts `RefcountInc` at every alias site of a `HeapShared` binding, so the strong count
+//! matches the live reference set.
 //!
-//! `let q = p` on a `Shared<T>` produces two bindings `drop_insertion` will
-//! each `RefcountDec` at scope exit; without the matching inc the count drops
-//! below the live count and double-frees. The inc is prepended before any
-//! `VariableDecl` whose init aliases a live `HeapShared` — a bare local, or a
-//! side-effect-free projection chain (`obj.shared`, `arr[i]`, `*p`, `Cast`). A
-//! chain that runs a call is read once into a name first, and a value that
-//! branches raises on each path (`owned_value`). A `SharedAlloc` or a
-//! `Shared`-returning call already starts the count at 1.
+//! `let q = p` on a `Shared<T>` gives two bindings that `drop_insertion` each releases at scope
+//! exit. Without the matching inc the count falls below the live count and double-frees. The inc
+//! goes before any `VariableDecl` whose init aliases a live `HeapShared`: a bare local, or a
+//! side-effect-free projection chain (`obj.shared`, `arr[i]`, `*p`, `Cast`). A chain that runs a
+//! call is read once into a name first, and a value that branches raises on each path
+//! (`owned_value`). A `SharedAlloc` or a `Shared`-returning call already starts the count at 1.
 //!
-//! Reassignment `q = p` balances the same way, inc before dec so a
-//! self-assign never frees transiently, and an `EnumCtor` payload or a struct
-//! literal field that aliases a strong ref is co-ownership too.
+//! Reassignment `q = p` balances the same way, inc before dec, so a self-assign never frees
+//! transiently. An `EnumCtor` payload or a struct literal field that aliases a strong ref is
+//! co-ownership too.
 //!
-//! A `return` hands its caller a reference of its own — the caller binds a
-//! call result as a sole owner and releases it — so a returned parameter or
-//! projection is co-owned at the `return`. A returned *local* is not: its
-//! scope-exit dec is skipped at that exit, so its count is the one that moves.
+//! A `return` hands its caller a reference of its own, since the caller releases a call result.
+//! A returned parameter or projection is therefore co-owned at the `return`. A returned local is
+//! not: its scope-exit dec is skipped at that exit, so its own count is the one that moves.
 //!
 //! # Why the verdict is not made here
 //!
-//! The co-ownership classification lives in [`axle_sema_facts::ownership::rc`],
-//! so `drop_insertion` decides the scope-exit dec from the same verdict: an inc
-//! this pass cannot justify is not emitted and the matching dec is withheld by
-//! the shared classification — were the two made separately, a shape one
+//! The co-ownership classification lives in [`axle_sema_facts::ownership::rc`]. `drop_insertion`
+//! reads the same verdict for the scope-exit dec. Were the two decided separately, a shape that one
 //! recognised and the other did not would move the count by one.
 //!
-//! The incremented set equals the decremented set: a strict `HeapShared<T>` and
-//! a `Nullable<HeapShared<T>>` (both lower to the null-safe runtime calls);
-//! `HeapWeak<T>` is never incremented here, its alias balancing belongs to
-//! `drop_insertion`.
+//! The incremented set equals the decremented set: a strict `HeapShared<T>` and a
+//! `Nullable<HeapShared<T>>`. `HeapWeak<T>` is never incremented here; its alias balancing belongs
+//! to `drop_insertion`.
 //!
-//! `Destructor` functions are skipped on both sides — a synthesised dtor's
-//! fields are released by the field plan, not the local scope.
+//! `Destructor` functions are skipped on both sides. A synthesised dtor's fields are released by
+//! the field plan, not by the local scope.
 //!
-//! Entry: after `ownership::check`, before `drop_insertion`, so the inserted incs
-//! pair with the decs that pass emits at scope exit.
+//! Entry: after `ownership::check`, before `drop_insertion`, so the incs pair with the decs that
+//! pass emits at scope exit.
 
 use std::collections::{HashMap, HashSet};
 
@@ -88,9 +82,8 @@ fn rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
     let param_nullability: HashMap<ParamId, PointerNullability> =
         f.params.iter().map(|p| (p.id, p.nullability)).collect();
 
-    // Parameters stamped `Borrows` by `param_rc_convention`: proven
-    // non-retaining and caller-dominated, so their co-ownership inc is net-zero.
-    // This is the one place that elides it; codegen transcribes what is emitted.
+    // `Borrows` parameters are proven non-retaining, so their co-ownership inc is net-zero.
+    // This is the one place that elides it.
     let borrows_params: HashSet<ParamId> = f
         .params
         .iter()
@@ -98,11 +91,8 @@ fn rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
         .map(|p| p.id)
         .collect();
 
-    // The bindings whose pair is net-zero are stamped here, once, so
-    // `drop_insertion` reads the answer rather than recomputing it: that pass
-    // folds a first store into a declaration before it walks, so a set computed
-    // on each side would see two different bodies — and a declaration that
-    // gained an initialiser after the fact would take the dec without the inc.
+    // Stamped once here, so `drop_insertion` reads the answer. That pass folds a first store into
+    // a declaration before it walks, so a set computed on each side would see two bodies.
     let verdicts = alias_pair_verdicts(&f.body, &local_tys);
     let covered: HashSet<LocalId> = verdicts
         .iter()
@@ -141,19 +131,15 @@ fn rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
 
 struct Walker<'a> {
     ids: &'a mut NodeIdAllocator,
-    /// `LocalId → type` lookup for the alias/reassign balancing. A map so
-    /// the per-`VariableDecl`/`Assign` lookup is O(1), not a linear scan.
+    /// `LocalId → type` for the alias and reassign balancing. A map keeps each lookup O(1).
     local_tys: &'a HashMap<LocalId, HirType>,
-    /// `LocalId → nullability` stamped by `local_nullability`, so an inc and
-    /// dec over the same binding agree on the null guard.
+    /// `LocalId → nullability`, so an inc and a dec over one binding agree on the null guard.
     local_nullability: &'a HashMap<LocalId, PointerNullability>,
     /// `ParamId → nullability`, stamped by the same pass from the call sites.
     param_nullability: &'a HashMap<ParamId, PointerNullability>,
-    /// Parameters stamped `Borrows` (proven non-retaining + caller-dominated),
-    /// whose co-ownership inc is elided. See [`rewrite_function`].
+    /// `Borrows` parameters, whose co-ownership inc is elided. See [`rewrite_function`].
     borrows_params: &'a HashSet<ParamId>,
-    /// The bindings stamped `refcount_pair_is_net_zero` — an alias of an
-    /// enclosing binding that nothing hands on. See [`alias_pair_verdicts`].
+    /// The bindings stamped `refcount_pair_is_net_zero`. See [`alias_pair_verdicts`].
     covered: &'a HashSet<LocalId>,
     /// Mints the names of [`Self::read_once`].
     minter: LocalMinter,
@@ -173,20 +159,15 @@ impl<'a> Walker<'a> {
         self.local_tys.get(&local)
     }
 
-    /// Return the `HeapShared` source expression `init` aliases — a
-    /// bare local read, or a pure `Field` / `Index` / `Deref`
-    /// projection chain rooted at one — when that aliasing creates a
-    /// fresh strong reference the dec side will release. Returns `None`
-    /// for a fresh allocation (`SharedAlloc` / a `Shared`-returning
-    /// `Call`, count already 1).
+    /// The `HeapShared` source that `init` aliases, when the alias creates a strong reference the
+    /// dec side releases. A bare local, or a pure projection chain rooted at one. `None` for a
+    /// fresh allocation, whose count already starts at 1.
     fn aliased_shared_source<'e>(&self, init: &'e HirExpr) -> Option<&'e HirExpr> {
         // One verdict, shared with the dec side, so the pair cannot come apart.
         let RcInitSource::AliasIncDue(src) = classify_init(init, self.local_tys) else {
             return None;
         };
-        // A `Borrows` parameter is proven non-retaining, so the dec side carries
-        // no matching inc; this arm only confirms an elision the dec side does
-        // not depend on.
+        // A `Borrows` parameter carries no inc on either side.
         if let HirExprKind::Param(id) = &src.kind {
             if self.borrows_params.contains(id) {
                 return None;
@@ -195,31 +176,18 @@ impl<'a> Walker<'a> {
         Some(src)
     }
 
-    /// The refcount-balancing statements to run **before** the assignment
-    /// `a` executes, so a `Shared` (or `Nullable<Shared>`) reference the
-    /// assignment aliases is matched by a `RefcountInc` against the dec the
-    /// scope-exit teardown will emit:
+    /// The refcount statements to run **before** the assignment `a`, so each `Shared` reference
+    /// it aliases is matched by an inc against the dec that scope-exit teardown emits.
     ///
-    /// - `q = p` — a strong-refcount **local** rebind: inc the NEW referent
-    ///   and dec the OLD one. Inc first so a self-assign (`q = q`, where
-    ///   `src == dst`) never drops the count to zero transiently — which
-    ///   would free + dtor the object mid-statement.
-    /// - `obj.field = p` / `arr[i] = p` — co-ownership into a **class field**
-    ///   or an **array slot**: inc the stored reference. The field's
-    ///   `synth_destructors` `RefcountDec` (class field) or the container's
-    ///   per-element `FreeArray { RefcountDec }` (array element) releases it
-    ///   at scope exit. The source keeps its own dec (co-own, not a move), so
-    ///   N stores of one `Shared` raise the count by N and the N field / slot
-    ///   decs plus the source dec bring it to zero exactly once. The OLD
-    ///   referent is not this pass's: `drop_insertion` releases the count a
-    ///   field store displaces (`reclaim::shared_reclaim`) and an element
-    ///   store the slot's (`walk::element_store`), after the store runs.
+    /// - `q = p` rebinds a local: inc the new referent, then dec the old one. Inc first, so a
+    ///   self-assign (`q = q`) never drops the count to zero mid-statement.
+    /// - `obj.field = p` and `arr[i] = p` co-own the stored reference: inc it. The field's
+    ///   `synth_destructors` dec, or the container's per-element dec, releases it at scope exit.
+    ///   The source keeps its own dec, so N stores raise the count by N and N slot decs plus the
+    ///   source dec reach zero once. The old referent is `drop_insertion`'s, after the store.
     ///
-    /// Called for both a statement assignment and a block's tail **result**
-    /// assignment: a single-expression constructor / method body lowers
-    /// `self.field = p` to the block result, not a statement, so the result
-    /// path must balance it too or the co-own inc is silently dropped
-    /// (double-free at teardown).
+    /// Runs for a statement assignment and for a block's tail result. A single-expression body
+    /// lowers `self.field = p` to the result, so that path must balance it too.
     fn balance_assign(&mut self, a: &HirAssignExpr, span: Span) -> Vec<HirStmt> {
         let mut pre = Vec::new();
         match &a.target {
@@ -241,42 +209,27 @@ impl<'a> Walker<'a> {
                     }
                 }
             }
-            // A `Shared<T>` parameter a rewritable body stores into is named by
-            // its entry binding ([`super::rebound_shared_params`]), so a `Param` store left
-            // here is of a body that pass leaves alone. A `*p` store and an
-            // `Error` lvalue carry no strong-refcount binding either.
+            // A rewritable body names a stored `Shared<T>` parameter by its entry binding
+            // ([`super::rebound_shared_params`]), so a `Param` store here is one that pass
+            // leaves alone.
             HirLValue::Param(_) | HirLValue::Deref(_) | HirLValue::Error => {}
         }
         pre
     }
 
-    /// Emit a co-ownership `RefcountInc` for every strong-refcounted
-    /// (`Shared` / `Nullable<Shared>`) operand an aggregate reachable in
-    /// `expr` **aliases** — an `EnumCtor` payload, released by the scope-exit
-    /// `DropEnumPayload`, or a struct literal field, released by the struct's
-    /// destructor when the value is torn down (`StackDtor`). Either takes a
-    /// new strong reference, so the inc balances the pair; `MovedOutCollector`
-    /// moves neither out, so the source keeps its own dec — co-own, not a
-    /// move. A fresh-allocation operand (`share new T()` / `Shared`-returning
-    /// call) gets none: its strong count already starts at 1 and *is* the
-    /// aggregate's ownership, exactly like a fresh `SharedAlloc` binding.
+    /// Emits a co-ownership `RefcountInc` for each strong operand an aggregate in `expr` aliases:
+    /// an `EnumCtor` payload (released by `DropEnumPayload`) or a struct literal field (released by
+    /// the struct's destructor). The source keeps its own dec, so this is co-ownership, not a move.
+    /// A fresh allocation operand gets no inc: its count already starts at 1 and is the
+    /// aggregate's ownership.
     ///
-    /// A struct literal nothing tears down — a moved-out binding, one whose
-    /// other owning fields were handed in from elsewhere — keeps the inc with
-    /// no matching dec: one count leaked, against the underflow the missing
-    /// inc costs every literal that *is* torn down.
+    /// A literal that nothing tears down keeps its inc with no dec. That leaks one count, which
+    /// is the safer error: the missing inc would underflow every literal that is torn down.
     ///
-    /// A stored operand that is itself an aggregate (a struct literal as a
-    /// field of another) is descended into: the outer teardown releases the
-    /// inner field, so the inner literal owes its inc as much as the outer.
-    ///
-    /// Descends through `Cast`, an `Assign` value, and the value-out
-    /// conditional branches (`match` / `?:` / `??` arms — the positions a
-    /// bound aggregate can be constructed at through a runtime branch) via
-    /// the shared [`axle_hir::expr::HirExpr::as_control_flow`] projection. It does
-    /// **not** descend into a nested block's statements (re-emitted by the
-    /// statement walk) nor a hoisted-scope body, so no site is counted
-    /// twice.
+    /// An aggregate stored in another is descended into, since the outer teardown releases the
+    /// inner one. Descends through `Cast`, an `Assign` value and the value-out branches of
+    /// `match`, `?:` and `??`. It does not enter a nested block's statements or a hoisted body,
+    /// which the statement walk covers, so no site is counted twice.
     fn collect_aggregate_incs(&mut self, expr: &HirExpr, out: &mut Vec<HirStmt>) {
         match expr.aggregate_flow() {
             AggregateFlow::Stores(operands) => {
@@ -295,8 +248,7 @@ impl<'a> Walker<'a> {
         }
     }
 
-    /// Push the `RefcountInc` an aggregate operand owes when it aliases a live
-    /// strong reference.
+    /// Pushes the `RefcountInc` an aggregate operand owes when it aliases a live strong reference.
     fn co_own_operand(&mut self, operand: &HirExpr, span: Span, out: &mut Vec<HirStmt>) {
         if !operand.ty.is_strong_refcounted() {
             return;
@@ -307,16 +259,15 @@ impl<'a> Walker<'a> {
         }
     }
 
-    /// The `RefcountInc` a returned strong reference owes, when it aliases a
-    /// parameter or a projection.
+    /// The `RefcountInc` a returned strong reference owes, when it aliases a parameter or a
+    /// projection.
     ///
-    /// The caller binds a call's result as a sole owner and releases it, so
-    /// the value handed back must carry a count of its own. A parameter's is
-    /// its caller's — `own` on a `Shared<T>` lends one more reference, it does
-    /// not give up the caller's — and a projection's is its container's.
+    /// The caller releases a call result as a sole owner, so the returned value needs a count of
+    /// its own. A parameter's count belongs to its caller, and `own` lends one more reference
+    /// without taking the caller's. A projection's count belongs to its container.
     ///
-    /// A bare local needs none: `drop_insertion` skips the scope-exit dec of a
-    /// local the exit value reads, so that local's own count is what leaves.
+    /// A bare local needs none. `drop_insertion` skips the scope-exit dec of a local the exit value
+    /// reads, so that local's own count is the one that leaves.
     fn return_co_own_inc(&mut self, value: &HirExpr) -> Option<HirStmt> {
         if !value.ty.is_strong_refcounted() {
             return None;
@@ -336,44 +287,34 @@ impl HirStmtRewrite for Walker<'_> {
             self.own_assigned_value(result);
         }
 
-        // A tail **result** assignment — `self.field = p` from a single-expression
-        // constructor / method body lowers to the block result, not a statement,
-        // so `walk_block_rewrite` never balances it. Append its inc to
-        // `block.stmts`: statements run before the result, so the inc lands
-        // before the co-own store.
+        // A tail-result assignment is not a statement, so `walk_block_rewrite` misses it. Its
+        // inc goes to `block.stmts`, which run before the result.
         let mut tail_pre = match block.result.as_ref().map(|r| (&r.kind, r.span)) {
             Some((HirExprKind::Assign(a), span)) => self.balance_assign(a, span),
             _ => Vec::new(),
         };
 
-        // A tail-**result** aggregate — `fn make() : Cell { Cell::Full(s) }`
-        // lowers the construction to the block result — co-owns its `Shared`
-        // operand; its inc is appended to `stmts` so it runs before the tail
-        // construction, matching the caller-side teardown dec.
+        // A tail-result aggregate co-owns its `Shared` operand, so its inc also goes to `stmts`.
         if let Some(result) = block.result.as_deref() {
             self.collect_aggregate_incs(result, &mut tail_pre);
         }
         block.stmts.extend(tail_pre);
 
-        // `walk_block_rewrite` leaves `block.result` untouched; a tail `match`
-        // / block expression there still needs its arm-body aliases balanced.
+        // `walk_block_rewrite` skips `block.result`, so value blocks there are walked here.
         if let Some(result) = block.result.as_mut() {
             rewrite_value_blocks(self, result);
         }
     }
 
     fn rewrite_stmt(&mut self, mut stmt: HirStmt, out: &mut Vec<HirStmt>) {
-        // Before anything below reads it (`owned_value`).
+        // Must run before `owned_value` reads the statement.
         self.own_values_taken_by(&mut stmt);
-        // A `let q = p` aliasing a strong-refcount binding gets its `RefcountInc`
-        // prepended here; assignments go through `balance_assign`. Each arm also
-        // scans its leading value expression for an aggregate-held `Shared`
-        // operand, disjoint from the nested-statement and value-block walks, so
-        // no aggregate is balanced twice.
+        // A `let` aliasing a strong binding is balanced here, and assignments go through
+        // `balance_assign`. Each arm also scans its value for aggregate operands, so no
+        // aggregate is balanced twice.
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-            // A net-zero binding takes no share: the binding it aliases outlives
-            // it, and nothing reads it but a projection. `drop_insertion`
-            // withholds the matching dec from the same stamp.
+            // A net-zero binding takes no share. `drop_insertion` withholds its dec from the
+            // same stamp.
             if decl.ty.is_strong_refcounted() && !self.covered.contains(&decl.local) {
                 if let Some(init) = &decl.init {
                     if let Some(src) = self.aliased_shared_source(init) {
@@ -395,8 +336,8 @@ impl HirStmtRewrite for Walker<'_> {
             self.collect_aggregate_incs(e, out);
             out.extend(self.return_co_own_inc(e));
         }
-        // Balance shared aliases inside value-position blocks (a `match` arm
-        // body `=> { let q = p; q }`) that `walk_stmt_rewrite` does not reach.
+        // Shared aliases inside value-position blocks, such as a `match` arm body, are
+        // out of `walk_stmt_rewrite`'s reach.
         rewrite_value_blocks_in_stmt(self, &mut stmt);
         walk_stmt_rewrite(self, stmt, out);
     }
@@ -519,8 +460,8 @@ mod tests {
             .count()
     }
 
-    /// Index of the first `RefcountInc` / `RefcountDec` expression
-    /// statement, used to assert their relative order.
+    /// Index of the first `RefcountInc` / `RefcountDec` expression statement, to assert their
+    /// relative order.
     fn first_inc_then_dec(block: &HirBlock) -> (Option<usize>, Option<usize>) {
         let mut inc = None;
         let mut dec = None;
@@ -570,10 +511,9 @@ mod tests {
         assert_eq!(count_incs(&prog.functions[0].body), 1);
     }
 
-    /// RC-01: `let q = obj.shared;` where the field is a `HeapShared` must
-    /// emit a `RefcountInc` over the field read — without it the
-    /// scope-exit `RefcountDec` runs against a count that was never
-    /// raised and frees the object out from under `obj` (premature free).
+    /// `let q = obj.shared;` where the field is a `HeapShared` must emit a `RefcountInc` over
+    /// the field read. Without it the scope-exit dec runs against a count never raised, and
+    /// frees the object out from under `obj`.
     #[test]
     fn test_balance_shared_field_alias_emits_inc() {
         let obj = HirExpr::new(

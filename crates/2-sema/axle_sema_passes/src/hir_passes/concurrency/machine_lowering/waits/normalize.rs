@@ -160,7 +160,6 @@ impl HirStmtRewrite for Hoister<'_> {
             | HirStmtKind::Free(_)
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::CloseStdlibHandle { .. }
             | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::ReclaimSlot { .. }

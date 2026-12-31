@@ -287,7 +287,7 @@ impl LocalElementOwners {
 /// the class that placed it: a class's inherited prefix is its base's to answer
 /// for.
 fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> HashSet<FieldSlot> {
-    let traits = program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. }));
+    let traits = program.trait_ids();
     let slots = SlotTables {
         destructors,
         traits: &traits,

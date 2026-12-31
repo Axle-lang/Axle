@@ -50,7 +50,7 @@ use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{HirFunctionKind, InlineRequest, TraitReleaseBody};
 
-use axle_hir::build::NodeBuilder;
+use axle_hir::build::{HeldValue, NodeBuilder, Release};
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTypeDef, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
@@ -162,12 +162,9 @@ fn destroy_function(
         // point of the shared function.
         inline_request: InlineRequest::Never,
         body: HirBlock::new(
-            vec![HirStmt::new(
-                HirStmtKind::DropTraitObject {
-                    trait_id,
-                    ptr: object,
-                    nullable: true,
-                },
+            vec![Release::TraitObject(trait_id).statement_over(
+                HeldValue::unproven(object),
+                ids,
                 span,
             )],
             span,
@@ -197,40 +194,25 @@ impl HirStmtRewrite for ToShared<'_> {
     }
 
     fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
-        if let HirStmtKind::DropTraitObject {
-            trait_id,
-            ptr,
-            nullable,
-        } = stmt.kind
-        {
-            match self.destroy.get(&trait_id) {
-                Some(&destroy) => {
-                    let call = self.build_expr(
-                        stmt.span,
-                        HirType::Unit,
-                        HirExprKind::Call(HirCallExpr {
-                            target: HirCallTarget::Function(destroy),
-                            args: vec![ptr],
-                            callee_span: stmt.span,
-                            effect: Default::default(),
-                        }),
-                    );
-                    out.push(HirStmt::new(HirStmtKind::Expression(call), stmt.span));
-                }
-                // No dispatcher: a trait whose closure never materialised. Keep
-                // the inline release rather than dropping it.
-                None => out.push(HirStmt::new(
-                    HirStmtKind::DropTraitObject {
-                        trait_id,
-                        ptr,
-                        nullable,
-                    },
-                    stmt.span,
-                )),
-            }
+        let HirStmtKind::DropTraitObject { trait_id, ptr, .. } = &stmt.kind else {
+            walk_stmt_rewrite(self, stmt, out);
             return;
+        };
+        match self.destroy.get(trait_id) {
+            Some(&destroy) => {
+                let call = HirExprKind::Call(HirCallExpr {
+                    target: HirCallTarget::Function(destroy),
+                    args: vec![ptr.clone()],
+                    callee_span: stmt.span,
+                    effect: Default::default(),
+                });
+                let call = self.build_expr(stmt.span, HirType::Unit, call);
+                out.push(HirStmt::new(HirStmtKind::Expression(call), stmt.span));
+            }
+            // No dispatcher: a trait whose closure never materialised. Keep the inline
+            // release rather than dropping it.
+            None => out.push(stmt),
         }
-        walk_stmt_rewrite(self, stmt, out);
     }
 }
 

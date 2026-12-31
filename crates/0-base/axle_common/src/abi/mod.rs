@@ -222,13 +222,13 @@ pub const SLOT_DROP_OWNED: i64 = 3;
 /// the collector releases the children buffer, the children it has not
 /// collected, the values it has and the exception it stashed.
 pub const SLOT_DROP_JOIN_STATE: i64 = 4;
-/// See [`SLOT_DROP_NONE`] — an owned dynamic `T[]`, in a frame slot or as a
-/// result. Its release is
-/// not one primitive: it walks the elements the array owns and frees a buffer
-/// whose header and allocator tier depend on the element type, so codegen emits
-/// a function per array shape (`symbol::array_drop_thunk_name`) and names it in
-/// the destructor word. The runtime calls it on a non-null pointer and does
-/// nothing else with it; a word that names none leaks.
+/// See [`SLOT_DROP_NONE`] — an owned dynamic `T[]`, in a frame slot or as a result.
+///
+/// Its release is not one primitive. It walks the elements the array owns and frees a
+/// buffer whose header and allocator tier depend on the element type. Codegen emits a
+/// function per array shape (`symbol::array_drop_thunk_name`) and names it in the
+/// destructor word. The runtime calls it on a non-null pointer and does nothing else.
+/// A word that names none leaks.
 pub const SLOT_DROP_ARRAY: i64 = 5;
 /// Every kind, in the order of its number: what a test on either side of the ABI walks,
 /// so a kind one side adds is asked of the other.

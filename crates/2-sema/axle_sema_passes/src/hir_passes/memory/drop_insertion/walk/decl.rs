@@ -14,8 +14,8 @@
 //! the initialiser reaches before it claims, so an alias, a projection, a moved-out or
 //! an explicitly freed name all come back refused.
 //!
-//! Two kinds have no claim behind them. A strong count is *balanced*, one release per
-//! name, where a claim is *once* per storage. A task handle is a scalar, not storage.
+//! Two kinds have no claim behind them. A strong count is settled name by name
+//! ([`strong_count`](super::strong_count)). A task handle is a scalar, not storage.
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
@@ -26,8 +26,6 @@ use axle_hir_core::verdict::{ArrayElementCleanup, PointerNullability};
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
-
-use axle_sema_facts::ownership::rc::scope_exit_dec_due;
 
 use super::bound_storage::BoundStorage;
 use super::walker::Walker;
@@ -136,9 +134,7 @@ impl Walker<'_> {
             }
             BoundStorage::StrongCount => {
                 self.file_counted_site(init, span);
-                if self.owes_its_count(decl) {
-                    self.register_cleanup(local);
-                }
+                self.settle_declared_count(decl);
             }
             BoundStorage::OwningEnum | BoundStorage::WeakCount => {
                 self.file_release(local, init, ReleasePlan::ByType);
@@ -155,16 +151,6 @@ impl Walker<'_> {
             true => ExitPaths::NormalExitsOnly,
             false => ExitPaths::EveryExit,
         }
-    }
-
-    /// Whether the strong count `decl` names is its own to give back.
-    ///
-    /// `refcount_balance` takes one for each name it cannot do without. A name it proved
-    /// to need none, or whose count a transition consumed, has none to return.
-    fn owes_its_count(&self, decl: &HirVariableDecl) -> bool {
-        !self.net_zero_pairs.contains(&decl.local)
-            && scope_exit_dec_due(decl.init.as_ref(), &self.local_tys)
-            && !self.consumed_by_transition(decl.local)
     }
 
     /// The buffer plan of a `T[]` local initialised by a constant-count libc

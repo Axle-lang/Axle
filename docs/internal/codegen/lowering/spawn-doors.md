@@ -97,9 +97,9 @@ It unpacks the block, frees it, and releases the arguments, so a refused launch 
   `concurrency/launch/args_block.rs`, so the launch site, the thunk and the reclaim
   cannot disagree on its layout or on the size its free names.
 
-A thread prepared by `Thread::create` and never run is not covered: its entry
-is dropped with the table at the end of the thread that filed it, and the
-block and its arguments leak.
+A thread prepared by `Thread::create` and never run is given back the same way, by the
+same reclaim, where its handle dies
+([`thread-world.md`](/docs/internal/concurrency/thread-world.md#a-thread-nobody-joins)).
 
 ## A `spawn` without a stack — `machine_launch.rs`
 
@@ -135,12 +135,6 @@ The node is typed `User(Thread)`, never `Future<T>`. `Thread` is a stdlib **hand
 Nothing narrows it and nothing boxes it. The handle is waited on with `join()` — a stdlib native over `axle_thread_await`, which codegen never calls — and `await` on one is E0719, the mirror of `.join()` on a `Future<T>`.
 
 Guard: `crates/3-codegen/axle_codegen_lowering/src/concurrency/contract_tests.rs` (door and label per runtime), `launch/handover_tests.rs` and `crates/6-tools/axle_cli/tests/integration/launch_argument_ir.rs`.
-
-## Limits / Uncabled
-
-| Item | State | Where it would plug in |
-|---|---|---|
-| A thread prepared by `Thread::create` and never run | its block and arguments leak | the drop of the runtime's thread table entry |
 
 ## See also
 

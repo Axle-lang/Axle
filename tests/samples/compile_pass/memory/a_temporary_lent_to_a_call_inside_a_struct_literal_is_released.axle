@@ -1,0 +1,71 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: released 4
+// EXPECTED_STDOUT: field 4
+// EXPECTED_STDOUT: released 5
+// EXPECTED_STDOUT: released 6
+// EXPECTED_STDOUT: both 11
+// EXPECTED_STDOUT: released 7
+// EXPECTED_STDOUT: named first 7
+// EXPECTED_STDOUT: released 8
+// EXPECTED_STDOUT: nested 8
+//
+// `size` borrows the object `make` returns, so the caller is the one that owns it: the object is
+// released once the literal is built, wherever in the literal the call is written.
+
+class Box {
+    pub data : i32[];
+
+    Box(n : i32) {
+        self.data = new i32[n as i64];
+    }
+    drop() {
+        println("released ${self.data.length}");
+    }
+}
+
+struct Row {
+    a : i64;
+    b : i64;
+}
+
+struct Page {
+    row : Row;
+    number : i32;
+}
+
+fn make(n : i32) : Box {
+    return new Box(n);
+}
+
+fn size(box : Box) : i64 {
+    return box.data.length;
+}
+
+fn in_a_field() : i64 {
+    let r = Row { a: size(make(4)), b: 0 };
+    return r.a;
+}
+
+fn in_both_fields() : i64 {
+    let r = Row { a: size(make(5)), b: size(make(6)) };
+    return r.a + r.b;
+}
+
+fn named_first() : i64 {
+    let a = size(make(7));
+    let r = Row { a: a, b: 0 };
+    return r.a;
+}
+
+fn in_a_nested_literal() : i64 {
+    let p = Page { row: Row { a: size(make(8)), b: 0 }, number: 1 };
+    return p.row.a;
+}
+
+fn main() : i32 {
+    println("field ${in_a_field()}");
+    println("both ${in_both_fields()}");
+    println("named first ${named_first()}");
+    println("nested ${in_a_nested_literal()}");
+    return 0;
+}

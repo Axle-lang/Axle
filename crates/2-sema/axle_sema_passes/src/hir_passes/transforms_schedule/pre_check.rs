@@ -25,12 +25,13 @@
 //! borrows. The first three rewrite the program for the code that is emitted and
 //! leave the editor's source shapes alone.
 //!
-//! The six rows after those settle what the lowered program is made of: the
+//! The seven rows after those settle what the lowered program is made of: the
 //! constructor each site runs, the exits a returned choice leaves by, the
-//! destructors nobody wrote, the body a bound trait call reaches, which classes
-//! are shared, and the symbol each function links under.
+//! destructors nobody wrote, the body a bound trait call reaches, what each
+//! function keeps of its arguments, which classes are shared, and the symbol each
+//! function links under.
 //!
-//! The four rows that close the table settle who owns each `string` buffer
+//! The five rows that close the table settle who owns each `string` buffer
 //! before the cleanup rows of the blocking table read the bodies. No toggle
 //! reaches either group: they run on every path, the editor's included.
 
@@ -154,6 +155,19 @@ pub(super) fn pre_check_schedule(
             requires: &[],
             gate: |_, _| true,
             body: RowBody::Rewrite(bound_dispatch::run),
+        }
+        .into_entry(),
+        // What each function keeps of its arguments, stated once for the passes that ask.
+        // After `bound_dispatch`, since a direct call names the one body whose answer
+        // counts, and after `synth_destructors`, so that the functions it appends are read
+        // with the rest. `Lower`: the ownership checks and the releases rest on the answer.
+        Row {
+            label: "param_keeps",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &["site_constructor", "synth_destructors", "bound_dispatch"],
+            gate: |_, _| true,
+            body: RowBody::Stamp(param_keeps::run),
         }
         .into_entry(),
         // Which classes may have an instance held by several owning places.
@@ -385,6 +399,17 @@ pub(super) fn pre_check_schedule(
             requires: &["string_acquire"],
             gate: |_, _| true,
             body: RowBody::Stamp(returns_owned_string::compute),
+        }
+        .into_entry(),
+        // What a function keeps of its texts, asked again: a constructor that stored a text
+        // stores a copy after `string_acquire`, and the text is its caller's to release.
+        Row {
+            label: "param_keeps_after_acquire",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &["param_keeps", "string_acquire"],
+            gate: |_, _| true,
+            body: RowBody::Stamp(param_keeps::run_on_texts),
         }
         .into_entry(),
         // Names each nested owned-string temporary, so the cleanup rows of the

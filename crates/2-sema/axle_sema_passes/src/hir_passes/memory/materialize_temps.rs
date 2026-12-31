@@ -19,12 +19,8 @@
 //! c ? size(made()) : 0    ──►   c ? { let t = made(); size(t) } : 0
 //! ```
 //!
-//! The descent is the exhaustive [`walk_hir_expr_mut`]; the one hand-written
-//! rule is [`defers_evaluation`], a blocklist naming the forms whose operands
-//! may not run (short-circuit `&&`, `??` rhs, a ternary / match arm, a lambda /
-//! machine) — so a new [`HirExprKind`] breaks this file until someone states
-//! whether it defers, where a whitelist of eager shapes would silently skip
-//! every form nobody thought of and leak a buffer each iteration.
+//! The descent is the exhaustive [`walk_hir_expr_mut`], and which operands may not
+//! run is [`HirExprKind::operand_run`]'s answer.
 //!
 //! The hoist sits immediately before the statement that held the call, so
 //! evaluation order is preserved and the temp is in scope for its single use. Each
@@ -130,101 +126,6 @@ impl<'a> Rewriter<'a> {
     }
 }
 
-/// `true` when at least one operand of `kind` may not run — a short-circuit
-/// operand, a conditional arm, or a body evaluated later (or elsewhere).
-///
-/// Exhaustive on purpose (CONV-003's reasoning): a new [`HirExprKind`] must
-/// break this file until someone states which side it falls on, because the
-/// failure of omission is silent both ways — a deferred form wrongly descended
-/// runs a call the program skips, and an eager form wrongly excluded leaks a
-/// buffer nothing binds.
-fn defers_evaluation(kind: &HirExprKind) -> bool {
-    match kind {
-        // Runs on every path the statement runs on — nothing here is
-        // conditional, so a temporary inside it is evaluated exactly once.
-        HirExprKind::Prefetch(_) => false,
-        // Short-circuit and conditional: the right-hand side / the arms run only
-        // on some paths. Blocking the *whole* node rather than just those
-        // operands costs precision (a left-hand producer stays a temporary) and
-        // keeps the rule one line instead of a per-variant operand split.
-        HirExprKind::LogicBinary(_)
-        | HirExprKind::NullCoalesce(_)
-        | HirExprKind::Ternary(_)
-        | HirExprKind::Match(_)
-        | HirExprKind::MatchType(_) => true,
-        // A body evaluated later, elsewhere, or not at all: its statements are
-        // not this statement's. Nested blocks are still reached — `visit_block`
-        // rides `walk_hir_stmt_mut` — so a producer inside one is hoisted within
-        // *its* block, where a scope-exit free is what frees it.
-        HirExprKind::Block(_)
-        | HirExprKind::Closure(_)
-        | HirExprKind::FnValue(_)
-        | HirExprKind::EnvCapture(_)
-        | HirExprKind::Spawn(_)
-        | HirExprKind::CoroCreate(_)
-        | HirExprKind::JoinCreate(_) => true,
-        // Everything else evaluates all its operands, exactly once, before the
-        // statement completes: operators, the addressing chain, calls, aggregate
-        // construction, the synthesised allocation / refcount forms, casts and
-        // leaves.
-        HirExprKind::IntLiteral(_)
-        | HirExprKind::LayoutQuery(_)
-        | HirExprKind::FloatLiteral(_)
-        | HirExprKind::BoolLiteral(_)
-        | HirExprKind::CharLiteral(_)
-        | HirExprKind::StringLiteral(_)
-        | HirExprKind::NullLiteral
-        | HirExprKind::Local(_)
-        | HirExprKind::Param(_)
-        | HirExprKind::Global(_)
-        | HirExprKind::ScopedPath { .. }
-        | HirExprKind::SelfExpr
-        | HirExprKind::Error
-        | HirExprKind::Field(_)
-        | HirExprKind::SafeField(_)
-        | HirExprKind::Index(_)
-        | HirExprKind::ArrayLen(_)
-        | HirExprKind::TupleAccess { .. }
-        | HirExprKind::Deref(_)
-        | HirExprKind::AddrOf(_)
-        | HirExprKind::ArithBinary(_)
-        | HirExprKind::CmpBinary(_)
-        | HirExprKind::BitBinary(_)
-        | HirExprKind::RangeBinary(_)
-        | HirExprKind::Unary(_)
-        | HirExprKind::StringConcat { .. }
-        | HirExprKind::Call(_)
-        | HirExprKind::EnumCtor { .. }
-        | HirExprKind::StructInit(_)
-        | HirExprKind::TupleInit(_)
-        | HirExprKind::ArrayInit(_)
-        | HirExprKind::HeapArrayInit { .. }
-        | HirExprKind::ArrayRepeat { .. }
-        | HirExprKind::ArrayConcat { .. }
-        | HirExprKind::StackAlloc(_)
-        | HirExprKind::ArenaAlloc(_)
-        | HirExprKind::HeapAlloc(_)
-        | HirExprKind::SharedAlloc(_)
-        | HirExprKind::NewArray(_)
-        | HirExprKind::Assign(_)
-        | HirExprKind::Compound(_)
-        | HirExprKind::IncDec(_)
-        | HirExprKind::RefcountInc { .. }
-        | HirExprKind::RefcountDec { .. }
-        | HirExprKind::ShareOwned(_)
-        | HirExprKind::TryUnwrapShared(_)
-        | HirExprKind::Downgrade(_)
-        | HirExprKind::UpgradeWeak(_)
-        | HirExprKind::WeakDec(_)
-        | HirExprKind::Cast(_)
-        | HirExprKind::TypeCheck(_)
-        | HirExprKind::Await(_)
-        | HirExprKind::AwaitTimeout(_)
-        | HirExprKind::HandleIsDone(_)
-        | HirExprKind::HandleIsAlive(_) => false,
-    }
-}
-
 /// Whether `expr` may hand a fresh `string` buffer to whoever reads it: the
 /// result of a call, the result a task leaves to its `await`, a `+` chain,
 /// already one flat node by now, or a choice of which an arm is one of them.
@@ -283,7 +184,7 @@ impl Hoister<'_> {
     /// `arr` stopped reading as an array filled by a producer and its slots lost
     /// their per-slot release (`owned_string_elems_ir`).
     fn descend_operands(&mut self, expr: &mut HirExpr) {
-        if defers_evaluation(&expr.kind) {
+        if !expr.kind.runs_every_operand() {
             return self.descend_deferred(expr);
         }
         match &mut expr.kind {

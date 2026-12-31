@@ -120,20 +120,16 @@ pub(crate) fn meet_at(
     meet_states_closing(&states, idx_keys, bound_keys)
 }
 
-/// The meet at a **real merge** (≥ 2 reached predecessors — a loop header or an
-/// if-join), pinning the index↔bound subgraph before the join. An `idx − bound`
-/// relation held only *transitively* (via κ0, a counter chain, or the container
-/// bridge) is not a stored edge, so the sparse per-edge join drops it; querying
-/// each `idx − bound` pair transitively and storing it as an explicit edge
-/// first materialises it so it survives the merge — the loop-carried `idx <
-/// len` / `size ≤ recv.size()` invariant the sift loop and the `if set else
-/// add` join need. `bound` ranges over every length flavour (`Len` / `FieldLen`
-/// / `ContainerSize` …), so a plain-array counter and a container size are
-/// recovered alike.
+/// The meet at a real merge (two or more reached predecessors), pinning the index and
+/// bound subgraph before the join.
 ///
-/// Confined to `outs.len() > 1` and to the narrow `idx × bound` product, so a
-/// single-predecessor node and a bound-free function pay nothing (it degrades
-/// to [`meet_states`]).
+/// An `idx − bound` relation held only transitively (through κ0, a counter chain or the
+/// container bridge) is not a stored edge, so the per-edge join would drop it. Pinning
+/// materialises it as an explicit edge first, so it survives the merge. `bound` ranges over
+/// every length flavour, so a plain-array counter and a container size are handled alike.
+///
+/// It runs only for more than one predecessor and over the `idx × bound` product. Elsewhere
+/// it degrades to [`meet_states`].
 pub(crate) fn meet_states_closing(
     outs: &[&NodeFacts],
     idx_keys: &[u32],
@@ -176,7 +172,10 @@ pub(crate) struct SolveEdges<'a> {
 /// |---|---|
 /// | `κ0 − ContainerSize ≤ 0` | a container's logical size is never negative |
 /// | `κ0 − Len ≤ 0` | an array's element count is never negative |
-/// | `lo ≤ term ≤ hi` | the term's machine window ([`TypeWindows`](axle_sema_kernel::relational::TypeWindows)): its integer type, a length's header, a size accessor's return width |
+/// | `lo ≤ term ≤ hi` | the term's machine window ([`TypeWindows`](axle_sema_kernel::relational::TypeWindows)) |
+///
+/// The window is the term's integer type, a length's header, or a size accessor's return
+/// width.
 ///
 /// The size floor lets `size == 0` at a fresh `new C()` compose with a proven
 /// `recv.size() ≥ k`. The length floor lets a counter that starts at zero agree
@@ -378,22 +377,16 @@ pub(crate) fn run_dataflow(
     fp.trusted()
 }
 
-/// The widening of two must-states at a loop header — the kernel lattice's own:
-/// first reach takes the new value, otherwise the difference-bound environments
-/// widen key-wise (a loosening bound jumps to ⊤), which is the termination
-/// operator bounding the ascending chain a counter shift would climb forever.
+/// The widening of two must-states at a loop header.
 ///
-/// The node's **assumed** edges are then re-asserted, because widening would
-/// otherwise throw them away and never give them back. A key-wise widen compares
-/// against the previous round and drops anything absent there — and a
-/// co-inductive assumption is by construction absent from the round before it was
-/// injected, so the very fact the header exists to carry is the first casualty.
+/// Widening is the kernel lattice's own: a loosening bound jumps to ⊤, which ends the
+/// ascending chain a counter shift would climb forever. Assumed edges are re-asserted
+/// afterwards. A key-wise widen drops anything absent from the previous round, and an
+/// assumption is by construction absent there, so it would be lost at once.
 ///
-/// Sound: an assumed edge is a candidate the whole-program fixpoint separately
-/// discharges (base case *and* inductive step) under the same set that put it
-/// here; if that discharge fails the candidate is dropped and this never runs for
-/// it. Terminating: the re-asserted bound is the constant the candidate states,
-/// so it cannot drift — every other key still widens normally.
+/// This is sound because the whole-program fixpoint discharges each assumed edge
+/// separately. If that fails, the edge is dropped and never reaches here. It terminates
+/// because the re-asserted bound is a constant, and every other key still widens.
 fn widen_states(prev: &NodeFacts, cand: &NodeFacts, assumed: &[(DiffKey, MaxBound)]) -> NodeFacts {
     widen_pinned(prev, cand, assumed)
 }

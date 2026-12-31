@@ -1802,3 +1802,13 @@ with it.
 
 **What the mis-decode would have cost:** a 109 reader would take the rest of a tag for the variants
 or the payload behind it. `PINNED_SCHEMA_VERSION` moves with it.
+
+## 111 — no statement destroys a mutex
+
+**What changed:** `HirStmtKind` lost `MutexDestroy`, which stood between `StringFree` and
+`CloseStdlibHandle`. No pass built one: the last unlock evicts a lock from the registry.
+
+**Why the bytes move:** the index of every statement kind behind it goes down by one.
+
+**What the mis-decode would have cost:** a 110 reader would take the closing of a handle for the
+destruction of a mutex, and each later kind for its neighbour. `PINNED_SCHEMA_VERSION` moves with it.

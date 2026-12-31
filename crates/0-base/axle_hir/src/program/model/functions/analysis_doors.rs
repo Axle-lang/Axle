@@ -14,13 +14,12 @@ use std::collections::HashSet;
 
 use axle_common::DataInit;
 use axle_hir_core::ids::LocalId;
-use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::tables::intrinsics::IntrinsicLowering;
 use axle_hir_core::verdict::{
     AccessBytes, ArrayCountCheck, ArrayCountProof, BoundsCheckPolicy, CallConvention, CountCeiling,
-    FailureRecord, HirAllocStrategy, HirLenSource, HirTripCount, IndexSignedness, InlineHint,
-    LoopUnrollDirective, ResultAlias, Retention, UnwindOwner,
+    FailureRecord, FieldSlot, HirAllocStrategy, HirLenSource, HirTripCount, IndexSignedness,
+    InlineHint, LoopUnrollDirective, ResultAlias, Retention, UnwindOwner,
 };
 
 use crate::expr::{
@@ -82,7 +81,7 @@ impl HirFunction {
 
     /// Stamp [`Self::unwind_owner`]; `drop_insertion`'s prologue
     /// (`program/unwind_owners.rs`) alone concludes it.
-    pub fn set_unwind_owner(&mut self, unwind_owner: Option<UnwindOwner<FieldIndex>>) {
+    pub fn set_unwind_owner(&mut self, unwind_owner: Option<UnwindOwner<FieldSlot>>) {
         self.unwind_owner = unwind_owner;
     }
 
@@ -220,11 +219,10 @@ impl HirIndexExpr {
     /// Stamp [`Self::len_source`] with what the declaring local proves;
     /// `hir_analyses::len_source` alone concludes it.
     ///
-    /// Written whole, over what lowering derived from the receiver's type: a
-    /// trusted count answers `Const`, a re-bound local `Header`, so the stamp
-    /// also withdraws a type-derived constant the body no longer honours. The
-    /// narrower writer, [`Self::fold_whole_program_len`], runs after it and
-    /// refines a header only.
+    /// The write replaces what lowering derived from the receiver's type, so it can
+    /// withdraw a constant the body no longer honours. A re-bound local reads its
+    /// header again. [`Self::fold_whole_program_len`] runs after it and refines a header
+    /// only.
     pub fn set_len_source(&mut self, len_source: HirLenSource) {
         self.len_source = len_source;
     }
@@ -279,14 +277,12 @@ impl HirNewArray {
         self.strategy = strategy;
     }
 
-    /// Seed the sign guard of [`Self::count_proof`];
-    /// `hir_analyses::alloc_routing` concludes it from the count's shape, and
-    /// [`HirExprKind::set_array_count_proof`] is the door for what a later
-    /// analysis proves about it.
+    /// Seed the sign guard of [`Self::count_proof`], concluded by
+    /// `hir_analyses::alloc_routing` from the count's shape. A later proof goes through
+    /// [`HirExprKind::set_array_count_proof`].
     ///
-    /// The allocation is built with the guard (the proof's default), and this
-    /// seed concludes through [`ArrayCountProof::concluded_by`] like every other
-    /// write: it can discharge the guard, never put it back.
+    /// The seed concludes through [`ArrayCountProof::concluded_by`]. It can discharge the
+    /// guard but never put it back.
     pub fn set_count_check(&mut self, check: ArrayCountCheck) {
         let seed = ArrayCountProof {
             check,

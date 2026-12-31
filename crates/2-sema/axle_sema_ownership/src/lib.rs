@@ -29,6 +29,10 @@
 //!   ledger above bounds releases per backing; it cannot see a slot that
 //!   receives an object another place already holds.
 //!
+//! * [`count`] — **giving back**. Whether a name of a counted object gives one count
+//!   back when its scope ends ([`CountFacts`]). Each name settles for itself, and facts
+//!   that contradict each other are refused.
+//!
 //! * [`reach`] — **pointing into**. Which names a value read through a name may
 //!   reach ([`Reach`]): a projection parked in a local, a pattern binder, a
 //!   second name for a counted object. Such a name owes no release, so an exit
@@ -54,6 +58,7 @@
 
 pub mod backing;
 pub mod close;
+pub mod count;
 pub mod decide;
 pub mod exits;
 pub mod final_release;
@@ -66,6 +71,10 @@ pub mod sharing;
 
 pub use backing::{BackingId, Backings, Merge, Moved};
 pub use close::Closed;
+pub use count::{
+    CountFacts, CountOrigin, CountPair, CountRefusal, CountResidue, CountTable, CountTaker,
+    CountVerdict,
+};
 pub use exits::{ExitFault, ExitFrames, FrameSerial, Raise, Region};
 pub use final_release::{EndCheck, FinalReleases, ReleaseCheck, Standing};
 pub use handover::{CallerHandovers, Handed, HandoverRefusal, HandoverVerdict, UniqueHandovers};

@@ -85,6 +85,8 @@ fn main() : void ! IllegalStateException {
 - `join()` before `run()`, a second `run()` and a second `join()` each raise
   `IllegalStateException`. A function that joins catches it or declares it.
 - Dropping the handle detaches the thread. Its work still happens.
+- A thread prepared by `Thread::create` and never run gives back its arguments
+  when its handle is dropped.
 - The entry is a **name**: a function or a static method, never a closure
   (**E0001**).
 

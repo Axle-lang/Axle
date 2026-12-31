@@ -85,7 +85,6 @@ pub(crate) fn stmt_kind_writes_memory(kind: &HirStmtKind) -> bool {
         | HirStmtKind::FreeArray { .. }
         | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
-        | HirStmtKind::MutexDestroy(_)
         | HirStmtKind::CloseStdlibHandle { .. }
         | HirStmtKind::CancelFutureHandle { .. }
         | HirStmtKind::StackDtor { .. }

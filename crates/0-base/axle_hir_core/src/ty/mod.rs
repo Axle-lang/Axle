@@ -231,20 +231,15 @@ pub enum HirType {
     },
 
     // === SIMD vector types ===
-    /// Fixed-lane SIMD vector — `f32x8`, `i32x4`, `u8x16`, … Lowers to LLVM
-    /// `<lanes x elem>`. `elem` is a numeric scalar primitive and carries the
-    /// whole of the lane's identity, signedness included: `u8x16` holds
-    /// `elem = U8` and `i8x16` holds `elem = I8`, and the operations that
-    /// differ between them (`sdiv`/`udiv`, `smax`/`umax`, `ashr`/`lshr`) are
-    /// selected from it through [`HirType::scalar_signedness`] — the same
-    /// producer every scalar op reads.
+    /// Fixed-lane SIMD vector — `f32x8`, `i32x4`, `u8x16`, … Lowers to LLVM `<lanes x elem>`.
+    /// `elem` is a numeric scalar primitive and carries the whole of the lane's identity,
+    /// signedness included: `u8x16` holds `elem = U8` and `i8x16` holds `elem = I8`, and the
+    /// operations that differ between them (`sdiv`/`udiv`, `smax`/`umax`, `ashr`/`lshr`) are
+    /// selected from it through [`HirType::scalar_signedness`], the same producer every
+    /// scalar op reads.
     ///
-    /// A separate `signed` flag would put one fact in two places inside one
-    /// type, free to contradict each other. It did: `u8x16` resolved through
-    /// the parser as `elem: U8, signed: true` and through the type-name path
-    /// as `elem: I8, signed: false` — two values comparing unequal while
-    /// rendering identically, and the diagnostic that fell out of it read
-    /// `declared u8x16, initializer is u8x16`.
+    /// There is no separate `signed` flag. Two facts about one lane in two places could
+    /// contradict each other, and two equal-looking vector types would compare unequal.
     Vec {
         elem: Box<HirType>,
         lanes: u32,
@@ -306,13 +301,9 @@ impl HirType {
     /// The owning-pointer shape of a class receiver:
     /// `HeapOwned<User(class)>`.
     ///
-    /// This is the ABI form every `self`/`self` receiver and every
-    /// synthesised destructor parameter carries — a class instance
-    /// crosses a call boundary by owning pointer, never by value.
-    /// Centralised so the receiver-passing convention has one home:
-    /// were it to change, the synthesised-dtor receiver, the field
-    /// cleanup receiver, and the `self`-param builder all move together
-    /// instead of drifting site by site.
+    /// The ABI form of every receiver and every synthesised destructor parameter. A class
+    /// instance crosses a call boundary by owning pointer, never by value. Keeping the
+    /// constructor here gives the receiver convention one home.
     pub fn heap_owned_class(class: TypeId) -> Self {
         HirType::HeapOwned(Box::new(HirType::User(class)))
     }

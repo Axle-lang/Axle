@@ -301,7 +301,7 @@ Facts with a setter on the HIR that the tables above do not carry.
 | `slot_class` | `hir_passes::slot_class` | `monitor_exclusion`, the transforms schedule, codegen `read::local` |
 | `rc_convention` | `param_rc_convention` | `refcount_balance`, codegen `read::place` |
 | `container_move` | stdlib class instantiation (`element_reclaim`) | `axle_sema_facts::ownership::retention` |
-| `body_keep` | the stdlib synthesis | `axle_sema_facts::ownership` |
+| `body_keep` | `memory::param_keeps`; the stdlib synthesis, for a body compiled elsewhere | `axle_sema_facts::ownership` |
 | `caller_elements` | drop insertion's program prelude | drop insertion's per-function walk |
 | `frame_reclaims_owned_graph` | `escape::owned_stack` | drop insertion |
 | `launch_joins` | `escape::handover::joined_tasks` | `machine_lowering`, drop insertion |

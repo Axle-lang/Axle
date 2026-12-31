@@ -26,6 +26,14 @@ impl HirFunction {
         self.locals.iter().find(|local| local.id == id)
     }
 
+    /// Whether `binder`, which a pattern declares, names something inside the value it was
+    /// matched out of. A number is a copy, and a payload the binder took away is its own
+    /// ([`HirLocal::binder_owns_payload`]).
+    pub fn binds_inside_what_it_matches(&self, binder: LocalId) -> bool {
+        self.local(binder)
+            .is_none_or(|local| !local.binder_owns_payload && !local.ty.is_primitive_or_void())
+    }
+
     /// Raise [`Self::next_local_id`] to at least `floor`. The one door that
     /// writes the counter, so it never moves down past an id already handed out.
     pub fn raise_next_local_id(&mut self, floor: u32) {
@@ -191,6 +199,13 @@ impl HirFunction {
         !self.is_native && self.reach == Reach::Reached
     }
 
+    /// Whether every parameter states what the body keeps of it
+    /// ([`HirParameter::body_keep`](crate::program::HirParameter::body_keep)), so that nobody
+    /// has to read the body to know.
+    pub fn states_what_it_keeps(&self) -> bool {
+        self.params.iter().all(|param| param.body_keep.is_some())
+    }
+
     /// Whether a call of this function may run a body this build does not hold.
     ///
     /// A native shim that returns cannot reach an Axle field. One that parks the task
@@ -214,25 +229,15 @@ impl HirFunction {
         self.machine.frame()
     }
 
-    /// `true` when the body is still the synchronous one the author wrote — what
-    /// a whole-program pass that rewrites bodies or stamps facts about them may
-    /// touch.
+    /// `true` when the body is still the synchronous one the author wrote, so a
+    /// whole-program pass may rewrite it or stamp facts about it.
     ///
-    /// The three refusals share one failure shape: the pass would read control
-    /// flow that is not the source's, or re-decide a placement already
-    /// decided. A **native** fn has no body at all; a **machine** body has been
-    /// rewritten into a state machine by `machine_lowering`; a **carried** body
-    /// was rebuilt from a precompiled generic's template and already holds the
-    /// drop / refcount / escape decisions the stdlib build made, so re-deciding
-    /// them desyncs them (double free, unbalanced refcount, free of a stack
-    /// pointer).
-    ///
-    /// A fourth has nothing to rewrite: a function no run can reach
-    /// ([`Reach::Unreached`]) lost its body when it was stamped.
-    ///
-    /// A pass whose own question *is* about one of the three — the frame
-    /// layout, the carried template — reads [`crate::program::HirProgram::functions`]
-    /// directly.
+    /// Four bodies refuse. A **native** fn has no body. A **machine** body was rewritten
+    /// by `machine_lowering`. A **carried** body already holds the drop, refcount and
+    /// escape decisions of the stdlib build, and deciding them again desyncs them (a
+    /// double free or an unbalanced count). An **unreached** body was emptied when it was
+    /// stamped. A pass whose question is about one of these reads
+    /// [`crate::program::HirProgram::functions`] directly.
     pub fn is_rewritable_body(&self) -> bool {
         !self.is_native && !self.is_machine() && !self.carried_body && self.reach == Reach::Reached
     }
@@ -248,23 +253,16 @@ impl HirFunction {
         self.holds_a_body() && !self.carried_body && self.machine_frame().is_none()
     }
 
-    /// `true` when this function's `body` is the program's source-level control
-    /// flow — what a pass that reads statement order may analyse.
+    /// `true` when the `body` is the program's source-level control flow, which a pass that
+    /// reads statement order may analyse.
     ///
-    /// Three shapes answer `false`: a **native** shim has no body at all; an
-    /// **machine** holds the `while(true)` dispatch machine `machine_lowering`
-    /// built, so its order is the machine's, not the source's; a **template**
-    /// body ([`Self::is_template_body`]) is emitted by no one — its
-    /// monomorphised instances carry the work, so a fact stamped here reaches
-    /// no machine code.
+    /// Four shapes answer `false`. A **native** fn has no body. A **machine** runs the
+    /// dispatch loop `machine_lowering` built, so its order is not the source's. A
+    /// **template** is emitted by no one: its instances carry the work. An **unreached**
+    /// body was emptied.
     ///
-    /// A fourth has no control flow left to read: a function no run can reach
-    /// ([`Reach::Unreached`]) lost its body when it was stamped, so a fact
-    /// derived from it would be a fact about an empty block.
-    ///
-    /// Neither door implies the other: [`Self::is_rewritable_body`] refuses a
-    /// carried body that a reader may still analyse, and admits a template body
-    /// this one refuses.
+    /// Neither this door nor [`Self::is_rewritable_body`] implies the other: a carried body
+    /// may be read and not rewritten, a template body rewritten and not read.
     pub fn is_source_body(&self) -> bool {
         !self.is_native
             && !self.is_machine()
@@ -364,16 +362,13 @@ impl HirFunction {
     /// Stamp `effective_return_type` from the source return type and the
     /// C-runtime `void main() → i32 main()` promotion rule.
     ///
-    /// Sema runs this on every function through
-    /// `hir_analyses::main_signature::run`; it lives on the HIR type so a fixture
-    /// building a `HirFunction` directly applies the same rule without sema.
+    /// Sema runs this through `hir_analyses::main_signature::run`. It lives on the HIR type
+    /// so a fixture that builds a `HirFunction` directly gets the same rule.
     ///
-    /// A machine resume function is the third case: `machine_lowering` already turned
-    /// it into a coroutine state machine with the `i64 (ptr)` resume ABI, and this
-    /// analysis runs *after* that transform, so it must keep the `I64`. Promoting
-    /// back to the logical `T` would declare the function `T` while its body
-    /// returns `i64`, a type mismatch that runs by accident at `-O0` (eax/rax
-    /// overlap) and fails LLVM ISel under optimisation.
+    /// A machine resume function keeps `I64`: its body already returns the `i64 (ptr)`
+    /// resume ABI. Promoting it back to the logical type declares a signature that
+    /// disagrees with the body, which runs at `-O0` and fails instruction selection under
+    /// optimisation.
     pub fn promote_main_signature(&mut self) {
         self.effective_return_type = self.promoted_effective_return_type();
     }

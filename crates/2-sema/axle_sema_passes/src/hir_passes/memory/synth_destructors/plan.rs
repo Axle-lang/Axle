@@ -1,53 +1,44 @@
-//! What one class's synthesised destructor is.
+//! What the destructor of one type is, when sema writes it.
 //!
-//! Pipeline role: [`super::run`] decides *which* classes get a destructor and
-//! drives the mutable phase that pushes them; this file answers, for one
-//! class, whether it needs one and what its body is. Entry: a class's
-//! definition and the facts the driver snapshotted under a shared borrow.
-//! Exit: a [`DtorPlan`], or `None` when the class owes no teardown.
+//! ```text
+//!  __dtor(self) ─► release each own field, last declared first ─► the nearest ancestor's __dtor
+//! ```
 //!
-//! Split from the driver because the two are read for different questions —
-//! "when does this pass run and over what" against "what does one destructor
-//! contain" — and the second is where every ownership decision the pass makes
-//! is written down.
+//! Pipeline role: [`PlannedTeardowns`](super::planned) asks for every plan before the first
+//! destructor is pushed. Entry: the [`TeardownSet`]. Exit: a [`DtorPlan`] per type of the set
+//! that declares no destructor.
 
-use std::collections::HashSet;
-
+use axle_diagnostics::Span;
 use axle_hir_core::ids::{CrateId, ParamId, TypeId};
 use axle_hir_core::naming;
-use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{ElementOwnership, FieldSlot, HirFunctionKind, SlotOwnership};
+use axle_hir_core::verdict::HirFunctionKind;
 
+use axle_hir::build::{HeldValue, Release};
 use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::{HirField, HirFunction, HirParameter, HirTypeDef, NodeIdAllocator};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::program::{HirFunction, HirParameter, HirTypeDef, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirStmt};
 
-use crate::hir_passes::memory::slot_tables::SlotTables;
-
-use super::field_cleanup::{field_cleanup_stmts, owned_field_cleanup, OwnedField};
+use super::class_crates::ClassCrates;
+use super::field_cleanup::{field_cleanup_stmts, OwnedField};
+use super::field_teardown::FieldTeardowns;
+use super::teardown_set::TeardownSet;
 use crate::hir_passes::LocalMinter;
 
-/// A class that needs a synthesised destructor, with everything the
-/// body builder needs — collected under a shared borrow of the
-/// program, then drained once the mutable `push_function` phase
-/// begins.
+/// The one parameter of a destructor: the object.
+const RECEIVER: ParamId = ParamId::new(0);
+
+/// A type that needs a destructor, with everything its body is built from: the program is
+/// borrowed again, for writing, by the time it is.
 pub(super) struct DtorPlan {
     pub(super) class_id: TypeId,
-    pub(super) class_name: String,
-    pub(super) span: axle_diagnostics::Span,
+    class_name: String,
+    span: Span,
+    /// The fields it releases, in the order they are declared.
     pub(super) owned: Vec<OwnedField>,
-    /// Nearest ancestor with a destructor — invoked on the same object
-    /// pointer after this class's own fields are released. `None` for
-    /// a chain root.
-    pub(super) chain_base: Option<TypeId>,
-    /// Crate the class belongs to, so the synthesised dtor is mangled
-    /// like every other symbol of a dependency crate. `HirTypeDef::Class`
-    /// carries no crate id, so it is read from any function bound to the
-    /// class (method / ctor / static); [`CrateId::ROOT`] when the class
-    /// exposes none (a heap-field class with no functions — degenerate,
-    /// and ROOT keeps the single-crate behaviour unchanged).
-    pub(super) crate_id: CrateId,
+    /// The nearest ancestor whose destructor does something.
+    chain_base: Option<TypeId>,
+    crate_id: CrateId,
 }
 
 impl DtorPlan {
@@ -60,19 +51,12 @@ impl DtorPlan {
         // A synthesised destructor starts with no locals; those its release
         // statements bind are the only ones it has.
         let mut minter = LocalMinter::from_seed(0);
-        let body = build_body(
-            ids,
-            &mut minter,
-            self.class_id,
-            self.span,
-            &self.owned,
-            self.chain_base,
-        );
+        let body = self.body(ids, &mut minter);
         let mut destructor = HirFunction {
             name: naming::dtor_of(&self.class_name),
             kind: HirFunctionKind::Destructor {
                 class: self.class_id,
-                self_param: ParamId::new(0),
+                self_param: RECEIVER,
             },
             params: vec![HirParameter::self_ptr(self.class_id, self.span)],
             return_type: HirType::Unit,
@@ -84,168 +68,81 @@ impl DtorPlan {
         minter.commit_to(&mut destructor);
         destructor
     }
+
+    /// The derived class releases before its base, the reverse of how they were built.
+    ///
+    /// `minter` names the locals a field release binds, such as the copy an enum is read from.
+    fn body(&self, ids: &mut NodeIdAllocator, minter: &mut LocalMinter) -> HirBlock {
+        let last_first = self.owned.iter().rev();
+        let mut stmts: Vec<HirStmt> = last_first
+            .flat_map(|field| field_cleanup_stmts(ids, minter, self.class_id, self.span, field))
+            .collect();
+        if let Some(base) = self.chain_base {
+            let chain = destructor_on_self(ids, self.class_id, RECEIVER, base, self.span);
+            stmts.push(chain);
+        }
+        HirBlock::new(stmts, self.span)
+    }
 }
 
-/// What the driver knows about every class, snapshotted before any dtor is
-/// pushed: which classes already declare a destructor, which will have one,
-/// and which fields own strings.
+/// What a plan is decided from, read before any destructor is pushed.
 pub(super) struct DtorFacts<'a> {
-    /// Classes that declare their own destructor.
-    pub(super) explicit: &'a HashSet<TypeId>,
-    /// What the slots of an array field hold. Its destructor set counts the classes
-    /// that will receive one this run, so their `T[]` routes through
-    /// `DtorThenFree`.
-    pub(super) slots: SlotTables<'a>,
-    /// `(class, field)` of every collection backing array whose elements it owns.
-    pub(super) owned_string: &'a HashSet<FieldSlot>,
-    /// `(class, field)` of every `string` field whose allocation it owns.
-    pub(super) owned_strings: &'a HashSet<FieldSlot>,
-    /// `(class, field)` of every `T[]` field some store fills with a value that
-    /// is not a unique owner: its objects may also sit in another owner's slot,
-    /// so the destructor must not release them.
-    pub(super) shared_slots: &'a HashSet<FieldSlot>,
+    pub(super) teardowns: &'a TeardownSet,
+    /// How each field is released. An array of a class that receives its destructor in this
+    /// run is released through it.
+    pub(super) fields: FieldTeardowns<'a>,
+    pub(super) crates: &'a ClassCrates,
 }
 
 impl DtorFacts<'_> {
-    /// The cleanup of every field of `tid`, from `own_from` on, that owns what
-    /// it holds — the statements a destructor releases the class's own fields
-    /// with, whoever wrote the rest of it.
-    ///
-    /// `fields` is the base-first flattened layout: the inherited prefix
-    /// (`..own_from`) belongs to the chained ancestor destructor, which releases
-    /// those fields once. The index stays the flattened one for the GEP.
-    pub(super) fn owned_fields(
-        &self,
-        tid: TypeId,
-        fields: &[HirField],
-        own_from: usize,
-    ) -> Vec<OwnedField> {
-        FieldIndex::numbered(fields)
-            .skip(own_from)
-            .filter_map(|(index, f)| {
-                let key = FieldSlot { origin: tid, index };
-                let strings = if self.owned_string.contains(&key) {
-                    SlotOwnership::Owned
-                } else {
-                    SlotOwnership::Borrowed
-                };
-                let objects = if self.shared_slots.contains(&key) {
-                    SlotOwnership::Borrowed
-                } else {
-                    SlotOwnership::Owned
-                };
-                owned_field_cleanup(
-                    &f.ty,
-                    self.slots,
-                    ElementOwnership {
-                        strings,
-                        objects,
-                        // No field proof reaches a `T[][]`'s inner buffers.
-                        buffers: SlotOwnership::Borrowed,
-                    },
-                    self.owned_strings.contains(&key),
-                )
-                .map(|cleanup| OwnedField {
-                    index,
-                    ty: f.ty.clone(),
-                    cleanup,
-                })
-            })
+    /// The plan of every destructor this run writes, in type order.
+    pub(super) fn plans(&self) -> Vec<DtorPlan> {
+        let types = self.fields.program.types.iter();
+        types
+            .filter_map(|(class, def)| self.plan_of(*class, def))
             .collect()
     }
-}
 
-/// The destructor plan for one type definition, or `None` when it
-/// needs no synthesised destructor: not a type that carries fields, one that
-/// already declares its own, or one outside the teardown set.
-///
-/// A member of the set with nothing to release gets an empty one: it is the base
-/// of a class that has, and the teardown by run-time class ends on it.
-///
-/// `facts.explicit` gates the skip: never synthesise a second dtor for a class
-/// that already has one.
-pub(super) fn plan_for_class(
-    facts: &DtorFacts<'_>,
-    tid: TypeId,
-    def: &HirTypeDef,
-    own_from: usize,
-    chain_base: Option<TypeId>,
-) -> Option<DtorPlan> {
-    let explicit = facts.explicit;
-    // An `exception` shares the class dtor path — a heap aggregate that can
-    // own heap fields (`exception E { items: i32[] }`), so it needs the same
-    // field-cleanup + base-chain teardown.
-    //
-    // **Exhaustive, deliberately.** A `_ =>` would answer "no teardown" for a
-    // variant nobody considered, indistinguishable at the read site from "owns
-    // nothing" — a struct on the wrong side leaks silently. A new `HirTypeDef`
-    // must break this match and be classified.
-    let (name, fields, span) = match def {
-        HirTypeDef::Class {
-            name, fields, span, ..
-        }
-        | HirTypeDef::Exception {
-            name, fields, span, ..
-        } => (name, fields, span),
-        // A struct is a value with no base and no header, and its fields can
-        // own. The teardown runs where the value dies — a local's scope exit —
-        // through the same `StackDtor` a stack-promoted class uses.
-        HirTypeDef::Struct {
-            name, fields, span, ..
-        } => (name, fields, span),
-        // An enum's payload is released by `DropEnumPayload` keyed on the variant
-        // a value holds. A trait names no storage (a declarer's own teardown
-        // runs); an alias is a second name for a type that answers itself.
-        HirTypeDef::Enum { .. } | HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => {
+    /// The plan of `class`, or `None` when it needs no destructor of ours.
+    ///
+    /// - It declares one: a class has a single destructor.
+    /// - It is outside the teardown set. A type inside it with nothing to release still gets
+    ///   an empty one, which the teardown by runtime class calls.
+    /// - It still waits for its type arguments: it is never a value, and no teardown can
+    ///   release a field typed by a parameter.
+    fn plan_of(&self, class: TypeId, def: &HirTypeDef) -> Option<DtorPlan> {
+        let is_ours = self.teardowns.all().contains(&class)
+            && !self.teardowns.explicit().contains(&class)
+            && !self.fields.program.is_open_generic(class);
+        if !is_ours {
             return None;
         }
-    };
-    if explicit.contains(&tid) || !facts.slots.destructors.contains(&tid) {
-        return None;
-    }
-    let owned = facts.owned_fields(tid, fields, own_from);
-    Some(DtorPlan {
-        class_id: tid,
-        class_name: name.clone(),
-        span: *span,
-        owned,
-        chain_base,
-        // Overwritten in `run` once `program` is in scope (`plan_for_class`
-        // holds no program handle); ROOT is the single-crate fallback.
-        crate_id: CrateId::ROOT,
-    })
-}
-
-/// Build the destructor body: one cleanup statement per owned field,
-/// in reverse declaration order (LIFO, mirroring scope-exit cleanup),
-/// then the base-destructor chain call — derived releases before base,
-/// mirroring construction order.
-///
-/// `minter` mints the locals a field release binds (an enum's copy); they belong
-/// to the destructor the block becomes the body of.
-fn build_body(
-    ids: &mut NodeIdAllocator,
-    minter: &mut LocalMinter,
-    class_id: TypeId,
-    span: axle_diagnostics::Span,
-    owned: &[OwnedField],
-    chain_base: Option<TypeId>,
-) -> HirBlock {
-    let mut stmts: Vec<HirStmt> = owned
-        .iter()
-        .rev()
-        .flat_map(|field| field_cleanup_stmts(ids, minter, class_id, span, field))
-        .collect();
-    if let Some(base) = chain_base {
-        stmts.push(destructor_on_self(
-            ids,
-            class_id,
-            ParamId::new(0),
-            base,
+        let (name, fields, span) = match def {
+            HirTypeDef::Class {
+                name, fields, span, ..
+            }
+            | HirTypeDef::Exception {
+                name, fields, span, ..
+            }
+            | HirTypeDef::Struct {
+                name, fields, span, ..
+            } => (name, fields, *span),
+            // A value of an enum is released by the variant it holds, a trait names no
+            // storage, and an alias is a second name for a type that answers itself.
+            HirTypeDef::Enum { .. } | HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => {
+                return None;
+            }
+        };
+        let own_from = self.teardowns.own_fields_from(class);
+        Some(DtorPlan {
+            class_id: class,
+            class_name: name.clone(),
             span,
-        ));
+            owned: self.fields.of_own_fields(class, fields, own_from),
+            chain_base: self.teardowns.nearest_base_with_destructor(class),
+            crate_id: self.crates.crate_of(class),
+        })
     }
-    HirBlock::new(stmts, span)
 }
 
 /// `StackDtor { class: destroyed, ptr: this }`: the destructor of exactly
@@ -261,7 +158,7 @@ pub(super) fn destructor_on_self(
     class_id: TypeId,
     self_param: ParamId,
     destroyed: TypeId,
-    span: axle_diagnostics::Span,
+    span: Span,
 ) -> HirStmt {
     let this = HirExpr::new(
         ids.fresh(),
@@ -269,11 +166,5 @@ pub(super) fn destructor_on_self(
         HirType::heap_owned_class(class_id),
         HirExprKind::Param(self_param),
     );
-    HirStmt::new(
-        HirStmtKind::StackDtor {
-            class: destroyed,
-            ptr: this,
-        },
-        span,
-    )
+    Release::ObjectInPlace(destroyed).statement_over(HeldValue::unproven(this), ids, span)
 }
