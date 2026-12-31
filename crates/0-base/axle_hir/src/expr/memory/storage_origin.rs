@@ -47,6 +47,8 @@ pub enum StorageOrigin<'e> {
     Awaited,
     /// A launch whose value arrives later: a spawn, or a coroutine.
     Launch,
+    /// `Thread::run` or `Thread::create`: a new `Thread`, which its owner lets go of.
+    ThreadHandle,
     /// A struct literal: a value with no header of its own.
     StructLiteral(&'e HirStructInit),
     /// An enum constructor: an inline value.
@@ -113,9 +115,11 @@ impl HirExpr {
                 None => StorageOrigin::Awaited,
             },
             HirExprKind::AwaitTimeout(_) => StorageOrigin::Awaited,
-            HirExprKind::Spawn(_) | HirExprKind::CoroCreate(_) | HirExprKind::JoinCreate(_) => {
-                StorageOrigin::Launch
-            }
+            HirExprKind::Spawn(spawn) => match spawn.runtime.is_pooled() {
+                true => StorageOrigin::Launch,
+                false => StorageOrigin::ThreadHandle,
+            },
+            HirExprKind::CoroCreate(_) | HirExprKind::JoinCreate(_) => StorageOrigin::Launch,
             HirExprKind::StructInit(literal) => StorageOrigin::StructLiteral(literal),
             HirExprKind::EnumCtor { payload, .. } => StorageOrigin::EnumLiteral(payload),
             HirExprKind::TupleInit(_) => StorageOrigin::TupleLiteral,

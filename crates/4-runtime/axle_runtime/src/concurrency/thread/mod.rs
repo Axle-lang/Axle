@@ -16,9 +16,10 @@
 //!
 //!   axle_thread_await(handle)                        -> i64 value    Thread.join (stdlib)
 //!   start_created_thread(handle)                                     Thread.run  (stdlib)
+//!   give_up_thread(handle)                       end of a handle nobody joined   (stdlib)
 //! ```
 //!
-//! The two below the blank line are reached from the stdlib's `Thread`
+//! The three below the blank line are reached from the stdlib's `Thread`
 //! natives as Rust calls, not by codegen.
 //!
 //! The thunk signature is uniformly `extern "C" fn(*mut u8) -> i64`;
@@ -49,17 +50,19 @@ mod wake;
 /// this module rather than from the routing that decides where it goes.
 pub(crate) use wake::wake_task_homed;
 
+mod give_up;
 mod os_pair;
 mod tasks;
 
 #[cfg(test)]
 mod tests;
 
+pub use give_up::give_up_thread;
+pub use os_pair::{axle_task_is_alive, axle_thread_await, start_created_thread};
 /// The OS-thread door is reached from Rust only by the tests; codegen
 /// links it by symbol.
 #[cfg(test)]
-pub(crate) use os_pair::axle_thread_spawn;
-pub use os_pair::{axle_task_is_alive, axle_thread_await, start_created_thread};
+pub(crate) use os_pair::{axle_thread_create, axle_thread_spawn};
 pub(crate) use tasks::{
     file_into_tasks, holds_unsettled_rows, release_abandoned, teardown, with_existing_tasks,
     with_tasks,

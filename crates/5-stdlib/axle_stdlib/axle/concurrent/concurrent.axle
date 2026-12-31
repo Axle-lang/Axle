@@ -60,6 +60,13 @@ class Thread {
 
     /** `true` while the body is still running. Never blocks. */
     pub extern "C" fn isAlive(self) : bool;
+
+    /**
+     * Lets the thread go when its last owner ends: a started one runs on
+     * alone, one never `run()` gives its arguments back. Compiler-owned,
+     * so no source calls it.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 // ─── Locks & conditions ───────────────────────────────────────

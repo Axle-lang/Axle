@@ -116,7 +116,7 @@ A test reads the embedded metadata and holds the table to it: a new parking nati
 | `join` | `() : void`, `@wait(parks)`; re-raises whatever the body threw, as if thrown at the `join` | `IllegalStateException`: a second `join`, a `join` before `run()`, or a handle that names no thread. The body's own exception class is not declared |
 | `isAlive` | `() : bool`, never blocks | — |
 
-A `Thread` is one-shot and never cancelled. Dropping the handle detaches the thread, whose work still happens. Only the ability to wait for it is lost.
+A `Thread` is one-shot and never cancelled. Dropping the handle detaches a thread that runs, whose work still happens: only the ability to wait for it is lost. One that never started gives back the arguments it was handed.
 
 ### `class ReentrantLock`
 

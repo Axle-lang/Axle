@@ -178,7 +178,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§121` | Some sites wait for a child outside the watchdog, so a sample that does not return still freezes the suite | [`tooling.md`](tooling.md) |
 | `§125` | `Console::print*` pays a round trip per call, and the numeric half pays none | [`perf.md`](perf.md) |
 | `§127` | The program entry: the design is settled, nothing is built | [`features.md`](features.md) |
-| `§130` | A `Thread` that is never joined keeps its register slot for ever | [`features.md`](features.md) |
 | `§139` | The offload pool caps out: beyond that, the blocking spellings queue on it | [`features.md`](features.md) |
 | `§145` | The injector is a single `Mutex<VecDeque>`, taken by every frame `spawn` | [`perf.md`](perf.md) |
 | `§146` | The end of a coroutine offload job wakes every carrier parked on its condvar | [`perf.md`](perf.md) |
@@ -378,7 +377,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§417` | `#[axle_native]`: no panic safety net → exception ahead of the C ABI | [`bugs.md`](bugs.md) |
 | `§418` | The native scan of `build.rs` checks only the name and the arity: neither the parameter types, nor the order, nor the return type | [`tooling.md`](tooling.md) |
 | `§433` | Generic instantiation loses the unwind snapshots: the owned locals of the frame leak on the throwing path of stdlib generics | [`bugs.md`](bugs.md) |
-| `§435` | A thread prepared by `Thread::create` and never launched leaks its argument block | [`bugs.md`](bugs.md) |
 | `§449` | `loop_bounds_hoist` is declared `StampPass` "never adds" but rewrites `check` and retargets `call.target` | [`refactor.md`](refactor.md) |
 | `§450` | Three missing `requires` edges in the schedule: the order depends on the declaration, not on the contract | [`refactor.md`](refactor.md) |
 | `§452` | `set_declared_array_uninit_ok`: two writers of the same fact in two phases with no edge between them | [`refactor.md`](refactor.md) |

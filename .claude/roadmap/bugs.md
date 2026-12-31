@@ -33,7 +33,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§414` | TLS: all failures indistinguishable, negative timeout unspecified | 🟢 | tls |
 | `§417` | `#[axle_native]`: no panic → exception safety net in front of the C ABI | 🟢 | stdlib · macros |
 | `§433` | Generic instantiation loses the unwind snapshots: the frame's owned locals leak on the raising path of stdlib generics | 🟡 | sema + codegen · generics × unwind |
-| `§435` | A thread prepared by `Thread::create` and never launched leaks its argument block | 🟢 | codegen + runtime · spawn |
 | `§535` | A value stored behind a trait, or a conversion box to a trait, is not released | 🟡 | sema · drop_insertion × traits |
 | `§536` | The exception path leaves an allocation unreleased | 🟡 | sema · drop_insertion × exceptions ; runtime · exception |
 | `§537` | The HTTP client leaves buffers unreleased | 🟡 | stdlib · net ; sema · drop_insertion |
@@ -1110,36 +1109,6 @@ site » comparing the replay of the original and of the instance.
 **Severity** : 🟡 (leak on the raising path, never a wrong release).
 
 **Depends on** : none.
-
-### §435 — A thread prepared by `Thread::create` and never started leaks its argument block 🟢
-
-A launch that its door refuses returns what it had been handed: each door receives the
-resume function of the block it publishes and calls it before raising
-(`LaunchReclaim::refuse`), including at the `run()` of a prepared thread. What remains is
-the thread prepared by `Thread::create` whose `run()` is never called: its entry is discarded
-with the table at the end of the thread that filed it, and the block and the arguments handed
-over (a `Shared` count raised, a transferred value) leak.
-
-**Where** : `crates/4-runtime/axle_runtime/src/concurrency/task/table.rs`
-(`UnstartedThread`), `crates/4-runtime/axle_runtime/src/concurrency/thread/os_pair.rs`
-(`axle_thread_create`).
-
-**Docs** : `docs/internal/codegen/lowering/concurrency.md` (« A launch the door refuses »).
-
-**Repro** : `let t = Thread::create(worker, sharedObj);` without `t.run()`, in a loop inside a
-worker thread that ends: the object keeps a raised count and the block is never released.
-
-**What blocks** : deciding where the resume runs. It executes the program's destructors; when a
-thread's table is destroyed, the state those destructors read (task table, arena, per-thread
-cells) is being taken down. The right point is the scope exit of the unstarted `Thread` handle,
-on the sema side, as for an abandoned task handle (§280).
-
-**Guard** : a runtime test that files a thread, does not start it, and counts the call of the
-resume at the chosen point.
-
-**Severity** : 🟢 (leak, never a wrong release).
-
-**Depends on** : §280 (the abandoned handle), §174.
 
 ## Evidence and context
 

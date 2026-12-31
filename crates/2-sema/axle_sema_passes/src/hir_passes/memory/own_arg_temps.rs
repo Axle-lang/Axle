@@ -287,8 +287,9 @@ impl Binder<'_> {
     ///
     /// `spawn work();` owes the same for its handle: the task runs on whoever
     /// holds it, and only a cancel filed against a name tells the runtime to
-    /// release what the task returns. The name gets a block of its own, so the
-    /// handle is given up at once and not when the function ends.
+    /// release what the task returns. `Thread::create(work, x);` holds `x` until
+    /// its handle is given up. The name gets a block of its own, so the handle is
+    /// given up at once and not when the function ends.
     fn name_discarded_result(&mut self, stmt: &mut HirStmt) -> Option<HirStmt> {
         let HirStmtKind::Expression(value) = &mut stmt.kind else {
             return None;
@@ -303,9 +304,12 @@ impl Binder<'_> {
             .then(|| self.bind_to_temp(value, naming::own_discarded_temp))
     }
 
-    /// Whether `value` launches a task and hands its handle back.
+    /// Whether `value` launches a task or a thread and hands its handle back.
     fn mints_a_handle(value: &HirExpr) -> bool {
-        value.is_launch() && value.ty.is_future_handle()
+        matches!(
+            value.storage_origin(),
+            StorageOrigin::Launch | StorageOrigin::ThreadHandle
+        )
     }
 
     /// Whether `value` is the result of a call or of an `await`, and owns
@@ -387,6 +391,7 @@ mod tests {
     use axle_hir_core::verdict::AccessBytes;
 
     use axle_hir::expr::{HirCallExpr, HirCallTarget, HirFieldExpr, HirLValue};
+    use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 
     use super::*;
 
@@ -884,6 +889,67 @@ fn plain(n : i32) : i32 { return n; }
                 .filter(|local| local.name.starts_with(naming::OWN_TEMP_PREFIX))
                 .count();
             assert_eq!(named, expected, "{body}");
+        }
+    }
+
+    /// How many times `function` gives a library handle back.
+    fn handles_given_back(program: &HirProgram, function: &str) -> usize {
+        #[derive(Default)]
+        struct GivenBack {
+            count: usize,
+        }
+        impl HirVisit for GivenBack {
+            fn visit_stmt(&mut self, stmt: &HirStmt) {
+                if matches!(stmt.kind, HirStmtKind::CloseStdlibHandle { .. }) {
+                    self.count += 1;
+                }
+                walk_hir_stmt(self, stmt);
+            }
+        }
+        let mut given_back = GivenBack::default();
+        given_back.visit_block(&crate::tests::user_fn(program, function).body);
+        given_back.count
+    }
+
+    /// A thread nobody names holds its arguments until its handle is given up, so
+    /// it is named and given back once, wherever the statement stands. One the
+    /// program named is given back under that name.
+    #[test]
+    fn test_pipeline_a_discarded_thread_is_named_and_given_back_once() {
+        const THREADS: &str = "use std::concurrent::Thread;
+class Node { pub n : i32; Node(n : i32) { self.n = n; } }
+fn work(node : Shared<Node>) : void { if (node.n < 0) { println(\"negative\"); } }
+fn count(n : i32) : i32 { return n; }
+";
+        const NODE: &str = "let node = share new Node(k);";
+        let cases = [
+            ("Thread::create(work, node);", 1, 1),
+            ("Thread::run(work, node);", 1, 1),
+            ("Thread::create(count, 3);", 1, 1),
+            (
+                "Thread::create(work, node); Thread::create(work, node);",
+                2,
+                2,
+            ),
+            ("if (k > 2) { Thread::create(work, node); }", 1, 1),
+            ("for (i of 0..k) { Thread::create(work, node); }", 1, 1),
+            ("let t = Thread::create(work, node);", 0, 1),
+            ("let t = Thread::run(work, node);", 0, 1),
+        ];
+        for (body, named, given_back) in cases {
+            let source = format!("{THREADS}fn lost(k : i32) : void {{ {NODE} {body} }}\nfn main() : i32 {{ lost(1); return 0; }}\n");
+            let program = crate::tests::analyze_code(&source).expect("the fixture analyses");
+            let temporaries = crate::tests::user_fn(&program, "lost")
+                .locals
+                .iter()
+                .filter(|local| local.name.starts_with(naming::OWN_TEMP_PREFIX))
+                .count();
+            assert_eq!(temporaries, named, "names: {body}");
+            assert_eq!(
+                handles_given_back(&program, "lost"),
+                given_back,
+                "given back: {body}"
+            );
         }
     }
 

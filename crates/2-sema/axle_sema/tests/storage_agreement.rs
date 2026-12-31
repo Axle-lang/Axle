@@ -67,6 +67,7 @@ impl HirVisit for StorageAgreement {
                 | StorageOrigin::Call(_)
                 | StorageOrigin::Awaited
                 | StorageOrigin::Launch
+                | StorageOrigin::ThreadHandle
                 | StorageOrigin::TupleLiteral
                 | StorageOrigin::Cast
                 | StorageOrigin::Null

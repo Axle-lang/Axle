@@ -185,9 +185,10 @@ impl RunnableCoro {
 /// and the argument block `axle_thread_create` was handed, kept until the
 /// handle's `run()` launches them.
 ///
-/// Dropped unstarted — the table cleared at the end of the thread body — the
-/// argument block is leaked: its reclaim is called by a refused `run()` and by
-/// nothing else.
+/// Its reclaim is called by a refused `run()`, or when the handle is given up
+/// ([`crate::thread::give_up_thread`]). Still here when the table is cleared at the end of
+/// the thread body, the argument block is leaked: the state its destructors would read is
+/// being taken down too.
 pub(crate) struct UnstartedThread {
     pub(crate) entry: extern "C" fn(*mut u8) -> i64,
     /// The argument block's address, carried as an integer because a pointer
@@ -195,6 +196,14 @@ pub(crate) struct UnstartedThread {
     pub(crate) arg: usize,
     /// What gives the block back if `run()` is refused.
     pub(crate) reclaim: LaunchReclaim,
+}
+
+/// What the table held under the handle of a thread nobody will join.
+pub(crate) enum GivenUpThread {
+    /// It was launched, and may still be running.
+    Started(ThreadHandle<ThreadOutcome>),
+    /// `run()` was never called.
+    Unstarted(UnstartedThread),
 }
 
 #[derive(Default)]

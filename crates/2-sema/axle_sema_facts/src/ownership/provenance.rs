@@ -103,7 +103,7 @@ pub trait Premises {
             }
             StorageOrigin::LocalRead(local) => self.of_local(local),
             StorageOrigin::ParamRead(param) => self.of_param(param),
-            StorageOrigin::Unshared => StorageProvenance::HandedOver,
+            StorageOrigin::Unshared | StorageOrigin::ThreadHandle => StorageProvenance::HandedOver,
 
             StorageOrigin::SharedObject
             | StorageOrigin::ShareOfOwned

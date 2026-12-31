@@ -108,6 +108,7 @@ impl FreshArrayDecls<'_> {
             | StorageOrigin::Call(_)
             | StorageOrigin::Awaited
             | StorageOrigin::Launch
+            | StorageOrigin::ThreadHandle
             | StorageOrigin::StructLiteral(_)
             | StorageOrigin::EnumLiteral(_)
             | StorageOrigin::TupleLiteral
@@ -154,6 +155,7 @@ fn builds_a_buffer(init: &HirExpr) -> bool {
         | StorageOrigin::Call(_)
         | StorageOrigin::Awaited
         | StorageOrigin::Launch
+        | StorageOrigin::ThreadHandle
         | StorageOrigin::StructLiteral(_)
         | StorageOrigin::EnumLiteral(_)
         | StorageOrigin::TupleLiteral

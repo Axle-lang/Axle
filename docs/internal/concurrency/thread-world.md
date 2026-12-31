@@ -195,8 +195,8 @@ the slot as a plain pointer and the consumer's poll drops the handle unread.
   - `run()` (`start_created_thread`) takes it out and launches it under the same
     handle.
   - A second `run()`, or a `join()` before `run()`, raises `IllegalStateException`.
-  - A thread dropped unstarted leaks its argument block, whose size only the
-    unrun thunk knows.
+  - A thread dropped unstarted gives its arguments back
+    ([below](#a-thread-nobody-joins)).
 - **`axle_thread_await`** is called as a Rust function (codegen emits no call to
   it). It joins the OS thread, consumes the entry and re-stashes any exception the
   worker captured.
@@ -360,6 +360,30 @@ are those of a single map.
 
 ---
 
+## A thread nobody joins
+
+`Thread` declares `__release`, so the compiler gives its handle back where the last name of
+it dies, as for any handle class (`CloseStdlibHandle`). The runtime side is
+`give_up_thread`
+([`give_up.rs`](/crates/4-runtime/axle_runtime/src/concurrency/thread/give_up.rs)):
+
+```text
+ Thread::run    ─► row in the table ──┬─ join()  ─► result taken, row gone
+                                      └─ give up ─► row gone, the thread runs on, detached
+ Thread::create ─► unstarted thread ──┬─ run()   ─► a row, as above
+                                      └─ give up ─► its arguments are released
+```
+
+| The handle names | Giving it up |
+|---|---|
+| a running thread | drops the platform handle, which detaches the thread |
+| a thread never started | calls the launch's own reclaim: each argument is released, then the block is freed |
+| a thread already joined, or one of another table | nothing |
+
+The reclaim runs once the table's borrow is over: the destructor of an argument may enter
+the runtime. `Thread::create(f, x);` written as a statement has no name, so
+`own_arg_temps` gives it one in a block of its own and the handle is given up at once.
+
 ## See also
 
 - [`handle-space.md`](handle-space.md) — `TaskEntry::Stackful` in the shared table
@@ -374,6 +398,6 @@ are those of a single map.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Dropping an unstarted `Thread::create` handle | `UnstartedThread` holds the argument block as a bare address and has no release, so the block leaks. Only the unrun thunk knows its size. | A release reachable from the table's drop of unstarted rows, paired with the size the thunk records. |
+| The exception of a detached thread | the outcome of a thread that throws after its handle was given up stays with nobody, and the exception object leaks | the finish of `thread_finish`, once it knows nobody will join |
 
 

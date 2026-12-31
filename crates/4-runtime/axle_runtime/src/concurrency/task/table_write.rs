@@ -7,7 +7,7 @@
 //! push on every transition that could make something live, never rely on
 //! precise removal.
 
-use super::{AbandonedOutcome, RunnableCoro, TaskEntry, TaskTable, UnstartedThread};
+use super::{AbandonedOutcome, GivenUpThread, RunnableCoro, TaskEntry, TaskTable, UnstartedThread};
 use crate::coro::types::{OwedWake, ResultDrop};
 use crate::coro::{CoroTask, IoPollable, StashedException};
 use crate::os_time::Monotonic;
@@ -201,6 +201,19 @@ impl TaskTable {
     /// it was started already or the handle names no created thread.
     pub(crate) fn take_unstarted_thread(&mut self, handle: i64) -> Option<UnstartedThread> {
         self.unstarted_threads.remove(&handle)
+    }
+
+    /// Forget the thread `handle` names, started or not. `None` when it names none: a
+    /// joined thread left the table, and a task is not given up this way.
+    pub(crate) fn give_up_thread(&mut self, handle: i64) -> Option<GivenUpThread> {
+        if let Some(prepared) = self.take_unstarted_thread(handle) {
+            return Some(GivenUpThread::Unstarted(prepared));
+        }
+        let names_a_thread = matches!(self.map.get(&handle), Some(TaskEntry::Thread(_)));
+        match names_a_thread.then(|| self.remove(&handle)).flatten() {
+            Some(TaskEntry::Thread(started)) => Some(GivenUpThread::Started(started)),
+            _ => None,
+        }
     }
 
     /// Whether `handle` names a thread created and not started yet.

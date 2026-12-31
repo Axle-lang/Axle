@@ -2,6 +2,7 @@
 //! the refusals a wrong or spent handle earns.
 
 use core::ptr;
+use core::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 use crate::spawn_args::{axle_spawn_args_alloc, axle_spawn_args_free};
@@ -113,4 +114,77 @@ fn test_task_is_alive_reads_a_posted_completion_of_a_lent_task_as_finished() {
     })
     .join()
     .expect("the peeking thread");
+}
+
+/// Counts one call on the counter it is handed: the argument block of these tests.
+extern "C" fn counts_a_reclaim(arg: *mut u8) {
+    // SAFETY: every test below passes the address of a counter that outlives the call.
+    let reclaimed = unsafe { &*(arg as *const AtomicUsize) };
+    reclaimed.fetch_add(1, Ordering::SeqCst);
+}
+
+/// A created thread whose argument block is `reclaimed`.
+fn created(reclaimed: &AtomicUsize) -> i64 {
+    let arg = ptr::from_ref(reclaimed).cast_mut().cast::<u8>();
+    // SAFETY: the body never reads its argument, and the counter outlives the handle.
+    unsafe { axle_thread_create(returns_42, arg, Some(counts_a_reclaim)) }
+}
+
+fn has_a_row(handle: i64) -> bool {
+    with_tasks(|tasks| tasks.contains_key(&handle)).unwrap_or_default()
+}
+
+#[test]
+fn test_give_up_thread_never_started_reclaims_its_arguments_once() {
+    let reclaimed = AtomicUsize::new(0);
+    let handle = created(&reclaimed);
+    give_up_thread(handle);
+    give_up_thread(handle);
+    assert_eq!(reclaimed.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn test_give_up_thread_never_started_leaves_the_other_threads_alone() {
+    let (given_up, kept) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let first = created(&given_up);
+    let second = created(&kept);
+    give_up_thread(first);
+    assert_eq!(kept.load(Ordering::SeqCst), 0);
+    start_created_thread(second);
+    assert_eq!(unsafe { axle_thread_await(second) }, 42);
+}
+
+#[test]
+fn test_give_up_thread_with_no_argument_to_reclaim_does_nothing_else() {
+    let handle = unsafe { axle_thread_create(returns_42, ptr::null_mut(), None) };
+    give_up_thread(handle);
+    assert!(!has_a_row(handle));
+}
+
+/// The thunk of a started thread frees its own arguments: giving the handle up must not.
+#[test]
+fn test_give_up_thread_started_forgets_the_row_and_reclaims_nothing() {
+    let reclaimed = AtomicUsize::new(0);
+    let handle = created(&reclaimed);
+    start_created_thread(handle);
+    assert!(has_a_row(handle));
+    give_up_thread(handle);
+    assert!(!has_a_row(handle));
+    assert_eq!(reclaimed.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn test_give_up_thread_after_the_join_does_nothing() {
+    let handle = unsafe { axle_thread_spawn(returns_42, ptr::null_mut(), None) };
+    assert_eq!(unsafe { axle_thread_await(handle) }, 42);
+    give_up_thread(handle);
+    assert!(!has_a_row(handle));
+}
+
+#[test]
+fn test_give_up_thread_of_a_handle_that_names_nothing_does_nothing() {
+    for handle in [0, -1, i64::MAX] {
+        give_up_thread(handle);
+        assert!(!has_a_row(handle));
+    }
 }

@@ -36,6 +36,13 @@ fn __axle_stdlib_concurrent_Thread_run(handle: i64) {
     thread::start_created_thread(handle);
 }
 
+/// The end of a handle nobody joined: a started thread runs on alone, one that never
+/// started gives its arguments back. Nothing on a handle already joined.
+#[axle_native]
+fn __axle_stdlib_concurrent_Thread___release(handle: i64) {
+    thread::give_up_thread(handle);
+}
+
 /// `true` while the thread's body is still running. A load of the published
 /// flag — never a syscall — and never consuming: the handle stays joinable.
 /// An unknown or already-joined handle answers `false`, which is a liveness

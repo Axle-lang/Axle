@@ -51,6 +51,7 @@ impl HirExpr {
             | StorageOrigin::ArrayConcat
             | StorageOrigin::StringConcat
             | StorageOrigin::Launch
+            | StorageOrigin::ThreadHandle
             | StorageOrigin::EnumLiteral(_)
             | StorageOrigin::TupleLiteral
             | StorageOrigin::Block(_)

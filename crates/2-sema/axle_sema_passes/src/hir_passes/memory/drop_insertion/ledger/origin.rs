@@ -97,6 +97,7 @@ impl Walker<'_> {
             | StorageOrigin::SharedObject
             | StorageOrigin::Unshared
             | StorageOrigin::WeakShare
+            | StorageOrigin::ThreadHandle
             | StorageOrigin::Environment
             | StorageOrigin::ZeroedBuffer
             | StorageOrigin::ArrayLiteral(_)
