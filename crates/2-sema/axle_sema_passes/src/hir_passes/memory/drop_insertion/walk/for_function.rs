@@ -156,7 +156,7 @@ impl<'a> Walker<'a> {
             still_owned: StillOwned::default(),
             reclaim_locals: stores.at_every_store,
             reclaim_after_tasks: stores.after_the_tasks,
-            joined_locals: stores.lent_to_joined_tasks,
+            lent_to_tasks: stores.lent_to_tasks,
             string_accumulators: StringAccumulators::of(
                 f,
                 CalleeFacts {

@@ -25,7 +25,7 @@ use axle_hir_core::naming;
 
 use axle_hir::expr::{Binding, HirExpr, HirExprKind, HirLValue};
 use axle_hir::query::BindingWrites;
-use axle_hir::stmt::HirStmt;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::HirStmtRewrite;
 
 use super::held_handles::HolderDuringUse;
@@ -112,6 +112,18 @@ impl Binder<'_> {
         self.lift_in_order(operands, holders)
     }
 
+    /// [`Self::bind_args`] for a launch awaited with a deadline: a wait that expires leaves
+    /// the task reading them, so each name says it is lent to that task.
+    fn bind_args_of_a_timed_launch(&mut self, call: &mut HirExpr) -> Vec<HirStmt> {
+        let declarations = self.bind_args(call);
+        for declaration in &declarations {
+            if let HirStmtKind::VariableDecl(named) = &declaration.kind {
+                self.minter.lend_to_an_awaited_task(named.local);
+            }
+        }
+        declarations
+    }
+
     /// Who releases each argument of `call`, in order.
     fn argument_releasers(&self, call: &HirExpr) -> Vec<ReleasedBy> {
         let args = Self::args_of(call).map_or(&[][..], |(args, _)| args);
@@ -163,6 +175,13 @@ impl Binder<'_> {
                 HirExprKind::Spawn(launch) if names_an_argument => self.bind_args(&mut launch.call),
                 HirExprKind::Spawn(_) => Vec::new(),
                 _ => self.lift_operand(&mut awaited.future),
+            },
+            // The launch comes ahead of the deadline, so lifting its arguments keeps the order.
+            HirExprKind::AwaitTimeout(awaited) => match &mut awaited.future.kind {
+                HirExprKind::Spawn(launch) if names_an_argument => {
+                    self.bind_args_of_a_timed_launch(&mut launch.call)
+                }
+                _ => Vec::new(),
             },
             HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
                 self.lift_read(vec![Operand::receiver(&mut f.receiver)])
@@ -231,7 +250,6 @@ impl Binder<'_> {
             | HirExprKind::RefcountDec { .. }
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
-            | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::JoinCreate(_) => Vec::new(),
         }
@@ -255,7 +273,10 @@ impl Binder<'_> {
     /// Asked at the awaited type: the launch's own is a `Future`, which names no
     /// storage.
     fn awaited_result_names_an_argument(&self, expr: &HirExpr) -> bool {
-        let is_awaited = matches!(expr.kind, HirExprKind::Await(_));
+        let is_awaited = matches!(
+            expr.kind,
+            HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_)
+        );
         is_awaited
             && expr.produced_by_call().is_some_and(|result| {
                 let named = self

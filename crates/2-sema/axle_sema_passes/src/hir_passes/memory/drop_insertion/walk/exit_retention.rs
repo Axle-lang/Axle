@@ -15,7 +15,9 @@ use std::collections::HashSet;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch};
+use axle_hir::expr::{
+    HirAwait, HirAwaitTimeout, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch,
+};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
 use axle_sema_decisions::{recording, Blocker};
@@ -153,12 +155,15 @@ impl HirVisit for ExitEscapeCollector<'_> {
             },
 
             // The awaited type decides: the handle itself names no storage.
-            HirExprKind::Await(wait) => match wait.awaited_call() {
-                Some(call) if !self.result_may_name_an_operand(call, &expr.ty) => {
-                    self.visit_retained_args(call);
+            HirExprKind::Await(HirAwait { future, .. })
+            | HirExprKind::AwaitTimeout(HirAwaitTimeout { future, .. }) => {
+                match future.call_behind_the_future() {
+                    Some(call) if !self.result_may_name_an_operand(call, &expr.ty) => {
+                        self.visit_retained_args(call);
+                    }
+                    _ => walk_hir_expr(self, expr),
                 }
-                _ => walk_hir_expr(self, expr),
-            },
+            }
 
             // An `ArrayConcat` copies each segment into a fresh buffer, so no source escapes
             // through it. Pruning keeps every source freeable.

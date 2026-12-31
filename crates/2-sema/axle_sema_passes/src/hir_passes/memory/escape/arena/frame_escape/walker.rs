@@ -127,7 +127,7 @@ impl<'a> FrameWalker<'a> {
             HirExprKind::Local(id) => {
                 set.extend(origins.origins_of_local(*id));
             }
-            HirExprKind::Call(_) | HirExprKind::Await(_) => {
+            HirExprKind::Call(_) | HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => {
                 for arg in origins.arguments_named_by(expr) {
                     Self::collect_reached_alloc_ids(set, arg, origins);
                 }
@@ -187,7 +187,7 @@ impl<'a> FrameWalker<'a> {
             }
             HirExprKind::Cast(c) => self.record_reached_slot(&c.expr),
             HirExprKind::AddrOf(inner) => self.record_reached_slot(inner),
-            HirExprKind::Call(_) | HirExprKind::Await(_) => {
+            HirExprKind::Call(_) | HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => {
                 for arg in self.local_origins.arguments_named_by(expr) {
                     self.record_reached_slot(arg);
                 }

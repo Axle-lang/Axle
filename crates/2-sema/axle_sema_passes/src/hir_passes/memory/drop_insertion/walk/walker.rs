@@ -21,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{CleanupSetId, FunctionId, HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{MachineForm, PointerNullability};
+use axle_hir_core::verdict::{LaunchJoins, MachineForm, PointerNullability};
 
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::UnwindCleanups;
@@ -331,9 +331,9 @@ pub(in super::super) struct Walker<'a> {
     /// (`reclaim::local_reclaim::eligible_after_tasks`). Such a store files the
     /// displaced value's release for the exits, behind the awaits.
     pub(in super::super) reclaim_after_tasks: HashSet<LocalId>,
-    /// The locals whose launches the frame awaits on every normal exit
-    /// (`HirLocal::launch_joins`): what one holds is released behind the awaits.
-    pub(in super::super) joined_locals: HashSet<LocalId>,
+    /// The locals a task may still read where the body raises (`HirLocal::launch_joins`).
+    /// Read by `Walker::exits_clear_of_tasks`, for every release that is filed.
+    pub(in super::super) lent_to_tasks: HashMap<LocalId, LaunchJoins>,
     /// The `match` payload binders a stamped partial move gave the payload to
     /// ([`HirLocal::binder_owns_payload`](axle_hir::program::HirLocal::binder_owns_payload)):
     /// their union slot was cleared when the arm body started, so the binder is

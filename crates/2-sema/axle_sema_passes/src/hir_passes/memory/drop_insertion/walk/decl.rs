@@ -122,10 +122,6 @@ impl Walker<'_> {
                 self.file_release_on(local, init, plan, exits);
             }
             BoundStorage::Object => self.file_object_release(decl),
-            BoundStorage::StdlibHandle => {
-                let exits = self.exits_closing_a_handle(local);
-                self.file_release_on(local, init, ReleasePlan::ByType, exits);
-            }
             BoundStorage::Buffer => {
                 let plan = self
                     .constant_libc_buffer(decl)
@@ -136,21 +132,12 @@ impl Walker<'_> {
                 self.file_counted_site(init, span);
                 self.settle_declared_count(decl);
             }
-            BoundStorage::OwningEnum | BoundStorage::WeakCount => {
+            BoundStorage::StdlibHandle | BoundStorage::OwningEnum | BoundStorage::WeakCount => {
                 self.file_release(local, init, ReleasePlan::ByType);
             }
             BoundStorage::Nothing => {}
         }
         flags
-    }
-
-    /// A handle a task was lent is closed at the normal exits only: where a raise skips
-    /// the await, the task may still read the slot.
-    fn exits_closing_a_handle(&self, local: LocalId) -> ExitPaths {
-        match self.joined_locals.contains(&local) {
-            true => ExitPaths::NormalExitsOnly,
-            false => ExitPaths::EveryExit,
-        }
     }
 
     /// The buffer plan of a `T[]` local initialised by a constant-count libc

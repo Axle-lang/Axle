@@ -24,7 +24,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::CallerElements;
+use axle_hir_core::verdict::{CallerElements, LaunchJoins};
 
 use axle_hir::expr::HirExpr;
 use axle_hir::program::HirFunction;
@@ -170,9 +170,9 @@ pub(super) struct StoreReleases {
     /// The single stores that release what they displace, for a name some other
     /// store may not.
     pub(super) at_these_stores: HashSet<HirNodeId>,
-    /// The names lent to tasks the frame joins on every normal exit.
-    pub(super) lent_to_joined_tasks: HashSet<LocalId>,
-    /// Those of them whose displaced value is released once the tasks are joined.
+    /// The names lent to tasks that may run past a raise, with what is known of each.
+    pub(super) lent_to_tasks: HashMap<LocalId, LaunchJoins>,
+    /// Those whose displaced value is released once the tasks are joined.
     pub(super) after_the_tasks: HashSet<LocalId>,
     /// Who holds what was read out of the values the names hold.
     pub(super) held_parts: HeldParts,
@@ -201,7 +201,7 @@ impl StoreReleases {
             after_the_tasks: reclaim.eligible_after_tasks(f, &lent_to_joined_tasks),
             held_parts: held_parts(f, callees),
             null_starts,
-            lent_to_joined_tasks,
+            lent_to_tasks: f.locals_lent_to_tasks(),
         }
     }
 }

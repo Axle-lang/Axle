@@ -70,6 +70,7 @@ impl Walker<'_> {
         };
         let held = self.build_expr(span, ty, HirExprKind::Local(local));
         let snapshot = self.snapshot_into_temp(held, span, out);
+        self.minter.lend_to_an_awaited_task(snapshot);
         // A fresh temp backs nothing yet, so the acquired filing is always
         // granted: the snapshot owes the one release the displaced value had.
         let paths = ExitPaths::NormalExitsOnly;

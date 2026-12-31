@@ -251,6 +251,8 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             | HirExprKind::TypeCheck(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
+            // A wait that expires leaves its task running, so the launch under it escapes what
+            // it is given like any other. `joined_tasks` hands it back to the frame.
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::JoinCreate(_)

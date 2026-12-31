@@ -678,7 +678,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§1185` | `fmt` refuses `exception X extends Exception`, which `check` accepts | [`bugs.md`](bugs.md) |
 | `§1186` | A raise that leaves the body before the await leaks what it lent to the task | [`colorless-concurrency.md`](colorless-concurrency.md) |
 | `§1187` | `Walker::for_function` derives every fact of `drop_insertion` in one body | [`refactor.md`](refactor.md) |
-| `§1188` | An object made for a call awaited with a `.timeout(ms)` leaks when the result may name it | [`colorless-concurrency.md`](colorless-concurrency.md) |
+| `§1188` | An object lent to a task whose `.timeout(ms)` expires is released by nobody | [`colorless-concurrency.md`](colorless-concurrency.md) |
 | `§1189` | A runtime-built `string` is never freed in fourteen plain shapes | [`bugs.md`](bugs.md) |
 | `§1190` | An atomic held by a class field is never freed | [`bugs.md`](bugs.md) |
 | `§1192` | An `own` parameter returned on one path only is never freed on the other | [`bugs.md`](bugs.md) |

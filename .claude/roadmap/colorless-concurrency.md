@@ -136,28 +136,27 @@ fn serve(srv : ServerSocket) : i32 ! IOException {
 **Guard.** A sample whose task outlives a raise of its launcher: balanced, and the task reads the object unharmed.
 **Size**: M
 
-### §1188 — An object made for a call awaited with a `.timeout(ms)` leaks when the result may name it 🟡
+### §1188 — An object lent to a task whose `.timeout(ms)` expires is released by nobody 🟡
 
-`await (spawn child(new Holder(5)))` releases the `Holder` with the value it gave a
-part of. The same launch behind `.timeout(ms)` releases neither, whether the wait
-expires or not: `HirExpr::produced_by_call` answers nothing for a bounded wait,
-because a task whose wait expired still reads what it was lent, and no reader
-tells the two ends apart.
+A wait that succeeds releases what it lent. One that expires leaves the object to the task,
+which does not know it is the last to read it. A `catch` that goes on in the scope of the
+object loses the release on both ends: the frame cannot tell at its exit which one ran. So
+does a `defer` in the body, whatever the value is: the graph describes none, and an array
+lent to a wait with a deadline there is kept even when the task ended in time.
 
 ```axle
-fn child(b : Holder) : Node { sleep(1); return b.node; }
-fn fresh() : i32 {
-    let n : Node = await (spawn child(new Holder(5))).timeout(5000);
-    return n.v;                 // the `Holder` and its `Node` are never freed
+fn probe(ms : i32) : i32 {
+    let c = new Cell(5);
+    try { return await (spawn read(c, ms)).timeout(50); } catch e : TimeoutException { }
+    return c.n;                 // `c` is never freed, whether the deadline fired or not
 }
 ```
 
-The value belongs to the exit that saw the wait succeed; at the raise of an expired
-wait it belongs to the task, which can release it when it ends (`HandedArguments`).
+At the raise of an expired wait the object could go to the task, which would release it when
+it ends (`HandedArguments`), unless the handler still reads it.
 
-**Where**: `crates/0-base/axle_hir/src/query/flow/call_result.rs`,
-`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/collector/reassign.rs`,
-`crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/operands.rs`
-**Docs**: `docs/internal/memory/runtime/task-and-thread-results.md`
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/handover/joined_tasks/flow.rs`,
+`crates/4-runtime/axle_runtime/src/concurrency/task/table_abandon.rs`
+**Docs**: `docs/internal/codegen/lowering/coroutine-await.md`
 **Guard.** The program above under `--alloc-stats`, once settled in time and once expired: balanced both times, and the expired task reads its argument unharmed.
 **Size**: M

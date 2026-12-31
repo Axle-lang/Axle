@@ -2,9 +2,11 @@
 //! front-end output: each case is one source whose object `probe` allocates,
 //! and the verdict that allocation carries once the escape row has run.
 
+use axle_hir_core::naming;
 use axle_hir_core::verdict::{AllocEscape, LaunchJoins};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirLocal;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
@@ -125,10 +127,10 @@ fn test_joined_launch_awaited_on_the_spot_twice_is_the_frames() {
     assert_eq!(verdict, AllocEscape::EscapesToJoinedTasks);
 }
 
-/// A deadline may fire with the task still running, so a launch bounded on the
-/// spot leaves the object to nobody.
+/// A wait that expires raises out of the body, and a raise releases nothing: past the
+/// wait, the task has ended.
 #[test]
-fn test_joined_launch_bounded_on_the_spot_leaves_the_object_escaping() {
+fn test_joined_launch_bounded_on_the_spot_is_the_frames() {
     let verdict = verdict_of_probe(
         "fn probe() : i32 {
     let c : Cell = new Cell();
@@ -136,7 +138,7 @@ fn test_joined_launch_bounded_on_the_spot_leaves_the_object_escaping() {
     return x + c.n;
 }",
     );
-    assert_eq!(verdict, AllocEscape::Escapes);
+    assert_eq!(verdict, AllocEscape::EscapesToJoinedTasks);
 }
 
 /// Two launches on one object, each awaited, are two obligations the second
@@ -247,14 +249,190 @@ fn test_joined_launch_a_launch_joined_inside_its_loop_is_the_frames() {
     assert_eq!(verdict, AllocEscape::EscapesToJoinedTasks);
 }
 
-/// A timed wait is not a join: the task may outlive it.
+/// A timed wait joins its task whenever control goes past it.
 #[test]
-fn test_joined_launch_a_timed_wait_is_not_a_join() {
+fn test_joined_launch_a_timed_wait_nobody_catches_is_a_join() {
     let verdict = verdict_of_probe(
         "fn probe() : i32 {
     let c : Cell = new Cell();
     let f : Future<i32> = spawn read(c);
     return await f.timeout(50) + c.n;
+}",
+    );
+    assert_eq!(verdict, AllocEscape::EscapesToJoinedTasks);
+}
+
+/// Each body waits with a deadline under a `try`, and goes on after it expires.
+#[test]
+fn test_joined_launch_an_expiry_caught_in_the_scope_of_the_object_leaves_it_escaping() {
+    let on_the_spot = "try { return await (spawn read(c)).timeout(5); }
+    catch e : TimeoutException { return c.n; }";
+    let by_its_future = "let f : Future<i32> = spawn read(c);
+    try { return await f.timeout(5); }
+    catch e : TimeoutException { return c.n; }";
+    let by_an_outer_handler = "try {
+        try { return await (spawn read(c)).timeout(5); }
+        catch e : IllegalStateException { return 1; }
+    } catch e : TimeoutException { return c.n; }";
+    let beside_another_wait =
+        "try { return await (spawn read(c)).timeout(5) + await spawn read(c); }
+    catch e : TimeoutException { return c.n; }";
+    let in_a_loop = "while (c.n < 3) {
+        try { let r : i32 = await (spawn read(c)).timeout(5); }
+        catch e : TimeoutException { continue; }
+    }
+    return c.n;";
+    for wait in [
+        on_the_spot,
+        by_its_future,
+        by_an_outer_handler,
+        beside_another_wait,
+        in_a_loop,
+    ] {
+        let verdict = verdict_of_probe(&format!(
+            "use std::lang::TimeoutException;
+fn probe() : i32 {{
+    let c : Cell = new Cell();
+    {wait}
+}}"
+        ));
+        assert_eq!(verdict, AllocEscape::Escapes, "{wait}");
+    }
+}
+
+/// The object is as old as the `try`: the handler is out of its scope, so no exit past the
+/// expiry releases it.
+#[test]
+fn test_joined_launch_an_expiry_that_ends_the_scope_of_the_object_is_the_frames() {
+    let on_the_spot = "return await (spawn read(c)).timeout(5);";
+    let by_its_future = "let f : Future<i32> = spawn read(c);
+        return await f.timeout(5) + c.n;";
+    let under_an_inner_block = "{ return await (spawn read(c)).timeout(5) + c.n; }";
+    for wait in [on_the_spot, by_its_future, under_an_inner_block] {
+        let verdict = verdict_of_probe(&format!(
+            "use std::lang::TimeoutException;
+fn probe() : i32 {{
+    try {{
+        let c : Cell = new Cell();
+        {wait}
+    }} catch e : TimeoutException {{ return 0; }}
+}}"
+        ));
+        assert_eq!(verdict, AllocEscape::EscapesToJoinedTasks, "{wait}");
+    }
+}
+
+/// One handler, two objects: the one it still sees keeps escaping. An object of the `try`
+/// lent to the same task escapes with it, since that task is still pending there.
+#[test]
+fn test_joined_launch_an_expiry_judges_each_object_by_its_own_scope() {
+    let apart = "await (spawn read(outer)).timeout(5) + await (spawn read(inner)).timeout(5)";
+    let together = "await (spawn both(outer, inner)).timeout(5)";
+    let cases = [
+        (
+            apart,
+            [AllocEscape::Escapes, AllocEscape::EscapesToJoinedTasks],
+        ),
+        (together, [AllocEscape::Escapes, AllocEscape::Escapes]),
+    ];
+    for (waits, expected) in cases {
+        let verdicts = verdicts_of_probe(&format!(
+            "use std::lang::TimeoutException;
+fn both(a : Cell, b : Cell) : i32 {{ return a.n + b.n; }}
+fn probe() : i32 {{
+    let outer : Cell = new Cell();
+    try {{
+        let inner : Cell = new Cell();
+        return {waits};
+    }} catch e : TimeoutException {{ return outer.n; }}
+}}"
+        ));
+        assert_eq!(verdicts, expected, "{waits}");
+    }
+}
+
+/// A rebound local may have displaced an object that is kept beyond its scope, so the end
+/// of that scope proves nothing.
+#[test]
+fn test_joined_launch_an_expiry_leaves_a_reassigned_local_of_the_try_escaping() {
+    let verdicts = verdicts_of_probe(
+        "use std::lang::TimeoutException;
+fn probe() : i32 {
+    try {
+        var c : Cell = new Cell();
+        let r : i32 = await (spawn read(c)).timeout(5);
+        c = new Cell();
+        return r + c.n;
+    } catch e : TimeoutException { return 0; }
+}",
+    );
+    assert_eq!(verdicts, [AllocEscape::Escapes; 2]);
+}
+
+/// An object made in the arguments has no name yet, and its result is a part of it: it is
+/// the frame's whether the expiry is caught or not.
+#[test]
+fn test_joined_launch_an_object_made_for_a_timed_wait_is_the_frames() {
+    let wait = "let n : Cell = await (spawn part(new Pair())).timeout(5);
+    return n.n;";
+    let bodies = [
+        wait.to_string(),
+        format!("try {{ {wait} }} catch e : TimeoutException {{ return 0; }}"),
+        format!("while (true) {{ try {{ {wait} }} catch e : TimeoutException {{ continue; }} }} return 0;"),
+    ];
+    for body in bodies {
+        let verdict = verdict_of_probe(&format!(
+            "use std::lang::TimeoutException;
+fn part(p : Pair) : Cell {{ return p.cell; }}
+fn probe() : i32 {{ {body} }}"
+        ));
+        assert_eq!(verdict, AllocEscape::EscapesToJoinedTasks, "{body}");
+    }
+}
+
+/// A task launched in the arm of a value counts like one a statement launches: the object is
+/// the frame's only when the arm awaits it on each of its paths.
+#[test]
+fn test_joined_launch_a_block_read_as_a_value_answers_for_its_tasks() {
+    let left_running = "let f : Future<i32> = spawn read(c); let up : bool = f.isAlive(); 1;";
+    let left_two_blocks_down = "let inner : i32 = match (flag) { 1 => 0, _ => {
+                let f : Future<i32> = spawn read(c); let up : bool = f.isAlive(); 1;
+            } }; inner;";
+    let awaited = "let f : Future<i32> = spawn read(c); await f;";
+    let awaited_with_a_deadline = "let f : Future<i32> = spawn read(c); await f.timeout(5);";
+    let cases = [
+        (left_running, AllocEscape::Escapes),
+        (left_two_blocks_down, AllocEscape::Escapes),
+        (awaited, AllocEscape::EscapesToJoinedTasks),
+        (awaited_with_a_deadline, AllocEscape::EscapesToJoinedTasks),
+    ];
+    for (arm, expected) in cases {
+        let verdict = verdict_of_probe(&format!(
+            "fn probe(flag : i32) : i32 {{
+    let c : Cell = new Cell();
+    let r : i32 = match (flag) {{ 0 => 0, _ => {{ {arm} }} }};
+    return r + c.n;
+}}"
+        ));
+        assert_eq!(verdict, expected, "{arm}");
+    }
+}
+
+/// A raise may leave a block between its launch and its wait: the handler finds the task
+/// running on an object it still sees.
+#[test]
+fn test_joined_launch_a_raise_out_of_a_block_read_as_a_value_leaves_the_object_escaping() {
+    let verdict = verdict_of_probe(
+        "fn probe(flag : i32) : i32 {
+    let c : Cell = new Cell();
+    try {
+        let r : i32 = match (flag) { 0 => 0, _ => {
+            let f : Future<i32> = spawn read(c);
+            let raised : i32 = risky(flag);
+            await f;
+        } };
+        return r;
+    } catch e : IllegalStateException { return c.n; }
 }",
     );
     assert_eq!(verdict, AllocEscape::Escapes);
@@ -548,10 +726,10 @@ fn test_joined_launch_a_reassigned_local_also_returned_keeps_every_object_escapi
     assert!(!verdicts.contains(&AllocEscape::EscapesToJoinedTasks));
 }
 
-/// A reassigned local whose task may outlive its deadline is nobody's to
-/// release: the program compiles, and its objects are declared leaks.
+/// A reassigned local whose task is awaited with a deadline nobody catches: every object it
+/// holds is the frame's past the wait.
 #[test]
-fn test_joined_launch_a_reassigned_local_bounded_by_a_deadline_compiles_and_leaks() {
+fn test_joined_launch_a_reassigned_local_bounded_by_a_deadline_is_the_frames() {
     let verdicts = verdicts_of_probe(
         "fn probe() : i32 {
     var c : Cell = new Cell();
@@ -560,7 +738,7 @@ fn test_joined_launch_a_reassigned_local_bounded_by_a_deadline_compiles_and_leak
     return r + c.n;
 }",
     );
-    assert_eq!(verdicts, vec![AllocEscape::Escapes; 2]);
+    assert_eq!(verdicts, vec![AllocEscape::EscapesToJoinedTasks; 2]);
 }
 
 /// The object is launched on through a second name the proof does not follow:
@@ -706,4 +884,150 @@ fn launches() : i32 {{ return await spawn probe(); }}"
     let machine = tests::user_fn(&hir, "probe$machine");
     assert!(format!("{:?}", machine.body).contains("DropOwnedObject"));
     assert!(machine.frame_drops.is_empty());
+}
+
+/// What the walk of the exits is told of an array, which no allocation verdict covers: the
+/// stamp of `xs`, which `probe` makes, lends to a task and reads again.
+fn stamp_of_a_lent_array(body: &str) -> LaunchJoins {
+    let source = format!(
+        "use std::lang::TimeoutException;
+fn make(n : i32) : i32[] {{ let a : i32[] = new i32[8]; a[0] = n; return a; }}
+fn first(xs : i32[]) : i32 {{ return xs[0]; }}
+fn same(xs : i32[]) : i32[] {{ return xs; }}
+fn plus(n : i32) : i32 {{ return n + 1; }}
+fn probe(flag : i32) : i32 ! IllegalStateException {{
+    let xs : i32[] = make(flag);
+    {body}
+}}"
+    );
+    launch_joins_of(&source, "xs")
+}
+
+/// A raise between the launch and its wait finds the task reading the array; one behind the
+/// wait finds none, and keeps its release.
+#[test]
+fn test_joined_launch_an_array_is_kept_from_a_raise_only_while_its_task_runs() {
+    let ahead = "let f : Future<i32> = spawn first(xs);
+    let k : i32 = risky(flag);
+    let r : i32 = await f;
+    return r + k + xs[0];";
+    let behind = "let f : Future<i32> = spawn first(xs);
+    let r : i32 = await f;
+    let k : i32 = risky(flag);
+    return r + k + xs[0];";
+    let on_the_spot = "let r : i32 = await spawn first(xs);
+    return r + risky(flag) + xs[0];";
+    let cases = [
+        (ahead, LaunchJoins::AwaitedAtEveryNormalExit),
+        (behind, LaunchJoins::Unproven),
+        (on_the_spot, LaunchJoins::Unproven),
+    ];
+    for (body, expected) in cases {
+        assert_eq!(stamp_of_a_lent_array(body), expected, "{body}");
+    }
+}
+
+/// A wait that expires raises with the task running, whatever names the array: itself, a
+/// second name, or what a call handed back of it.
+#[test]
+fn test_joined_launch_an_array_lent_to_a_timed_wait_is_kept_from_the_expiry() {
+    let itself = "return await (spawn first(xs)).timeout(5) + xs[0];";
+    let by_its_future = "let f : Future<i32> = spawn first(xs);
+    return await f.timeout(5) + xs[0];";
+    let by_a_second_name = "let ys : i32[] = xs;
+    return await (spawn first(ys)).timeout(5) + xs[0];";
+    let through_a_call = "let ys : i32[] = same(xs);
+    return await (spawn first(ys)).timeout(5) + xs[0];";
+    let two_names_away = "let ys : i32[] = xs;
+    let zs : i32[] = ys;
+    return await (spawn first(zs)).timeout(5) + xs[0];";
+    for body in [
+        itself,
+        by_its_future,
+        by_a_second_name,
+        through_a_call,
+        two_names_away,
+    ] {
+        let stamp = stamp_of_a_lent_array(body);
+        assert_eq!(stamp, LaunchJoins::AwaitedAtEveryNormalExit, "{body}");
+    }
+}
+
+/// The frame goes on from an expiry with the array in scope: no exit may release it. An
+/// expiry that leaves the frame, or the scope of the array, is the case above.
+#[test]
+fn test_joined_launch_an_array_read_past_an_expiry_is_released_nowhere() {
+    let around_the_wait = "try { return await (spawn first(xs)).timeout(5); }
+    catch e : TimeoutException { }
+    return xs[0];";
+    let around_a_named_wait = "let f : Future<i32> = spawn first(xs);
+    try { return await f.timeout(5); } catch e : TimeoutException { return xs[0]; }";
+    for body in [around_the_wait, around_a_named_wait] {
+        let stamp = stamp_of_a_lent_array(body);
+        assert_eq!(stamp, LaunchJoins::MayOutliveTheFrame, "{body}");
+    }
+}
+
+/// The graph describes no `defer`, so the engine refuses the body: with no flow to ask, the
+/// array is kept from every exit a task may still run at.
+#[test]
+fn test_joined_launch_an_array_in_a_body_the_engine_refuses_is_kept_from_a_raise() {
+    let awaited = "defer println(\"left\");
+    let r : i32 = await spawn first(xs);
+    return r + xs[0];";
+    let with_a_deadline = "defer println(\"left\");
+    return await (spawn first(xs)).timeout(5) + xs[0];";
+    let cases = [
+        (awaited, LaunchJoins::AwaitedAtEveryNormalExit),
+        (with_a_deadline, LaunchJoins::MayOutliveTheFrame),
+    ];
+    for (body, expected) in cases {
+        assert_eq!(stamp_of_a_lent_array(body), expected, "{body}");
+    }
+}
+
+/// A number read out of the array is copied to the task, which holds nothing of it.
+#[test]
+fn test_joined_launch_an_element_copied_to_a_timed_wait_leaves_the_array_alone() {
+    let stamp = stamp_of_a_lent_array(
+        "let sum : i32 = await (spawn plus(xs[0])).timeout(5);
+    return sum + xs[0];",
+    );
+    assert_eq!(stamp, LaunchJoins::Unproven);
+}
+
+/// The names given to what is made in the arguments of a timed wait: each is lent to the
+/// task, whatever makes the value.
+#[test]
+fn test_joined_launch_every_value_made_for_a_timed_wait_is_kept_from_the_expiry() {
+    let made = [
+        "part(new Pair())",
+        "part(build())",
+        "part(flag == 0 ? build() : build())",
+        "head([new Cell(), new Cell()])",
+        "head(several())",
+    ];
+    for call in made {
+        let source = format!(
+            "{PRELUDE}use std::lang::TimeoutException;
+fn build() : Pair {{ return new Pair(); }}
+fn several() : Cell[] {{ return [new Cell(), new Cell()]; }}
+fn part(given : Pair) : Cell {{ return given.cell; }}
+fn head(given : Cell[]) : Cell {{ return given[0]; }}
+fn probe(flag : i32) : i32 {{
+    let r : Cell = await (spawn {call}).timeout(5);
+    return r.n;
+}}"
+        );
+        let hir = tests::analyze_code(&source).expect("the fixture compiles");
+        let locals = &tests::user_fn(&hir, "probe").locals;
+        let is_an_argument =
+            |local: &&HirLocal| local.name.starts_with(naming::OWN_ARGUMENT_TEMP_PREFIX);
+        let named = locals.iter().filter(is_an_argument);
+        let stamps: Vec<LaunchJoins> = named.map(|local| local.launch_joins).collect();
+        assert!(!stamps.is_empty(), "what `{call}` is given has a name");
+        for stamp in stamps {
+            assert_eq!(stamp, LaunchJoins::AwaitedAtEveryNormalExit, "{call}");
+        }
+    }
 }

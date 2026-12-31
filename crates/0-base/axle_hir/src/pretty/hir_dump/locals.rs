@@ -94,7 +94,9 @@ fn stamps_of(local: &HirLocal) -> Vec<String> {
     }
     match launch_joins {
         LaunchJoins::Unproven => {}
-        LaunchJoins::AwaitedAtEveryNormalExit => stamps.push(format!("joins={launch_joins:?}")),
+        LaunchJoins::AwaitedAtEveryNormalExit | LaunchJoins::MayOutliveTheFrame => {
+            stamps.push(format!("joins={launch_joins:?}"));
+        }
     }
     stamps
 }

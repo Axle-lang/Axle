@@ -10,8 +10,9 @@
 
 use axle_hir_core::ids::{LocalId, ParamId};
 
-use crate::expr::HirAllocation;
-use crate::expr::{HirCallExpr, HirExpr, HirExprKind, HirStructInit};
+use crate::expr::{
+    HirAllocation, HirAwait, HirAwaitTimeout, HirCallExpr, HirExpr, HirExprKind, HirStructInit,
+};
 use crate::stmt::HirBlock;
 
 /// Where the storage an expression evaluates to comes from: no wrapper is peeled
@@ -110,11 +111,13 @@ impl HirExpr {
             HirExprKind::ArrayConcat { .. } => StorageOrigin::ArrayConcat,
             HirExprKind::StringConcat { .. } => StorageOrigin::StringConcat,
             HirExprKind::Call(call) => StorageOrigin::Call(call),
-            HirExprKind::Await(wait) => match wait.awaited_call() {
-                Some(call) => StorageOrigin::Call(call),
-                None => StorageOrigin::Awaited,
-            },
-            HirExprKind::AwaitTimeout(_) => StorageOrigin::Awaited,
+            HirExprKind::Await(HirAwait { future, .. })
+            | HirExprKind::AwaitTimeout(HirAwaitTimeout { future, .. }) => {
+                match future.call_behind_the_future() {
+                    Some(call) => StorageOrigin::Call(call),
+                    None => StorageOrigin::Awaited,
+                }
+            }
             HirExprKind::Spawn(spawn) => match spawn.runtime.is_pooled() {
                 true => StorageOrigin::Launch,
                 false => StorageOrigin::ThreadHandle,

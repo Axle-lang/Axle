@@ -350,8 +350,8 @@ Bare scope blocks flatten (post-drop-insertion braces carry no semantics).
 Between the frame rewrite and the segmenter, `release_nulling` decides which
 fields the frame's teardown owns.
 
-A value the body lent to tasks that only its normal exits await
-(`LaunchJoins::AwaitedAtEveryNormalExit`) is **never on the teardown**. The teardown runs
+A value the body lent to tasks that may run past a raise (any `LaunchJoins` but
+`Unproven`) is **never on the teardown**. The teardown runs
 when the body raises or is abandoned, where a task may still read it.
 
 A field a `throw` hands to its exception is hoisted into a temp and its slot

@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::verdict::{AllocEscape, SpawnRuntime};
 
-use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind, HirLValue, HirSpawn};
+use axle_hir::expr::{ArgHandover, Binding, HirExpr, HirExprKind, HirLValue, HirSpawn};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
@@ -45,6 +45,9 @@ pub(super) enum LaunchJoin {
     /// `await spawn …`: the task has ended when the expression has a value, so
     /// the launch leaves nothing pending behind it.
     OnTheSpot,
+    /// `await (spawn …).timeout(ms)`: the task has ended when the expression has a value. A
+    /// wait that expires raises, and leaves it running.
+    OnTheSpotOrLate,
     /// Nothing in the body names the task to wait for it.
     Unnamed,
 }
@@ -70,11 +73,16 @@ impl Launch {
         self.holds.keys().copied()
     }
 
+    /// Whether the frame can wait for the task.
+    pub(super) fn is_joinable(&self) -> bool {
+        self.join != LaunchJoin::Unnamed
+    }
+
     /// The future a later `await` joins this launch by.
     pub(super) fn awaited_future(&self) -> Option<LocalId> {
         match self.join {
             LaunchJoin::ByItsFuture(future) => Some(future),
-            LaunchJoin::OnTheSpot | LaunchJoin::Unnamed => None,
+            LaunchJoin::OnTheSpot | LaunchJoin::OnTheSpotOrLate | LaunchJoin::Unnamed => None,
         }
     }
 }
@@ -90,11 +98,19 @@ pub(super) struct Survey {
     /// Each rebound local, with every escaping `new` its declaration or one of
     /// its stores gives it.
     pub(super) rebound_allocations: HashMap<LocalId, Vec<HirNodeId>>,
+    /// The objects made in the arguments of a launch awaited on the spot with a deadline,
+    /// which its task borrows. Each is as old as the wait: a wait that expires leaves its
+    /// scope with it, so no handler finds the task pending on a live object.
+    pub(super) made_for_a_timed_wait: Vec<HirNodeId>,
     /// Each never-rebound local a stdlib handle is bound to where it was
     /// obtained, with the node that obtained it.
     handles: Vec<(LocalId, HirNodeId)>,
     /// The locals whose value another name is bound to.
     copied: HashSet<LocalId>,
+    /// The futures some `await` waits for with a deadline.
+    awaited_with_a_deadline: HashSet<LocalId>,
+    /// The locals each name was given a view of: what it reads is theirs to release.
+    owners_behind: HashMap<LocalId, HashSet<LocalId>>,
 }
 
 impl Survey {
@@ -115,10 +131,32 @@ impl Survey {
             .iter()
             .filter_map(|launch| Some((launch, *launch.holds.get(&local)?)))
             .map(|(launch, hold)| {
-                (launch.join != LaunchJoin::Unnamed && hold <= at_most).then_some(launch.obligation)
+                (launch.is_joinable() && hold <= at_most).then_some(launch.obligation)
             })
             .collect::<Option<Vec<_>>>()?;
         (!obligations.is_empty()).then_some(obligations)
+    }
+
+    /// The locals `launch` lends its task a value of: the ones it names, and the ones those
+    /// were given a view of.
+    pub(super) fn owners_lent_by(&self, launch: &Launch) -> HashSet<LocalId> {
+        let mut owners = HashSet::new();
+        let mut pending: Vec<LocalId> = launch.named().collect();
+        while let Some(local) = pending.pop() {
+            if owners.insert(local) {
+                pending.extend(self.owners_behind.get(&local).into_iter().flatten());
+            }
+        }
+        owners
+    }
+
+    /// Whether the wait for the task of `launch` may give up on it.
+    pub(super) fn may_expire(&self, launch: &Launch) -> bool {
+        match launch.join {
+            LaunchJoin::OnTheSpotOrLate => true,
+            LaunchJoin::ByItsFuture(future) => self.awaited_with_a_deadline.contains(&future),
+            LaunchJoin::OnTheSpot | LaunchJoin::Unnamed => false,
+        }
     }
 
     /// The handles only one local names, with the node that obtained each: an
@@ -142,8 +180,11 @@ impl Survey {
                 launches: Vec::new(),
                 allocations: Vec::new(),
                 rebound_allocations: HashMap::new(),
+                made_for_a_timed_wait: Vec::new(),
                 handles: Vec::new(),
                 copied: HashSet::new(),
+                awaited_with_a_deadline: HashSet::new(),
+                owners_behind: HashMap::new(),
             },
         };
         walk.visit_block(body);
@@ -186,12 +227,14 @@ impl SurveyWalk<'_, '_> {
     /// call's own value, which the escape walk already follows back to the
     /// arguments it names.
     fn result_hides_an_argument(&self, spawn: &HirSpawn, join: LaunchJoin) -> bool {
-        join != LaunchJoin::OnTheSpot
-            && self
+        match join {
+            LaunchJoin::OnTheSpot | LaunchJoin::OnTheSpotOrLate => false,
+            LaunchJoin::ByItsFuture(_) | LaunchJoin::Unnamed => self
                 .cx
                 .tables
                 .results
-                .result_may_borrow_arguments(&spawn.call)
+                .result_may_borrow_arguments(&spawn.call),
+        }
     }
 
     /// What `spawn` names, how the frame waits for it, and what its task holds.
@@ -199,7 +242,9 @@ impl SurveyWalk<'_, '_> {
         let mut holds: HashMap<LocalId, TaskHold> = HashMap::new();
         let join = self.join_of(expr, spawn);
         let result_hides_an_argument = self.result_hides_an_argument(spawn, join);
-        for (index, arg) in spawn.launch_args().iter().enumerate() {
+        // A number is copied to the task, which reads nothing of where it came from.
+        let views = spawn.launch_args().iter().enumerate();
+        for (index, arg) in views.filter(|(_, arg)| !arg.ty.is_value_primitive()) {
             let hold = match result_hides_an_argument {
                 true => TaskHold::Takes,
                 false => self.hold_on_argument(spawn, index),
@@ -230,22 +275,37 @@ impl SurveyWalk<'_, '_> {
                 .contains(&local)
                 .then(|| vec![init.id]);
         }
-        let branch = init.peel_casts();
-        if !branch.is_branching_value() || self.rebound.contains(&local) {
-            return None;
-        }
-        let mut allocations = Vec::new();
-        for arm in branch.value_leaves() {
+        let branches = init.peel_casts().is_branching_value() && !self.rebound.contains(&local);
+        branches.then(|| Self::escaping_objects_of(init)).flatten()
+    }
+
+    /// The escaping objects `value` may be, when every arm of it is one or `null`.
+    fn escaping_objects_of(value: &HirExpr) -> Option<Vec<HirNodeId>> {
+        let mut objects = Vec::new();
+        for arm in value.peel_casts().value_leaves() {
             let arm = arm.peel_casts();
             match &arm.kind {
                 HirExprKind::NullLiteral => {}
                 HirExprKind::HeapAlloc(alloc) if alloc.escape == AllocEscape::Escapes => {
-                    allocations.push(arm.id);
+                    objects.push(arm.id);
                 }
                 _ => return None,
             }
         }
-        (!allocations.is_empty()).then_some(allocations)
+        (!objects.is_empty()).then_some(objects)
+    }
+
+    /// Note the objects `spawn` makes for a task awaited with a deadline.
+    fn note_made_for_a_timed_wait(&mut self, launch: &Launch, spawn: &HirSpawn) {
+        if launch.join != LaunchJoin::OnTheSpotOrLate {
+            return;
+        }
+        for (index, arg) in spawn.launch_args().iter().enumerate() {
+            if self.hold_on_argument(spawn, index) == TaskHold::Borrows {
+                let made = Self::escaping_objects_of(arg).unwrap_or_default();
+                self.survey.made_for_a_timed_wait.extend(made);
+            }
+        }
     }
 
     /// What the task does with argument `index`. It borrows one whose release the
@@ -275,6 +335,25 @@ impl SurveyWalk<'_, '_> {
         if let HirExprKind::Local(source) = value.peel_casts().kind {
             self.survey.copied.insert(source);
         }
+    }
+
+    /// Note the locals `value` gives `local` a view of: the root of the place it reads, or
+    /// what a call may hand back of its arguments.
+    fn note_owners_behind(&mut self, local: LocalId, value: &HirExpr) {
+        if value.ty.is_value_primitive() {
+            return;
+        }
+        let owners = match value.peel_casts().root_binding() {
+            Some(Binding::Local(root)) => HashSet::from([root]),
+            Some(Binding::Param(_)) => return,
+            None if self.cx.tables.ownership.result_names_an_argument(value) => value.local_reads(),
+            None => return,
+        };
+        self.survey
+            .owners_behind
+            .entry(local)
+            .or_default()
+            .extend(owners);
     }
 
     /// Note the escaping `new` that `value` gives `local`, when `local` is
@@ -313,6 +392,7 @@ impl HirVisit for SurveyWalk<'_, '_> {
             if let Some(init) = decl.init.as_ref() {
                 self.note_join(init, LaunchJoin::ByItsFuture(decl.local));
                 self.note_copy(init);
+                self.note_owners_behind(decl.local, init);
                 self.note_handle(decl.local, init);
                 self.note_rebound_allocation(decl.local, init);
                 if let Some(allocations) = self.escaping_allocations_bound(decl.local, init) {
@@ -327,14 +407,21 @@ impl HirVisit for SurveyWalk<'_, '_> {
         if let HirExprKind::Assign(assign) = &expr.kind {
             self.note_copy(&assign.value);
             if let HirLValue::Local(target) = assign.target {
+                self.note_owners_behind(target, &assign.value);
                 self.note_rebound_allocation(target, &assign.value);
             }
         }
         if let HirExprKind::Await(awaited) = &expr.kind {
             self.note_join(&awaited.future, LaunchJoin::OnTheSpot);
         }
+        if let HirExprKind::AwaitTimeout(awaited) = &expr.kind {
+            self.note_join(&awaited.future, LaunchJoin::OnTheSpotOrLate);
+            let waited_for = awaited.future.reads_local_under_casts();
+            self.survey.awaited_with_a_deadline.extend(waited_for);
+        }
         if let HirExprKind::Spawn(spawn) = &expr.kind {
             let launch = self.describe_launch(expr, spawn);
+            self.note_made_for_a_timed_wait(&launch, spawn);
             self.survey.launches.push(launch);
         }
         walk_hir_expr(self, expr);

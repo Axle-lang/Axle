@@ -29,7 +29,10 @@ use std::ptr;
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::verdict::DepartureKind;
 
-use axle_hir::expr::{Binding, HirArraySegment, HirExpr, HirExprKind, HirLValue, HirStructInit};
+use axle_hir::expr::{
+    Binding, HirArraySegment, HirAwait, HirAwaitTimeout, HirExpr, HirExprKind, HirLValue,
+    HirStructInit,
+};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -314,8 +317,9 @@ impl HirVisit for PositionScan<'_> {
                 }
             }
             HirExprKind::Call(_) => self.place_call_arguments(expr, here),
-            HirExprKind::Await(awaited) => {
-                self.place_awaited_arguments(expr, &awaited.future, here);
+            HirExprKind::Await(HirAwait { future, .. })
+            | HirExprKind::AwaitTimeout(HirAwaitTimeout { future, .. }) => {
+                self.place_awaited_arguments(expr, future, here);
             }
             HirExprKind::Assign(assign) => {
                 let position = match &assign.target {
@@ -400,7 +404,6 @@ impl HirVisit for PositionScan<'_> {
             | HirExprKind::TypeCheck(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
-            | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::JoinCreate(_)
             | HirExprKind::FnValue(_)
