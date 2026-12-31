@@ -124,6 +124,13 @@ under **Breaking**.
 - **`new` builds a class only.** On an enum or a trait it is refused with E0741. *Migration*: `Color::Red`, or a class that implements the trait.
 - **`Shared<T>[N] | null`, and the same over a trait, is refused** (E0001): nothing released it. *Migration*: use a `T[]`.
 - **A read that fails throws.** `readLine` and `FileInputStream.read` answered as at the end of the file; they now throw `IOException`. A TLS connection cut before its end throws too, where an HTTP body read as complete.
+- **A part of a borrowed object is refused by `spawn`, however it is reached.** `spawn read(b.cell)` was already an error when `b` is a parameter the function only borrows. `spawn read(b.get())`, `spawn read(cells[0])` and a local holding either compiled, and the task could read an object its owner had released. They are now E0509 too, and so is the same call with `Thread::run` or `Thread::create`. The rule does not depend on an `await` that follows.
+
+  | You want | Write |
+  |---|---|
+  | the task to have its own object | `spawn read(b.get().clone())` |
+  | to give the object away | `fn start(own b : Box)` |
+  | both sides to keep it | a `Shared<Cell>` field, or a `Shared<Box>` parameter |
 
 ### Changed
 

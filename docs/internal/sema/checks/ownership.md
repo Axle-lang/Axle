@@ -32,6 +32,7 @@ hir_checks/ownership/
 ├── lent_result.rs     E0513         what a call hands back of a borrow, given to a new owner
 ├── shared_view.rs     E0513         the object of a `Shared<T>`, kept through a `*`
 ├── receiver_move.rs   E0765, E0788  a field of self handed on, or returned from an own self with a drop()
+├── borrowed_values.rs               what a value names of the objects a function borrows
 ├── place_aliases.rs                 which locals name a place somebody else owns
 ├── projection.rs                    a field projection spelled as the source wrote it
 ├── loop_size.rs                     the size a loop-header fixpoint bounds its turns from
@@ -54,8 +55,9 @@ is an internal error; a storage no path gives back is a line on
 | `borrow_escape.rs` | E0513 | A `borrowed`/`mut` reference binding — or an owning field read out of one — escaping its owner |
 | `lent_result.rs` | E0513 | What a function hands back of a borrowed object, given to a new owner |
 | `shared_view.rs` | E0513 | `*p` over a `Shared<T>` bound, stored, returned, thrown, given away or left to a task ([the view](../../memory/tiers/shared-refcount.md#the-object-lent-pmethod-and-readp)) |
-| `launch_borrow.rs` | E0509 | A borrowed object (parameter, receiver, a field of either, a local bound to one) handed to `spawn`, `Thread::run` or `Thread::create` |
+| `launch_borrow.rs` | E0509 | A borrowed object, or a part of one reached by a field, a slot, a call or a local, handed to `spawn`, `Thread::run` or `Thread::create` |
 | `closeable_check/` | E0511 | A binding of a closeable type that does not reach its release, or hand the duty on, on every path |
+| `borrowed_values.rs` | — | What a value names of the objects a function borrows, read by `lent_result.rs` and `launch_borrow.rs` |
 | `place_aliases.rs` | — | The one tracker of which locals name a place somebody else owns, shared by the walkers above |
 | `projection.rs` | — | A field projection spelled as the source wrote it, for the diagnostics that name one |
 | `loop_size.rs` | — | How many statements and expressions a loop holds: the size a loop-header fixpoint argues its turn bound from |
@@ -487,8 +489,42 @@ A task or thread outlives the call that made it, so an object it is handed must
 be kept alive by something other than the launching frame: a count
 (`Shared<T>` / `Weak<T>`), or the task itself through an `own` hand-over. An
 object the function only borrows is neither, so every launch argument that names
-one is refused. The shapes are a non-`own` parameter, the borrowed receiver, a
-field read out of either (to any depth), and a local bound to one of them.
+one is refused, whichever way it was reached:
+
+| Argument, `b` being borrowed | Names | Verdict |
+|---|---|---|
+| `b`, `self`, `b.cell` | that place | E0509 |
+| `b.get()` with `get` returning `self.cell` | a part of `b` | E0509 |
+| `cells[0]`, or `c` in `for (c of cells)` | a part of `cells` | E0509 |
+| `p.x` after `let p = Pair { x: b.cell, y: new Cell() };` | `b.cell` | E0509 |
+| `p.y` after the same line | nothing | accepted |
+| `b.get().clone()` | nothing: a new object | accepted |
+| `b.counted`, a `Shared<T>` field | a count of its own | accepted |
+
+An `await` before the function returns changes nothing: the rule is about who owns the
+object, and it reads the same wherever the launch stands.
+
+**One reading for two checks.** `borrowed_values.rs` (`BorrowedValues::named_by`) answers
+what a value names of a borrowed object, for this check and for `lent_result.rs`:
+
+```text
+        value ──► BorrowedValues::named_by ──► the places it may name
+                    │        │        │
+        PlaceAliases      LentResults      Within: Slot, Member, Payload
+        a local           a call           what the function put it in
+                             │
+              ┌──────────────┴──────────────┐
+              ▼                             ▼
+     lent_result  E0513            launch_borrow  E0509
+     a new owner                   a task or a thread
+```
+
+- `Within` is the stack of what holds the object. Reading `p.y` where the object was put
+  in `x` names nothing, so a value made beside a borrowed one stays free.
+- A call handed such a holder may have read any of its members: its result is held to be
+  the borrowed one.
+- `LentResults` errs towards *not lent*. A call no body answers for, through a function
+  value, is accepted.
 
 What counts as an object is `HirProgram::is_launch_object`: a class, a trait-typed
 value or a dynamic array. A scalar, a `string`, a struct value, a counted

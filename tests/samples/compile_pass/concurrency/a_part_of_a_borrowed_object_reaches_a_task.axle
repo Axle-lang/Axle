@@ -1,0 +1,77 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 6 7 8 9
+// The ways a part of an object reaches a task that may outlive the call: a copy the
+// task owns, a counted handle, and an object given away with what it holds. The last
+// line launches over a value the function made beside a borrowed one.
+class Cell {
+    pub n : i32;
+
+    Cell(n : i32) {
+        self.n = n;
+    }
+
+    pub fn clone(self) : Cell {
+        return new Cell(self.n);
+    }
+}
+
+class Box {
+    pub cell : Cell;
+    pub counted : Shared<Cell>;
+
+    Box(n : i32) {
+        self.cell = new Cell(n);
+        self.counted = share new Cell(n + 1);
+    }
+
+    pub fn get(self) : Cell {
+        return self.cell;
+    }
+
+    pub fn handle(self) : Shared<Cell> {
+        return self.counted;
+    }
+}
+
+struct Pair {
+    pub lent : Cell;
+    pub made : Cell;
+}
+
+fn read(c : Cell) : i32 {
+    return c.n;
+}
+
+fn readShared(c : Shared<Cell>) : i32 {
+    return c.n;
+}
+
+fn copied(b : Box) : i32 {
+    let task = spawn read(b.get().clone());
+    return await task;
+}
+
+fn counted(b : Box) : i32 {
+    let task = spawn readShared(b.handle());
+    return await task;
+}
+
+fn given(own b : Box) : i32 {
+    let task = spawn read(b.get());
+    return await task;
+}
+
+fn beside(b : Box) : i32 {
+    let pair = Pair { lent: b.cell, made: new Cell(9) };
+    let task = spawn read(pair.made);
+    return await task;
+}
+
+fn main() : i32 {
+    let b = new Box(6);
+    let copy6 = copied(b);
+    let count7 = counted(b);
+    let given8 = given(new Box(8));
+    println("${copy6} ${count7} ${given8} ${beside(b)}");
+    return 0;
+}

@@ -1191,7 +1191,7 @@ src/
         walk/                                300  (2 files)
           alias.rs                           127
           control.rs                         173
-  hir_checks/                              15580  (113 files)
+  hir_checks/                              15691  (114 files)
     allocation_count.rs                       98
     harness.rs                                28
     impl_target_shape.rs                      53
@@ -1245,13 +1245,14 @@ src/
       definite_assignment/                   267  (2 files)
         collect.rs                           151
         mod.rs                               116
-    ownership/                              8848  (52 files)
+    ownership/                              8959  (53 files)
       borrow_escape.rs                       392
+      borrowed_values.rs                     273
       closeable_check.rs                     234
-      launch_borrow.rs                       175
-      lent_result.rs                         277
+      launch_borrow.rs                       123
+      lent_result.rs                         117
       loop_size.rs                            53
-      mod.rs                                  57
+      mod.rs                                  58
       mut_value.rs                           164
       mutate.rs                              200
       place_aliases.rs                       358
@@ -1259,6 +1260,8 @@ src/
       receiver_move.rs                       226
       receiver_mut.rs                        243
       shared_view.rs                         143
+      borrowed_values/                       212  (1 files)
+        borrowed.rs                          212
       closeable_check/                       969  (5 files)
         flow.rs                              283
         release.rs                           221
@@ -1303,9 +1306,8 @@ src/
           expr.rs                            388
           mod.rs                             134
           stmt.rs                            358
-      lent_result/                           163  (2 files)
-        borrowed.rs                          163
-        tests.rs                             282  [test]
+      lent_result/                             0  (1 files)
+        tests.rs                             307  [test]
       shared_view/                             0  (1 files)
         tests.rs                             130  [test]
     traits/                                  962  (8 files)

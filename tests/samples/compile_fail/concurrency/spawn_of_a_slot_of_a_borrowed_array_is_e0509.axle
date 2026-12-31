@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0509
+// The array belongs to the caller, and so does what its slots hold.
+class Cell {
+    pub n : i32;
+
+    Cell(n : i32) {
+        self.n = n;
+    }
+}
+
+fn read(c : Cell) : i32 {
+    return c.n;
+}
+
+fn start(cells : Cell[]) : Future<i32> {
+    let first = cells[0];
+    return spawn read(first);
+}
+
+fn main() : i32 {
+    let cells : Cell[] = [new Cell(6)];
+    return await start(cells) - 6;
+}

@@ -4,6 +4,7 @@
 //! non-native function.
 
 pub mod borrow_escape;
+mod borrowed_values;
 pub mod closeable_check;
 pub(crate) mod final_exit;
 pub mod flow;
@@ -47,7 +48,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         flow::check_function(&facts, &sources, program, f, errors);
         borrow_escape::check_function(program, f, errors);
         lent_result::check_function(&facts, &lent_results, f, errors);
-        launch_borrow::check_function(program, f, errors);
+        launch_borrow::check_function(program, &facts, &lent_results, f, errors);
         receiver_move::check_function(program, &facts, f, errors);
         receiver_mut::check_function(program, &sources, f, errors);
         mut_value::check_function(program, f, errors);

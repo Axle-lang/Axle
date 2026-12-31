@@ -514,7 +514,7 @@ The transition shapes that are refused today, E0031, E0034 and E0039, are on the
 
 | Code | Meaning | Emitted by |
 |---|---|---|
-| E0509 | A launch argument the task cannot keep alive: the address of a caller-local, or an object the launching function only borrows (a non-`own` parameter, the borrowed receiver, a field of either, a local bound to one). The task can outlive the call that lent it | `error/msg/concurrency.rs` (`spawn_borrows_caller_local`, `launch_argument_borrowed`), `hir_builder/expr/dispatch/concurrency.rs` (`check_spawn_borrow_capture`), `hir_checks/ownership/launch_borrow.rs` |
+| E0509 | A launch argument the task cannot keep alive: the address of a caller-local, or an object the launching function only borrows (a non-`own` parameter, the borrowed receiver, or a part of either reached by a field, a slot, a call or a local). The task can outlive the call that lent it | `error/msg/concurrency.rs` (`spawn_borrows_caller_local`, `launch_argument_borrowed`), `hir_builder/expr/dispatch/concurrency.rs` (`check_spawn_borrow_capture`), `hir_checks/ownership/launch_borrow.rs` |
 | E0510 | A `Future<T>` handle is consumed a second time. A handle is one-shot: a second `await f` or `await f.timeout(ms)` | `hir_analyses/shared/handle_flow/walk.rs` (`await_consumed_future`), driven by `hir_checks/concurrency/double_await.rs` |
 
 **E0509**
@@ -528,6 +528,8 @@ The transition shapes that are refused today, E0031, E0034 and E0039, are on the
   - `compile_fail/concurrency/spawn_of_a_borrowed_receiver_is_e0509.axle`
   - `compile_fail/concurrency/spawn_of_a_local_aliasing_a_borrowed_field_is_e0509.axle`
   - `compile_fail/concurrency/spawn_of_a_borrowed_trait_param_is_e0509.axle`
+  - `compile_fail/concurrency/spawn_of_a_part_a_method_hands_back_is_e0509.axle`
+  - `compile_fail/concurrency/spawn_of_a_slot_of_a_borrowed_array_is_e0509.axle`
   - `compile_fail/concurrency/thread_run_of_a_borrowed_param_is_e0509.axle`
   - `compile_fail/concurrency/thread_create_of_a_borrowed_param_is_e0509.axle`
 
@@ -539,9 +541,9 @@ The transition shapes that are refused today, E0031, E0034 and E0039, are on the
   - `compile_fail/concurrency/future_all_twice.axle`
   - `compile_fail/concurrency/double_await_after_a_draining_call.axle`
 
-**E0509 fix:** pass the value, not its address. For a borrowed object, hold it as a `Shared<T>` (the
-task keeps a count of its own) or take it `own` (the task becomes its only owner and releases it
-when it ends).
+**E0509 fix:** pass the value, not its address. For a borrowed object, launch over a
+copy (`b.get().clone()`), hold it as a `Shared<T>` (the task keeps a count of its own) or take it
+`own` (the task becomes its only owner and releases it when it ends).
 
 A method receiver is a caller-local too. A scalar, a `string`, a struct value, a `Shared<T>` /
 `Weak<T>` and a stdlib handle are copied or counted and are not refused; a field of an object the
