@@ -463,7 +463,7 @@ src/
     mod.rs                                    16
     termination.rs                            38
     tests.rs                                 148  [test]
-  expr/                                     4657  (28 files)
+  expr/                                     4661  (28 files)
     args.rs                                  353
     args_tests.rs                            379
     calls.rs                                 363
@@ -476,7 +476,7 @@ src/
     logic.rs                                  47
     match_enum.rs                            181
     match_expr.rs                            207
-    match_pattern.rs                         429
+    match_pattern.rs                         433
     mod.rs                                    40
     narrow_convert.rs                        355
     narrow_guard.rs                          167
@@ -682,8 +682,9 @@ src/
     synchronized.rs                           78
     tests.rs                                 460
     var_decl.rs                              163
-  types/                                    2902  (11 files)
-    array_storage.rs                          93
+  types/                                    3060  (12 files)
+    array_storage.rs                         132
+    array_storage_tests.rs                   120
     callable.rs                              167
     callable_tests.rs                        291
     decl_types.rs                            327
@@ -692,7 +693,7 @@ src/
     nullable_tests.rs                        593
     rtti_tag.rs                              208
     rtti_tag_tests.rs                        513
-    table.rs                                 346
+    table.rs                                 345
     union_storage.rs                          68
   vector_builtins/                          2252  (25 files)
     mod.rs                                   177

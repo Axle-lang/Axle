@@ -3151,20 +3151,6 @@ Repro: `let r : Range<i32>? = …; for (i of r) { … }` is refused with E0517 a
 
 **Source**: `.claude/audit/proposals/codegen/coverage-gap-hardening.md` (item B2).
 
-### §940 — Array element storage: a debug-only guard that the storage type agrees with the HIR mapping 🟢
-
-`narrow_to_hir` and `widen_to_storage` special-case only `Bool` and pass every other type through, assuming the element storage type equals the natural HIR mapping. This holds today (`Char` is stored as `i32`), but a future narrowing (for example `Char` to `i16`) would corrupt array element reads and writes silently. A `debug_assert!` in the non-`Bool` branch, comparing `array_elem_storage_type(target)` with `map(target)`, turns that into a loud failure in debug builds and tests, at no cost in release.
-
-Repro: change the storage of one element type in `array_elem_storage_type` without the HIR mapping: no test fails today, and the element reads are corrupted.
-
-**Guard**: a debug test that makes the assertion fire for a deliberately mismatched storage type, red until the assertion is written.
-
-**Where**: `crates/3-codegen/axle_codegen_lowering/src/types/array_storage.rs` (`narrow_to_hir`, `widen_to_storage`); `crates/3-codegen/axle_codegen_lowering/src/types/table.rs` (`array_elem_storage_type`).
-
-**Size**: S
-
-**Source**: `.claude/audit/proposals/codegen/coverage-gap-hardening.md` (item B3).
-
 ### §953 — Arena chunks have a fixed 64 KiB size: a scope above it makes a cascade of chunk allocations 🟡
 
 Every arena chunk is `CHUNK_SIZE = 64 KiB`, so a scope whose live data exceeds that makes one slow-path round and one system allocation per 64 KiB, with no geometric growth. The number of allocation calls is linear in the scope's working set, where a doubling chunk size would make it logarithmic. The tail left unused at each chunk join is also abandoned (up to nearly 64 KiB), which compounds the cost. The obstacle is in the runtime: `axle_arena_mark` does not encode the active chunk's size, and `CHUNK_SIZE` is written into `*out_end` in the slow path and in `reset_to_mark`.

@@ -19,6 +19,7 @@ use axle_codegen_llvm_kernel::types::{
     array_type_of, FloatBits, Packing, PointerRepr, Repr, StructRepr, Types,
 };
 
+use super::array_storage::ElementStorage;
 use super::callable::AbiParam;
 use crate::error::{internal_err, msg, CodegenError};
 
@@ -121,18 +122,16 @@ impl<'ctx> HirTypeMapper<'ctx> {
 
     /// The LLVM element type of an array slot whose HIR element is `elem`.
     ///
-    /// `Bool` widens to `i8` so the `[N x i8]` layout lets the loop vectoriser
-    /// emit one `<N x i8>` store / `memcpy` / `memset`; the `<N x i1>` shape is
-    /// valid IR it bails on. Read and write sites convert i1 ↔ i8 at the
-    /// boundary.
+    /// [`ElementStorage`] decides it; read and write sites convert at the boundary
+    /// through [`super::array_storage`], which asks the same question.
     pub(crate) fn array_elem_storage_type(
         &self,
         elem: &HirType,
     ) -> Result<Repr<'ctx>, CodegenError> {
-        if matches!(elem, HirType::Bool) {
-            return Ok(self.types.int(IntBits::B8).into());
+        match ElementStorage::of(elem) {
+            ElementStorage::AsValue => self.map(elem),
+            ElementStorage::ByteWideBool => Ok(self.types.int(IntBits::B8).into()),
         }
-        self.map(elem)
     }
 
     /// Maps a HIR type to its LLVM representation. Exhaustive, so a new

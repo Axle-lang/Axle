@@ -1,15 +1,12 @@
 //! Array-element storage widening at the memory boundary.
 //!
-//! Some HIR scalar types are stored in arrays under a wider LLVM
-//! type than they use as SSA values. The only case is `Bool`:
-//! stored as `i8` (so LLVM's loop vectoriser emits `<N x i8>` stores
-//! / `memcpy` / `memset` cleanly), used as `i1` in SSA so branches
-//! and selects keep their predicate shape. The mapping itself lives
-//! on [`super::table::HirTypeMapper::array_elem_storage_type`].
+//! A slot may hold its element under a wider type than the element has as a value.
+//! [`ElementStorage`] is the one place that says which, and three readers match on it, so a
+//! second widened element does not compile until each handles it:
 //!
-//! [`narrow_to_hir`] runs after a load (`storage → SSA`); [`widen_to_storage`]
-//! runs before a store (`SSA → storage`). Both are no-ops when the
-//! HIR type and its storage type already match.
+//! - [`super::table::HirTypeMapper::array_elem_storage_type`], the type of the slot;
+//! - [`narrow_to_hir`], after a load;
+//! - [`widen_to_storage`], before a store.
 
 use axle_common::IntBits;
 use axle_hir_core::ty::HirType;
@@ -22,6 +19,26 @@ use axle_codegen_llvm_kernel::ir::{Int, Value};
 use crate::error::CodegenError;
 use crate::labels;
 use crate::ProgramCodegen;
+
+/// How an array slot holds an element.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ElementStorage {
+    /// Under the type the element has as a value.
+    AsValue,
+    /// A `bool`, one byte wide: the loop vectoriser emits `<N x i8>` stores and
+    /// `memset`s, where the `<N x i1>` shape is valid IR it bails on. As a value it
+    /// stays an `i1`, the shape a branch or a select tests.
+    ByteWideBool,
+}
+
+impl ElementStorage {
+    pub(crate) fn of(elem: &HirType) -> Self {
+        match elem.is_bool() {
+            true => Self::ByteWideBool,
+            false => Self::AsValue,
+        }
+    }
+}
 
 /// `true` when the lvalue points at an array slot — the only case
 /// where storage may be wider than the HIR element type. Other lvalue
@@ -45,9 +62,18 @@ pub(crate) fn narrow_to_hir<'ctx, 'hir>(
     v: Value<'ctx>,
     target: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
-    if !matches!(target, HirType::Bool) {
-        return Ok(v);
+    match ElementStorage::of(target) {
+        ElementStorage::AsValue => Ok(v),
+        ElementStorage::ByteWideBool => narrow_bool(cg, v),
     }
+}
+
+/// The `i1` a byte-wide `bool` slot was read as; a value forwarded from a store may
+/// already be one.
+fn narrow_bool<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    v: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
     let i = downcast::expect_int(v, "array bool slot loads as an integer to narrow")?;
     if i.bits() == 1 {
         return Ok(v);
@@ -59,16 +85,23 @@ pub(crate) fn narrow_to_hir<'ctx, 'hir>(
 /// Reverse of [`narrow_to_hir`]: widen an SSA value to the array's
 /// storage shape before a `store`. `Bool` widens i1 → i8 via `zext`;
 /// other types pass through.
-///
-/// The peephole is [`byte_wide_source`].
 pub(crate) fn widen_to_storage<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     v: Value<'ctx>,
     elem_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
-    if !matches!(elem_ty, HirType::Bool) {
-        return Ok(v);
+    match ElementStorage::of(elem_ty) {
+        ElementStorage::AsValue => Ok(v),
+        ElementStorage::ByteWideBool => widen_bool(cg, v),
     }
+}
+
+/// The byte a `bool` slot stores for `v`: the one `v` was read from when there is one
+/// ([`byte_wide_source`]).
+fn widen_bool<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    v: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
     let i = downcast::expect_int(v, "array bool value is an integer to widen")?;
     let storage = cg.ir().int_type(IntBits::B8);
     if i.repr() == storage {
@@ -91,3 +124,7 @@ fn byte_wide_source(v: Int<'_>) -> Option<Int<'_>> {
     v.defining_truncation()
         .filter(|src| src.bits() == IntBits::B8.bits())
 }
+
+#[cfg(test)]
+#[path = "array_storage_tests.rs"]
+mod tests;

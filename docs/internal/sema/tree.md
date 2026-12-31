@@ -398,7 +398,7 @@ src/
       snapshot.rs                            168
       synthesis_guards.rs                    119
       type_declarations.rs                   144
-    expr/                                  22162  (139 files)
+    expr/                                  22161  (139 files)
       layout_query.rs                        162
       mod.rs                                 394
       tests.rs                               328  [test]
@@ -431,11 +431,11 @@ src/
         range.rs                              84
         shift_count.rs                        95
         structural.rs                        107
-      coerce/                               2089  (12 files)
-        cast_classify.rs                     118
+      coerce/                               2088  (12 files)
+        cast_classify.rs                     109
         const_int.rs                          88
         fn_ptr_cast.rs                        66
-        into_slot.rs                         391
+        into_slot.rs                         399
         mod.rs                                20
         slot_fit.rs                           88
         string_concat.rs                     229
@@ -648,7 +648,7 @@ src/
           mod.rs                             264
           rewrite.rs                         399
           verify.rs                          176
-    stmt/                                   3080  (19 files)
+    stmt/                                   3081  (19 files)
       block.rs                               161
       defer.rs                                17
       destructure.rs                         170
@@ -660,7 +660,7 @@ src/
       nested.rs                               73
       release_slot.rs                        133
       return_stmt.rs                          42
-      super_call.rs                          186
+      super_call.rs                          187
       synchronized.rs                         87
       var_decl.rs                            302
       loops/                                 926  (5 files)
@@ -1143,7 +1143,7 @@ src/
         launchers.rs                          56
         proofs.rs                            320
         release.rs                           132
-        tests.rs                             343  [test]
+        tests.rs                             366  [test]
       loop_arena_scope/                     1181  (12 files)
         checker.rs                           261
         journal.rs                            54

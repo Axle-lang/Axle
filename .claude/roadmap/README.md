@@ -497,7 +497,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§937` | Allocation tiers: the arena pass skips lambda bodies because their capture set is opaque | [`perf.md`](perf.md) |
 | `§938` | Trait dispatch: a `switch` over the receiver's type tag where a per-trait vtable array would do | [`perf.md`](perf.md) |
 | `§939` | For-of over a nullable range is rejected by a shape test that peels nothing | [`perf.md`](perf.md) |
-| `§940` | Array element storage: a debug-only guard that the storage type agrees with the HIR mapping | [`perf.md`](perf.md) |
 | `§941` | Loop exits re-emit the unwind steps by hand instead of reading the function-exit list | [`refactor.md`](refactor.md) |
 | `§943` | String-free calls are repeated in five codegen sites instead of one helper | [`refactor.md`](refactor.md) |
 | `§944` | A parameter array aliased by a non-`own` local: no evidence yet whether it is rejected | [`bugs.md`](bugs.md) |
