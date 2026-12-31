@@ -123,13 +123,7 @@ fn is_unit_local_instance(program: &HirProgram, def: &HirTypeDef) -> bool {
 /// of an exposed class, or an element type of an exposed instance, is read by
 /// both units at the offsets of the same layout.
 fn stdlib_boundary_classes(program: &HirProgram) -> HashSet<TypeId> {
-    let mut reached: HashSet<TypeId> = HashSet::new();
-    for f in program.functions.iter().filter(|f| f.is_native) {
-        for p in &f.params {
-            p.ty.collect_class_ids(&mut reached);
-        }
-        f.return_type.collect_class_ids(&mut reached);
-    }
+    let mut reached = program.classes_reachable_from_a_native_fn();
     for id in &program.stdlib_classes {
         let Some(def) = program.try_type_def(*id) else {
             continue;

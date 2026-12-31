@@ -5,6 +5,8 @@
 //! `is_rewritable_body`, `is_source_body`), so a pass names the question it asks
 //! instead of repeating the boilerplate `continue`.
 
+use axle_hir_core::ids::FunctionId;
+
 use crate::program::{HirFunction, HirProgram};
 
 impl HirProgram {
@@ -40,10 +42,30 @@ impl HirProgram {
         self.functions.iter_mut().filter(|f| f.holds_a_body())
     }
 
-    /// Iterate the functions [`HirFunction::is_rewritable_body`] admits, for a
+    /// Iterate the functions [`HirFunction::is_rewritable_body`] admits, for an
+    /// analysis whose verdict a rewriting pass acts on.
+    pub fn iter_rewritable_functions(&self) -> impl Iterator<Item = &HirFunction> {
+        self.functions.iter().filter(|f| f.is_rewritable_body())
+    }
+
+    /// Mutable counterpart of [`Self::iter_rewritable_functions`], for a
     /// pass that rewrites every one of them or stamps a fact about each.
     pub fn iter_rewritable_functions_mut(&mut self) -> impl Iterator<Item = &mut HirFunction> {
         self.functions.iter_mut().filter(|f| f.is_rewritable_body())
+    }
+
+    /// The ids of the functions `keep` accepts, in table order.
+    pub fn function_ids_where<'p>(
+        &'p self,
+        keep: impl Fn(&HirFunction) -> bool + 'p,
+    ) -> impl Iterator<Item = FunctionId> + 'p {
+        let kept = self.functions.iter().filter(move |f| keep(f));
+        kept.map(|f| f.id)
+    }
+
+    /// Iterate the functions whose body is written outside the language.
+    pub fn iter_native_functions(&self) -> impl Iterator<Item = &HirFunction> {
+        self.functions.iter().filter(|f| f.is_native)
     }
 
     /// Iterate the functions [`HirFunction::is_source_body`] admits, for an

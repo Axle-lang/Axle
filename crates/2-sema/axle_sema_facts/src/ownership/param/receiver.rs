@@ -80,11 +80,7 @@ impl<'a> ReceiverWalk<'a> {
 
     /// The constructors this walk can read, in id order: the solve's domain.
     pub fn constructors(&self) -> impl Iterator<Item = FunctionId> + 'a {
-        self.program
-            .functions
-            .iter()
-            .filter(|f| is_analysable_constructor(f))
-            .map(|f| f.id)
+        self.program.function_ids_where(is_analysable_constructor)
     }
 
     /// Solve every readable constructor's retention of its receiver.

@@ -24,7 +24,7 @@ pub(super) fn file_stores(
 ) -> Sharing<TypeId, SharingSite> {
     let mut ledger = families::declare_classes(program);
     let mut united = HashSet::new();
-    for function in program.functions.iter().filter(|f| f.is_rewritable_body()) {
+    for function in program.iter_rewritable_functions() {
         let mut walker = StoreWalker {
             program,
             values: StoredValues::of(function, callees),

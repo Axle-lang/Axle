@@ -98,7 +98,7 @@ pub(in crate::hir_passes) fn slot_departures(
         results: callees,
     };
     let mut flow = ObjectFlow::default();
-    for function in program.functions.iter().filter(|f| f.is_rewritable_body()) {
+    for function in program.iter_rewritable_functions() {
         let temps = SoleUseTemps::of(function, callees.facts, &results.strings);
         let mut scan = Scan {
             program,

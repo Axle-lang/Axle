@@ -48,10 +48,7 @@ impl HirProgram {
     /// The functions whose write summary is `Nothing`: a call to one leaves every
     /// caller-visible fact standing.
     pub fn functions_writing_nothing(&self) -> HashSet<FunctionId> {
-        self.functions
-            .iter()
-            .filter(|f| f.writes_when_called.is_nothing())
-            .map(|f| f.id)
+        self.function_ids_where(|f| f.writes_when_called.is_nothing())
             .collect()
     }
 

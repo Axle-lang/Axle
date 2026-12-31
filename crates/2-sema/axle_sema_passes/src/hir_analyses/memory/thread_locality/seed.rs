@@ -177,7 +177,7 @@ fn seed_from_function(
 /// see through (the runtime side may hand the value to an OS thread the
 /// HIR has no view of) — conservatively escape its whole signature.
 pub(super) fn seed_native_functions(program: &HirProgram, seeds: &mut EscapeSeeds) {
-    for f in program.functions.iter().filter(|f| f.is_native) {
+    for f in program.iter_native_functions() {
         let cause = EscapeCause::NativeSignature { function: f.id };
         for p in &f.params {
             seeds.seed_ty(&p.ty, cause);

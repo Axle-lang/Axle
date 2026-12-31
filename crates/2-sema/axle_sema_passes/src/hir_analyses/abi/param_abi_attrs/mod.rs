@@ -103,7 +103,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// declaration: the sole native linking an uncatalogued symbol.
 fn bindings_speaking_for_their_symbol(program: &HirProgram) -> HashSet<FunctionId> {
     let mut by_symbol: HashMap<&str, Vec<FunctionId>> = HashMap::new();
-    for f in program.functions.iter().filter(|f| f.is_native) {
+    for f in program.iter_native_functions() {
         by_symbol.entry(f.linked_symbol()).or_default().push(f.id);
     }
     by_symbol

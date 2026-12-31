@@ -122,7 +122,7 @@ impl ResultSources {
             summaries: HashMap::new(),
             rows: TraitRows::of(program),
         };
-        for f in program.functions.iter().filter(|f| f.is_native) {
+        for f in program.iter_native_functions() {
             if let Some(summary) = declared_native_summary(program, f) {
                 sources.summaries.insert(f.id, summary);
             }

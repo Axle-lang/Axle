@@ -70,10 +70,7 @@ fn test_enumerated_calls_overridden_method_and_its_ancestor_are_refused() {
          fn main() : i32 { let d : Derived = new Derived(); d.resize(4); return 0; }",
     );
     let overriding = hir
-        .functions
-        .iter()
-        .filter(|f| f.name.ends_with(".resize"))
-        .map(|f| f.id)
+        .function_ids_where(|f| f.name.ends_with(".resize"))
         .collect::<Vec<_>>();
     assert_eq!(overriding.len(), 2, "both declarations must be present");
     for id in overriding {
