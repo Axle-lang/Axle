@@ -62,6 +62,12 @@ impl OwnershipScan<'_> {
             .map(|place| (place, &*index.idx))
     }
 
+    /// The index of the slot whose task `expr` waits on.
+    pub(super) fn waited_slot<'e>(&self, expr: &'e HirExpr) -> Option<&'e HirExpr> {
+        let handle = expr.waited_handle()?;
+        self.element_read(handle).map(|(_, idx)| idx)
+    }
+
     /// The candidate whose slot a `drop` of `operand` empties, asked with the
     /// predicate `bindings::explicit_free` clears on: the index is then made of
     /// names and literals, which leaves nothing to visit.

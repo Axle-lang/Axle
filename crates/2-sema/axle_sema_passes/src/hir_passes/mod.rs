@@ -44,6 +44,7 @@ pub(crate) use loops::for_of_range_end;
 pub use loops::{auto_vectorize, gather_prefetch, licm, monotonic_break, self_tail_call};
 pub use redundancy::{cse, dce};
 
+pub(crate) use memory::launched_parts;
 pub(crate) use memory::owning_tuples;
 pub(crate) use memory::param_keeps;
 pub(crate) use memory::param_rc_convention;

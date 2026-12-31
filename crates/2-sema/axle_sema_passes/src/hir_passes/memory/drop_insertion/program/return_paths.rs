@@ -9,6 +9,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::verdict::ReturnedStorage;
 
 use axle_hir::expr::{HirCallTarget, HirExpr};
 use axle_hir::program::{HirFunction, HirTypeDef};
@@ -27,7 +28,7 @@ use crate::hir_passes::memory::drop_insertion::fields::taken_field::TakenFields;
 use super::callee_returns::CalleeReturns;
 use super::fresh_locals::FreshLocals;
 use super::path_verdict::PathCtx;
-use super::returns_fresh::{returns_single_owner, ReturnedStorage};
+use super::returns_fresh::returns_single_owner;
 
 /// The body of one function whose result a caller may come to solely own.
 pub(super) struct ReturnPaths<'a> {

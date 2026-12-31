@@ -28,9 +28,22 @@
 //!
 //! # Exits that unwind
 //!
-//! An exit that leaves by raising ([`ExitKind::Unwinding`]) is not checked:
-//! what an unwinding path owes is the caller's decision, and the engine would
-//! otherwise answer for a path it was not asked about.
+//! An exit that leaves by raising ([`ExitKind::Unwinding`]) is not checked by
+//! [`PendingFlow::verdict`]: what an unwinding path owes is the caller's decision, and the
+//! engine would otherwise answer for a path it was not asked about.
+//!
+//! [`PendingFlow::at_raises`] is where the caller asks about those paths. A node may raise
+//! ahead of its effect or behind it, and leave open what it alone knows of:
+//!
+//! ```text
+//!  entering ──┬──────────────► raise   BeforeItsEffect   what was open on the way in
+//!             ▼
+//!      settle, then open
+//!             │
+//!             ├──────────────► raise   AfterItsEffect    what the node leaves open
+//!             ▼
+//!          leaving
+//! ```
 //!
 //! # Total
 //!
@@ -63,6 +76,17 @@ pub enum ExitKind {
     Unwinding,
 }
 
+/// When a node may raise, against its own effect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RaiseMoment {
+    /// It raises nowhere.
+    Never,
+    /// Ahead of its effect: what was open on the way in still is.
+    BeforeItsEffect,
+    /// Behind its effect.
+    AfterItsEffect,
+}
+
 /// What a node does to the obligations, read by [`solve_pending`].
 pub trait ObligationEffect {
     /// The obligations this node opens.
@@ -74,6 +98,13 @@ pub trait ObligationEffect {
     /// How the node leaves the graph, asked only of the nodes the graph
     /// records as its exits.
     fn exit_kind(&self) -> ExitKind;
+
+    /// When the node may raise.
+    fn raise_moment(&self) -> RaiseMoment;
+
+    /// The obligations a raise out of this node leaves open, beside the ones open at its
+    /// [`Self::raise_moment`].
+    fn opened_by_a_raise(&self) -> &[ObligationId];
 }
 
 /// Why no answer was given.
@@ -107,7 +138,21 @@ struct Found {
 #[derive(Debug)]
 pub struct PendingFlow {
     at_exits: Vec<Found>,
+    at_raises: Vec<Found>,
     reopened: Vec<Found>,
+}
+
+/// Whether a raise may find one of a set of obligations open.
+#[must_use]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RaiseVerdict {
+    /// No raise of the graph finds any of them open.
+    SettledAtEveryRaise,
+    /// A raise out of this node may.
+    OpenAtTheRaiseOf {
+        /// The node, in the graph's numbering.
+        node: usize,
+    },
 }
 
 /// Whether a set of obligations is settled at every exit.
@@ -157,7 +202,11 @@ impl PendingFlow {
                 obligations: state.reopened.clone(),
             })
             .collect();
-        Ok(PendingFlow { at_exits, reopened })
+        Ok(PendingFlow {
+            at_exits,
+            at_raises: Found::at_raises(cfg, states)?,
+            reopened,
+        })
     }
 
     /// Whether every obligation in `obligations` is settled at every exit.
@@ -174,6 +223,56 @@ impl PendingFlow {
             Some(found) => PendingVerdict::StillPendingAt { node: found.node },
             None => PendingVerdict::SettledAtEveryExit,
         }
+    }
+
+    /// Whether a raise may find one of `obligations` open. An empty set is never open.
+    pub fn at_raises(&self, obligations: &OpenObligations) -> RaiseVerdict {
+        let raise = self
+            .at_raises
+            .iter()
+            .find(|found| found.obligations.intersects(obligations));
+        match raise {
+            Some(found) => RaiseVerdict::OpenAtTheRaiseOf { node: found.node },
+            None => RaiseVerdict::SettledAtEveryRaise,
+        }
+    }
+}
+
+impl Found {
+    /// What each raise of `cfg` finds open.
+    ///
+    /// # Errors
+    /// [`PendingRefusal::MissingExitState`] when a node on the way to a raise has no state.
+    fn at_raises<N: ObligationEffect>(
+        cfg: &BuiltCfg<N>,
+        states: &[Pending],
+    ) -> Result<Vec<Found>, PendingRefusal> {
+        let leaving = |node: usize| {
+            let state = states.get(node).map(|state| state.open.clone());
+            state.ok_or(PendingRefusal::MissingExitState { node })
+        };
+        let entering = |node: usize| {
+            let before = cfg.preds().get(node).into_iter().flatten();
+            before
+                .copied()
+                .try_fold(OpenObligations::bottom(), |open, pred| {
+                    Ok(open.union(&leaving(pred)?))
+                })
+        };
+        let mut found = Vec::new();
+        for (node, effect) in cfg.nodes().iter().enumerate() {
+            let open = match effect.raise_moment() {
+                RaiseMoment::Never => continue,
+                RaiseMoment::BeforeItsEffect => entering(node)?,
+                RaiseMoment::AfterItsEffect => leaving(node)?,
+            };
+            let left_by_the_raise = OpenObligations::of(effect.opened_by_a_raise());
+            found.push(Found {
+                node,
+                obligations: open.union(&left_by_the_raise),
+            });
+        }
+        Ok(found)
     }
 }
 

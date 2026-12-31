@@ -15,6 +15,7 @@
 use std::collections::HashMap;
 
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::verdict::ReturnedStorage;
 
 use axle_hir::program::HirProgram;
 
@@ -24,7 +25,7 @@ use crate::hir_analyses::memory::launch_result::{ResultFacts, ResultProofs};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
     CalleeReturns, TraitDispatch,
 };
-use crate::hir_passes::memory::drop_insertion::program::returns_fresh::{self, ReturnedStorage};
+use crate::hir_passes::memory::drop_insertion::program::returns_fresh;
 use crate::hir_passes::memory::drop_insertion::CallMoves;
 
 /// The per-callee result verdicts the escape row reads.

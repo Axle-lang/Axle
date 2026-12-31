@@ -182,7 +182,7 @@ It emits under a per-function `EmitState` of its own (`ProgramCodegen::emit_unde
 - The task keeps running, and the value it settles with later has no consumer.
 - The task door is handed the release beside the thunk:
   the `unclaimed` half of `SpawnResult::Handed`, a `ValueRelease`, stamped by
-  `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_result_release.rs`.
+  `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_result_release/mod.rs`.
 - It is kept only when the target is proven to hand its caller ownership of
   the value; a target returning a field of its argument leaves the value to
   its holder.
@@ -274,7 +274,7 @@ discarded-coroutine-result release reaches:
   than a per-site text.
 
 **Whether there is a release at all comes from sema**
-(`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_result_release.rs`), kept only when the entry is
+(`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_result_release/mod.rs`), kept only when the entry is
 proven to hand its caller ownership of the value. Stamped `None` instead:
 
 - an entry that may return an alias of an argument (`return p;`), because the

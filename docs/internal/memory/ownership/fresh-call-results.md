@@ -10,7 +10,9 @@
 |---|---|---|
 | `Unproven` | the result may alias storage someone else releases (`return this`, a returned field, a native body) | registers no teardown |
 | `SoleOwner` | every path gives storage the caller solely owns, at least one an `own` parameter handed back | releases it; no `noalias` |
-| `FreshAlloc` | every path gives an allocation made on that path | releases it; `returns_fresh_alloc` licenses `noalias` |
+| `FreshAlloc` | every path gives an allocation made on that path | releases it; an object also earns `noalias` |
+
+`drop_insertion` stamps the verdict on the function (`HirFunction::returned_storage`), for the readers that run after it.
 
 The verdicts are ordered, so a path takes the minimum of its parts and a function climbs round by round.
 
@@ -92,7 +94,7 @@ walked, for what that call may have kept.
 
 Reading either one as an answer releases storage the caller has just been handed:
 
-- **Freshness** (`returns_fresh_alloc`) says what the result *is* — a freshly minted
+- **Freshness** (`returned_storage`) says what the result *is* — a freshly minted
   object is not that operand — and nothing about what it was *built from*:
   `fn inner(h : Holder) : Wrapper { return new Wrapper(h.buf); }` proves it mints
   its result and puts `h`'s buffer inside it. E0513 refuses returning a borrowed

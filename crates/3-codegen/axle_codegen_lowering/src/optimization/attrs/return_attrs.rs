@@ -9,7 +9,7 @@
 //!   function's exception set.
 //! - `noundef` — that fact's companion: the value must be well-defined rather
 //!   than `undef`, so LLVM may assume it and not poison-widen a use.
-//! - `noalias` — from `returns_fresh_alloc`: the callee returns a block nothing
+//! - `noalias` — from `returned_storage`: the callee returns a block nothing
 //!   else can reach, so a caller may cache loads across the call.
 //! - `dereferenceable(N)` — the pointee is a sized, live value, stated at the
 //!   return slot the same way the parameter door states it.
@@ -55,7 +55,7 @@ pub(crate) fn plan(
         attrs.push(AttrKind::Nonnull);
         attrs.push(AttrKind::Noundef);
     }
-    if read::function::returns_fresh_alloc(f) {
+    if read::function::returns_fresh_object(f) {
         attrs.push(AttrKind::Noalias);
     }
     // One layout drives both claims, so a class cannot be one size as an
@@ -83,7 +83,7 @@ mod tests {
     use axle_common::IntBits;
     use axle_hir_core::ids::TypeId;
     use axle_hir_core::stamp::Stamped;
-    use axle_hir_core::verdict::ReturnPointerClaim;
+    use axle_hir_core::verdict::{ReturnPointerClaim, ReturnedStorage};
 
     use axle_hir::program::HirProgram;
     use axle_hir_exports::StdlibMetadata;
@@ -126,9 +126,10 @@ mod tests {
     }
 
     /// A function with no fact stamped but the two the plan reads.
-    fn stamped(returns_fresh: bool, claim: ReturnPointerClaim) -> HirFunction {
+    fn stamped(storage: ReturnedStorage, claim: ReturnPointerClaim) -> HirFunction {
         let mut f = HirFunction {
-            returns_fresh_alloc: Stamped::conservative(returns_fresh),
+            return_type: owned(),
+            returned_storage: Stamped::conservative(storage),
             ..Default::default()
         };
         f.set_return_pointer_claim(claim);
@@ -137,15 +138,19 @@ mod tests {
 
     /// A non-null pointer return earns the nullness pair and the pointee's
     /// real size — and `noalias` on top when sema proved the body returns a
-    /// fresh allocation. A move-through return (`returns_fresh_alloc =
-    /// false`) may alias the caller's own storage, so it must not.
+    /// fresh allocation. A move-through return (`SoleOwner`) may alias the caller's own
+    /// storage, so it must not.
     #[test]
     fn test_plan_of_a_nonnull_pointer_return_states_nullness_and_size() {
         let context = Context::new();
         let hir = HirProgram::default();
         let cg = cg_with_class(&context, &hir);
         assert_eq!(
-            plan(&cg, &owned(), &stamped(false, ReturnPointerClaim::NonNull)),
+            plan(
+                &cg,
+                &owned(),
+                &stamped(ReturnedStorage::SoleOwner, ReturnPointerClaim::NonNull)
+            ),
             ReturnAttrPlan {
                 attrs: vec![AttrKind::Nonnull, AttrKind::Noundef],
                 dereferenceable: Some(CLASS_SIZE_BYTES),
@@ -154,7 +159,11 @@ mod tests {
             }
         );
         assert_eq!(
-            plan(&cg, &owned(), &stamped(true, ReturnPointerClaim::NonNull)),
+            plan(
+                &cg,
+                &owned(),
+                &stamped(ReturnedStorage::FreshAlloc, ReturnPointerClaim::NonNull)
+            ),
             ReturnAttrPlan {
                 attrs: vec![AttrKind::Nonnull, AttrKind::Noundef, AttrKind::Noalias],
                 dereferenceable: Some(CLASS_SIZE_BYTES),
@@ -175,7 +184,11 @@ mod tests {
         let hir = HirProgram::default();
         let cg = cg_with_class(&context, &hir);
         assert_eq!(
-            plan(&cg, &owned(), &stamped(true, ReturnPointerClaim::Unclaimed)),
+            plan(
+                &cg,
+                &owned(),
+                &stamped(ReturnedStorage::FreshAlloc, ReturnPointerClaim::Unclaimed)
+            ),
             ReturnAttrPlan {
                 attrs: vec![AttrKind::Noalias],
                 ..Default::default()
@@ -185,7 +198,7 @@ mod tests {
             plan(
                 &cg,
                 &owned(),
-                &stamped(false, ReturnPointerClaim::Unclaimed)
+                &stamped(ReturnedStorage::SoleOwner, ReturnPointerClaim::Unclaimed)
             ),
             ReturnAttrPlan::default()
         );
@@ -199,7 +212,11 @@ mod tests {
         let hir = HirProgram::default();
         let cg = cg_with_class(&context, &hir);
         let unknown = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(99))));
-        let planned = plan(&cg, &unknown, &stamped(false, ReturnPointerClaim::NonNull));
+        let planned = plan(
+            &cg,
+            &unknown,
+            &stamped(ReturnedStorage::SoleOwner, ReturnPointerClaim::NonNull),
+        );
         assert_eq!(planned.attrs, vec![AttrKind::Nonnull, AttrKind::Noundef]);
         assert_eq!(planned.dereferenceable, None);
     }

@@ -15,6 +15,8 @@ use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{CallEffect, HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 
+use axle_codegen_llvm_kernel::ir::Int;
+
 use crate::alloc::dtor;
 use crate::ctx::llvm_helpers::ExpectPointer;
 use crate::error::{internal_err, msg, CodegenError};
@@ -88,6 +90,14 @@ pub(crate) fn lower_cancel_future_handle<'ctx, 'hir>(
     let handle = value
         .as_int()
         .ok_or_else(|| internal_err(msg::CANCEL_HANDLE_NOT_INT))?;
+    emit_cancel_task(cg, handle)
+}
+
+/// Gives up the task `handle` numbers, held by a name or by the slot of an array.
+pub(crate) fn emit_cancel_task<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    handle: Int<'ctx>,
+) -> Result<(), CodegenError> {
     RuntimeCall::new(cg, symbol::CORO_CANCEL)
         .arg(handle)
         .build(labels::LL_CORO_CANCEL)?;

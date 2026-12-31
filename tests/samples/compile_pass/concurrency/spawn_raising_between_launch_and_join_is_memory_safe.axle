@@ -1,16 +1,25 @@
 // EXPECTED_EXIT: 0
 // ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
-// The frame raises between launching a task on its object and awaiting it. The
-// object's release is owed at the frame's normal exits only, so the unwind
-// frees nothing under the task: the task, released once the frame has gone,
-// still reads the object it was launched on.
+// The frame leaves between launching a task on a value and the end of that task: a call
+// raises ahead of the `await`, or the deadline of the wait fires. The release is owed at
+// the frame's normal exits only, so the unwind frees nothing under the task, whatever the
+// value is: an object, an array under its own name or a second one, an array of objects
+// built in the call.
 //
-// The gate holds the task until the frame is gone, so a release replayed on the
-// unwind edge would free the object before the read.
+// The gate holds the task until the frame is gone and its storage taken by another array,
+// so a release replayed on the unwind edge would show in what the task reads.
 //
 // exit codes:
-//  1 — the task read the wrong value
+//  1 — a probe returned instead of raising
+//  2 — a task read an object that was released
+//  3 — a task read an array that was released by a call that raised
+//  4 — a task read an array that was released by an expired wait
+//  5 — a task read an array that was released by an expired wait, under a `defer`
+//  6 — a task read an array of objects that was released by an expired wait
 use std::concurrent::AtomicI32;
+
+const ELEMENTS : i32 = 64;
+const DEADLINE_MS : i32 = 5;
 
 class Cell {
     pub(file) n : i32;
@@ -20,32 +29,113 @@ class Cell {
     }
 }
 
+/// Holds a task until the frame that launched it is gone, and tells what it read.
+class Gate {
+    pub(file) opened : AtomicI32;
+    pub(file) seen   : AtomicI32;
+
+    Gate() {
+        self.opened = new AtomicI32(0);
+        self.seen = new AtomicI32(0);
+    }
+
+    pub(file) fn pass(self) {
+        while (self.opened.get() == 0) { sleep(1); }
+    }
+
+    pub(file) fn open_and_read(self) : i32 {
+        self.opened.set(1);
+        while (self.seen.get() == 0) { sleep(1); }
+        return self.seen.get();
+    }
+}
+
 fn fail() : i32 ! IllegalStateException {
     throw IllegalStateException("raised between the launch and the join");
 }
 
-fn readAfter(c : Cell, gate : AtomicI32, done : AtomicI32) : i32 {
-    while (gate.get() == 0) {
-    }
-    let v : i32 = c.n;
-    done.incrementAndGet();
-    return v;
+fn filled(n : i32) : i32[] {
+    let numbers = new i32[ELEMENTS];
+    for (i of 0..ELEMENTS) { numbers[i] = n; }
+    return numbers;
 }
 
-fn probe(gate : AtomicI32, done : AtomicI32) : i32 ! IllegalStateException {
-    let c : Cell = new Cell(9);
-    let f : Future<i32> = spawn readAfter(c, gate, done);
-    let r : i32 = fail();
-    return (await f) + r + c.n;
+fn read_object(c : Cell, gate : Shared<Gate>) : i32 {
+    gate.pass();
+    gate.seen.set(c.n);
+    return c.n;
+}
+
+fn read_array(numbers : i32[], gate : Shared<Gate>) : i32 {
+    gate.pass();
+    gate.seen.set(numbers[0]);
+    return numbers[0];
+}
+
+fn read_cells(cells : Cell[], gate : Shared<Gate>) : Cell {
+    gate.pass();
+    gate.seen.set(cells[0].n);
+    return cells[0];
+}
+
+fn object_raises(gate : Shared<Gate>) : i32 ! IllegalStateException {
+    let c = new Cell(9);
+    let task = spawn read_object(c, gate);
+    let r = fail();
+    return (await task) + r + c.n;
+}
+
+fn array_raises(gate : Shared<Gate>) : i32 ! IllegalStateException {
+    let numbers = filled(9);
+    let task = spawn read_array(numbers, gate);
+    let r = fail();
+    return (await task) + r + numbers[0];
+}
+
+fn array_expires(gate : Shared<Gate>) : i32 {
+    let numbers = filled(9);
+    let again = numbers;
+    return await (spawn read_array(again, gate)).timeout(DEADLINE_MS) + numbers[0];
+}
+
+fn array_expires_under_a_defer(gate : Shared<Gate>) : i32 {
+    let numbers = filled(9);
+    defer gate.seen.set(numbers[0] - 9);
+    return await (spawn read_array(numbers, gate)).timeout(DEADLINE_MS) + numbers[0];
+}
+
+fn cells_expire(gate : Shared<Gate>) : i32 {
+    let first = await (spawn read_cells([new Cell(9), new Cell(8)], gate)).timeout(DEADLINE_MS);
+    return first.n;
+}
+
+/// Whether the task behind `gate` reads what it was lent, once another array has taken
+/// whatever the frame released.
+fn still_reads_it(gate : Shared<Gate>) : bool {
+    let taken = filled(-7);
+    let read = gate.open_and_read();
+    return read == 9 && taken[0] == -7;
 }
 
 fn main() : i32 {
-    let gate : AtomicI32 = new AtomicI32(0);
-    let done : AtomicI32 = new AtomicI32(0);
-    let r : i32 = probe(gate, done) catch _ { 0; };
-    gate.incrementAndGet();
-    while (done.get() == 0) {
-    }
-    if (r != 0) { return 1; }
+    let a = share new Gate();
+    if ((object_raises(a) catch _ { 0; }) != 0) { return 1; }
+    if (!still_reads_it(a)) { return 2; }
+
+    let b = share new Gate();
+    if ((array_raises(b) catch _ { 0; }) != 0) { return 1; }
+    if (!still_reads_it(b)) { return 3; }
+
+    let c = share new Gate();
+    if ((array_expires(c) catch _ { 0; }) != 0) { return 1; }
+    if (!still_reads_it(c)) { return 4; }
+
+    let d = share new Gate();
+    if ((array_expires_under_a_defer(d) catch _ { 0; }) != 0) { return 1; }
+    if (!still_reads_it(d)) { return 5; }
+
+    let e = share new Gate();
+    if ((cells_expire(e) catch _ { 0; }) != 0) { return 1; }
+    if (!still_reads_it(e)) { return 6; }
     return 0;
 }

@@ -11,7 +11,7 @@
 
 use axle_hir_core::ty::HirType;
 
-use crate::expr::{HirAwait, HirCallExpr, HirExpr, HirExprKind, StorageOrigin};
+use crate::expr::{HirCallExpr, HirExpr, HirExprKind, StorageOrigin};
 
 /// A call's result as a value holds it.
 #[derive(Debug, Clone, Copy)]
@@ -28,8 +28,9 @@ impl HirExpr {
     /// wrappers that name the same value ([`HirExpr::peel_transparent`]) and
     /// through an `await` of the call, launched there or not.
     ///
-    /// A wait bounded by a `.timeout(ms)` answers `None`: once it expires the
-    /// call is still running, and may read what it was lent.
+    /// A wait bounded by a `.timeout(ms)` answers like any other: the expression only has
+    /// a value when the call ended in time. What the call was lent when it did not is the
+    /// question of whoever releases it.
     pub fn produced_by_call(&self) -> Option<CallResult<'_>> {
         let StorageOrigin::Call(call) = self.peel_transparent().storage_origin() else {
             return None;
@@ -58,14 +59,12 @@ impl HirExpr {
         };
         Some(call)
     }
-}
 
-impl HirAwait {
-    /// The call this wait resumes with the value of: the one a `spawn` launches
-    /// here, or the future's own. `None` for a handle launched somewhere else, a
+    /// The call a wait for this future resumes with the value of: the one a `spawn`
+    /// launches here, or the future's own. `None` for a handle launched somewhere else, a
     /// join, and a launch that builds an object.
-    pub fn awaited_call(&self) -> Option<&HirCallExpr> {
-        let future = self.future.peel_transparent();
+    pub fn call_behind_the_future(&self) -> Option<&HirCallExpr> {
+        let future = self.peel_transparent();
         let HirExprKind::Spawn(spawn) = &future.kind else {
             return future.as_call();
         };
@@ -166,7 +165,7 @@ mod tests {
     }
 
     /// Two wrappers over the value and two over the future: the call is found
-    /// under every pile, launched there or not, and a deadline hides it.
+    /// under every pile, launched there or not, waited for with a deadline or without.
     #[test]
     fn test_produced_by_call_sees_through_every_pile_of_wrappers() {
         for outer in WRAPPERS {
@@ -180,8 +179,8 @@ mod tests {
                         !seen(over_future(launched(call()))),
                         "a handle is no result"
                     );
-                    assert!(!seen(awaited_within(over_future(call()))));
-                    assert!(!seen(awaited_within(over_future(launched(call())))));
+                    assert!(seen(awaited_within(over_future(call()))));
+                    assert!(seen(awaited_within(over_future(launched(call())))));
                     assert!(
                         !seen(awaited(awaited(call()))),
                         "the inner wait answers a handle"

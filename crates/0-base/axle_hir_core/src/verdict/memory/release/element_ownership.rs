@@ -50,6 +50,11 @@ pub struct ElementOwnership {
     /// nothing about the inner buffers of a `T[][]`, which its author may free
     /// by hand in a `drop()` that no slot store clears.
     pub buffers: SlotOwnership,
+    /// Whether this array's `Future<T>` slots are its own to give up.
+    ///
+    /// Said by the proof over a binding and by nothing else: a handle is a number, so
+    /// the aggregate that holds the array cannot tell who else may await the task.
+    pub tasks: SlotOwnership,
 }
 
 impl ElementOwnership {
@@ -67,6 +72,7 @@ impl ElementOwnership {
             strings: slots,
             objects: slots,
             buffers: slots,
+            tasks: slots,
         }
     }
 
@@ -81,13 +87,14 @@ impl ElementOwnership {
     /// released with its variant, or the zeroing decision, which must assume
     /// the widest walk any later caller could ask for.
     ///
-    /// None of them speaks for the inner buffers of a `T[][]`, so
-    /// [`Self::buffers`] stays borrowed.
+    /// None of them speaks for the inner buffers of a `T[][]` nor for the tasks of a
+    /// `Future<T>[]`, so [`Self::buffers`] and [`Self::tasks`] stay borrowed.
     pub fn owns_objects() -> Self {
         Self {
             strings: SlotOwnership::Borrowed,
             objects: SlotOwnership::Owned,
             buffers: SlotOwnership::Borrowed,
+            tasks: SlotOwnership::Borrowed,
         }
     }
 }

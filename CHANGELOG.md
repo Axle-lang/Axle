@@ -124,6 +124,13 @@ under **Breaking**.
 - **`new` builds a class only.** On an enum or a trait it is refused with E0741. *Migration*: `Color::Red`, or a class that implements the trait.
 - **`Shared<T>[N] | null`, and the same over a trait, is refused** (E0001): nothing released it. *Migration*: use a `T[]`.
 - **A read that fails throws.** `readLine` and `FileInputStream.read` answered as at the end of the file; they now throw `IOException`. A TLS connection cut before its end throws too, where an HTTP body read as complete.
+- **A part of a borrowed object is refused by `spawn`, however it is reached.** `spawn read(b.cell)` was already an error when `b` is a parameter the function only borrows. `spawn read(b.get())`, `spawn read(cells[0])` and a local holding either compiled, and the task could read an object its owner had released. They are now E0509 too, and so is the same call with `Thread::run` or `Thread::create`. The rule does not depend on an `await` that follows.
+
+  | You want | Write |
+  |---|---|
+  | the task to have its own object | `spawn read(b.get().clone())` |
+  | to give the object away | `fn start(own b : Box)` |
+  | both sides to keep it | a `Shared<Cell>` field, or a `Shared<Box>` parameter |
 
 ### Changed
 
@@ -202,6 +209,10 @@ under **Breaking**.
 - **A `string` written again across a wait releases the text it replaces.** `s = s + x` in a function that waits kept every intermediate text until the program ended.
 - **An object lent to a function that waits stays its caller's.** `await read(o)`, where `o` is not `own`, released `o` when the call finished: reading it afterwards, or lending it a second time, used freed memory. The caller now keeps it and releases it once.
 - **An object lent to `await spawn f(o)` is released.** Awaited on the spot, the launch left `o` to nobody and its `drop()` never ran; through `let t = spawn f(o); await t;` it already did. The same holds when what `f` returns may be `o` itself or a part of it.
+- **An object lent to a task awaited with a deadline is released once the task ends in time.** `await (spawn f(o)).timeout(ms)` left `o` allocated for the life of the program. It still does when the deadline fires, or when a `catch` around the wait goes on while `o` is in scope: the task may still be reading it.
+- **An object lent to a task launched in the arm of a `match` read as a value outlives the task.** `let r = match (k) { 0 => 0, _ => { let f = spawn read(o); f.isAlive(); 1; } };` released `o` while the task was still reading it.
+- **A `spawn` may read its argument out of an object made in place.** `spawn read((new Box(6)).cell)` stopped the compiler with an internal error, and `spawn read(make().cell)` left what `make` returned allocated for the life of the program. The object now lives as long as the task reads it and is then released. When nothing awaits the task, the object of a `make().cell` still stays allocated.
+- **An array lent to a task is not released under it when the function raises ahead of the `await`.** `let f = spawn sum(xs); risky(); await f;` freed `xs` when `risky` raised, with the task still reading it. The same held for a `.timeout(ms)` that expired.
 - **A task whose variable takes a new `spawn` no longer leaks its result.** After `var g = spawn a(); g = spawn b();` nobody could await the first task and what it returned was never released. It still runs to its end, and its result is then released.
 - **A task whose variable takes another task no longer leaks its result.** `g = h;` between two tasks left the one `g` named to nobody.
 - **A `Thread` prepared and never run gives back what it was handed.** The arguments of `Thread::create(f, x)` stayed allocated for the life of the program when nothing called `run()`.
@@ -254,12 +265,13 @@ under **Breaking**.
 - **An object made in the middle of an expression is released**: in an argument, a struct literal, the arm of a `match`, a branch of `?:`, a constructor or a deferred call. It is released too when a later argument throws.
 - **A closure written in an argument releases what it captured** once the call is over.
 - **An object taken with `own` is released when something throws before the function gives it away.**
+- **An `own` parameter returned or given away on one path only is released on the others**, in a task too: in `if (c) { return a; } return b;`, the one that is not returned was never freed.
 - **The objects a tuple or an enum holds are released**, with their `drop()`: returned, received from a task, or built in an argument.
 - **A variable that starts at `null`, or without a value, releases what it is given.**
 - **An object held through its base class runs its own `drop()`.**
 - **A `Shared` returned by a method and used without a name lowers its count.** So does a variable given another `share x`.
 - **Texts built at run time are released** through a trait call, a constructor argument or a choice.
-- **A task result nobody awaits is released** when it is an array or comes from a wait given up just after it ended.
+- **A task result nobody awaits is released** when it is an array, when it is an object the task was given with `own` and hands back, when its handle was copied over another one (`g = h;`), when its handle is left in a local array (`let fs = [spawn a(), spawn b()]; await fs[0];`), or when it comes from a wait given up just after it ended.
 
 *Valid programs that were refused, or stopped the compiler.*
 

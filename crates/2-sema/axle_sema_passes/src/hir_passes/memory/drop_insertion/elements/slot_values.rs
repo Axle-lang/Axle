@@ -6,6 +6,7 @@
 //!  arr[i] = t, arr[i] = p         a name nothing else reads │ the slot is the
 //!  arr[i] = c ? new A() : make()  every choice is           │ only holder
 //!  arr[i] = P { a: new A() }      every part is             │
+//!  arr[i] = spawn work()          a task nobody else names  │
 //!  arr[i] = null                  nothing to own            ┘
 //!
 //!  arr[i] = other[j], h.node()    somebody else's: the array is refused
@@ -56,6 +57,9 @@ impl<'a> SlotValues<'a> {
     /// in the slot is its own slots: the literal that fills it is judged value by value.
     pub(super) fn moves_in(&self, value: &HirExpr) -> bool {
         let stored = value.peel_transparent();
+        if stored.is_launch() {
+            return true;
+        }
         if stored.ty.is_static_array() {
             return self.fills_a_row(stored);
         }

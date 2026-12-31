@@ -70,6 +70,7 @@
 │    → factory_inline                                        │
 │    → ctor_inline                                           │
 │    → returns_owned_string (string-return ownership)        │
+│    → launched_parts (names what a launch reads a part of)  │
 │    → escape_analyse (stamps AllocEscape on every alloc)    │
 │    → escape_promote = escape::promote_stack_allocations    │
 │      (which chains escape::promote_arena_allocations)      │

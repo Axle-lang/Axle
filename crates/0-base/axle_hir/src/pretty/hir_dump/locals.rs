@@ -90,11 +90,14 @@ fn stamps_of(local: &HirLocal) -> Vec<String> {
         | LocalRole::DropFlag
         | LocalRole::ArrayWalkIndex
         | LocalRole::WalkedArray
-        | LocalRole::TransferredParam => stamps.push(format!("role={role:?}")),
+        | LocalRole::TransferredParam
+        | LocalRole::LaunchedOwner => stamps.push(format!("role={role:?}")),
     }
     match launch_joins {
         LaunchJoins::Unproven => {}
-        LaunchJoins::AwaitedAtEveryNormalExit => stamps.push(format!("joins={launch_joins:?}")),
+        LaunchJoins::AwaitedAtEveryNormalExit | LaunchJoins::MayOutliveTheFrame => {
+            stamps.push(format!("joins={launch_joins:?}"));
+        }
     }
     stamps
 }

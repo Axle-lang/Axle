@@ -18,14 +18,15 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::ty::{ArraySize, HirType};
-use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, SlotOwnership};
+use axle_hir_core::verdict::{
+    ArrayElementCleanup, ElementOwnership, ReturnedStorage, SlotOwnership,
+};
 
 use axle_hir::expr::HirExpr;
 use axle_hir::program::{HirFunction, HirTypeDef};
 
 use super::callee_returns::{CalleeReturns, TraitDispatch};
 use super::closure_env::{ClosureEnvDrop, ClosureReturns};
-use super::returns_fresh::ReturnedStorage;
 use crate::hir_analyses::memory::launch_result::ResultProofs;
 use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
 use crate::hir_passes::memory::drop_insertion::bindings::departure_doors::DepartureDoors;

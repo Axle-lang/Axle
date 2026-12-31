@@ -11,6 +11,7 @@ use std::mem;
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
+use axle_hir_core::verdict::LaunchJoins;
 
 use axle_hir::expr::HirExpr;
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirTryCatchStmt};
@@ -32,9 +33,8 @@ impl Walker<'_> {
     /// block structure (should be unreachable). `pub(super)` so the
     /// per-binding handlers in `walk::decl` register through it.
     pub(in super::super) fn register_cleanup(&mut self, local: LocalId) {
-        if self.exits.register(CleanupEntry::Release(local)).is_err() {
-            self.report_drift();
-        }
+        let scope = self.current_scope();
+        self.register_release_in(local, scope, ExitPaths::EveryExit, DecidedBy::Declaration);
     }
 
     /// File the release an arm's stamped payload binder owes at the arm's end.
@@ -120,7 +120,10 @@ impl Walker<'_> {
     }
 
     /// Register the release `local` owes, as `decided` it, at the exits `paths` names of
-    /// the block that serial names.
+    /// the block that serial names, but those where a task may still read what it holds.
+    ///
+    /// The one place an entry that releases a name is made, so no kind of storage can
+    /// leave the tasks out.
     pub(in super::super) fn register_release_in(
         &mut self,
         local: LocalId,
@@ -128,6 +131,9 @@ impl Walker<'_> {
         paths: ExitPaths,
         decided: DecidedBy,
     ) {
+        let Some(paths) = self.exits_clear_of_tasks(local, paths) else {
+            return;
+        };
         let entry = match paths {
             ExitPaths::EveryExit => CleanupEntry::Release(local),
             ExitPaths::NormalExitsOnly => CleanupEntry::ReleaseAfterTasks(local),
@@ -142,6 +148,27 @@ impl Walker<'_> {
         };
         if filed.is_err() {
             self.report_drift();
+        }
+    }
+
+    /// The exits among `paths` where no task reads what `local` holds, `None` when there is
+    /// none: the value leaks, and is never released under a task.
+    ///
+    /// | Its tasks | At a normal exit | Where the body raises |
+    /// |---|---|---|
+    /// | there is none, or none runs at a raise | released | released |
+    /// | awaited ahead of every normal exit | released | kept |
+    /// | one may outlive the frame | kept | kept |
+    fn exits_clear_of_tasks(&self, local: LocalId, paths: ExitPaths) -> Option<ExitPaths> {
+        let tasks = self.lent_to_tasks.get(&local).copied().unwrap_or_default();
+        match (tasks, paths) {
+            (LaunchJoins::Unproven, _) => Some(paths),
+            (
+                LaunchJoins::AwaitedAtEveryNormalExit,
+                ExitPaths::EveryExit | ExitPaths::NormalExitsOnly,
+            ) => Some(ExitPaths::NormalExitsOnly),
+            (LaunchJoins::AwaitedAtEveryNormalExit, ExitPaths::RaisingExitsOnly)
+            | (LaunchJoins::MayOutliveTheFrame, _) => None,
         }
     }
 
@@ -413,5 +440,33 @@ mod tests {
             1,
             "register_cleanup on an empty scope stack must record a diagnostic, not panic"
         );
+    }
+
+    /// Every answer of the door, for a name no task reads, one whose tasks end ahead of the
+    /// normal exits, and one a task may outlive the frame with.
+    #[test]
+    fn test_exits_clear_of_tasks_keeps_a_value_wherever_a_task_may_read_it() {
+        const NAME: LocalId = LocalId::new(0);
+        let every = ExitPaths::EveryExit;
+        let normal = ExitPaths::NormalExitsOnly;
+        let raising = ExitPaths::RaisingExitsOnly;
+        let cases = [
+            (LaunchJoins::Unproven, every, Some(every)),
+            (LaunchJoins::Unproven, normal, Some(normal)),
+            (LaunchJoins::Unproven, raising, Some(raising)),
+            (LaunchJoins::AwaitedAtEveryNormalExit, every, Some(normal)),
+            (LaunchJoins::AwaitedAtEveryNormalExit, normal, Some(normal)),
+            (LaunchJoins::AwaitedAtEveryNormalExit, raising, None),
+            (LaunchJoins::MayOutliveTheFrame, every, None),
+            (LaunchJoins::MayOutliveTheFrame, normal, None),
+            (LaunchJoins::MayOutliveTheFrame, raising, None),
+        ];
+        let errors = with_walker(|w| {
+            for (tasks, asked, expected) in cases {
+                w.lent_to_tasks.insert(NAME, tasks);
+                assert_eq!(w.exits_clear_of_tasks(NAME, asked), expected, "{tasks:?}");
+            }
+        });
+        assert!(errors.is_empty());
     }
 }

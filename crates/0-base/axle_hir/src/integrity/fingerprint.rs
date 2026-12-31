@@ -53,7 +53,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         span,
         fp_mode,
         returns_owned_string,
-        returns_fresh_alloc,
+        returned_storage,
         uses_arena,
         uses_arena_finalizers,
         ctor_inits_all,
@@ -120,7 +120,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     let lets_an_exception_escape = !escapes.is_empty();
     debug_hash(&lets_an_exception_escape, h);
     debug_hash(returns_owned_string, h);
-    debug_hash(returns_fresh_alloc, h);
+    debug_hash(returned_storage, h);
     debug_hash(uses_arena, h);
     debug_hash(uses_arena_finalizers, h);
     debug_hash(ctor_inits_all, h);

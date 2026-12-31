@@ -70,6 +70,7 @@ pub const LL_ARR_FREE_IV: &str = "arr.free.iv";
 pub const LL_ARR_FREE_IN_RANGE: &str = "arr.free.in_range";
 pub const LL_ARR_FREE_SLOT_GEP: &str = "arr.free.slot.gep";
 pub const LL_ARR_FREE_ELEM: &str = "arr.free.elem";
+pub const LL_ARR_FREE_TASK: &str = "arr.free.task";
 pub const LL_ARR_FREE_IS_NULL: &str = "arr.free.is_null";
 pub const LL_ARR_FREE_NEXT: &str = "arr.free.next";
 pub const LL_ARR_FREE_HEADER_BB: &str = "arr.free.header";

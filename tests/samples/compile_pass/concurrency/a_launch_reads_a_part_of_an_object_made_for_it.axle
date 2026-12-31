@@ -1,0 +1,95 @@
+// EXPECTED_EXIT: 0
+// A launch may read its argument out of an object nobody named: a `new`, the result
+// of a call, an array, a `Shared`, or what a method reads out of one. The object lives
+// as long as the task reads it, is released once, and the operands run in order.
+//
+// exit codes:
+//  1..9    — the case of that number read a wrong value
+//  11..19  — the same case did not release its objects exactly once
+//  20      — the operands of a launch did not run in the order they are written
+
+class Tally {
+    pub(file) gone  : i32;
+    pub(file) order : i32;
+    Tally() { self.gone = 0; self.order = 0; }
+}
+
+class Part {
+    pub(file) v     : i32;
+    pub(file) tally : Shared<Tally>;
+    Part(v : i32, tally : Shared<Tally>) { self.v = v; self.tally = tally; }
+    drop() { self.tally.gone = self.tally.gone + 1; }
+}
+
+class Whole {
+    pub(file) part  : Part;
+    pub(file) tally : Shared<Tally>;
+    Whole(v : i32, tally : Shared<Tally>) { self.part = new Part(v, tally); self.tally = tally; }
+    pub(file) fn inner(self) : Part { return self.part; }
+    drop() { self.tally.gone = self.tally.gone + 1; }
+}
+
+fn valueOf(p : Part) : i32 { sleep(1); return p.v; }
+fn sumOf(a : Part, n : i32, b : Part) : i32 { sleep(1); return a.v * 100 + n * 10 + b.v; }
+fn made(v : i32, t : Shared<Tally>) : Whole { return new Whole(v, t); }
+fn parts(v : i32, t : Shared<Tally>) : Part[] { return [new Part(v, t), new Part(v + 1, t)]; }
+fn shared(v : i32, t : Shared<Tally>) : Shared<Whole> { return share new Whole(v, t); }
+
+fn step(n : i32, mut t : Shared<Tally>) : i32 {
+    t.order = t.order * 10 + n;
+    return n;
+}
+
+fn ofANew(t : Shared<Tally>) : i32 {
+    let f = spawn valueOf((new Whole(4, t)).part);
+    return await f;
+}
+
+fn ofACall(t : Shared<Tally>) : i32 { return await spawn valueOf(made(5, t).part); }
+fn ofAnArray(t : Shared<Tally>) : i32 { return await spawn valueOf(parts(5, t)[1]); }
+fn ofAShared(t : Shared<Tally>) : i32 { return await spawn valueOf(shared(7, t).part); }
+fn ofAMethod(t : Shared<Tally>) : i32 { return await spawn valueOf((new Whole(8, t)).inner()); }
+
+fn launched(t : Shared<Tally>) : Future<i32> { return spawn valueOf((new Whole(9, t)).part); }
+
+fn inOrder(mut t : Shared<Tally>) : i32 {
+    let f = spawn sumOf(
+        (new Whole(step(1, mut t), t)).part, step(2, mut t), made(step(3, mut t), t).part);
+    return await f;
+}
+
+fn onOneSide(flag : bool, t : Shared<Tally>) : i32 {
+    return 1 + (flag
+        ? await spawn valueOf((new Whole(2, t)).part)
+        : await spawn valueOf(made(3, t).part));
+}
+
+fn onEachTurn(t : Shared<Tally>) : i32 {
+    var n = 0;
+    while ((await spawn valueOf((new Whole(n, t)).part)) < 2) { n = n + 1; }
+    return n;
+}
+
+fn main() : i32 {
+    let t : Shared<Tally> = share new Tally();
+    if (ofANew(t) != 4) { return 1; }
+    if (t.gone != 2) { return 11; }
+    if (ofACall(t) != 5) { return 2; }
+    if (t.gone != 4) { return 12; }
+    if (ofAnArray(t) != 6) { return 3; }
+    if (t.gone != 6) { return 13; }
+    if (ofAShared(t) != 7) { return 4; }
+    if (t.gone != 8) { return 14; }
+    if (ofAMethod(t) != 8) { return 5; }
+    if (t.gone != 10) { return 15; }
+    if ((await launched(t)) != 9) { return 6; }
+    if (t.gone != 12) { return 16; }
+    if (inOrder(mut t) != 123) { return 7; }
+    if (t.gone != 16) { return 17; }
+    if (t.order != 123) { return 20; }
+    if (onOneSide(true, t) + onOneSide(false, t) != 7) { return 8; }
+    if (t.gone != 20) { return 18; }
+    if (onEachTurn(t) != 2) { return 9; }
+    if (t.gone != 26) { return 19; }
+    return 0;
+}

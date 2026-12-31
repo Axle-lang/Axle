@@ -5,21 +5,37 @@
 // `g = h` between two tasks: the task `g` named has no name left, so it is given up and
 // what it returns is released. The one `h` named is awaited through `g`.
 
+class Tally {
+    pub(file) gone : i32;
+
+    Tally() {
+        self.gone = 0;
+    }
+}
+
 class Answer {
-    pub v : i32;
-    Answer(v : i32) { self.v = v; }
+    pub v           : i32;
+    pub(file) tally : Shared<Tally>;
+
+    Answer(v : i32, tally : Shared<Tally>) {
+        self.v = v;
+        self.tally = tally;
+    }
+    drop() {
+        self.tally.gone = self.tally.gone + 1;
+    }
 }
 
 @inline(never)
-fn make(n : i32) : Answer {
+fn make(n : i32, t : Shared<Tally>) : Answer {
     sleep(1);
-    return new Answer(n);
+    return new Answer(n, t);
 }
 
 @inline(never)
-fn replaced(n : i32) : i32 {
-    var g = spawn make(n);
-    let h = spawn make(n + 1);
+fn replaced(n : i32, t : Shared<Tally>) : i32 {
+    var g = spawn make(n, t);
+    let h = spawn make(n + 1, t);
     g = h;
     let answer = await g;
     return answer.v;
@@ -27,24 +43,36 @@ fn replaced(n : i32) : i32 {
 
 // The first task was awaited before its name is reused: nothing is left to give up.
 @inline(never)
-fn awaited_then_replaced(n : i32) : i32 {
-    var g = spawn make(n);
+fn awaited_then_replaced(n : i32, t : Shared<Tally>) : i32 {
+    var g = spawn make(n, t);
     let first = await g;
-    let h = spawn make(n + 1);
+    let h = spawn make(n + 1, t);
     g = h;
     let second = await g;
     return first.v + second.v;
 }
 
+// Waits for the tasks nobody awaits to end, however slow the machine is, then a little more:
+// an object destroyed twice would show in the count.
+fn settled(t : Shared<Tally>, made : i32) : bool {
+    for (turn of 0..1000) {
+        if (t.gone >= made) { break; }
+        sleep(5);
+    }
+    sleep(20);
+    return t.gone == made;
+}
+
 fn main() : i32 {
+    let t = share new Tally();
     var replaced_sum = 0;
     var both_sum = 0;
     for (i of 0..5) {
-        replaced_sum = replaced_sum + replaced(i);
-        both_sum = both_sum + awaited_then_replaced(i);
+        replaced_sum = replaced_sum + replaced(i, t);
+        both_sum = both_sum + awaited_then_replaced(i, t);
     }
     println(replaced_sum);
     println(both_sum);
-    sleep(50);
+    if (!settled(t, 20)) { return 1; }
     return 0;
 }

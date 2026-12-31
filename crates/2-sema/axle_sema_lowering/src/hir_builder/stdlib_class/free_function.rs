@@ -148,7 +148,7 @@ fn push_native_fn(
         // `ffi_symbol` is already final; pinned so neither codegen nor a
         // consuming stdlib module's `rewrite_stdlib_names` re-mangles it.
         hf.link_symbol = Some(ffi_symbol);
-        hf.set_returns_fresh_alloc(export.returns_fresh_alloc_stamp());
+        hf.set_returned_storage(export.returned_storage_stamp());
         let fid = ctx.program.push_function(hf);
         ctx.program
             .declare_stdlib_result(fid, export.native_result_claims());

@@ -59,7 +59,14 @@ pub(in super::super) fn abandoned_future_handles(f: &HirFunction) -> HashSet<Loc
         .collect()
 }
 
-/// The two statement shapes that move a launch handle, read off an expression.
+/// `target = source`, between two locals: from here they name one task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct HandleCopy {
+    pub(super) target: LocalId,
+    pub(super) source: LocalId,
+}
+
+/// The statement shapes that move a launch handle, read off an expression.
 pub(super) trait HandleMove {
     /// The local a store hands to a place: `place = x` with `x` a bare local and
     /// `place` memory the frame does not hold alone
@@ -72,8 +79,8 @@ pub(super) trait HandleMove {
     /// The local `local = <launch>` overwrites.
     fn local_overwritten_by_launch(&self) -> Option<LocalId>;
 
-    /// The local `local = other` overwrites, `other` being another local.
-    fn local_overwritten_by_copy(&self) -> Option<LocalId>;
+    /// The copy of another local's handle this stores in a local.
+    fn handle_copy(&self) -> Option<HandleCopy>;
 }
 
 impl HandleMove for HirExpr {
@@ -97,12 +104,14 @@ impl HandleMove for HirExpr {
         }
     }
 
-    fn local_overwritten_by_copy(&self) -> Option<LocalId> {
+    fn handle_copy(&self) -> Option<HandleCopy> {
         let HirExprKind::Assign(assign) = &self.kind else {
             return None;
         };
         match (&assign.target, &assign.value.kind) {
-            (HirLValue::Local(local), HirExprKind::Local(other)) if local != other => Some(*local),
+            (&HirLValue::Local(target), &HirExprKind::Local(source)) if target != source => {
+                Some(HandleCopy { target, source })
+            }
             _ => None,
         }
     }
@@ -562,12 +571,10 @@ fn main() : i32 {{ return 0; }}
         );
     }
 
-    /// A `Future<T>[]` drained in part: `fs[0]` is consumed and `fs[1]` is
-    /// abandoned. The release is registered per scalar local, so it cannot
-    /// name one element of a buffer; the array is left alone, which leaks the
-    /// element instead of cancelling a handle an index may still read.
+    /// `fs[1]` is abandoned, and it is the array that gives it up, with its slots: a
+    /// release of the name `fs` would read the address of a buffer as a handle.
     #[test]
-    fn test_abandoned_handle_partly_drained_array_element_is_not_cancelled() {
+    fn test_abandoned_handle_in_an_array_is_not_cancelled_by_name() {
         let program = analysed(
             "fn partly() : i32 {
     let fs : Future<i32>[] = [ spawn work(), spawn work() ];

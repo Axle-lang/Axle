@@ -36,12 +36,12 @@ impl SemanticError {
     );
 
     def_error!(
-        launch_argument_borrowed(name: &str) = E0509,
+        launch_argument_borrowed(name: &str, owner: &str) = E0509,
         "`{name}` belongs to the caller, which may release it before this task or thread ends",
         label = "borrowed here, not handed over",
-        hint = "Pass a `Shared<T>`, so that the task keeps the object alive, or declare \
-                the parameter `own {name}` and give it away: the task then owns it and \
-                releases it when it ends."
+        hint = "Pass a copy, such as the object `clone()` returns; or pass a `Shared<T>`, so \
+                that the task keeps the object alive; or declare the parameter `own {owner}`, \
+                so that this function owns it and can give it to the task."
     );
 
     def_error!(

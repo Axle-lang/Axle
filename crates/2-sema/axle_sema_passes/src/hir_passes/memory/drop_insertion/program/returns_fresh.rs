@@ -39,6 +39,7 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::ReturnedStorage;
 
 use axle_hir::program::{HirFunction, HirProgram};
 
@@ -139,71 +140,14 @@ pub(in crate::hir_passes) fn sole_owner_fids(verdicts: &[ReturnedStorage]) -> Ha
 /// cannot see its body.
 ///
 /// A stdlib method is compiled with its body once, by the stdlib build, and
-/// reaches every program as a body-less declaration whose `returns_fresh_alloc`
+/// reaches every program as a body-less declaration whose `returned_storage`
 /// stamp is that build's verdict. Started at `Unproven`, its result would have
 /// no release at the caller. A body this pass reads, or a foreign function
 /// nobody stamped, starts at the bottom and earns its verdict here.
 fn imported_verdict(f: &HirFunction) -> ReturnedStorage {
-    if f.is_native && *f.returns_fresh_alloc {
-        ReturnedStorage::FreshAlloc
-    } else {
-        ReturnedStorage::Unproven
-    }
-}
-
-/// What a call's result leaves the caller holding.
-///
-/// Ordered by strength, and the order is the fold: a single unproven path
-/// makes the whole function [`Unproven`](ReturnedStorage::Unproven), and a
-/// single transferred one takes [`FreshAlloc`](ReturnedStorage::FreshAlloc)
-/// down to [`SoleOwner`](ReturnedStorage::SoleOwner).
-///
-/// The variants are declared weakest first: the derived order is the lattice's,
-/// so a path's verdict is the `min` of its parts and a function climbs by `max`.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub(in crate::hir_passes) enum ReturnedStorage {
-    /// Nothing proven. The result may alias storage the callee's owner still
-    /// releases (`return this`, a returned field, a native body), so the caller
-    /// registers no teardown for it.
-    Unproven,
-    /// Every return path yields storage the caller now solely owns, at least
-    /// one of them by handing back an `own` parameter. The caller owes the
-    /// release — but the pointer may be one it already held, so **no**
-    /// `noalias`.
-    SoleOwner,
-    /// Every return path yields an allocation made on that path. Sole ownership
-    /// *and* the malloc-style contract: based on no pointer that existed before
-    /// the call.
-    FreshAlloc,
-}
-
-impl ReturnedStorage {
-    /// How many times a function's verdict can climb.
-    const HEIGHT: u32 = Self::FreshAlloc as u32 - Self::Unproven as u32;
-
-    /// `true` when the caller is the result's only owner and owes its release.
-    pub(in crate::hir_passes) fn caller_solely_owns(self) -> bool {
-        !matches!(self, ReturnedStorage::Unproven)
-    }
-
-    /// `true` when the caller is the sole owner of storage that is not a fresh
-    /// allocation of the callee — at least one path hands back an `own`
-    /// parameter. `returns_fresh_alloc` is `false` for it, since that stamp
-    /// licenses `noalias`.
-    pub(in crate::hir_passes) fn is_sole_owner_but_not_fresh(self) -> bool {
-        matches!(self, ReturnedStorage::SoleOwner)
-    }
-
-    /// `true` when the result is also based on no pointer that existed before
-    /// the call — the `noalias` precondition, which sole ownership alone does
-    /// not give.
-    pub(super) fn is_fresh_alloc(self) -> bool {
-        matches!(self, ReturnedStorage::FreshAlloc)
-    }
-
-    /// The verdict of a function whose paths yield `self` and `other`.
-    pub(super) fn meet(self, other: Self) -> Self {
-        self.min(other)
+    match f.is_native {
+        true => *f.returned_storage,
+        false => ReturnedStorage::Unproven,
     }
 }
 
@@ -239,7 +183,6 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::positions::{FieldIndex, VariantIndex};
-    use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::verdict::{AccessBytes, HirFunctionKind};
 
     use axle_hir::expr::{
@@ -864,7 +807,7 @@ mod tests {
     /// parameter back, and both leave the caller the sole owner — so the
     /// function is uniformly owned rather than "mixed".
     #[test]
-    fn test_returns_fresh_alloc_and_transfer_paths_agree() {
+    fn test_returns_fresh_and_transfer_paths_agree() {
         let f = owned_fn_with(
             vec![parameter(0, OwnershipKind::Owned)],
             vec![
@@ -1160,22 +1103,14 @@ mod tests {
 
     /// A `native` declaration returning an owned object, stamped the way the
     /// stdlib build leaves it.
-    fn native_factory(id: u32, stamped_fresh: bool) -> HirFunction {
+    fn native_factory(id: u32, stamped: ReturnedStorage) -> HirFunction {
         HirFunction {
             id: FunctionId::new(id),
             name: format!("factory{id}"),
             kind: HirFunctionKind::Free,
             return_type: box_ty(),
             is_native: true,
-            returns_fresh_alloc: if stamped_fresh {
-                Stamped::new(
-                    true,
-                    PassId::DropInsertion,
-                    Reason::EveryReturnPathFreshAlloc,
-                )
-            } else {
-                Stamped::conservative(false)
-            },
+            returned_storage: ReturnedStorage::proven_by_return_paths(stamped),
             span: sp(),
             ..Default::default()
         }
@@ -1189,7 +1124,7 @@ mod tests {
     #[test]
     fn test_returns_fresh_stamped_native_factory_starts_fresh() {
         let mut p = HirProgram::new();
-        p.push_function(native_factory(0, true));
+        p.push_function(native_factory(0, ReturnedStorage::FreshAlloc));
         let facts = OwnershipFacts::build(&p);
         assert_eq!(
             compute(&p, &facts, &TraitDispatch::of(&p)),
@@ -1202,7 +1137,7 @@ mod tests {
     #[test]
     fn test_returns_fresh_unstamped_native_stays_unproven() {
         let mut p = HirProgram::new();
-        p.push_function(native_factory(0, false));
+        p.push_function(native_factory(0, ReturnedStorage::Unproven));
         let facts = OwnershipFacts::build(&p);
         assert_eq!(
             compute(&p, &facts, &TraitDispatch::of(&p)),
@@ -1215,7 +1150,7 @@ mod tests {
     #[test]
     fn test_returns_fresh_wrapper_of_a_stamped_native_is_proven() {
         let mut p = HirProgram::new();
-        p.push_function(native_factory(0, true));
+        p.push_function(native_factory(0, ReturnedStorage::FreshAlloc));
         p.push_function(HirFunction {
             id: FunctionId::new(1),
             name: "wrap".into(),

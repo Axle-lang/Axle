@@ -170,6 +170,7 @@ impl Walker<'_> {
         }
         let owned_slots = ElementOwnership {
             buffers: SlotOwnership::Owned,
+            tasks: SlotOwnership::Owned,
             ..ElementOwnership::owns_objects()
         };
         let cleanup = self.tables.slots().cleanup_of(slot_ty, owned_slots);
@@ -181,6 +182,7 @@ impl Walker<'_> {
                 | ArrayElementCleanup::WeakDec
                 | ArrayElementCleanup::ValueDtor(_)
                 | ArrayElementCleanup::FreeBuffer
+                | ArrayElementCleanup::CancelTask
         )
         .then_some(cleanup)
     }

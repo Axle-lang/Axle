@@ -17,6 +17,7 @@
 //!   (`arr[i][j]`, `arr[i].length`, `arr[i][j] = …`);
 //! - a statement-position `arr[i] = <fresh unique owner>`;
 //! - a `drop arr[i]` that empties its slot;
+//! - a wait on the task a slot holds (`await arr[i]`), over before the next store;
 //! - for a field, a whole-field store of a fresh, slot-owning buffer, made here or by a
 //!   function that hands its objects over with it.
 //!
@@ -283,6 +284,14 @@ impl HirVisit for OwnershipScan<'_> {
                 HandedOut::Storage => self.reject(read.place),
             }
             self.visit_expr(read.index);
+            return;
+        }
+
+        if let Some(idx) = self.waited_slot(expr) {
+            self.visit_expr(idx);
+            if let HirExprKind::AwaitTimeout(timed) = &expr.kind {
+                self.visit_expr(&timed.deadline);
+            }
             return;
         }
 

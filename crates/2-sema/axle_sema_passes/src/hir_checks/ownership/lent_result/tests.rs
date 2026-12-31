@@ -280,3 +280,28 @@ class Spare { pub card : Shared<Card>; Spare() { self.card = share new Card(); }
 fn job(mut h : Spare, s : Spare) : void { h.card = s.get(); }";
     assert!(accepts(source));
 }
+
+/// A literal hands back what each of its members was given, and a number read out of a
+/// lent object is no part of it.
+#[test]
+fn test_lent_result_is_followed_member_by_member() {
+    let refused = [
+        "let p = Pair { card: held(s), n: 1 }; h.one = p.card;",
+        "let p = (held(s), new Card(1)); h.one = p.0;",
+    ];
+    for body in refused {
+        assert!(raised_codes(&job(body)).contains(&E0513), "{body}");
+    }
+    let accepted = [
+        "let p = (held(s), new Card(1)); h.one.v = p.1.v;",
+        "let a : i32[] = [held(s).v, 2]; h.one.v = a[0];",
+    ];
+    for body in accepted {
+        assert_eq!(raised_codes(&job(body)), [""; 0], "{body}");
+    }
+    let numbers = format!(
+        "{TYPES}class Nums {{ pub all : i32[]; Nums() {{ self.all = [1]; }} }}
+fn job(mut h : Nums, s : Spare) : void {{ h.all = [held(s).v, 2]; }}"
+    );
+    assert_eq!(raised_codes(&numbers), [""; 0]);
+}

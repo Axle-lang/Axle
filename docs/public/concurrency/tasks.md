@@ -252,11 +252,15 @@ A value your function keeps using after the launch stays yours, and is released
 at the end of your function. Await the task before then.
 
 An object your function only **borrows** cannot be launched (**E0509**): a
-parameter that is not `own`, a field of `self` or of such a parameter, or a local
-bound to one. The caller releases it whatever the task is doing. Two fixes, and
-the error names both:
+parameter that is not `own`, or `self`. The same goes for every part of it, however
+you reach it: `b.cell`, `b.get()` when it returns that field, `cells[0]`, or a local
+holding one of those. The caller releases it whatever the task is doing. Three fixes,
+and the error names them:
 
 ```axle
+// Copied: the task owns the object `clone()` returns.
+fn start(b : Box) : Future<i64> { return spawn read(b.get().clone()); }
+
 // Held by count: the task keeps its own reference.
 fn start(h : Shared<Holder>) : Future<i64> { return spawn read(h); }
 
@@ -264,7 +268,8 @@ fn start(h : Shared<Holder>) : Future<i64> { return spawn read(h); }
 fn start(own h : Holder) : Future<i64> { return spawn read(h); }
 ```
 
-These two lines are fragments: `Holder` and `read` come from your program.
+These lines are fragments: `Box`, `Holder` and `read` come from your program, and
+`clone()` is a method you write on the class, or that `@derive(Clone)` writes for you.
 
 An `own` parameter is handed over when the launch is its only appearance in the
 function and is not inside a loop. Used again, it stays with your function, which
@@ -287,7 +292,7 @@ well (**E0509**).
 | Cancelling a task from outside | Not provided | A task may hold a lock, so it cannot be stopped. `.timeout(ms)` gives up the handle, and the task runs on to its end |
 | Task recursion deeper than the reserve | Aborts the process | The 1 MiB reserve is the ceiling for a stack-backed task. Bound the recursion, or move the deep work to a `Thread::run` body |
 | `while (t.isAlive())` with no wait in the body | Starves the carrier | Put a wait in the loop, or `await` the handle |
-| A borrowed object (a non-`own` parameter, a field of `self`) handed to a `spawn`, `Thread::run` or `Thread::create` | Refused (**E0509**) | Take the parameter `own`, or hold it as a `Shared<T>` |
+| A borrowed object (a non-`own` parameter, `self`), or a part of one, handed to a `spawn`, `Thread::run` or `Thread::create` | Refused (**E0509**) | Pass a `clone()`, take the parameter `own`, or hold it as a `Shared<T>` |
 | Capturing closure as the task body | Refused (**E0734**) | Pass the captured values as parameters |
 
 ## See also

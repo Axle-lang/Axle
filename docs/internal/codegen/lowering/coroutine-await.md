@@ -268,13 +268,12 @@ walk marks it `Escapes` and no scope releases it. When the frame awaits every
 such task, the verdict is refined to `AllocEscape::EscapesToJoinedTasks` and the
 frame owes the release after the awaits.
 
-The proof is the pending-obligations engine (`axle_sema_kernel::dataflow::pending`), fed by `escape/handover/joined_tasks`: each launch that is the whole initialiser of a `let f = spawn …` opens an obligation, and a plain `await f` that is evaluated on every path through its statement settles it.
+The proof is the pending-obligations engine (`axle_sema_kernel::dataflow::pending`), fed by `escape/handover/joined_tasks`: each launch that is the whole initialiser of a `let f = spawn …` opens an obligation, and an `await f`, with a deadline or without, that is evaluated on every path through its statement settles it.
 
 `await spawn …` opens none: the task has ended when the expression has a value, so its arguments are held like a plain call's: a result that may name one keeps that one alive with it. The object qualifies when no normal exit finds any of its obligations open and none was opened again while open.
 
 | Not a join | Why |
 |---|---|
-| `await f.timeout(ms)` | the deadline may fire with the task still running |
 | `f.isAlive()`, `f.isDone()` | they observe, they wait for nothing |
 | an `await` under a conditional value, a short-circuit's right operand, a closure | it may not run |
 | an `await` of a rebound future | it may name another launch |
@@ -294,11 +293,79 @@ pending there (`cfg::descent`, `HandlerWiring::FromEveryRaise`):
 | a launch | nothing of its own: a refused launch left no task |
 | an `await` alone in its statement | nothing of its own: the task has ended |
 | an `await` beside another raising call | its task, since the call may raise first |
+| a wait with a deadline, on a name or on the spot | its task, still running when the deadline fires |
+| a block read as a value | every task it launches: it may raise ahead of its waits |
 | anything else | what was pending before it |
 
 A raise reaches the enclosing handlers too, because which one catches it depends
 on its class. So an `await` in the `try` is enough when nothing raises ahead of
 it; otherwise the handler has to await as well.
+
+#### A wait with a deadline
+
+Past the wait, the task has ended. When the deadline fires, the wait raises and the task
+still reads what it was lent. So the frame releases on the way out of a wait that
+succeeded, and what matters is whether a handler goes on in the scope of the object:
+
+```text
+ let c = new Cell();                      try {
+ try {                                        let c = new Cell();
+     await (spawn read(c)).timeout(ms) ─┐     await (spawn read(c)).timeout(ms) ─┐
+ } catch e { … }  ◄── c is alive ───────┘ } catch e { … }  ◄── c is out of scope ─┘
+ return …;        releases c?             return …;        nothing of c to release
+
+ c keeps escaping: a leak                 c is the frame's
+```
+
+Entering the handlers of a `try` settles each task lent only what that `try` declares
+(`Descend::enters_handlers_of`). A reassigned local is left out: a value it displaced is
+kept beyond its scope.
+
+An object made in the arguments (`await (spawn f(new Obj())).timeout(ms)`) has no name when
+this proof runs, and is as old as the wait. It is the frame's without asking the graph, and
+`own_arg_temps` names it when the result may be a part of it.
+
+An object whose wait expired is released by nobody.
+
+#### Which exits release a value a task may read
+
+An array, or what a call handed back, is the frame's to release with or without a task. What
+the launches change is **where**. The stamp sits on the name (`HirLocal::launch_joins`), not on
+what made the value, so no kind of storage is left out:
+
+| A task on the value may run | Stamp | Normal exits | Where the body raises |
+|---|---|---|---|
+| at no raise and at no normal exit | `Unproven` | released | released |
+| at a raise only: ahead of its `await`, or past a deadline | `AwaitedAtEveryNormalExit` | released | kept |
+| past a deadline a handler goes on from | `MayOutliveTheFrame` | kept | kept |
+| past the frame, on an object the source did not name ([`launched_parts`](../../sema/transforms/overview.md#launched_parts)) | `MayOutliveTheFrame` | kept | kept |
+
+```text
+ let xs = make();
+ let f = spawn read(xs);
+ risky();            ── raises ──► the task still reads xs: kept
+ await f;
+ risky();            ── raises ──► no task is left: released
+ return xs[0];                     released
+```
+
+A body the graph does not describe (one with a `defer`) gets the prudent row:
+`MayOutliveTheFrame` when a wait has a deadline or the object has no name in the source,
+`AwaitedAtEveryNormalExit` otherwise.
+
+`PendingFlow::at_raises` tells the first two rows apart. A launch on a second name (`let ys =
+xs`), on a part (`b.cell`), or on what a call may hand back of its argument counts against
+the owner too (`Survey::owners_lent_by`).
+
+One door reads the stamp: `Walker::register_release_in`, where every entry that releases a name
+is made. The names `own_arg_temps` gives to what is made in the arguments of a timed wait
+carry the stamp from their birth. The teardown of a machine leaves out every stamped name.
+
+#### A block read as a value
+
+`let r = match (k) { … => { let f = spawn read(c); … } };` is one node of the graph. The flow
+of the block is asked on its own, by the same engine, and the node opens the tasks the block
+leaves running.
 
 The release is filed as `CleanupEntry::ReleaseAfterTasks`, which a normal exit
 runs and an unwind edge or a `throw` does not (`Walker::raise_of` is the one

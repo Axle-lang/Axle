@@ -10,7 +10,7 @@ use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_function, walk_hir_stmt, HirVisit};
 
@@ -22,7 +22,7 @@ use super::fate::FateTables;
 use super::joined_tasks;
 use super::last_use::FunctionFacts;
 use super::stamp;
-use crate::hir_analyses::memory::launch_result::AwaitedValues;
+use crate::hir_analyses::memory::launch_result::{AwaitedValues, DeclaredShapes};
 use crate::hir_passes::memory::drop_insertion::TakenFields;
 use crate::hir_passes::memory::escape::collector::{escapes_beyond_launches, EscapeBody};
 use crate::hir_passes::memory::escape::result_tables::ResultTables;
@@ -44,9 +44,7 @@ pub(in crate::hir_passes::memory::escape) fn stamp_handovers(
     results: &ResultTables,
 ) {
     let proofs = results.proofs(ownership);
-    let classes = program.type_ids_where(|def| matches!(def, HirTypeDef::Class { .. }));
-    let structs = program.type_ids_where(|def| matches!(def, HirTypeDef::Struct { .. }));
-    let traits = program.trait_ids();
+    let declared = DeclaredShapes::of(program);
     let HirProgram {
         functions,
         stdlib_handle_classes,
@@ -58,12 +56,7 @@ pub(in crate::hir_passes::memory::escape) fn stamp_handovers(
     let tables = FateTables {
         ownership,
         returns_fresh: &results.returns_fresh,
-        destructors: torn_down,
-        classes: &classes,
-        structs: &structs,
-        traits: &traits,
-        handles: &*stdlib_handle_classes,
-        handle_teardowns: &*stdlib_handle_teardowns,
+        shapes: declared.shapes(torn_down, &*stdlib_handle_classes),
         results: proofs,
     };
     for function in functions.iter_mut() {

@@ -89,6 +89,7 @@ compare ends it at once on a corrupted header. The rule and its exception are on
 | `TraitObject(trait)` | a `Trait` | the trait-object release, once per non-null slot |
 | `ValueDtor(struct)` | a struct whose fields hold storage | `<struct>::__dtor` on the slot's address. The walk steps by the struct's size and neither loads nor null-tests the slot |
 | `FreeBuffer` | an inner buffer of a `T[][]` | `emit_free_buffer_slot`: the base at `slot − ARRAY_HEADER_SIZE` (`dynamic_array_alloc_base`), then the same tier-dispatching free the outer buffer takes, typed by the element. No inner walk: the arm is named only when the inner slots owe nothing. `ReclaimSlot` calls the same emitter on a displaced slot, and a machine frame's array thunk reaches it through `lower_free_array_ptr` |
+| `CancelTask` | a `Future<T>` | `axle_coro_cancel(handle)`, the call a named handle is given up by (`stmt/cleanup.rs::emit_cancel_task`). The slot is a number: neither loaded as a pointer nor null-tested |
 
 The walk and the buffer free end in `free_dynamic_array_buffer`, which calls `__axle_runtime_huge_free(base, n)` for every element type with sized array storage, and falls back to `emit_buffer_free(base, None)` otherwise. The runtime ignores `n`: it unmaps a block it has a mapping record for (`mmap_registry`, Linux) and calls `free` otherwise, so a field or local `T[]` releases through the allocator that made it, libc or huge.
 

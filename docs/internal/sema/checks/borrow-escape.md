@@ -43,9 +43,9 @@ laundered through a conditional is caught, including a block-bodied `match` arm.
 - `spawn(&local)` is refused where the call is lowered
   (`hir_builder::expr::dispatch::concurrency`).
 - A borrowed object handed to a launch (`spawn`, `Thread::run`,
-  `Thread::create`) is refused by `launch_borrow.rs`. It tracks this check's
-  borrows plus the receiver `self`: a borrowed parameter, a field of it, or a
-  local bound to either.
+  `Thread::create`) is refused by `launch_borrow.rs`, and so is a part of one,
+  behind a method or in a slot ([what a launch argument
+  names](ownership.md#launch-of-a-borrowed-object-e0509-launch_borrowrs)).
 - The task must co-own the object as a `Shared<T>` or be handed it `own`. A
   scalar, a `string`, a struct value and a stdlib handle are not objects here.
 

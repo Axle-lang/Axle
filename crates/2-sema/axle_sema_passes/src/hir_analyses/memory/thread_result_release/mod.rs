@@ -8,18 +8,17 @@
 //!   `.timeout` that gave up on the handle leaves the value to the runtime when
 //!   the task settles.
 //!
-//! A thread's `T[]` or struct result, which no `SlotDropKind` names, is
-//! stamped beside the argument handovers instead (`DiscardedRelease::Walked`,
-//! written by the escape pass and kept here), and so is an owned object the
-//! entry handed back from an `own` parameter: the sole-owner verdict for those
-//! returns lives in that pass's tables, not in a `returns_fresh_alloc` stamp.
+//! A thread's result may also be a shape no `SlotDropKind` names: a `T[]`, a
+//! struct, a trait's object, a stdlib handle. The worker walks it with the release
+//! a transferred argument of that shape gets — `DiscardedRelease::Walked`.
 //!
 //! Whether either may be released is a question of **ownership**, not of type:
-//! an entry typed `: Payload` or `: string` may hand back an object its caller
-//! still owns (`fn same(p : Payload) : Payload { return p; }`), which that
-//! owner releases too. So both stamps ask the proof a caller binding
+//! an entry typed `: i32[]` or `: string` may hand back storage its caller
+//! still owns (`fn same(a : i32[]) : i32[] { return a; }`), which that
+//! owner releases too. So every stamp asks the proof a caller binding
 //! `let x = entry(args)` is released under, through [`ResultProofs`]:
-//! `returns_fresh_alloc` for an owned object, the owned-string producers for a
+//! `returned_storage` for what a caller may own alone — made by the entry, or
+//! given to it through `own` and handed back —, the owned-string producers for a
 //! `string`, and the calling convention for a `Shared<T>` (one strong count to
 //! the caller).
 //!
@@ -29,8 +28,10 @@
 //! of storage another owner still holds:
 //! - an alias return;
 //! - an `own` `string` parameter handed back, whose sole ownership no stamp
-//!   records (the escape pass's walk covers an object, not a string);
-//! - an entry reached through a trait slot or a function value.
+//!   records;
+//! - an entry reached through a trait slot or a function value;
+//! - a task's struct, trait's object or stdlib handle nobody awaits, for which the
+//!   runtime has no release.
 //!
 //! An entry that runs as a machine keeps no such proof on its signature: its own
 //! `machine_result_drop`, stamped from the same facts, is read instead.
@@ -38,7 +39,7 @@
 //! # Why here
 //!
 //! The answer depends on the **final** result type — generic instantiation
-//! settles it during lowering — and on `returns_fresh_alloc`, which
+//! settles it during lowering — and on `returned_storage`, which
 //! `drop_insertion` stamps among the blocking checks; the analyses phase comes
 //! after both and after every transform that could clone the node. Only the
 //! release is decided here: whether a value is handed on or discarded is the
@@ -48,6 +49,7 @@
 
 use std::mem;
 
+use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{DiscardedRelease, HandedRelease, SpawnResult, ValueRelease};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirSpawn};
@@ -56,7 +58,10 @@ use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
-use super::launch_result::{release_of_result, ResultFacts, ResultProofs};
+use super::launch_result::{
+    release_of, release_of_result, DeclaredShapes, ReleaseShapes, ResultFacts, ResultOwner,
+    ResultProofs,
+};
 
 /// Stamp both releases on every launch in every function body.
 ///
@@ -67,12 +72,19 @@ pub(crate) fn run(program: &mut HirProgram) {
     let ownership = OwnershipFacts::build(program);
     let results = ResultFacts::from_stamps(program);
     let proofs = results.proofs(&ownership);
+    let types = DeclaredShapes::of(program);
+    let destructors = program.destructor_classes();
     for index in 0..program.functions.len() {
         let Some(function) = program.functions.get_mut(index) else {
             continue;
         };
         let mut body = mem::take(&mut function.body);
-        LaunchResultStamper { program, proofs }.visit_block(&mut body);
+        LaunchResultStamper {
+            program,
+            proofs,
+            shapes: types.shapes(&destructors, &program.stdlib_handle_classes),
+        }
+        .visit_block(&mut body);
         if let Some(function) = program.functions.get_mut(index) {
             function.body = body;
         }
@@ -84,6 +96,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 struct LaunchResultStamper<'a> {
     program: &'a HirProgram,
     proofs: ResultProofs<'a>,
+    shapes: ReleaseShapes<'a>,
 }
 
 impl HirVisitMut for LaunchResultStamper<'_> {
@@ -96,37 +109,39 @@ impl HirVisitMut for LaunchResultStamper<'_> {
 }
 
 impl LaunchResultStamper<'_> {
-    /// `spawn`'s fate with its release filled in. A walk the escape pass named
-    /// stays: it is a shape no [`SlotDropKind`] covers.
+    /// `spawn`'s fate with its release filled in. What the node carried is
+    /// decided again, never kept.
     fn settled_result(&self, spawn: &HirSpawn) -> SpawnResult {
         match &spawn.result {
             SpawnResult::Handed { .. } => SpawnResult::Handed {
                 unclaimed: self.transferred_release(spawn),
             },
-            SpawnResult::Discarded(named) => {
-                SpawnResult::Discarded(self.discarded_release(spawn, named.as_ref()))
-            }
+            SpawnResult::Discarded(_) => SpawnResult::Discarded(self.discarded_release(spawn)),
         }
     }
 
-    /// The release of a value no handle carries, `named` being what the escape
-    /// pass left on the launch.
-    ///
-    /// That pass walks an array without a proof about its slots, which the
-    /// callee's stamp may bring.
-    fn discarded_release(
-        &self,
-        spawn: &HirSpawn,
-        named: Option<&DiscardedRelease>,
-    ) -> Option<DiscardedRelease> {
-        let proven = self.transferred_release(spawn);
-        match (named, proven) {
-            (
-                Some(DiscardedRelease::Walked(HandedRelease::Array(_))),
-                Some(array @ ValueRelease::Array(_)),
-            ) => Some(array.into()),
-            (Some(walked @ DiscardedRelease::Walked(_)), _) => Some(walked.clone()),
-            (Some(DiscardedRelease::Slot(_)) | None, proven) => proven.map(DiscardedRelease::from),
+    /// The release of a value no handle carries: the runtime's when it has one
+    /// for the shape, else the walk the worker runs in place.
+    fn discarded_release(&self, spawn: &HirSpawn) -> Option<DiscardedRelease> {
+        if let Some(release) = self.transferred_release(spawn) {
+            return Some(release.into());
+        }
+        match self.proofs.launched_result_owner(&spawn.call) {
+            ResultOwner::Consumer => self.walk_of(&spawn.call.ty).map(DiscardedRelease::Walked),
+            ResultOwner::Unproven => None,
+        }
+    }
+
+    /// The walk of a value of type `ty`. A stdlib handle is asked first, because
+    /// [`release_of`] refuses it: an **argument** of that type may still be named
+    /// by the frame, where the worker is the last holder of a result.
+    fn walk_of(&self, ty: &HirType) -> Option<HandedRelease> {
+        let teardown = ty
+            .sole_owned_class_id()
+            .and_then(|class| self.program.stdlib_handle_teardowns.get(&class));
+        match teardown {
+            Some(&teardown) => Some(HandedRelease::Handle(teardown)),
+            None => release_of(ty, self.shapes),
         }
     }
 
@@ -155,13 +170,16 @@ impl LaunchResultStamper<'_> {
 }
 
 #[cfg(test)]
+mod program_tests;
+
+#[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
-    use axle_hir_core::stamp::{PassId, Reason, Stamped};
-    use axle_hir_core::ty::{ArraySize, HirType};
+    use axle_hir_core::ty::ArraySize;
     use axle_hir_core::verdict::{
-        ArrayElementCleanup, LentArguments, SlotDropKind, SpawnRuntime, UnconsumedArray,
+        ArrayElementCleanup, LentArguments, ReturnedStorage, SlotDropKind, SpawnRuntime,
+        UnconsumedArray,
     };
 
     use axle_hir::expr::{HirCallExpr, HirCallTarget, HirCoroCreate};
@@ -243,11 +261,7 @@ mod tests {
 
     fn fresh_factory() -> HirFunction {
         HirFunction {
-            returns_fresh_alloc: Stamped::new(
-                true,
-                PassId::DropInsertion,
-                Reason::EveryReturnPathFreshAlloc,
-            ),
+            returned_storage: ReturnedStorage::FreshAlloc.proven_by_return_paths(),
             ..Default::default()
         }
     }
@@ -367,20 +381,6 @@ mod tests {
         assert_eq!(launch(&program).result, SpawnResult::Discarded(None));
     }
 
-    /// The walk the escape pass named survives, even over an entry whose fresh
-    /// object a primitive could release: one release, not two.
-    #[test]
-    fn test_thread_result_release_keeps_the_walk_the_escape_pass_named() {
-        let walk = SpawnResult::Discarded(Some(DiscardedRelease::Walked(HandedRelease::Array(
-            ArrayElementCleanup::None,
-        ))));
-        let entry = fresh_factory();
-        let mut program = launching(owned(TypeId::new(3)), entry, SpawnRuntime::OsThread);
-        launch_mut(&mut program).set_result(walk.clone());
-        run(&mut program);
-        assert_eq!(launch(&program).result, walk);
-    }
-
     /// A callee stamped as handing over an array and the objects in it, returning
     /// `T[]`.
     fn array_factory() -> (HirType, HirFunction) {
@@ -417,28 +417,21 @@ mod tests {
         assert_eq!(launch(&alias).result.unclaimed(), None);
     }
 
-    /// The escape pass walks a thread's array without knowing what its slots
-    /// hold; the callee's stamp knows.
+    /// A thread's array is walked as its callee's stamp says, and left alone when
+    /// the callee proved nothing.
     #[test]
     fn test_thread_result_release_discarded_array_walks_the_slots_the_callee_proved() {
-        let walk = |cleanup| {
-            SpawnResult::Discarded(Some(DiscardedRelease::Walked(HandedRelease::Array(
-                cleanup,
-            ))))
-        };
         let (array, entry) = array_factory();
-        let cases = [
-            (
-                entry,
-                walk(ArrayElementCleanup::DtorThenFree(TypeId::new(3))),
-            ),
-            (HirFunction::default(), walk(ArrayElementCleanup::None)),
-        ];
-        for (entry, settled) in cases {
+        let walk = DiscardedRelease::Walked(HandedRelease::Array(
+            ArrayElementCleanup::DtorThenFree(TypeId::new(3)),
+        ));
+        for (entry, settled) in [(entry, Some(walk)), (HirFunction::default(), None)] {
             let mut program = launching(array.clone(), entry, SpawnRuntime::OsThread);
-            launch_mut(&mut program).set_result(walk(ArrayElementCleanup::None));
             run(&mut program);
-            assert_eq!(launch(&program).result, settled);
+            assert_eq!(
+                launch(&program).result,
+                SpawnResult::Discarded(settled.clone())
+            );
         }
     }
 
@@ -447,10 +440,16 @@ mod tests {
     #[test]
     fn test_thread_result_release_a_stale_release_does_not_survive() {
         let stale = SlotDropKind::Owned(Some(TypeId::new(3)));
+        let stale_walk = DiscardedRelease::Walked(HandedRelease::Array(ArrayElementCleanup::None));
         for (runtime, carried, settled) in [
             (
                 SpawnRuntime::OsThread,
                 discarded(stale),
+                SpawnResult::Discarded(None),
+            ),
+            (
+                SpawnRuntime::OsThread,
+                SpawnResult::Discarded(Some(stale_walk)),
                 SpawnResult::Discarded(None),
             ),
             (

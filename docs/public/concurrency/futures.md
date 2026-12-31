@@ -317,7 +317,7 @@ what you pass and how you launch.
 | a `Shared<T>` | its own count. The count drops when the work ends. |
 | a stdlib handle, such as a channel or a lock | the handle stays open, since others may use it. |
 | a value you keep using after the launch | nothing: it stays yours, released when your function ends. Await the work before then. |
-| a plain parameter you only borrow | refused by `spawn` and `Thread::run` (**E0509**). Take it `own`, or hold it as `Shared<T>`. |
+| a plain parameter you only borrow, or a part of it: `b.cell`, `b.get()`, `cells[0]` | refused by `spawn` and `Thread::run` (**E0509**). Pass a `clone()`, take it `own`, or hold it as `Shared<T>`. |
 
 A borrowed value may not outlive the function that lent it. This launch returns
 the handle, so the parameter must be `own`:
@@ -352,7 +352,7 @@ Without `own`, the same `return spawn read(o);` is **E0509**.
 | **E0001** | `spawn` of something that is not a call, or a `Thread::run` entry that is a closure | `spawn` a named function with arguments; pass captured values as parameters |
 | **E0005** | a handle's exception is not consumed or declared: it is consumed in a function that neither catches nor declares it; it leaves its function undeclared; or it dies unread | `await` it inside `try ... catch`, add `! X` to the function, or catch inside the callee |
 | **E0006** | `timeout` with no argument or with two, `isAlive` with an argument, or `Thread::run` with no entry | `await f.timeout(ms)`, `f.isAlive()`, `Thread::run(f, args...)` |
-| **E0509** | a borrowed object handed to `spawn` or `Thread::run`, or `&local` passed to a launch | take the parameter `own`, hold it as `Shared<T>`, or pass a value |
+| **E0509** | a borrowed object, or a part of one, handed to `spawn` or `Thread::run`, or `&local` passed to a launch | pass a `clone()` or a number, take the parameter `own`, or hold it as `Shared<T>` |
 | **E0510** | a second consumption of the same handle on every path: `await f` twice, a copy consumed too, the same element twice, a loop that awaits an outer handle | bind the result once: `let v = await f;` and reuse `v` |
 | **E0713** | `spawn` of a target that is not a direct function or method call, such as a lambda or an imported name | spawn a named function with its arguments |
 | **E0719** | `join()` on a future, or `await` on a `Thread` | `await` a future, `.join()` a thread |

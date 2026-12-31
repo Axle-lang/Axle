@@ -12,6 +12,8 @@ struct Toy {
     opened: Vec<ObligationId>,
     settled: Vec<ObligationId>,
     exit: ExitKind,
+    raise: RaiseMoment,
+    left_by_a_raise: Vec<ObligationId>,
 }
 
 impl ObligationEffect for Toy {
@@ -26,6 +28,14 @@ impl ObligationEffect for Toy {
     fn exit_kind(&self) -> ExitKind {
         self.exit
     }
+
+    fn raise_moment(&self) -> RaiseMoment {
+        self.raise
+    }
+
+    fn opened_by_a_raise(&self) -> &[ObligationId] {
+        &self.left_by_a_raise
+    }
 }
 
 fn nothing() -> Toy {
@@ -33,6 +43,8 @@ fn nothing() -> Toy {
         opened: Vec::new(),
         settled: Vec::new(),
         exit: ExitKind::Normal,
+        raise: RaiseMoment::Never,
+        left_by_a_raise: Vec::new(),
     }
 }
 
@@ -337,5 +349,121 @@ fn test_pending_an_exit_with_no_solved_state_is_refused_not_read_as_settled() {
     assert!(matches!(
         PendingFlow::read(&cfg, &[]),
         Err(PendingRefusal::MissingExitState { node: 0 })
+    ));
+}
+
+/// `launch; <raising>; join; <raising>`: what each raise finds, by its moment.
+fn raises_around_a_join(ahead_of_the_join: RaiseMoment, of_the_join: RaiseMoment) -> BuiltCfg<Toy> {
+    let mut b = Builder::new();
+    let launched = leaf(&mut b, &Frontier::entry(), launch(TASK));
+    let acting = Toy {
+        raise: ahead_of_the_join,
+        ..nothing()
+    };
+    let acted = leaf(&mut b, &launched, acting);
+    let waiting = Toy {
+        raise: of_the_join,
+        ..join(TASK)
+    };
+    let joined = leaf(&mut b, &acted, waiting);
+    let last = Toy {
+        raise: RaiseMoment::BeforeItsEffect,
+        ..nothing()
+    };
+    let end = leaf(&mut b, &joined, last);
+    assert_eq!(b.record_exits(&end), ExitRecording::Recorded);
+    b.finish()
+}
+
+fn raises_of(cfg: &BuiltCfg<Toy>, tasks: &[ObligationId]) -> RaiseVerdict {
+    let flow = solve_pending(cfg).expect("a small graph converges");
+    flow.at_raises(&OpenObligations::of(tasks))
+}
+
+/// A raise between the launch and the join finds the task, on whichever side of its own
+/// node it leaves. The exits are settled all the same: the two questions are apart.
+#[test]
+fn test_solve_pending_a_raise_ahead_of_the_join_finds_the_task() {
+    for moment in [RaiseMoment::BeforeItsEffect, RaiseMoment::AfterItsEffect] {
+        let cfg = raises_around_a_join(moment, RaiseMoment::Never);
+        let expected = RaiseVerdict::OpenAtTheRaiseOf { node: 1 };
+        assert_eq!(raises_of(&cfg, &[TASK]), expected, "{moment:?}");
+        assert_eq!(
+            verdict_of(&cfg, &[TASK]),
+            PendingVerdict::SettledAtEveryExit
+        );
+    }
+}
+
+/// The join itself: a raise ahead of it leaves the task running, one behind it does not,
+/// and neither does any later raise.
+#[test]
+fn test_solve_pending_the_raise_of_a_join_is_judged_by_its_moment() {
+    let cases = [
+        (RaiseMoment::Never, RaiseVerdict::SettledAtEveryRaise),
+        (
+            RaiseMoment::BeforeItsEffect,
+            RaiseVerdict::OpenAtTheRaiseOf { node: 2 },
+        ),
+        (
+            RaiseMoment::AfterItsEffect,
+            RaiseVerdict::SettledAtEveryRaise,
+        ),
+    ];
+    for (moment, expected) in cases {
+        let cfg = raises_around_a_join(RaiseMoment::Never, moment);
+        assert_eq!(raises_of(&cfg, &[TASK]), expected, "{moment:?}");
+        assert_eq!(
+            raises_of(&cfg, &[OTHER_TASK]),
+            RaiseVerdict::SettledAtEveryRaise
+        );
+        assert_eq!(raises_of(&cfg, &[]), RaiseVerdict::SettledAtEveryRaise);
+    }
+}
+
+/// A launch and its wait in one node that may expire: nothing is open around it, and only
+/// its raise leaves the task.
+#[test]
+fn test_solve_pending_a_node_leaves_open_what_only_its_raise_opens() {
+    let mut b = Builder::new();
+    let timed_wait = Toy {
+        raise: RaiseMoment::BeforeItsEffect,
+        left_by_a_raise: vec![TASK],
+        ..nothing()
+    };
+    let end = leaf(&mut b, &Frontier::entry(), timed_wait);
+    assert_eq!(b.record_exits(&end), ExitRecording::Recorded);
+    let cfg = b.finish();
+    assert_eq!(
+        raises_of(&cfg, &[TASK]),
+        RaiseVerdict::OpenAtTheRaiseOf { node: 0 }
+    );
+    assert_eq!(
+        verdict_of(&cfg, &[TASK]),
+        PendingVerdict::SettledAtEveryExit
+    );
+}
+
+/// A join on one branch only leaves the task open at the raise behind the two.
+#[test]
+fn test_solve_pending_a_raise_behind_a_half_joined_branch_finds_the_task() {
+    let mut b = Builder::new();
+    let start = leaf(&mut b, &Frontier::entry(), launch(TASK));
+    let arms = b.open_branch(&start, nothing()).expect("live");
+    let joined = leaf(&mut b, &arms.then_arm, join(TASK));
+    let skipped = leaf(&mut b, &arms.else_arm, nothing());
+    let after = b
+        .close_branch(&[joined, skipped], nothing())
+        .expect("both arms fall through");
+    let raising = Toy {
+        raise: RaiseMoment::BeforeItsEffect,
+        ..nothing()
+    };
+    let end = leaf(&mut b, &after, raising);
+    assert_eq!(b.record_exits(&end), ExitRecording::Recorded);
+    let cfg = b.finish();
+    assert!(matches!(
+        raises_of(&cfg, &[TASK]),
+        RaiseVerdict::OpenAtTheRaiseOf { .. }
     ));
 }

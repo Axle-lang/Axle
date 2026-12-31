@@ -243,7 +243,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§878` | Semantic highlighting: `defaultLibrary` without an origin fact, neither operators, nor `full/delta`, nor keywords when the analysis fails | [`tooling.md`](tooling.md) |
 | `§544` | `axle toolchain install` has never been run end to end | [`tooling.md`](tooling.md) |
 | `§545` | No artifact shows the IR of the path pruned by `reach` | [`tooling.md`](tooling.md) |
-| `§280` | An abandoned task handle leaks on copy by assignment and in a partially drained `Future<T>[]` | [`bugs.md`](bugs.md) |
 | `§281` | A reserved word is reserved everywhere, with no grammatical context | [`bugs.md`](bugs.md) |
 | `§287` | `ctor_field_init::super_required` re-derives two facts from `ctor_check` | [`refactor.md`](refactor.md) |
 | `§288` | A `return` always goes through `lower_into_slot`, and only `bounded_reads` peels the `NullableWrap` | [`refactor.md`](refactor.md) |
@@ -332,7 +331,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§643` | An index `base + i` whose `base` does not move is taken for a scattered access | [`perf.md`](perf.md) |
 | `§644` | Almost all functions carry `inlinehint`: the IR doubles at `-O2` as a fallback | [`perf.md`](perf.md) |
 | `§646` | Some ten checks each do their own walk of the whole program | [`perf.md`](perf.md) |
-| `§647` | Three hand-written walks beside a shared door | [`perf.md`](perf.md) |
+| `§647` | Two hand-written walks beside a shared door | [`perf.md`](perf.md) |
 | `§580` | A native function that fills a buffer is held to `mut` only by its declaration | [`bugs.md`](bugs.md) |
 | `§641` | A checked `throw` of a local bound from a call is reported twice | [`bugs.md`](bugs.md) |
 | `§582` | `==` compares the contents: exact mixed numbers, tuples and `T[N]` remain to do | [`features.md`](features.md) |
@@ -380,7 +379,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§449` | `loop_bounds_hoist` is declared `StampPass` "never adds" but rewrites `check` and retargets `call.target` | [`refactor.md`](refactor.md) |
 | `§450` | Three missing `requires` edges in the schedule: the order depends on the declaration, not on the contract | [`refactor.md`](refactor.md) |
 | `§452` | `set_declared_array_uninit_ok`: two writers of the same fact in two phases with no edge between them | [`refactor.md`](refactor.md) |
-| `§453` | `returns_fresh_alloc`: three writers in three phases, one of them an eraser, with no declared edge | [`refactor.md`](refactor.md) |
+| `§453` | `returned_storage`: three writers in three phases, one of them an eraser, with no declared edge | [`refactor.md`](refactor.md) |
 | `§454` | The handover reads the `returns_owned_string` proof before it is complete | [`refactor.md`](refactor.md) |
 | `§455` | `EnumeratedCalls` declares the complete constructors that no walk lists | [`refactor.md`](refactor.md) |
 | `§456` | `sole_class_bodies`: a missing dispatch row counts as agreement on the single body | [`refactor.md`](refactor.md) |
@@ -465,7 +464,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§887` | The Rust staticlibs rely on rustc's default function and data sections | [`perf.md`](perf.md) |
 | `§888` | No observability for what `--gc-sections` removes | [`perf.md`](perf.md) |
 | `§889` | The internalisation knob is off by default: a binary path that forgets it emits external user functions | [`refactor.md`](refactor.md) |
-| `§890` | A `match` over dense integers or enum tags lowers to a compare cascade, not to an LLVM `switch` | [`optimisations.md`](optimisations.md) |
 | `§891` | A `match` arm carries no branch weight, so its cold arms are laid out as likely | [`perf.md`](perf.md) |
 | `§893` | The `switch` of the enum drop and of the trait dispatch carries no weight (deferred) | [`perf.md`](perf.md) |
 | `§894` | A `tail` call is not a guarantee: mutual tail recursion grows the stack on every backend level | [`perf.md`](perf.md) |
@@ -486,7 +484,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§917` | A whole-field copy held in a local stays disqualified only if the holder's release is counted as a store of the field | [`bugs.md`](bugs.md) |
 | `§918` | A copy inside a carried generic body may not be counted as a holder by the field plan | [`bugs.md`](bugs.md) |
 | `§919` | The ownership decision centre's planned guards are not written, and the Counted balance has no pinned relation to the decision table | [`refactor.md`](refactor.md) |
-| `§920` | A `match` on an enum is a chain of tests, not a jump table | [`optimisations.md`](optimisations.md) |
 | `§921` | No devirtualisation on sealed classes | [`optimisations.md`](optimisations.md) |
 | `§922` | No profile-guided optimisation (PGO) input is consumed | [`optimisations.md`](optimisations.md) |
 | `§923` | The perf/debug guide does not describe the introspection surface | [`docs.md`](docs.md) |
@@ -678,10 +675,9 @@ The table below says where each id lives today. It is the only place to update w
 | `§1185` | `fmt` refuses `exception X extends Exception`, which `check` accepts | [`bugs.md`](bugs.md) |
 | `§1186` | A raise that leaves the body before the await leaks what it lent to the task | [`colorless-concurrency.md`](colorless-concurrency.md) |
 | `§1187` | `Walker::for_function` derives every fact of `drop_insertion` in one body | [`refactor.md`](refactor.md) |
-| `§1188` | An object made for a call awaited with a `.timeout(ms)` leaks when the result may name it | [`colorless-concurrency.md`](colorless-concurrency.md) |
+| `§1188` | An object lent to a task whose `.timeout(ms)` expires is released by nobody | [`colorless-concurrency.md`](colorless-concurrency.md) |
 | `§1189` | A runtime-built `string` is never freed in fourteen plain shapes | [`bugs.md`](bugs.md) |
 | `§1190` | An atomic held by a class field is never freed | [`bugs.md`](bugs.md) |
-| `§1192` | An `own` parameter returned on one path only is never freed on the other | [`bugs.md`](bugs.md) |
 | `§1194` | An enum or a closure held by an abandoned task keeps what it owns | [`bugs.md`](bugs.md) |
 | `§1199` | A choice between two owners still leaks when it is returned, or held in an enum | [`bugs.md`](bugs.md) |
 | `§1210` | A named object is leaked when a cleanup raises over its `return` | [`bugs.md`](bugs.md) |
@@ -723,6 +719,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§1252` | An object whose method returns one of its fields is never freed once that field is given to an owner | [`bugs.md`](bugs.md) |
 | `§1253` | In a cycle of imports, the type argument of a field that comes from a third module is unknown | [`bugs.md`](bugs.md) |
 | `§1254` | `let x : Shared<T> = f() catch e { return ...; };` is refused as a read before assignment | [`bugs.md`](bugs.md) |
+| `§1292` | A task kept in a field, or reached through a handle another function made, leaks its result | [`bugs.md`](bugs.md) |
 | `§X8` | `axle test`: settle §74, and first decide where the tests run | [`tooling.md`](tooling.md) |
 | `§X9` | Test profiles: environment, network redirection, servers to start | [`tooling.md`](tooling.md) |
 | `§X13` | Agent evaluation suite, with ratchet | [`tooling.md`](tooling.md) |

@@ -29,7 +29,7 @@ default runs** — what the conservative answer protects against and what it ope
 - **Shared deposits**: `shared/nonneg_facts` collects non-negativity from several sources (tagged `SourceTag`); a fact deposited by one analysis is read by another. A source that deposits *before* it has converged, or a stale deposit surviving a re-run, is a miscompile.
 - **Thread locality**: classes that cross a `spawn` (or reach FFI) are seeded as escaping, closed over the field graph, and **every other class** has its `RefcountInc/Dec` stamped `Plain`. Anything unresolved (`None` class) **must** fall to `Atomic`; a re-run must recompute from scratch. Codegen has a program-wide fallback (`ProgramCodegen::refcount_atomicity`) for the node-less refcount sites (closure capture, env drop, `try_unwrap`) — keep that fallback consistent with the election.
 - **Effects compose over the call graph**: `purity` classifies bodies, `nofree` closes over the call graph with the kernel dataflow and **raises** `no_free` into the same purity table in a second write window. The pass works on node *positions*, not `FunctionId.0` (dense today). Two writers on one table is the CONV-040 pressure point.
-- **A stamp has one reader contract in codegen** (`lowering-stamps.md`): `idx_signedness`, `HirLenSource`, `BoundsCheckPolicy`, `abi_attrs`, `AccessBytes`, `RefcountAtomicity`, `returns_fresh_alloc`. Where codegen *also* re-derives one, the two will diverge.
+- **A stamp has one reader contract in codegen** (`lowering-stamps.md`): `idx_signedness`, `HirLenSource`, `BoundsCheckPolicy`, `abi_attrs`, `AccessBytes`, `RefcountAtomicity`, `returned_storage`. Where codegen *also* re-derives one, the two will diverge.
 
 ## How a bug is born here (landmines, verified)
 

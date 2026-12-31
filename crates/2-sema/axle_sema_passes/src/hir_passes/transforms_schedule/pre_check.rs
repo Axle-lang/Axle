@@ -337,6 +337,18 @@ pub(super) fn pre_check_schedule(
             body: RowBody::Stamp(returns_owned_string::compute),
         }
         .into_entry(),
+        // The object an argument of a launch is read out of gets a name. After the
+        // callees' results are stamped, which say what a call only views, and
+        // after `ctor_inline`; ahead of the escape stamp, which decides from names.
+        Row {
+            label: "launched_parts",
+            tier: PassTier::Lower,
+            destroys: drops_plan(),
+            requires: &["ctor_inline", "result_alias"],
+            gate: |t, _| t.escape_analyse,
+            body: RowBody::Rewrite(launched_parts::run),
+        }
+        .into_entry(),
         // The escape work is two rows because it is two things: the stamp is the
         // fact `drop_insertion` reads and runs at every level; the promotion
         // acts on it and does not. The edge belongs to the stamp, since a verdict
@@ -347,7 +359,7 @@ pub(super) fn pre_check_schedule(
                 label: "escape_analyse",
                 tier: PassTier::Lower,
                 destroys: drops_plan(),
-                requires: &["ctor_inline", "returns_owned_string"],
+                requires: &["ctor_inline", "returns_owned_string", "launched_parts"],
                 gate: |t, _| t.escape_analyse,
                 body: RowBody::Rewrite(escape::stamp_escapes),
             }

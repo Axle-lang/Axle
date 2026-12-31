@@ -82,11 +82,7 @@ impl FutureFieldLaunches {
 /// The `Future<T>` fields whose storage a field key names exactly once and
 /// that only the program's own bodies write.
 fn candidate_slots(program: &HirProgram) -> HashSet<FieldSlot> {
-    let frames: HashSet<TypeId> = program
-        .functions
-        .iter()
-        .filter_map(|f| f.machine_frame())
-        .collect();
+    let frames = program.machine_frames();
     let inherited_len = |id: TypeId| program.type_def(id).declared_fields().len();
     let mut slots = HashSet::new();
     for (id, def) in &program.types {

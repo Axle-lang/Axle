@@ -1,0 +1,167 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+
+// `g = h` gives the task of `h` a second name. When the function ends, the results of both
+// tasks are destroyed once, whichever name was awaited, if one was.
+//
+// exit codes: the number of the first check of `main` whose count was wrong.
+
+use std::lang::TimeoutException;
+
+class Tally {
+    pub(file) gone : i32;
+
+    Tally() {
+        self.gone = 0;
+    }
+}
+
+class Node {
+    pub(file) v     : i32;
+    pub(file) tally : Shared<Tally>;
+
+    Node(v : i32, tally : Shared<Tally>) {
+        self.v = v;
+        self.tally = tally;
+    }
+    drop() {
+        self.tally.gone = self.tally.gone + 1;
+    }
+}
+
+fn work(n : i32, t : Shared<Tally>) : Node {
+    sleep(5);
+    return new Node(n, t);
+}
+
+@inline(never)
+fn neither(t : Shared<Tally>) : i32 {
+    var g = spawn work(1, t);
+    let h = spawn work(2, t);
+    g = h;
+    return 2;
+}
+
+@inline(never)
+fn either(t : Shared<Tally>, target : bool) : i32 {
+    var g = spawn work(1, t);
+    let h = spawn work(2, t);
+    g = h;
+    if (target) {
+        let r = await g;
+        return r.v;
+    }
+    let r = await h;
+    return r.v;
+}
+
+@inline(never)
+fn onOnePath(t : Shared<Tally>, awaited : bool) : i32 {
+    var g = spawn work(1, t);
+    let h = spawn work(2, t);
+    g = h;
+    if (awaited) {
+        let r = await g;
+        return r.v;
+    }
+    return 2;
+}
+
+@inline(never)
+fn copiedOnOnePath(t : Shared<Tally>, copied : bool) : i32 {
+    var g = spawn work(1, t);
+    let h = spawn work(2, t);
+    if (copied) { g = h; }
+    let r = await g;
+    return r.v;
+}
+
+@inline(never)
+fn tooLate(t : Shared<Tally>) : i32 {
+    var g = spawn work(1, t);
+    let h = spawn work(2, t);
+    g = h;
+    try {
+        let r = await g.timeout(1);
+        return r.v;
+    } catch e : TimeoutException {
+        return 2;
+    }
+}
+
+@inline(never)
+fn eachTurn(t : Shared<Tally>) : i32 {
+    for (i of 0..3) {
+        var g = spawn work(1, t);
+        let h = spawn work(2, t);
+        g = h;
+    }
+    return 2;
+}
+
+// The `defer` runs at the exit: the task must still be there to await.
+@inline(never)
+fn awaitedByADefer(t : Shared<Tally>, mut seen : Shared<Tally>) : i32 {
+    var g = spawn work(1, t);
+    defer {
+        let r = await g;
+        seen.gone = r.v;
+    }
+    let h = spawn work(2, t);
+    g = h;
+    return 2;
+}
+
+// Waits for the tasks nobody awaits to end, however slow the machine is, then a little more:
+// an object destroyed twice would show in the count.
+fn settled(t : Shared<Tally>, made : i32) : bool {
+    for (turn of 0..1000) {
+        if (t.gone >= made) { break; }
+        sleep(5);
+    }
+    sleep(20);
+    return t.gone == made;
+}
+
+fn holds(r : i32, want : i32, t : Shared<Tally>, gone : i32) : bool {
+    return r == want && settled(t, gone);
+}
+
+fn main() : i32 {
+    let a = share new Tally();
+    if (!holds(neither(a), 2, a, 2)) { return 1; }
+    let b = share new Tally();
+    if (!holds(either(b, true), 2, b, 2)) {
+        return 2;
+    }
+    let c = share new Tally();
+    if (!holds(either(c, false), 2, c, 2)) {
+        return 3;
+    }
+    let d = share new Tally();
+    if (!holds(onOnePath(d, true), 2, d, 2)) {
+        return 4;
+    }
+    let e = share new Tally();
+    if (!holds(onOnePath(e, false), 2, e, 2)) {
+        return 5;
+    }
+    let f = share new Tally();
+    if (!holds(copiedOnOnePath(f, true), 2, f, 2)) {
+        return 6;
+    }
+    let g = share new Tally();
+    if (!holds(copiedOnOnePath(g, false), 1, g, 2)) {
+        return 7;
+    }
+    let h = share new Tally();
+    if (!holds(tooLate(h), 2, h, 2)) { return 8; }
+    let i = share new Tally();
+    if (!holds(eachTurn(i), 2, i, 6)) { return 9; }
+    let j = share new Tally();
+    let seen = share new Tally();
+    if (!holds(awaitedByADefer(j, mut seen), 2, j, 2) || seen.gone != 2) {
+        return 10;
+    }
+    return 0;
+}

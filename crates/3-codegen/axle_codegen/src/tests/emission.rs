@@ -49,16 +49,16 @@ fn compile_hir_to_ir_roundtrips_for_minimal_program() {
 }
 
 /// End-to-end wiring for return-position `noalias`: a `HirFunction` whose
-/// sema stamp `returns_fresh_alloc` is set emits `noalias` (plus
+/// sema stamp `returned_storage` is fresh emits `noalias` (plus
 /// `nonnull` / `noundef`) on its owned-pointer return slot through the
 /// real `declare` path, and the module verifies. Proves `declare.rs`
 /// reads the field, not just the isolated `return_attrs::plan`. External
 /// linkage (the internal-linkage default is off) keeps `@make` out of line
 /// through the inliner, so the attribute is observable.
 #[test]
-fn returns_fresh_alloc_stamps_return_noalias_end_to_end() {
+fn fresh_returned_storage_stamps_return_noalias_end_to_end() {
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::ReturnPointerClaim;
+    use axle_hir_core::verdict::{ReturnPointerClaim, ReturnedStorage};
 
     use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir::stmt::HirBlock;
@@ -67,7 +67,7 @@ fn returns_fresh_alloc_stamps_return_noalias_end_to_end() {
     let mut make = HirFunction {
         name: "make".into(),
         return_type: HirType::HeapOwned(Box::new(HirType::I64)),
-        returns_fresh_alloc: Stamped::conservative(true),
+        returned_storage: Stamped::conservative(ReturnedStorage::FreshAlloc),
         body: HirBlock::new(vec![], sp),
         span: sp,
         ..Default::default()
@@ -89,23 +89,23 @@ fn returns_fresh_alloc_stamps_return_noalias_end_to_end() {
         make_def.contains("noalias")
             && make_def.contains("nonnull")
             && make_def.contains("noundef"),
-        "a returns_fresh_alloc factory must carry noalias/nonnull/noundef; got:\n{make_def}"
+        "a fresh factory must carry noalias/nonnull/noundef; got:\n{make_def}"
     );
 }
 
-/// The negative half: an owned-pointer return whose `returns_fresh_alloc`
-/// stamp is clear (a move-through / interior return) keeps the nullness
+/// The negative half: an owned-pointer return whose `returned_storage`
+/// stamp is not fresh (an `own` parameter handed back) keeps the nullness
 /// attributes but must NOT carry `noalias` — the returned pointer may
 /// alias the caller's storage, so a `noalias` there would miscompile.
 #[test]
 fn no_fresh_alloc_stamp_omits_return_noalias_end_to_end() {
-    use axle_hir_core::verdict::ReturnPointerClaim;
+    use axle_hir_core::verdict::{ReturnPointerClaim, ReturnedStorage};
 
     let sp = Span::dummy();
     let mut identity = HirFunction {
         name: "identity".into(),
         return_type: HirType::HeapOwned(Box::new(HirType::I64)),
-        returns_fresh_alloc: Stamped::conservative(false),
+        returned_storage: Stamped::conservative(ReturnedStorage::SoleOwner),
         body: HirBlock::new(vec![], sp),
         span: sp,
         ..Default::default()

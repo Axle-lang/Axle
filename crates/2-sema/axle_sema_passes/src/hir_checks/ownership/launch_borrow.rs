@@ -8,15 +8,23 @@
 //! launching function only *borrows* is none of these: the caller keeps and
 //! releases it, whatever the task is still doing.
 //!
-//! The refused shapes are a borrowed parameter, the borrowed receiver `self`, a
-//! field read out of either (`self.gate`, `self.pool.gate`), and a local bound to
-//! one of those. Their type decides what counts as an object
-//! ([`HirProgram::is_launch_object`]): a scalar, a `string`, a value struct, a
+//! ```text
+//!  fn start(b : Box) {
+//!      spawn read(b.cell)          refused: `b` releases its cell
+//!      spawn read(b.get())         refused: the same cell, behind a method
+//!      spawn read(b.cells[0])      refused: `b.cells` releases it
+//!      spawn read(b.get().clone()) accepted: a new object, the task's own
+//!  }
+//! ```
+//!
+//! What an argument names of a borrowed object is read from [`BorrowedValues`], which
+//! follows fields, slots, calls, choices and locals. Its type decides what counts as an
+//! object ([`HirProgram::is_launch_object`]): a scalar, a `string`, a value struct, a
 //! counted handle and a stdlib handle are copied or counted and stay legal.
 //!
 //! Which way it errs: a field of an object the frame itself owns (`job.state`
-//! for a local `job`) is accepted — the frame owns it and the launch's handover
-//! decides its fate. Only a place whose owner is somebody else is refused.
+//! for a local `job`) is accepted: the frame owns it and the launch's handover
+//! decides its fate. Only an object whose owner is somebody else is refused.
 //!
 //! The sibling of `borrow_escape` (E0513), which refuses a borrow that leaves
 //! through a return or a store; a launch is a third way out. The address of a
@@ -25,42 +33,33 @@
 //! Entry: the HIR is built. Exit: every launch argument naming a borrowed
 //! object has surfaced E0509.
 
-use std::collections::HashMap;
-
-use axle_hir_core::ids::{LocalId, ParamId};
-
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, HirSpawn, PlaceRef};
+use axle_hir::expr::{HirExpr, HirExprKind, HirSpawn};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::HirVisit;
 
-use super::place_aliases::{each_candidate, AliasWalk, PlaceAliases};
-use super::projection::field_path;
+use axle_sema_facts::ownership::retention::lent_results::LentResults;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
+
+use super::borrowed_values::{Borrowed, BorrowedValues};
+use super::place_aliases::{AliasWalk, PlaceAliases};
 use crate::error::SemanticError;
 
 /// Refuse every borrowed object `f` hands to a launch.
 pub(crate) fn check_function(
     program: &HirProgram,
+    facts: &OwnershipFacts,
+    lent_results: &LentResults,
     f: &HirFunction,
     errors: &mut Vec<SemanticError>,
 ) {
-    let borrowed_params: HashMap<ParamId, String> = f
-        .params
-        .iter()
-        .filter(|p| !p.ownership.retains_argument())
-        .map(|p| (p.id, p.name.clone()))
-        .collect();
-    if borrowed_params.is_empty() {
+    let mut params = f.params.iter();
+    if params.all(|param| param.ownership.retains_argument()) {
         return;
     }
-    let receiver_name = f
-        .receiver_param()
-        .and_then(|receiver| borrowed_params.get(&receiver).cloned());
     let mut visitor = LaunchBorrow {
         program,
-        borrowed_params,
-        receiver_name,
-        aliases: PlaceAliases::new(),
+        values: BorrowedValues::of(f, facts, lent_results),
         errors,
     };
     visitor.visit_block(&f.body);
@@ -68,13 +67,7 @@ pub(crate) fn check_function(
 
 struct LaunchBorrow<'a> {
     program: &'a HirProgram,
-    /// Every parameter the function does not own, by id, with its name.
-    borrowed_params: HashMap<ParamId, String>,
-    /// How the borrowed receiver is named, `None` when the function owns it or
-    /// has none.
-    receiver_name: Option<String>,
-    /// Locals currently bound to a borrowed place, with its path.
-    aliases: PlaceAliases<String>,
+    values: BorrowedValues<'a>,
     errors: &'a mut Vec<SemanticError>,
 }
 
@@ -85,66 +78,22 @@ impl LaunchBorrow<'_> {
             if !self.program.is_launch_object(&arg.ty) {
                 continue;
             }
-            if let Some(name) = self.borrowed_names(arg).first() {
-                self.errors
-                    .push(SemanticError::launch_argument_borrowed(name, arg.span));
+            if let Some(borrowed) = self.values.named_by(arg).first() {
+                let place = borrowed.place();
+                let path = place.spelled(self.program);
+                let refusal =
+                    SemanticError::launch_argument_borrowed(&path, &place.owner, arg.span);
+                self.errors.push(refusal);
             }
         }
-    }
-
-    /// The paths of `value` when it may be a borrowed place, seen through an
-    /// upcast (which hands on the same object). A local bound to several places
-    /// yields each of them.
-    fn borrowed_names(&self, value: &HirExpr) -> Vec<String> {
-        let value = value.peel_casts();
-        let Some(place) = value.as_place() else {
-            return Vec::new();
-        };
-        match place {
-            PlaceRef::Field(_) | PlaceRef::SafeField(_) => {
-                each_candidate(self.aliases.widest(), |candidate| {
-                    let root_name = |root: PlaceRef<'_>| self.root_name(root, candidate);
-                    field_path(self.program, value, &root_name)
-                })
-            }
-            root => each_candidate(self.aliases.widest(), |candidate| {
-                self.root_name(root, candidate)
-            }),
-        }
-    }
-
-    /// The name of the borrowed binding `root` is, or `None`. A local that may
-    /// name several places answers with its `candidate`th.
-    fn root_name(&self, root: PlaceRef<'_>, candidate: usize) -> Option<String> {
-        match root {
-            PlaceRef::Param(id) => self
-                .borrowed_params
-                .get(id)
-                .filter(|_| candidate == 0)
-                .cloned(),
-            PlaceRef::SelfExpr => self.receiver_name.clone().filter(|_| candidate == 0),
-            PlaceRef::Local(id) => self.aliases.places(*id).get(candidate).cloned(),
-            PlaceRef::Field(_)
-            | PlaceRef::SafeField(_)
-            | PlaceRef::Global(_)
-            | PlaceRef::ScopedPath { .. }
-            | PlaceRef::Index(_)
-            | PlaceRef::TupleAccess { .. } => None,
-        }
-    }
-
-    /// Record, or clear, what a local is bound to.
-    fn rebind(&mut self, local: LocalId, value: Option<&HirExpr>) {
-        let paths = value.map(|v| self.borrowed_names(v)).unwrap_or_default();
-        self.aliases.rebind(local, paths);
     }
 }
 
 impl AliasWalk for LaunchBorrow<'_> {
-    type Place = String;
+    type Place = Borrowed;
 
-    fn aliases(&mut self) -> &mut PlaceAliases<String> {
-        &mut self.aliases
+    fn aliases(&mut self) -> &mut PlaceAliases<Borrowed> {
+        &mut self.values.aliases
     }
 
     fn diagnostics(&mut self) -> Option<&mut Vec<SemanticError>> {
@@ -156,19 +105,18 @@ impl HirVisit for LaunchBorrow<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         self.walk_tracked_stmt(stmt);
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-            self.rebind(decl.local, decl.init.as_ref());
+            self.values.record_declaration(decl);
         }
     }
 
+    /// The operands are walked first: a block among them binds names its value reads.
     fn visit_expr(&mut self, expr: &HirExpr) {
+        self.walk_tracked_expr(expr);
         if let HirExprKind::Spawn(spawn) = &expr.kind {
             self.refuse_borrowed_arguments(spawn);
         }
-        self.walk_tracked_expr(expr);
-        if let HirExprKind::Assign(assign) = &expr.kind {
-            if let HirLValue::Local(id) = &assign.target {
-                self.rebind(*id, Some(&assign.value));
-            }
+        if let HirExprKind::Assign(store) = &expr.kind {
+            self.values.record_store(store);
         }
     }
 }
@@ -579,5 +527,151 @@ fn main() : i32 {
     #[test]
     fn test_launch_borrow_own_receiver_is_accepted() {
         assert!(is_accepted(OWN_RECEIVER), "{:?}", refused(OWN_RECEIVER));
+    }
+
+    /// Every way to reach a part of a borrowed `b`, and what the function makes itself.
+    const PARTS: &str = r#"
+class Box {
+    pub node : Node;
+    pub nodes : Node[];
+    pub counted : Shared<Node>;
+
+    Box() {
+        self.node = new Node(1);
+        self.nodes = [new Node(2)];
+        self.counted = share new Node(3);
+    }
+
+    pub fn get(self) : Node { return self.node; }
+    pub fn again(self) : Node { return self.get(); }
+    pub fn first(self) : Node { return self.nodes[0]; }
+    pub fn all(self) : Node[] { return self.nodes; }
+    pub fn handle(self) : Shared<Node> { return self.counted; }
+    pub fn made(self) : Node { return new Node(self.node.n); }
+}
+
+struct Pair { pub lent : Node; pub made : Node; }
+
+fn held(b : Box) : Node { return b.node; }
+fn either(b : Box, k : bool) : Node { return k ? b.node : new Node(4); }
+fn copied(n : Node) : Node { return new Node(n.n); }
+fn readFirst(nodes : Node[]) : i64 { return nodes[0].n; }
+"#;
+
+    /// A function that borrows `b` and runs `body`.
+    fn borrowing(body: &str) -> String {
+        format!("{PARTS}fn job(b : Box, k : bool) : i64 {{ {body} }}")
+    }
+
+    fn assert_each_is_refused(bodies: &[&str]) {
+        for body in bodies {
+            assert_eq!(refused(&borrowing(body)), [ErrorCode::E0509], "{body}");
+        }
+    }
+
+    fn assert_each_is_accepted(bodies: &[&str]) {
+        for body in bodies {
+            let source = borrowing(body);
+            assert!(is_accepted(&source), "{body}: {:?}", refused(&source));
+        }
+    }
+
+    #[test]
+    fn test_launch_borrow_part_handed_back_by_a_call_is_e0509() {
+        assert_each_is_refused(&[
+            "let t = spawn read(b.get()); return await t;",
+            "let t = spawn read(b.again()); return await t;",
+            "let t = spawn read(held(b)); return await t;",
+            "let t = spawn read(either(b, k)); return await t;",
+            "let t = spawn read(b.first()); return await t;",
+            "return await spawn read(b.get());",
+            "let t = spawn readFirst(b.all()); return await t;",
+        ]);
+    }
+
+    #[test]
+    fn test_launch_borrow_slot_of_a_borrowed_array_is_e0509() {
+        assert_each_is_refused(&[
+            "let t = spawn read(b.nodes[0]); return await t;",
+            "let t = spawn read(b.all()[0]); return await t;",
+            "var s : i64 = 0; for (n of b.nodes) { let t = spawn read(n); s += await t; } return s;",
+        ]);
+    }
+
+    #[test]
+    fn test_launch_borrow_part_reached_through_a_local_is_e0509() {
+        assert_each_is_refused(&[
+            "let n = b.get(); let t = spawn read(n); return await t;",
+            "let c = b; let t = spawn read(c.get()); return await t;",
+            "let n = b.get(); let m = n; let t = spawn read(m); return await t;",
+            "var n = new Node(5); if (k) { n = b.get(); } let t = spawn read(n); return await t;",
+        ]);
+    }
+
+    /// What holds a borrowed object is followed member by member.
+    #[test]
+    fn test_launch_borrow_part_put_in_a_literal_is_e0509() {
+        assert_each_is_refused(&[
+            "let p = Pair { lent: b.node, made: new Node(5) }; let t = spawn read(p.lent); return await t;",
+            "let p = (new Node(5), b.node); let t = spawn read(p.1); return await t;",
+            "let a : Node[] = [b.get()]; let t = spawn read(a[0]); return await t;",
+            "let a : Node[] = [b.get()]; let t = spawn readFirst(a); return await t;",
+            "let p = (Pair { lent: b.node, made: new Node(5) }, 1); let t = spawn read(p.0.lent); return await t;",
+        ]);
+    }
+
+    #[test]
+    fn test_launch_borrow_value_made_beside_a_borrowed_one_is_accepted() {
+        assert_each_is_accepted(&[
+            "let p = Pair { lent: b.node, made: new Node(5) }; let t = spawn read(p.made); return await t;",
+            "let p = (new Node(5), b.node); let t = spawn read(p.0); return await t;",
+            "let p = (Pair { lent: b.node, made: new Node(5) }, 1); let t = spawn read(p.0.made); return await t;",
+            "let a : i64[] = [b.node.n, b.get().n]; let t = spawn readAll(a); return await t;",
+            "var n = b.get(); n = new Node(5); let t = spawn read(n); return await t;",
+        ]);
+    }
+
+    /// A copy is the task's own, a count keeps the object alive, a number names nothing.
+    #[test]
+    fn test_launch_borrow_copy_count_or_number_out_of_a_borrow_is_accepted() {
+        assert_each_is_accepted(&[
+            "let t = spawn read(b.made()); return await t;",
+            "let t = spawn read(copied(b.get())); return await t;",
+            "let t = spawn readShared(b.handle()); return await t;",
+            "let t = spawn readShared(b.counted); return await t;",
+            "let t = spawn touch(b.get().n); return await t;",
+        ]);
+    }
+
+    #[test]
+    fn test_launch_borrow_part_of_an_object_the_function_owns_is_accepted() {
+        assert_each_is_accepted(&[
+            "let c = new Box(); let t = spawn read(c.get()); return await t;",
+            "let c = new Box(); let t = spawn read(c.nodes[0]); return await t;",
+        ]);
+        let given = format!(
+            "{PARTS}fn job(own b : Box) : i64 {{ let t = spawn read(b.get()); return await t; }}"
+        );
+        assert!(is_accepted(&given), "{:?}", refused(&given));
+    }
+
+    /// A walk down a list settles: the place is not spelled longer at each turn.
+    #[test]
+    fn test_launch_borrow_walk_down_a_borrowed_list_is_e0509_once() {
+        let source = r#"
+class Link { pub n : i64; pub next : Link | null; Link(n : i64) { self.n = n; self.next = null; } }
+fn readLink(l : Link) : i64 { return l.n; }
+fn walk(first : Link) : i64 {
+    var at : Link | null = first;
+    var sum : i64 = 0;
+    while (at != null) {
+        let t = spawn readLink(at);
+        sum += await t;
+        at = at.next;
+    }
+    return sum;
+}
+"#;
+        assert_eq!(refused(source), [ErrorCode::E0509]);
     }
 }

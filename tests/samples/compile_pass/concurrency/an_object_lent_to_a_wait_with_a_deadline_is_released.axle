@@ -1,0 +1,78 @@
+// EXPECTED_EXIT: 0
+// An object lent to a task awaited with a deadline is released by the frame that
+// lent it, once the task has ended in time: where the wait stands, whichever name
+// the object has, and when the result is a part of it.
+//
+// exit codes:
+//  1 — a value read through a wait with a deadline was wrong
+//  2 — an object made for the launch was not destroyed exactly once with its part
+//  3 — an object made in the `try` around the wait was not destroyed exactly once
+//  4 — an object named ahead of the launch was not destroyed exactly once
+//  5 — a task launched in the arm of a `match` read an object released under it
+
+use std::lang::TimeoutException;
+
+class Tally {
+    pub(file) gone : i32;
+    Tally() { self.gone = 0; }
+}
+
+class Part {
+    pub(file) v     : i32;
+    pub(file) tally : Shared<Tally>;
+    Part(v : i32, tally : Shared<Tally>) { self.v = v; self.tally = tally; }
+    drop() { self.tally.gone = self.tally.gone + 1; }
+}
+
+class Whole {
+    pub(file) part  : Part;
+    pub(file) tally : Shared<Tally>;
+    Whole(v : i32, tally : Shared<Tally>) { self.part = new Part(v, tally); self.tally = tally; }
+    drop() { self.tally.gone = self.tally.gone + 1; }
+}
+
+fn partOf(w : Whole) : Part { sleep(1); return w.part; }
+fn valueOf(w : Whole) : i32 { sleep(1); return w.part.v; }
+
+fn madeForTheLaunch(t : Shared<Tally>) : i32 {
+    let p : Part = await (spawn partOf(new Whole(5, t))).timeout(60000);
+    return p.v;
+}
+
+fn madeInATry(t : Shared<Tally>) : i32 {
+    try {
+        let w = new Whole(7, t);
+        let p : Part = await (spawn partOf(new Whole(6, t))).timeout(60000);
+        return p.v + await (spawn valueOf(w)).timeout(60000);
+    } catch e : TimeoutException {
+        return 0;
+    }
+}
+
+fn namedAhead(t : Shared<Tally>) : i32 {
+    let w = new Whole(8, t);
+    let f = spawn valueOf(w);
+    return await f.timeout(60000) + w.part.v;
+}
+
+fn launchedInAnArm(flag : i32, t : Shared<Tally>) : i32 {
+    let w = new Whole(9, t);
+    let read : i32 = match (flag) {
+        0 => 0,
+        _ => { let f = spawn valueOf(w); await f; }
+    };
+    return read + w.part.v;
+}
+
+fn main() : i32 {
+    let t : Shared<Tally> = share new Tally();
+    if (madeForTheLaunch(t) != 5) { return 1; }
+    if (t.gone != 2) { return 2; }
+    if (madeInATry(t) != 13) { return 1; }
+    if (t.gone != 6) { return 3; }
+    if (namedAhead(t) != 16) { return 1; }
+    if (t.gone != 8) { return 4; }
+    if (launchedInAnArm(1, t) != 18) { return 5; }
+    if (t.gone != 10) { return 5; }
+    return 0;
+}

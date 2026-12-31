@@ -74,17 +74,13 @@ The node's `HirSpawn::result` is `SpawnResult::Discarded`.
 
 - **Shapes `SlotDropKind` names.** The analysis `thread_result_release` names
   the release the worker owes, only when the entry is proven to hand its
-  caller ownership of the value (a fresh object, an owned `string`, a `Shared`
-  strong count).
-- **Shapes `SlotDropKind` cannot name.** A `T[]`, a destructor-bearing struct
-  or a stdlib handle. `DiscardedRelease::Walked` names them instead, stamped by
-  the escape pass. The worker walks the buffer, runs the destructor, or calls the
-  handle class's native `__release` (an `i64` registry index, so not a `free` of
-  the value).
-- **An owned object returned at least partly by handing back an `own`
-  parameter.** The entry's caller is the sole owner, but no fresh allocation
-  backs every path, so `returns_fresh_alloc` is `false`. `Walked` names
-  the release.
+  caller ownership of the value: an object it made or was given through `own`,
+  an owned `string`, a `Shared` strong count.
+- **Shapes `SlotDropKind` cannot name.** A `T[]`, a destructor-bearing struct, a
+  trait's object or a stdlib handle. The same analysis names them with
+  `DiscardedRelease::Walked`. The worker walks the buffer, runs the destructor, or
+  calls the handle class's native `__release` (an `i64` registry index, so not a
+  `free` of the value).
 - **Arguments.** The worker releases an `own` parameter of the launching
   function that the launch is the only use of (`HandedRelease`: object,
   `Trait`, array, struct, handle); a `Shared<T>` is co-owned. An object the

@@ -9,7 +9,10 @@ pub enum LaunchJoins {
     #[default]
     Unproven,
     /// Every launch that reads the local is a pooled task that only borrows its
-    /// arguments or leaves them open, and a plain `await` of its future runs on
+    /// arguments or leaves them open, and an `await` of its future ends the task on
     /// every path to a normal exit. A path that raises is not covered.
     AwaitedAtEveryNormalExit,
+    /// A wait with a deadline may expire on a path the frame goes on from, so a task may
+    /// still read the value at an exit of any kind.
+    MayOutliveTheFrame,
 }

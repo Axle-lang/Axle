@@ -56,9 +56,12 @@ impl ReleasedBodies<'_> {
             HirStmtKind::CloseStdlibHandle { teardown, .. } => vec![*teardown],
             HirStmtKind::DropTraitObject { trait_id, .. } => self.of_trait(*trait_id),
             HirStmtKind::FreeArray {
-                element_cleanup, ..
-            } => self.of_slots(element_cleanup),
-            HirStmtKind::ReclaimSlot { cleanup, .. } => self.of_slots(cleanup),
+                ptr,
+                element_cleanup,
+            } => self.of_held_slots(element_cleanup, ptr.ty.array_element()),
+            HirStmtKind::ReclaimSlot { place, cleanup } => {
+                self.of_held_slots(cleanup, Some(&place.ty))
+            }
             HirStmtKind::DropEnumPayload { enum_ty, .. } => self.of_enum(*enum_ty),
             HirStmtKind::DropClosureEnv { owned_fields, .. } => owned_fields
                 .iter()
@@ -117,6 +120,16 @@ impl ReleasedBodies<'_> {
             .collect()
     }
 
+    /// One slot declared `held`. Giving a task up runs what releases its result, which
+    /// the type of the handle says and the cleanup does not.
+    fn of_held_slots(&self, slot: &ArrayElementCleanup, held: Option<&HirType>) -> Vec<FunctionId> {
+        let task = held.filter(|_| *slot == ArrayElementCleanup::CancelTask);
+        match task {
+            Some(handle) => self.of_abandoned_result(handle),
+            None => self.of_slots(slot),
+        }
+    }
+
     /// One slot of an array, every slot being released alike.
     fn of_slots(&self, slot: &ArrayElementCleanup) -> Vec<FunctionId> {
         match slot {
@@ -130,7 +143,9 @@ impl ReleasedBodies<'_> {
             ArrayElementCleanup::None
             | ArrayElementCleanup::WeakDec
             | ArrayElementCleanup::FreeString
-            | ArrayElementCleanup::FreeBuffer => Vec::new(),
+            | ArrayElementCleanup::FreeBuffer
+            // No payload is proven to hold tasks of its own: `of_held_slots` answers.
+            | ArrayElementCleanup::CancelTask => Vec::new(),
         }
     }
 

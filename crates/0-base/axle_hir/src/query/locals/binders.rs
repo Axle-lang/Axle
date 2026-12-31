@@ -66,6 +66,14 @@ impl HirExpr {
 }
 
 impl HirBlock {
+    /// The locals a `let` declares in this block, at any depth. What a pattern or a `catch`
+    /// binds is left out: another owner put it there.
+    pub fn locals_declared_within(&self) -> HashSet<LocalId> {
+        let mut binders = Binders::default();
+        binders.visit_block(self);
+        binders.declared
+    }
+
     /// The name the block declares without a value, fills and yields, when it holds
     /// nothing else until its end: `{ let made : T; try { made = f(); } …; made }`.
     ///

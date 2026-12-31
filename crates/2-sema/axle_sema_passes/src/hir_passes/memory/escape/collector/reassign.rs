@@ -197,7 +197,7 @@ fn collect_reassign_sources(
             }
         }
         HirExprKind::Local(id) => sources.push(ReassignSource::Alias(*id)),
-        HirExprKind::Call(_) | HirExprKind::Await(_) => {
+        HirExprKind::Call(_) | HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => {
             if let Some(result) = rhs.produced_by_call() {
                 for arg in facts.arguments_named_by_result(result.call, result.read_at) {
                     collect_reassign_sources(arg, facts, sources);
@@ -268,7 +268,6 @@ fn collect_reassign_sources(
         | HirExprKind::Spawn(_)
         | HirExprKind::HandleIsDone(_)
         | HirExprKind::HandleIsAlive(_)
-        | HirExprKind::AwaitTimeout(_)
         | HirExprKind::CoroCreate(_)
         | HirExprKind::JoinCreate(_)
         | HirExprKind::FnValue(_)

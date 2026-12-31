@@ -10,6 +10,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::LocalId;
+use axle_hir_core::verdict::ReturnedStorage;
 
 use axle_hir::expr::HirExpr;
 use axle_hir::query::record_binding_write;
@@ -17,7 +18,6 @@ use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use super::path_verdict::PathCtx;
-use super::returns_fresh::ReturnedStorage;
 
 /// Collects the locals that hold a proven value at every `return`:
 /// `let a = new i64[4];`, `let b = make();`, `let c = a;` never written again,

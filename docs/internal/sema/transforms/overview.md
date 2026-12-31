@@ -15,7 +15,7 @@ below, or follow the three tables in running order.
 | Question | Page |
 |---|---|
 | Where is a value released, and which statement? | [`drop-insertion.md`](drop-insertion.md) |
-| Why is a temporary named `own$arg$N`? | [`own-arg-temps.md`](own-arg-temps.md) |
+| Why is a temporary named `own$arg$N`? | [`own-arg-temps.md`](own-arg-temps.md), or [`launched_parts`](#launched_parts) in a `spawn` |
 | Why does a tuple show up as a struct? | [`owning-tuples.md`](owning-tuples.md) |
 | Why did an object land on the stack or arena? | [`escape-promote.md`](escape-promote.md) |
 | Which storage class does a local get? | [`slot-class.md`](slot-class.md) |
@@ -87,13 +87,14 @@ The LSP preset (`for_lsp` in `hir_passes/config.rs`), which keeps user expressio
 | 18 | `factory_inline` | `dispatch/factory_inline/` | Splices a factory's returned allocation in at its `let x = f(args)` site, so `escape_promote` sees an allocation instead of a call it cannot look through. **Skipped by LSP** |
 | 19 | `ctor_inline` | `dispatch/ctor_inline/` | Splices a synth-only-dtor owned container's constructor in at its `let p = new C(...)` site, so `escape_promote` can promote the owned children. **Skipped by LSP**. See [`ctor_inline`](#ctor_inline) |
 | 20 | `returns_owned_string` | `hir_analyses/memory/returns_owned_string.rs` | **Stamps** `HirFunction::returns_owned_string`: which functions hand their caller a fresh `string` buffer. Rewrites nothing. No toggle. |
-| 21 | `escape_analyse` | `memory/escape/` | **Stamps** `AllocEscape` on every allocation and closure, the verdict `drop_insertion` reads, and each launch's argument handover. Rewrites nothing; its row hook (`publish_escape_proof`) records through `HirProgram::record_escape_analysis_ran` that the stamp ran |
-| 22 | `escape_promote` | `memory/escape/` | Marks non-escaping allocations as stack, and arena-promotes scope-only ones, including the inlined owned graph. See [`escape-promote.md`](escape-promote.md) |
-| 23 | `upsert_idiom` | `idioms/upsert_idiom/` | A lookup and an insert on one key of one container become one probe and a hit / miss branch. No toggle. |
-| 24 | `string_acquire` | `memory/string_acquire/` | Copies a `string` where its holder must own it and the source survives; hands a producer's buffer over bare. Requires the two rows above. No toggle. |
-| 25 | `returns_owned_string_after_acquire` | `hir_analyses/memory/returns_owned_string.rs` | The `returns_owned_string` stamp, read again over the copies `string_acquire` added. No toggle. |
-| 26 | `param_keeps_after_acquire` | `memory/param_keeps.rs` | The `param_keeps` stamp of each text, read again: a body that kept a text now keeps a copy of it. No toggle. |
-| 27 | `materialize_temps` | `memory/materialize_temps.rs` | Binds each nested owned-`string` temporary to a `__strtmpN` local, so the cleanup rows have a name to free. No toggle. |
+| 21 | `launched_parts` | `memory/launched_parts.rs` | Names the object an argument of a `spawn` is read out of. Runs with `escape_analyse`. See [`launched_parts`](#launched_parts) |
+| 22 | `escape_analyse` | `memory/escape/` | **Stamps** `AllocEscape` on every allocation and closure, the verdict `drop_insertion` reads, and each launch's argument handover. Rewrites nothing; its row hook (`publish_escape_proof`) records through `HirProgram::record_escape_analysis_ran` that the stamp ran |
+| 23 | `escape_promote` | `memory/escape/` | Marks non-escaping allocations as stack, and arena-promotes scope-only ones, including the inlined owned graph. See [`escape-promote.md`](escape-promote.md) |
+| 24 | `upsert_idiom` | `idioms/upsert_idiom/` | A lookup and an insert on one key of one container become one probe and a hit / miss branch. No toggle. |
+| 25 | `string_acquire` | `memory/string_acquire/` | Copies a `string` where its holder must own it and the source survives; hands a producer's buffer over bare. Requires the two rows above. No toggle. |
+| 26 | `returns_owned_string_after_acquire` | `hir_analyses/memory/returns_owned_string.rs` | The `returns_owned_string` stamp, read again over the copies `string_acquire` added. No toggle. |
+| 27 | `param_keeps_after_acquire` | `memory/param_keeps.rs` | The `param_keeps` stamp of each text, read again: a body that kept a text now keeps a copy of it. No toggle. |
+| 28 | `materialize_temps` | `memory/materialize_temps.rs` | Binds each nested owned-`string` temporary to a `__strtmpN` local, so the cleanup rows have a name to free. No toggle. |
 
 The `escape_analyse` / `escape_promote` split is deliberate. The stamp is the
 fact `drop_insertion` needs, and it runs at every level. The promotion acts on
@@ -131,6 +132,40 @@ two objects would be one exit with two answers, so the pass makes it two exits:
 
 It is the first row that shapes a return path, ahead of `synth_destructors`,
 `result_alias` and the escape stamp, which read them.
+
+### `launched_parts`
+
+`spawn read((new Box(6)).cell)` lends the task a part of an object nobody names. The
+escape stamp and `drop_insertion` decide from names, so the pass gives it one:
+
+```text
+ written                                 read by every later row
+ ┌────────────────────────────────┐      ┌──────────────────────────────┐
+ │ let t =                        ├─────►│ let box = new Box(6);        │
+ │   spawn read((new Box(6)).cell)│      │ let t = spawn read(box.cell);│
+ └────────────────────────────────┘      └──────────────────────────────┘
+```
+
+| Where the launch stands | Where the name goes |
+|---|---|
+| it is the first thing its statement runs: `let t = spawn …`, `return await spawn …`, `(await spawn …).n` | ahead of the statement |
+| anywhere else: an arm, a side of `?:`, a loop condition, an operand | in a block that stands for the launch, so it is made only when the launch runs |
+| anywhere else, and the awaited result may name an argument | nowhere: [`own_arg_temps`](own-arg-temps.md) names it around whoever reads the result |
+
+| Argument | What is named |
+|---|---|
+| `made().cell`, `cells()[1]`, `handle().cell` | the result of the call |
+| `(new Box(6)).inner()` | the `new`: the call only hands back a view of it |
+| `new Cell(1)`, `make()` | nothing: the task takes the value whole |
+| `b.cell` | nothing: `b` is its name |
+
+An operand that acts ahead of the object is named first, so the operands keep their order.
+
+The name carries `LocalRole::LaunchedOwner`. A named object whose task may outlive the
+frame is refused (**E0769**), and the author is told to `await`. Here there is no name to
+quote, so the program is accepted and the object is never released under its task:
+`joined_tasks` stamps it `MayOutliveTheFrame`
+([which exits release it](../../codegen/lowering/coroutine-await.md#which-exits-release-a-value-a-task-may-read)).
 
 ### `param_passing`
 
@@ -300,7 +335,8 @@ Per-row constraints beyond the table:
   - `materialize_temps` requires the second reading of `returns_owned_string`.
   - `for_of_range_end` requires `param_passing` (the address-taken set it reads holds the `&place` arguments that pass lends).
   - `machine_clone` requires `native_launch`, and `lent_arguments` requires `machine_clone`: a clone's calls create coroutines too.
-  - `escape_analyse` requires `ctor_inline` (a verdict taken before the constructor's stores are spliced in is about another program) and `returns_owned_string` (a launch takes an object over only when its `string` result cannot name it).
+  - `escape_analyse` requires `ctor_inline` (a verdict taken before the constructor's stores are spliced in is about another program), `returns_owned_string` (a launch takes an object over only when its `string` result cannot name it) and `launched_parts` (the verdict is given to names).
+  - `launched_parts` requires `ctor_inline`, and `result_alias`, which says what a call only views.
   - `escape_promote` requires `escape_analyse`.
 
 - Post-check:

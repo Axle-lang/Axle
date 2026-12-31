@@ -14,6 +14,7 @@ use axle_codegen::OptLevel;
 use super::alloc_stats::{build_source_and_run_at, AllocCounter};
 
 const PRELUDE: &str = r#"
+use std::concurrent::AtomicI32;
 class Node {
     pub v : i32;
     Node(v : i32) { self.v = v; }
@@ -37,9 +38,10 @@ fn pick(c : Cell) : Node { return c.item; }
 
 fn first(pairs : Pair[]) : Node { return pairs[0].n; }
 
-/// Holds an object of the array across a wait.
-fn heldAcrossAWait(pairs : Pair[]) : i32 {
+/// Holds an object of the array across a wait, and says when it does.
+fn heldAcrossAWait(pairs : Pair[], holding : AtomicI32) : i32 {
     let n = pairs[0].n;
+    holding.set(1);
     await spawn sleep(30);
     return n.v;
 }
@@ -142,8 +144,9 @@ fn test_object_a_task_holds_outlives_the_overwritten_slot() {
         "task",
         "let a = new Pair[1 as i64];
          a[0] = Pair { n: new Node(5) };
-         let task = spawn heldAcrossAWait(a);
-         await spawn sleep(5);
+         let holding = new AtomicI32(0);
+         let task = spawn heldAcrossAWait(a, holding);
+         while (holding.get() == 0) { sleep(1); }
          a[0] = Pair { n: new Node(9) };
          churn();
          return await task;",

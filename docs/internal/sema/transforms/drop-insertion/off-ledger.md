@@ -88,15 +88,35 @@ that raises leaves `x` naming the old task.
   displaced task is left alone, which leaks its result and never cancels a task
   another name awaits.
 
+### A task under two names
+
+After `x = other` both names hold one task. Every exit gives it up through `other`,
+which finds no row once either name was awaited:
+
+```text
+ var x = spawn a();
+ let other = spawn b();
+ x = other;                 a is cancelled, b has two names
+ if (c) { await x; … }      b is consumed: the exit's cancel finds no row
+ return …;                  b is cancelled, whichever path ran
+```
+
+`RelaunchScan::copied_handles` requires all of these:
+
+| Condition | Otherwise the exit could give up a task |
+|---|---|
+| a launch of the same block declares both names | the outer name still awaits |
+| the only reads are that copy and `await`s | a third owner holds |
+| the copy is the one overwrite of `x`, and `other` is never overwritten | of another launch |
+| no `defer` awaits either name | a `defer` written before `other` awaits after it is released |
+
 ### Left alone
 
 - A handle that any other path reads (awaited, returned, passed, stored) is absent
   from the set and left to that owner. It leaks where a path abandons it, instead
   of being cancelled under a surviving owner.
-- A handle held in a `Future<T>[]` element is outside the set. The release is
-  registered per scalar local and the walk cannot name one element of a buffer, so
-  a partly-drained array leaks its unread elements rather than cancelling a handle
-  an index may still read.
+- A handle held in a slot of a `Future<T>[]` is outside the set, which holds names.
+  The release of the array gives it up ([`elements.md`](elements.md)).
 
 ## On the unwind edge
 

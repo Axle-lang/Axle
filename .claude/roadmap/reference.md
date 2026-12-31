@@ -474,7 +474,7 @@ locals minted by cse/licm/branch_outline.*
 | `nullability` | node `HirLocal`/`HirParameter` | `local_nullability` (V) | refcount_balance, drop_insertion, codegen | `MaybeNull` (guard emitted) |
 | `slot_class` | node local/param | `slot_class` (**Po, last line**) | codegen `read/local` | `Alloca` |
 | `refcount_pair_is_net_zero` | node `HirLocal` | `refcount_balance` (V) | refcount_balance, drop_insertion | false |
-| `returns_fresh_alloc` | `HirFunction` | drop_insertion (V); erased by machine_lowering (As — §453); imported (B) | thread_result_release, ffi_string_ownership, codegen noalias | conservative(false) |
+| `returned_storage` | `HirFunction` | drop_insertion (V); erased by machine_lowering (As — §453); imported (B) | thread_result_release, ffi_string_ownership, codegen noalias | conservative(`Unproven`) |
 | `handover` / `result_release` / `unclaimed_release` | node `HirSpawn` | escape::handover (PC) + thread_result_release (A) — §454 | drop_insertion, async_check, codegen spawn | leak, never double release |
 | `unwind_cleanups` + `withheld` | carrier node | drop_insertion::unwind (V) — declines `carried_body` (§433) | codegen unwind edge | empty = leak on a throwing path |
 | `nonneg_values` / `loop_guard_ranges` / `discharged_faults` / `cold_if_arms` / `unpredictable_branches` | **side tables keyed by `HirNodeId`** | range / nonneg_params / relational / cold_fn / unpredictable_branch (A) | array_count_check_downgrade, assume_utility, short_trip, fault_lower, call_effects, codegen | absent = conservative |

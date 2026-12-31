@@ -2,9 +2,9 @@
 //! an argument the task is handed and for the result a `Thread` entry returns.
 //!
 //! Entry: the program's type tables. Exit: answers only — nothing here writes
-//! the HIR. Both readers (the escape pass's argument handover and its thread
-//! result walk) ask the same question of the same shapes, so the classification
-//! lives once; an argument and a result of one type cannot be given two
+//! the HIR. Both readers (the escape pass's argument handover and
+//! `thread_result_release`) ask the same question of the same shapes, so the
+//! classification lives once; an argument and a result of one type cannot be given two
 //! different releases.
 
 use std::collections::HashSet;
@@ -15,9 +15,41 @@ use axle_hir_core::verdict::{
     ArrayElementCleanup, ElementOwnership, HandedRelease, SlotDropKind, ValueRelease,
 };
 
-use axle_hir::program::HirFunction;
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 
 use super::proofs::ResultOwner;
+
+/// The declared types a release is read against, gathered once per pass.
+pub(crate) struct DeclaredShapes {
+    classes: HashSet<TypeId>,
+    structs: HashSet<TypeId>,
+    traits: HashSet<TypeId>,
+}
+
+impl DeclaredShapes {
+    pub(crate) fn of(program: &HirProgram) -> Self {
+        Self {
+            classes: program.type_ids_where(|def| matches!(def, HirTypeDef::Class { .. })),
+            structs: program.type_ids_where(|def| matches!(def, HirTypeDef::Struct { .. })),
+            traits: program.trait_ids(),
+        }
+    }
+
+    /// These types beside the two tables the program keeps itself.
+    pub(crate) fn shapes<'a>(
+        &'a self,
+        destructors: &'a HashSet<TypeId>,
+        handles: &'a HashSet<TypeId>,
+    ) -> ReleaseShapes<'a> {
+        ReleaseShapes {
+            destructors,
+            classes: &self.classes,
+            structs: &self.structs,
+            traits: &self.traits,
+            handles,
+        }
+    }
+}
 
 /// The type tables [`release_of`] reads, borrowed.
 #[derive(Clone, Copy)]

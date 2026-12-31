@@ -17,8 +17,8 @@ use axle_hir_core::ty::{HirType, SlotWindow};
 use axle_hir_core::verdict::{
     ArrayElementCleanup, CallConvention, FailureRecord, FieldSlot, FpMode, FrameArrayDrop,
     FrameFieldDrop, Heat, HirFunctionKind, InlineHint, InlineRequest, MachineForm,
-    PointerNullability, Reach, ResultAlias, Retention, SelfAbiKind, UnwindOwner, UpsertRole,
-    ValueRelease, Wait,
+    PointerNullability, Reach, ResultAlias, Retention, ReturnedStorage, SelfAbiKind, UnwindOwner,
+    UpsertRole, ValueRelease, Wait,
 };
 
 use crate::expr::ClosureEnvLayout;
@@ -207,21 +207,20 @@ pub struct HirFunction {
     /// before the analysis, no caller frees a value not proven owned.
     #[serde(default)]
     pub returns_owned_string: bool,
-    /// `true` when every return path (and the body tail) provably yields a
-    /// **freshly minted, non-aliased** owned heap object — a `new T()` the caller
-    /// solely owns. A move-through return, an interior projection or a body
-    /// without a visible allocation is `false`.
+    /// What the function leaves its caller holding, over every return path (and
+    /// the body tail): an allocation made on that path, storage it was given and
+    /// hands back, or nothing proven.
     ///
-    /// Stamped by drop insertion from the `returns_fresh` proof it already uses
-    /// for `Call`-init teardown. Codegen reads it in
-    /// `optimization::attrs::return_attrs` to put `noalias` on the result slot,
-    /// which miscompiles on an aliased return, so it rides the proven verdict
-    /// alone. Defaults to `false`: no `noalias` is asserted.
+    /// Stamped by drop insertion, from the proof it releases a call's result
+    /// under. The release of a launch's result reads it, and codegen puts
+    /// `noalias` on the result slot from it ([`Self::returns_fresh_object`]), which
+    /// miscompiles on an aliased return. Defaults to
+    /// [`ReturnedStorage::Unproven`]: nobody releases, and no `noalias`.
     ///
-    /// A [`axle_hir_core::stamp::Stamped`] because a wrong `true` is a miscompile with no
+    /// A [`axle_hir_core::stamp::Stamped`] because a wrong claim is a miscompile with no
     /// diagnostic; readers take the value alone.
     #[serde(default)]
-    pub returns_fresh_alloc: axle_hir_core::stamp::Stamped<bool>,
+    pub returned_storage: axle_hir_core::stamp::Stamped<ReturnedStorage>,
     /// `true` when the body contains a reachable `HirExprKind::ArenaAlloc`, so
     /// codegen emits `axle_arena_reset_to_mark` at every return, throw and
     /// unwind instead of re-walking the body per exit. Computed by
@@ -312,7 +311,7 @@ pub struct HirFunction {
     /// discards it unawaited — the one payload `drop_insertion` never sees, since
     /// it leaves the frame through the resume's return value. Kept only when the
     /// function is proven to hand its awaiter ownership (`returns_owned_string`,
-    /// `returns_fresh_alloc`, `returned_array_cleanup`, or a `Shared<T>`): an
+    /// `returned_storage`, `returned_array_cleanup`, or a `Shared<T>`): an
     /// alias gets `None`, a leak rather than a second release.
     #[serde(default)]
     pub machine_result_drop: Option<ValueRelease>,
@@ -500,7 +499,7 @@ mod tests {
     #[test]
     fn test_default_function_asserts_no_fresh_allocation_and_no_string_ownership() {
         let f = HirFunction::default();
-        assert!(!f.returns_fresh_alloc.value);
+        assert_eq!(f.returned_storage.value, ReturnedStorage::Unproven);
         assert!(!f.returns_owned_string);
         assert!(!f.ctor_inits_all);
     }

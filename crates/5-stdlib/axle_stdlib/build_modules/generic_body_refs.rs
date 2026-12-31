@@ -132,9 +132,9 @@ impl<'a> BodyRefCollector<'a> {
             A::RefcountDec(t, _) => self.note_tid_opt(*t),
             A::DtorThenFree(t) | A::TraitObject(t) | A::ValueDtor(t) => self.note_tid(*t),
             // `FreeString` (a bare `string`), `WeakDec` (a non-owning weak
-            // decrement) and `FreeBuffer` (an inner buffer) reference no class
-            // id.
-            A::None | A::FreeString | A::WeakDec | A::FreeBuffer => {}
+            // decrement), `FreeBuffer` (an inner buffer) and `CancelTask` (the
+            // number of a task) reference no class id.
+            A::None | A::FreeString | A::WeakDec | A::FreeBuffer | A::CancelTask => {}
         }
     }
 

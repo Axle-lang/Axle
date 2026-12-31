@@ -134,7 +134,7 @@ pub(crate) fn build_stdlib_metadata(
                     generic_body,
                     generic_body_refs,
                     returns_borrowed_field: returns_receiver_field(f),
-                    returns_fresh_alloc: *f.returns_fresh_alloc,
+                    returns_fresh_alloc: f.returns_fresh_object(),
                     kept_params: ownership.exported_keeps(f),
                     param_ownership: f.params.iter().map(|p| p.ownership).collect(),
                     wait: agreed_wait(frames, f, own, path),

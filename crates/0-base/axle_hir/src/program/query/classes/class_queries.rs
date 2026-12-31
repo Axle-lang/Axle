@@ -12,7 +12,7 @@ use axle_hir_core::ids::TypeId;
 use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{BoundedWindow, HirType};
 
-use crate::program::{HirProgram, HirTypeDef};
+use crate::program::{HirFunction, HirProgram, HirTypeDef};
 
 impl HirProgram {
     /// Every class-like definition, with its id — [`HirTypeDef::Class`] and
@@ -55,6 +55,18 @@ impl HirProgram {
     pub fn base_class_ids(&self) -> HashSet<TypeId> {
         self.class_like()
             .filter_map(|(_, def)| def.base_class())
+            .collect()
+    }
+
+    /// The class of the frame of every lowered machine.
+    ///
+    /// A frame stands in the type table like a class its author wrote, and is not
+    /// one: its fields are the parameters and the locals of a function that waits,
+    /// and the coroutine runtime reads its layout.
+    pub fn machine_frames(&self) -> HashSet<TypeId> {
+        self.functions
+            .iter()
+            .filter_map(HirFunction::machine_frame)
             .collect()
     }
 

@@ -14,7 +14,7 @@
 
 use std::collections::HashMap;
 
-use axle_common::Mutability;
+use axle_common::{Mutability, OwnershipKind};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{CleanupSetId, FunctionId, HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::ops::UnaryOp;
@@ -22,7 +22,7 @@ use axle_hir_core::positions::{FieldIndex, VariantIndex};
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
-    AccessBytes, AllocEscape, ArrayElementCleanup, HirAllocStrategy, MachineForm,
+    AccessBytes, AllocEscape, ArrayElementCleanup, HirAllocStrategy, MachineForm, ReturnedStorage,
 };
 
 use axle_hir::expr::{
@@ -30,7 +30,9 @@ use axle_hir::expr::{
     HirMatchArm, UnwindCleanups,
 };
 use axle_hir::pattern::HirPattern;
-use axle_hir::program::{HirEnumVariant, HirFunction, HirLocal, HirProgram, HirTypeDef};
+use axle_hir::program::{
+    HirEnumVariant, HirFunction, HirLocal, HirParameter, HirProgram, HirTypeDef,
+};
 use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 
@@ -962,10 +964,10 @@ fn box_owned_ty() -> HirType {
 }
 
 /// `fn make() : own T { return new T(); }` — the sole return is a
-/// fresh `new T()`, so `run` stamps `returns_fresh_alloc = true`, the
+/// fresh `new T()`, so `run` stamps `returned_storage = FreshAlloc`, the
 /// signal codegen reads to emit return-position `noalias`.
 #[test]
-fn test_returns_fresh_alloc_factory_is_stamped_true() {
+fn test_returned_storage_of_a_factory_is_stamped_fresh() {
     let alloc = HirExpr::new(
         HirNodeId::new(0),
         sp(),
@@ -995,17 +997,13 @@ fn test_returns_fresh_alloc_factory_is_stamped_true() {
     let mut errors = Vec::new();
     run_analysed(&mut prog, &mut errors);
     assert!(errors.is_empty(), "unexpected errors: {errors:?}");
-    assert!(
-        *prog.functions[0].returns_fresh_alloc,
-        "a factory returning `new T()` must be stamped returns_fresh_alloc"
-    );
     // The provenance is what decides the invalidation group: a claim
     // resting on where the returns sit must fall back to `false` when a
     // transformation re-routes them, and only a named rule does that.
     assert_eq!(
-        prog.functions[0].returns_fresh_alloc,
+        prog.functions[0].returned_storage,
         Stamped::new(
-            true,
+            ReturnedStorage::FreshAlloc,
             PassId::DropInsertion,
             Reason::EveryReturnPathFreshAlloc
         ),
@@ -1013,42 +1011,47 @@ fn test_returns_fresh_alloc_factory_is_stamped_true() {
     );
 }
 
-/// `fn id(p : own T) : own T { return p; }` — a move-through return
-/// aliases the caller's pointer, so `run` must leave
-/// `returns_fresh_alloc = false`: stamping `noalias` there would
-/// miscompile.
+/// `fn id(p : T) : T { return p; }` proves nothing, and with `own p` leaves the
+/// caller sole owner of what it was given: never fresh, since `noalias` on a
+/// pointer the caller already held is a miscompile.
 #[test]
-fn test_returns_fresh_alloc_move_through_is_stamped_false() {
-    let param_read = HirExpr::new(
-        HirNodeId::new(0),
-        sp(),
-        box_owned_ty(),
-        HirExprKind::Param(ParamId::new(0)),
-    );
-    let f = HirFunction {
-        name: "id".into(),
-        return_type: box_owned_ty(),
-        body: HirBlock::new(
-            vec![HirStmt::new(HirStmtKind::Return(Some(param_read)), sp())],
+fn test_returned_storage_of_a_parameter_follows_its_convention() {
+    for (ownership, storage) in [
+        (OwnershipKind::Borrowed, ReturnedStorage::Unproven),
+        (OwnershipKind::Owned, ReturnedStorage::SoleOwner),
+    ] {
+        let given = ParamId::new(0);
+        let param_read = HirExpr::new(
+            HirNodeId::new(0),
             sp(),
-        ),
-        span: sp(),
-        ..Default::default()
-    };
-    let mut prog = HirProgram::new();
-    prog.push_function(f);
-    let mut errors = Vec::new();
-    run_analysed(&mut prog, &mut errors);
-    assert!(errors.is_empty(), "unexpected errors: {errors:?}");
-    assert!(
-        !*prog.functions[0].returns_fresh_alloc,
-        "a move-through return must not be stamped returns_fresh_alloc"
-    );
-    assert_eq!(
-        prog.functions[0].returns_fresh_alloc,
-        Stamped::conservative(false),
-        "an unproven freshness reads as the default, under no rule"
-    );
+            box_owned_ty(),
+            HirExprKind::Param(given),
+        );
+        let f = HirFunction {
+            name: "id".into(),
+            params: vec![HirParameter {
+                id: given,
+                ty: box_owned_ty(),
+                ownership,
+                ..HirParameter::default()
+            }],
+            return_type: box_owned_ty(),
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(param_read)), sp())],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        };
+        let mut prog = HirProgram::new();
+        prog.push_function(f);
+        let mut errors = Vec::new();
+        run_analysed(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        let id = &prog.functions[0];
+        assert_eq!(id.returned_storage, storage.proven_by_return_paths());
+        assert!(!id.returns_fresh_object());
+    }
 }
 
 /// A program holding one call (node 10) and one allocation (node 20), each

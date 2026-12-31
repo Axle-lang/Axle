@@ -171,15 +171,14 @@ the last write wins because the schedule orders the writers.
 | `DivFacts::guard` | `div_guard`, `loop_invariant_divisor`, the passes that rebuild a division | an equal plan keeps the first provenance; a different plan takes the new one | `DivFacts::set_guard` (`crates/0-base/axle_hir_core/src/verdict/arithmetic/div.rs`) |
 | `DivFacts::{lhs,rhs}_range` | the range pass | written whole every round, the default included | `set_lhs_range`, `set_rhs_range` |
 | `len_source` of an index access | lowering from the type, `len_source`, then `field_len` | `len_source` restates what the declaring local proves, **a constant or a header, and may withdraw a type-derived constant** for a re-bound local; `field_len` only turns a `Header` into the whole-program constant and keeps every other source | `set_len_source`, then `fold_whole_program_len` (`crates/0-base/axle_hir/src/program/model/functions/analysis_doors.rs`) |
-| `HirFunction::returns_fresh_alloc` | `drop_insertion` (bodies), the stdlib synthesis (bodiless declarations), `machine_lowering` | the first two write whole and never meet on one function; `machine_lowering` runs after and **withdraws** the proof, because the declared return it was about is replaced by a resume code | `set_returns_fresh_alloc`, `withdraw_returns_fresh_alloc` (`crates/0-base/axle_hir/src/program/model/functions/function_doors.rs`) |
+| `HirFunction::returned_storage` | `drop_insertion` (bodies), the stdlib synthesis (bodiless declarations), `machine_lowering` | the first two write whole and never meet on one function; `machine_lowering` runs after and **withdraws** the proof, because the declared return it was about is replaced by a resume code | `set_returned_storage`, `withdraw_returned_storage` (`crates/0-base/axle_hir/src/program/model/functions/function_doors.rs`) |
 | `signedness` of arithmetic, comparison, bit and cast nodes | a transform that rebuilds the node, then `scalar_signedness` | **last write wins**, and the analysis runs after every transform and restates the answer, so no provisional value reaches codegen | `set_signedness` (`crates/0-base/axle_hir/src/expr/payloads/operators.rs`) |
 | `bytes` of an access | `access_bytes` | written whole, every run | `set_bytes`, `set_field_bytes`, `set_index_bytes` |
 | `HirLocal::static_buf_count` | `hir_builder::stmt::var_decl`, once, at the declaration | **never rewritten**: it names the first buffer the local held, and a re-binding is the reader's refusal | `set_static_buf_count` |
 
-The export of `returns_fresh_alloc` keeps one bit (`HirFunctionExport`), and the
-consumer rebuilds the stamp from it. The rebuild is exact only while `true` has
-the single origin `drop_insertion`; a second writer of `true` would make the
-consumer's dump credit the wrong pass.
+The export keeps one bit of it, `HirFunctionExport::returns_fresh_alloc`: an object
+made on every path. The consumer rebuilds the stamp from that bit, so a stdlib
+function that hands an `own` parameter back comes across as unproven, a leak.
 
 ## Master table of stamps
 
@@ -344,7 +343,7 @@ Facts with a setter on the HIR that the tables above do not carry.
 - the result's release is `launch_result::release_of_result` over the logical return type,
   kept only when the function hands its awaiter ownership of the value — a
   `Shared<T>`, a `string` `returns_owned_string` proved fresh, an object
-  `returns_fresh_alloc` proved fresh, an array `returned_array_cleanup` proved the
+  `returned_storage` proved the caller's, an array `returned_array_cleanup` proved the
   caller's (both read before machine lowering erases those stamps). A machine returning an alias (`return h.n;`) gets `None`: a cancel
   leaks the value rather than freeing what its real owner frees. The same rule
   `hir_analyses::memory::launch_result` holds a launch's consumer to.
@@ -384,16 +383,17 @@ coroutine creation and erases the proof with its signature. `#[serde(skip)]`.
 |---|---|---|
 | the **fate** | the constructor, from the runtime; never changes | `Handed` for a task, `Discarded` for an OS thread |
 | `Handed { unclaimed }`, for a value no `await` takes | `hir_analyses::thread_result_release` | for a call, the `ValueRelease` of `T` when the callee is proven to hand its caller ownership of the value (`ResultProofs::launched_result_owner`); for a machine, the `machine_result_drop` its lowering stamped, since the resume function no longer has the signature that proof reads |
-| `Discarded(Some(Slot(kind)))` | `hir_analyses::thread_result_release` | the same kind, under the same proof (a thread never runs a machine) |
-| `Discarded(Some(Walked(release)))` | the escape pass's handover stamp; the analysis keeps it | the shapes no `SlotDropKind` names, below |
+| `Discarded(Some(Slot(kind)))` | the same analysis | the same kind, under the same proof (a thread never runs a machine) |
+| `Discarded(Some(Walked(release)))` | the same analysis | the shapes no `SlotDropKind` names, below |
 
-An unproven entry leaves `None` in either fate. Every write goes through
-`HirSpawn::set_result`.
+An unproven entry leaves `None` in either fate. One pass decides every release, and
+writes it through `HirSpawn::set_result`.
 
 Ownership is proven by `ResultProofs` (`hir_analyses::memory::launch_result`), the proof
 every release of a launch's value reads:
 
-- `returns_fresh_alloc`, for an owned object;
+- `returned_storage`, for what a caller may own alone: made by the entry, or given to
+  it through `own` and handed back;
 - the owned-string producers (`returns_owned_string`, a native shim), for a
   `string`;
 - the strong count every `Shared`-returning call hands over.
@@ -401,41 +401,30 @@ every release of a launch's value reads:
 `None` covers an alias return such as `return p;` and a trait-slot or
 function-value entry. An entry that runs as a machine has no proof left on its
 signature; its own `HirFunction::machine_result_drop`, stamped by machine lowering
-from the same facts, is read instead. An owned object handed back from an `own` parameter is
-`None` here too — `returns_fresh_alloc` does not record it, since it licenses
-`noalias` — and is released through `Walked` below instead.
+from the same facts, is read instead.
 
-A `T[]`, a struct with a destructor, and a stdlib handle each have no
-`SlotDropKind`: their teardown is an element walk, a call by address, or the
-class's native `__release`, not a runtime primitive. For an OS-thread launch the
-escape pass's handover stamp writes `DiscardedRelease::Walked`
-(a `HandedRelease`) under the same ownership proof:
+A thread's result may be a shape with no `SlotDropKind`: its teardown is an element walk,
+a call by address, or the class's native `__release`, not a runtime primitive. The worker
+runs it in place (`DiscardedRelease::Walked`, a `HandedRelease`):
 
-| Shape | Stamp | Release emitted | Writer |
-|---|---|---|---|
-| `T[]` result | classified by `release_of` | element walk | escape pass handover stamp |
-| struct result | classified by `release_of` | destructor | escape pass handover stamp |
-| handle result | `HandedRelease::Handle`, carrying the class's `__release` `FunctionId` resolved off `HirProgram::stdlib_handle_teardowns` | call to `__release` | escape pass handover stamp |
-| owned object result, entry proven sole owner but not of a fresh allocation (at least one path hands back an `own` parameter) | `HandedRelease::Object`, from `ReturnedStorage::SoleOwner`; a fresh object (`FreshAlloc`) is left to its `SlotDropKind` | destructor then free | escape pass handover stamp |
-| `Trait` result, under the same sole-owner-not-fresh proof as the object row | `HandedRelease::Trait`, carrying the trait's `TypeId` | the trait's tag dispatch (destructor, then free) | escape pass handover stamp |
+| Shape | Stamp | Release emitted |
+|---|---|---|
+| `T[]` | `Array`, with the callee's `returned_array_cleanup` | element walk, then the buffer |
+| struct with a destructor | `Struct` | destructor |
+| trait | `Trait`, carrying the trait's `TypeId` | the trait's tag dispatch (destructor, then free) |
+| stdlib handle | `Handle`, carrying the class's `__release` `FunctionId` (`HirProgram::stdlib_handle_teardowns`) | call to `__release` |
 
-`release_of` is the one function an argument handed to a worker also reads.
+A task's value of the last three shapes has no release in the runtime: nobody awaiting it
+is a leak.
 
-**Why a handle is not a `release_of` shape.**
+`release_of` is the one function an argument handed to a worker also reads. A handle is
+not one of its shapes: a handle **argument** stays `ArgHandover::Abandoned` (a slot the
+frame may still name) or `Lent`, where the worker is the last holder of a **result**.
 
-- `release_of` classifies **arguments**, and a handle argument must stay
-  `ArgHandover::Abandoned` (a slot the frame may still name), or `Lent` when
-  the frame awaits its tasks, rather than transfer.
-- A `Thread` entry's result is the different case: the worker built the index
-  and is its last holder.
-- The stamp is written there rather than by `thread_result_release` because
-  the sole-owner verdict for an array, struct, handle or own-parameter object
-  return is the escape pass's own table: the `returns_fresh_alloc` stamp the
-  analyses phase reads is set for a freshly allocated owned-object return only.
-
-Both writers run on every body of every compilation, so a release carried in from
-a serialised body never reaches codegen. The analysis runs in the analyses phase,
-after instantiation and after `drop_insertion` stamped `returns_fresh_alloc`.
+The analysis runs on every body of every compilation and decides again what the node
+carried, so a release carried in from a serialised body never reaches codegen. It runs in
+the analyses phase, after instantiation and after `drop_insertion` stamped
+`returned_storage`.
 
 `launch_check` reads it too: E0729 gates a result that crosses a slot — a
 `Handed` one, or a discarded one whose entry is a coroutine — read before the

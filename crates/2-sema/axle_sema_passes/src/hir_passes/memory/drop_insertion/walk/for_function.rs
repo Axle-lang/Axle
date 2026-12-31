@@ -92,7 +92,7 @@ impl<'a> Walker<'a> {
 
         let handle_stores = HandleStores::of(f);
         let mut abandoned_futures = abandoned_future_handles(f);
-        abandoned_futures.extend(handle_stores.handles());
+        abandoned_futures.extend(handle_stores.given_up_at_exit());
         let sole_use_temps = tables.sole_use_temps(f);
         let departures = BodyDepartures::of(f, tables.position_facts(), &sole_use_temps);
         Walker {
@@ -156,7 +156,7 @@ impl<'a> Walker<'a> {
             still_owned: StillOwned::default(),
             reclaim_locals: stores.at_every_store,
             reclaim_after_tasks: stores.after_the_tasks,
-            joined_locals: stores.lent_to_joined_tasks,
+            lent_to_tasks: stores.lent_to_tasks,
             string_accumulators: StringAccumulators::of(
                 f,
                 CalleeFacts {

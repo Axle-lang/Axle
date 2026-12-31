@@ -49,7 +49,7 @@ per argument is in
 A consumer owns the value only under the proof a direct call's result is released
 under (`hir_analyses::memory::launch_result`). The target must return:
 
-- an object or array it made (`returns_fresh`);
+- an object or array it made, or was given through `own` (`HirFunction::returned_storage`);
 - a `string` it minted (`returns_owned_string`);
 - a `Shared<T>`, which gives the caller one count.
 
@@ -139,15 +139,15 @@ it on the worker right after the target returns. The release is stamped as
 
 | Value | Release on the worker |
 |---|---|
-| an owned object | its class destructor, then `free`, under a null guard (`alloc::array_free::emit_dtor_then_free` with `FreeDoor::Detached`, through `discard::drop_owned`) |
+| an owned object, made by the entry or handed back from an `own` parameter | its class destructor, then `free`, under a null guard (`alloc::array_free::emit_dtor_then_free` with `FreeDoor::Detached`, through `discard::drop_owned`) |
 | a `Shared<T>` | `axle_refcount_decrement`; on the last drop, the destructor and `axle_shared_free` |
 | a `string` | `axle_string_free` |
 | a dynamic `T[]` | the element walk, then the buffer (`DiscardedRelease::Walked`), behind the exception flag |
 | a struct with a destructor | the destructor over a spill of the returned value, behind the exception flag |
-| an owned object the entry took through `own` and handed back | its class destructor, then `free` (`HandedRelease::Object`), behind the exception flag |
+| a trait's object | the trait's tag dispatch (`HandedRelease::Trait`) |
 | a stdlib handle the entry opened | the class's `__release` (`HandedRelease::Handle`) |
 
-The release is owed only when the entry hands its caller ownership of the value: `hir_analyses::thread_result_release` asks `ResultProofs::launched_result_owner`, which rests on the callee's `returns_fresh_alloc` and `returns_owned_string`. An entry that echoes a **borrowed** `string` argument leaves it to the frame that passed it, so it is released once.
+The release is owed only when the entry hands its caller ownership of the value: `hir_analyses::thread_result_release` asks `ResultProofs::launched_result_owner`, which rests on the callee's `returned_storage` and `returns_owned_string`. An entry that echoes a **borrowed** `string` argument leaves it to the frame that passed it, so it is released once.
 
 An entry that took the argument through `own` hands the buffer home, and the worker frees it. An object argument never reaches this question: a class parameter is borrowed, and returning it is rejected as an escape from its owner.
 

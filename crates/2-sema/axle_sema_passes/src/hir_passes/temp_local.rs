@@ -11,7 +11,7 @@ use axle_common::id_alloc::IdAllocator;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::LocalRole;
+use axle_hir_core::verdict::{LaunchJoins, LocalRole};
 
 use axle_hir::program::{HirFunction, HirLocal};
 
@@ -129,6 +129,19 @@ impl LocalMinter {
         if let Some(minted) = self.minted.iter_mut().find(|minted| minted.id == local) {
             minted.set_role(role);
         }
+    }
+
+    /// Stamp a local this minter minted as lent to a task the frame awaits ahead of every
+    /// normal exit. A local it did not mint is left as it is.
+    pub(crate) fn lend_to_an_awaited_task(&mut self, local: LocalId) {
+        if let Some(minted) = self.minted.iter_mut().find(|minted| minted.id == local) {
+            minted.set_launch_joins(LaunchJoins::AwaitedAtEveryNormalExit);
+        }
+    }
+
+    /// Whether `local` is a name this minter handed out.
+    pub(crate) fn has_minted(&self, local: LocalId) -> bool {
+        self.minted.iter().any(|minted| minted.id == local)
     }
 
     /// Append the minted locals onto `f` and raise its id counter, so the

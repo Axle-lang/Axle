@@ -211,7 +211,7 @@ twice.
 |---|---|
 | declared copy `let h = g;` | both names hold one handle; one cancel for its owner, at an exit where no name consumed it |
 | either name read | the whole alias set is settled, so no cancel under the other name (leaks, never double free) |
-| assignment copy `h = g;` | left alone: the two lifetimes are unordered |
+| assignment copy `h = g;` | given up through `g` at every exit when both names are launched in one block and only awaited ([`off-ledger.md`](../sema/transforms/drop-insertion/off-ledger.md#a-task-under-two-names)); otherwise left alone, their lifetimes being unordered |
 | **only** reads are stores into a field, element or pointee | cancelled at every exit; each store clears the local (`x = 0`), so the cancel finds no row on a handed-over path |
 | such a handle overwritten by a new launch | the old one is cancelled first |
 | row already gone (a `.timeout` gave it up, or `0`) | skipped by the runtime: the release runs at most once |
@@ -222,10 +222,24 @@ The exception an abandoned task raised is discarded with the rest of its outcome
 so sema refuses a dropped handle whose launch declares one (E0005,
 `hir_checks/exceptions/exception_check/abandoned_handles.rs`).
 
-A handle held in a `Future<T>[]` element is outside the tracked set: the release
-is registered per scalar local, and the walk cannot name one element of a
-buffer, so a partly-drained array leaks its unread elements rather than
-cancelling a handle an index may still read.
+A handle held in a slot of a `Future<T>[]` has no name to be cancelled by. The array
+gives its tasks up when it is released:
+
+```text
+ let fs = [spawn a(), spawn b()];      fs │ 41 │ 42 │
+ let r = await fs[0];                       │    └─ still a row: given up, `b` ends alone
+                                            └────── no row any more: skipped
+```
+
+| The array | Its tasks |
+|---|---|
+| only waited on through its slots (`await fs[i]`, `.timeout(ms)`, `.isAlive()`, `for (f of fs)`) | given up with it |
+| a slot is overwritten by a new launch | the task it held is given up first |
+| a slot is copied elsewhere, returned or passed on | left alone: somebody else may await it |
+| held by a field, or passed whole to `Future::all` | left alone |
+
+The proof is the one an array of objects goes through
+([`elements.md`](../sema/transforms/drop-insertion/elements.md)).
 
 ### The peeks, one per question
 

@@ -1,7 +1,7 @@
 //! Methods of [`HirFunction`]: derived questions and the entry-point
 //! return-type promotion.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axle_common::abi::{fn_name, runtime_fn};
 use axle_common::OwnershipKind;
@@ -164,6 +164,16 @@ impl HirFunction {
     /// The ids of the locals lent to a task that every normal exit waits for.
     pub fn locals_lent_to_joined_tasks(&self) -> HashSet<LocalId> {
         self.locals_stamped(|local| local.launch_joins == LaunchJoins::AwaitedAtEveryNormalExit)
+    }
+
+    /// The locals a task may still read where the body raises, each with what is known of
+    /// its launches.
+    pub fn locals_lent_to_tasks(&self) -> HashMap<LocalId, LaunchJoins> {
+        let lent = self
+            .locals
+            .iter()
+            .filter(|local| local.launch_joins != LaunchJoins::Unproven);
+        lent.map(|local| (local.id, local.launch_joins)).collect()
     }
 
     /// The ids of the `match` binders that took the payload over from the scrutinee.

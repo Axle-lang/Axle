@@ -172,7 +172,7 @@ pub(super) fn synthesise_native_fn(
             is_native: true,
             span,
             self_abi: method_self_abi(ctx, class_id, export.is_static),
-            returns_fresh_alloc: export.returns_fresh_alloc_stamp(),
+            returned_storage: export.returned_storage_stamp(),
             wait: export.wait,
             ..Default::default()
         };

@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use std::mem;
 
 use axle_diagnostics::Span;
-use axle_hir_core::ids::TypeId;
+use axle_hir_core::ids::{LocalId, TypeId};
 use axle_hir_core::naming::{MACHINE_FRAME_PARAM_ID, MACHINE_FRAME_PARAM_NAME};
 use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
@@ -175,7 +175,8 @@ impl BodyReleases {
         // The teardown runs when the body raises or is abandoned, where a task
         // may still read what the body lent it: such a value is released by the
         // body's own exits or by nobody.
-        let lent_to_tasks = layout.fields_of(&f.locals_lent_to_joined_tasks());
+        let lent: HashSet<LocalId> = f.locals_lent_to_tasks().into_keys().collect();
+        let lent_to_tasks = layout.fields_of(&lent);
         released
             .retain_fields(|field| !handed_on.contains(&field) && !lent_to_tasks.contains(&field));
         Self {
@@ -199,7 +200,7 @@ fn become_resume(f: &mut HirFunction, machine: HirBlock, frame: TypeId, span: Sp
     // The freshness proof was about the declared return, and the machine emits a
     // resume code in its place: kept, it puts `noalias` on an `i64`, which LLVM
     // rejects. `drop_insertion` read it before this pass ran.
-    f.withdraw_returns_fresh_alloc();
+    f.withdraw_returned_storage();
     f.set_returned_array_cleanup(None);
     f.set_machine(MachineForm::Resume { frame });
 }

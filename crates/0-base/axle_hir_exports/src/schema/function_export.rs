@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use axle_common::OwnershipKind;
 use axle_hir_core::ids::{FunctionId, StringId, TypeId};
 use axle_hir_core::naming::Visibility;
-use axle_hir_core::stamp::{PassId, Reason, Stamped};
+use axle_hir_core::stamp::Stamped;
+use axle_hir_core::verdict::ReturnedStorage;
 
 use super::type_ref::HirTypeRef;
 use axle_hir::program::NativeResultClaims;
@@ -108,8 +109,9 @@ pub struct HirFunctionExport {
     #[serde(default)]
     pub returns_borrowed_field: bool,
     /// `true` when the build that compiled the body stamped
-    /// [`axle_hir::program::HirFunction::returns_fresh_alloc`]: every return path hands back
-    /// an object allocated on that path, so the caller that binds it owns it.
+    /// [`axle_hir::program::HirFunction::returned_storage`] as fresh: every return path
+    /// hands back an object allocated on that path, so the caller that binds it owns
+    /// it.
     ///
     /// The consumer receives the method bodiless, so without this bit it cannot
     /// prove the result fresh and registers no release for what `Json::parse`
@@ -186,21 +188,14 @@ impl HirFunctionExport {
     /// [`Self::returns_fresh_alloc`] as the stamp it was on the body, for the
     /// bodiless declaration a consumer synthesises from this export.
     ///
-    /// The export carries one bit, not the provenance, and the layout stays so.
-    /// The rebuild is exact because a `true` stamp has one origin —
-    /// `drop_insertion` over a body's return paths, the pair written here — and
-    /// every other origin is the conservative `false`. A second writer of `true`
-    /// would make this credit the wrong pass.
-    pub fn returns_fresh_alloc_stamp(&self) -> Stamped<bool> {
-        if self.returns_fresh_alloc {
-            Stamped::new(
-                true,
-                PassId::DropInsertion,
-                Reason::EveryReturnPathFreshAlloc,
-            )
-        } else {
-            Stamped::conservative(false)
+    /// The export carries one bit, so an object handed back from an `own`
+    /// parameter comes across as unproven, which leaks it.
+    pub fn returned_storage_stamp(&self) -> Stamped<ReturnedStorage> {
+        match self.returns_fresh_alloc {
+            true => ReturnedStorage::FreshAlloc,
+            false => ReturnedStorage::Unproven,
         }
+        .proven_by_return_paths()
     }
 }
 

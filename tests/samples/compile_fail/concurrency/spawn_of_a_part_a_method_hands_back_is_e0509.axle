@@ -1,0 +1,35 @@
+// EXPECT_ERROR: E0509
+// `b.get()` is `b.cell`: the caller still releases it, and the task may read it
+// after that.
+class Cell {
+    pub n : i32;
+
+    Cell(n : i32) {
+        self.n = n;
+    }
+}
+
+class Box {
+    pub cell : Cell;
+
+    Box(n : i32) {
+        self.cell = new Cell(n);
+    }
+
+    pub fn get(self) : Cell {
+        return self.cell;
+    }
+}
+
+fn read(c : Cell) : i32 {
+    return c.n;
+}
+
+fn start(b : Box) : Future<i32> {
+    return spawn read(b.get());
+}
+
+fn main() : i32 {
+    let b = new Box(6);
+    return await start(b) - 6;
+}

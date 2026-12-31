@@ -2,7 +2,7 @@
 // Return-position `noalias` on a freshly-allocated factory result.
 //
 // `make` returns a `new Cell(...)` on every path, so sema's
-// `returns_fresh` proof stamps `returns_fresh_alloc = true` and codegen
+// `returns_fresh` proof stamps `returned_storage` as fresh and codegen
 // marks its return slot `noalias` (the malloc-style contract: the
 // returned pointer aliases nothing the caller already holds). Writing
 // then reading a field on that fresh object must still store-forward
@@ -10,7 +10,7 @@
 // this locks that it does not corrupt the value.
 //
 // `passthrough` returns its `own` parameter unchanged — a move-through
-// that aliases the caller's pointer. Its `returns_fresh_alloc` is `false`
+// that aliases the caller's pointer. Its `returned_storage` is `SoleOwner`
 // (the return is a parameter, not a fresh allocation), so NO `noalias` is
 // stamped. A field written through the caller's alias *before* the call
 // must be observed through the returned alias afterwards: a wrong

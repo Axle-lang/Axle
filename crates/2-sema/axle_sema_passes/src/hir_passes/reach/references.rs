@@ -50,12 +50,7 @@ impl BodyReferences {
 impl HirVisit for BodyReferences {
     fn visit_expr(&mut self, expr: &HirExpr) {
         self.note_type(&expr.ty);
-        if let HirExprKind::FnValue(function) = &expr.kind {
-            self.functions.push(*function);
-        }
-        if let HirExprKind::Closure(closure) = &expr.kind {
-            self.functions.push(closure.fid);
-        }
+        self.functions.extend(expr.function_as_value());
         if let HirExprKind::CoroCreate(coroutine) = &expr.kind {
             self.functions.push(coroutine.resume);
             self.types.insert(coroutine.frame_type);

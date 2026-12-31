@@ -35,7 +35,7 @@ use std::collections::{HashMap, HashSet};
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{FieldSlot, HirFunctionKind, LocalRole};
+use axle_hir_core::verdict::{FieldSlot, HirFunctionKind, LocalRole, ReturnedStorage};
 
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir::visitor::walk_hir_function;
@@ -54,7 +54,6 @@ use crate::hir_passes::memory::drop_insertion::elements::slot_values::SlotValues
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
     CalleeReturns, TraitDispatch,
 };
-use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 use crate::hir_passes::memory::slot_tables::SlotTables;
 
 /// What a field's element proof reads about the program, every table derived

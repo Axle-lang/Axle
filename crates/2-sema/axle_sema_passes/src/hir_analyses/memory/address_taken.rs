@@ -59,7 +59,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 ///
 /// The dispatch rows are read from `trait_dispatch_rows`, never derived again.
 fn collect(program: &HirProgram) -> HashSet<FunctionId> {
-    let mut scanner = SpawnScanner {
+    let mut scanner = AddressScanner {
         program,
         taken: HashSet::new(),
     };
@@ -89,15 +89,14 @@ fn collect(program: &HirProgram) -> HashSet<FunctionId> {
     scanner.taken
 }
 
-/// One body walk collecting each `spawn`ed call/constructor target. Only
-/// `visit_expr` is overridden — the default descent visits every
-/// sub-expression, so a `spawn` nested anywhere in the body is seen.
-struct SpawnScanner<'a> {
+/// One body walk collecting the target of each launch and each function taken as a
+/// value, however deep in the body.
+struct AddressScanner<'a> {
     program: &'a HirProgram,
     taken: HashSet<FunctionId>,
 }
 
-impl SpawnScanner<'_> {
+impl AddressScanner<'_> {
     /// Record the function a `spawn <inner>` dispatches to.
     ///
     /// Sema's spawn checks (E0710–E0713) constrain `inner` to a direct call or
@@ -120,90 +119,11 @@ impl SpawnScanner<'_> {
     }
 }
 
-impl HirVisit for SpawnScanner<'_> {
+impl HirVisit for AddressScanner<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        use HirExprKind as K;
-        match &expr.kind {
-            HirExprKind::Prefetch(_) => {}
-            K::Spawn(spawn) => self.collect_spawn_target(&spawn.call),
-            // A function materialised as a first-class value flows into a
-            // fat function pointer and is invoked indirectly with `ccc`, so
-            // it must stay off `fastcc`. `FnValue` names a bare/named
-            // function; `Closure` names the hoisted lambda body.
-            K::FnValue(fid) => {
-                self.taken.insert(*fid);
-            }
-            K::Closure(c) => {
-                self.taken.insert(c.fid);
-            }
-            // Every other expression takes no function's address. Enumerated with
-            // NO wildcard: a miss here is UB — a `fastcc` decl reached by a `ccc`
-            // indirect call — so a new function-reference-materialising variant must
-            // break this build and force a conscious decision.
-            K::IntLiteral(_)
-            | K::LayoutQuery(_)
-            | K::FloatLiteral(_)
-            | K::BoolLiteral(_)
-            | K::CharLiteral(_)
-            | K::StringLiteral(_)
-            | K::NullLiteral
-            | K::Local(_)
-            | K::Param(_)
-            | K::Global(_)
-            | K::SelfExpr
-            | K::ScopedPath { .. }
-            | K::Field(_)
-            | K::SafeField(_)
-            | K::Index(_)
-            | K::Deref(_)
-            | K::ArrayLen(_)
-            | K::TupleAccess { .. }
-            | K::Unary(_)
-            | K::ArithBinary(_)
-            | K::CmpBinary(_)
-            | K::BitBinary(_)
-            | K::LogicBinary(_)
-            | K::RangeBinary(_)
-            | K::Cast(_)
-            | K::TypeCheck(_)
-            | K::EnumCtor { .. }
-            | K::Call(_)
-            | K::StackAlloc(_)
-            | K::ArenaAlloc(_)
-            | K::HeapAlloc(_)
-            | K::SharedAlloc(_)
-            | K::NewArray(_)
-            | K::StructInit(_)
-            | K::ArrayInit(_)
-            | K::HeapArrayInit { .. }
-            | K::ArrayConcat { .. }
-            | K::ArrayRepeat { .. }
-            | K::TupleInit(_)
-            | K::StringConcat { .. }
-            | K::Block(_)
-            | K::Ternary(_)
-            | K::Match(_)
-            | K::MatchType(_)
-            | K::NullCoalesce(_)
-            | K::Assign(_)
-            | K::Compound(_)
-            | K::IncDec(_)
-            | K::AddrOf(_)
-            | K::RefcountInc { .. }
-            | K::RefcountDec { .. }
-            | K::ShareOwned(_)
-            | K::TryUnwrapShared(_)
-            | K::Downgrade(_)
-            | K::UpgradeWeak(_)
-            | K::WeakDec(_)
-            | K::Await(_)
-            | K::HandleIsDone(_)
-            | K::HandleIsAlive(_)
-            | K::AwaitTimeout(_)
-            | K::CoroCreate(_)
-            | K::JoinCreate(_)
-            | K::EnvCapture(_)
-            | K::Error => {}
+        self.taken.extend(expr.function_as_value());
+        if let HirExprKind::Spawn(spawn) = &expr.kind {
+            self.collect_spawn_target(&spawn.call);
         }
         walk_hir_expr(self, expr);
     }

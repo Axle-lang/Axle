@@ -39,6 +39,7 @@ use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::pattern::HirPattern;
 use axle_hir::stmt::{
     HirBlock, HirElse, HirForLoopStmt, HirIfStmt, HirStmt, HirStmtKind, HirSynchronizedStmt,
+    HirTryCatchStmt,
 };
 
 use axle_sema_kernel::graph::build::{
@@ -83,8 +84,14 @@ pub trait Descend {
 
     /// Where the node standing for `part` can raise, asked only under
     /// [`HandlerWiring::FromEveryRaise`].
-    fn raises(&mut self, _part: Part<'_>) -> RaisePoint {
+    fn raises(&mut self, _part: Part<'_>) -> RaisePoint<Self::Node> {
         RaisePoint::AfterItsEffect
+    }
+
+    /// What control does on its way into the handlers of `s`, whichever takes it: the scopes
+    /// of the protected block have ended. Asked only under [`HandlerWiring::FromEveryRaise`].
+    fn enters_handlers_of(&mut self, _s: &HirTryCatchStmt) -> Option<Self::Node> {
+        None
     }
 
     /// The payload for the node standing for `part`.
@@ -367,7 +374,11 @@ impl<D: Descend> Descent<'_, D> {
             Some(_) => self.raises(part),
             None => RaisePoint::Nowhere,
         };
-        if raises == RaisePoint::BeforeItsEffect {
+        let raises_from_its_entry = matches!(
+            raises,
+            RaisePoint::BeforeItsEffect | RaisePoint::WithEffect(_)
+        );
+        if raises_from_its_entry {
             // A header is also entered from the latch, which is not built yet:
             // the state it raises with cannot be named here.
             return self.bail();
@@ -660,14 +671,14 @@ mod tests {
     /// A payload naming what a node stands for, over the wiring that enters a
     /// handler from each raise. `raises` answers for every statement and test.
     struct Raising {
-        point: RaisePoint,
+        point: RaisePoint<&'static str>,
     }
 
     impl Descend for Raising {
         type Node = &'static str;
         const HANDLERS: HandlerWiring = HandlerWiring::FromEveryRaise;
 
-        fn raises(&mut self, _part: Part<'_>) -> RaisePoint {
+        fn raises(&mut self, _part: Part<'_>) -> RaisePoint<&'static str> {
             self.point
         }
 
@@ -687,7 +698,10 @@ mod tests {
 
     /// What enters the last `return` of `probe`, the handler's own, when every
     /// node of the protected block raises at `point`.
-    fn handler_entered_from(src: &str, point: RaisePoint) -> Option<Vec<&'static str>> {
+    fn handler_entered_from(
+        src: &str,
+        point: RaisePoint<&'static str>,
+    ) -> Option<Vec<&'static str>> {
         let hir = analyze_code(src).expect("the fixture must compile");
         let f = hir
             .functions
@@ -731,6 +745,50 @@ fn probe(n : i64) : i64 {
             handler_entered_from(RETURNING_TRY, RaisePoint::BeforeItsEffect),
             Some(vec!["let"])
         );
+    }
+
+    /// A raise with an effect of its own is a node beside the one that raises: only the
+    /// handler follows it.
+    #[test]
+    fn test_descend_enters_a_handler_from_the_effect_of_the_raise() {
+        assert_eq!(
+            handler_entered_from(RETURNING_TRY, RaisePoint::WithEffect("raised")),
+            Some(vec!["raised", "raised"])
+        );
+    }
+
+    /// A payload that marks the way into the handlers.
+    struct Entering;
+
+    impl Descend for Entering {
+        type Node = &'static str;
+        const HANDLERS: HandlerWiring = HandlerWiring::FromEveryRaise;
+
+        fn enters_handlers_of(&mut self, _s: &HirTryCatchStmt) -> Option<&'static str> {
+            Some("entering")
+        }
+
+        fn node(&mut self, part: Part<'_>) -> &'static str {
+            match part {
+                Part::Stmt(_) => "stmt",
+                Part::Expr(_) | Part::Pattern(_) | Part::Tail(_) => "test",
+                Part::Synthetic => "synthetic",
+            }
+        }
+    }
+
+    /// Every raise goes through the one node that stands ahead of the handlers, and nothing
+    /// that leaves the block without raising does.
+    #[test]
+    fn test_descend_enters_every_handler_through_the_node_ahead_of_them() {
+        let hir = analyze_code(RETURNING_TRY).expect("the fixture must compile");
+        let probe = hir.functions.iter().find(|f| f.name == "probe");
+        let cfg = descend(&probe.expect("probe").body, &mut Entering).expect("a graph");
+        let entering = cfg.nodes().iter().position(|node| *node == "entering");
+        let entering = entering.expect("the node ahead of the handler");
+        let handler = cfg.nodes().iter().rposition(|node| *node == "stmt");
+        assert_eq!(cfg.preds()[entering].len(), 2, "the `let` and the `return`");
+        assert_eq!(cfg.preds()[handler.expect("the handler")], [entering]);
     }
 
     /// A block nothing raises in never enters its handler: the last `return` the
@@ -800,6 +858,11 @@ fn probe(n : i64) : i64 {
     return i;
 }
 ";
-        assert_eq!(handler_entered_from(src, RaisePoint::BeforeItsEffect), None);
+        for point in [
+            RaisePoint::BeforeItsEffect,
+            RaisePoint::WithEffect("raised"),
+        ] {
+            assert_eq!(handler_entered_from(src, point), None);
+        }
     }
 }

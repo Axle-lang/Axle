@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::ResultAlias;
+use axle_hir_core::verdict::{ResultAlias, ReturnedStorage};
 
 use axle_hir::expr::{
     HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirMatch, HirSpawn, StorageOrigin,
@@ -22,7 +22,6 @@ use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::{
 use crate::hir_passes::memory::drop_insertion::bindings::transferred::Transferred;
 
 use super::callee_returns::CalleeReturns;
-use super::returns_fresh::ReturnedStorage;
 
 /// What the path analysis reads: the callee verdicts so far, the names the
 /// caller transferred in, the slots the body writes after binding them, and

@@ -170,7 +170,7 @@ impl<'f> OriginMap<'f> {
             // A result that may be an argument holds that argument's
             // allocation: `let b = a.me()` returns `a` under a second name,
             // and `let n = await view(h)` a view of `h`.
-            HirExprKind::Call(_) | HirExprKind::Await(_) => {
+            HirExprKind::Call(_) | HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => {
                 for arg in self.arguments_named_by(expr) {
                     self.collect_reached(arg, found);
                 }

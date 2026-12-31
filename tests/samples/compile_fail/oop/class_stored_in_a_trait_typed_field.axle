@@ -1,0 +1,26 @@
+// EXPECT_ERROR: E0709
+// A field owns what its type says, and a trait names no class to release: an object
+// given to the field would never be freed. A field of a boxed value is allowed
+// (`compile_pass/oop/primitive_to_trait_value_escaping.axle`).
+trait Job {
+    fn run(self) : i32;
+}
+
+class Tick : Job {
+    pub fn run(self) : i32 {
+        return 1;
+    }
+}
+
+class Desk {
+    job : Job;
+
+    Desk(own job : Job) {
+        self.job = job;
+    }
+}
+
+fn main() : i32 {
+    let desk = new Desk(new Tick());
+    return 0;
+}

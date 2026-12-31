@@ -1,9 +1,7 @@
 //! The mutable walk that writes every launch's handover.
 //!
 //! Entry: a function body with no handover written. Exit: every `Spawn` node
-//! carries one handover per argument, through [`HirSpawn::set_handover`], and a
-//! thread launch the walk its discarded result is owed
-//! ([`HirSpawn::set_result`]).
+//! carries one handover per argument, through [`HirSpawn::set_handover`].
 //!
 //! Two layers, because the two answers are asked of different things. Every
 //! launch, wherever it sits, gets its baseline from its arguments alone
@@ -15,8 +13,6 @@
 //! the baseline never overwrites it.
 
 use std::collections::{HashMap, HashSet};
-
-use axle_hir_core::verdict::{DiscardedRelease, SpawnResult};
 
 use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind, HirSpawn};
 use axle_hir::stmt::HirBlock;
@@ -108,10 +104,6 @@ impl HirVisitMut for Baseline<'_, '_> {
                 })
                 .collect();
             spawn.set_handover(handover);
-            if let SpawnResult::Discarded(_) = spawn.result {
-                let walked = self.cx.tables.thread_result_walk(&spawn.call);
-                spawn.set_result(SpawnResult::Discarded(walked.map(DiscardedRelease::Walked)));
-            }
         }
     }
 }

@@ -216,6 +216,10 @@ pub(in super::super) fn for_each_spine_node(expr: &HirExpr, visit: &mut impl FnM
             visit(expr);
         }
         HirExprKind::Await(awaited) => for_each_spine_node(&awaited.future, visit),
+        HirExprKind::AwaitTimeout(awaited) => {
+            for_each_spine_node(&awaited.future, visit);
+            for_each_spine_node(&awaited.deadline, visit);
+        }
         HirExprKind::IntLiteral(_)
         | HirExprKind::FloatLiteral(_)
         | HirExprKind::BoolLiteral(_)
@@ -263,7 +267,6 @@ pub(in super::super) fn for_each_spine_node(expr: &HirExpr, visit: &mut impl FnM
         | HirExprKind::Spawn(_)
         | HirExprKind::HandleIsDone(_)
         | HirExprKind::HandleIsAlive(_)
-        | HirExprKind::AwaitTimeout(_)
         | HirExprKind::CoroCreate(_)
         | HirExprKind::JoinCreate(_)
         | HirExprKind::FnValue(_)

@@ -170,6 +170,13 @@ It tells a genuine class declarer from a box by `HirProgram::trait_box_rows`
 not a recorded box is a real declarer. Partitioned against E0605 (a trait with
 no declarer at all in a value position).
 
+Two types of the table are not asked, since their author wrote no field: the struct
+that stands for an owning tuple, and the frame of a machine
+(`HirProgram::machine_frames`). A function that waits may therefore take an object
+through a trait, or keep one in a local, and `drop_insertion` releases it as in any
+other function. Guards: `compile_fail/oop/class_stored_in_a_trait_typed_field.axle`,
+`compile_pass/concurrency/task_holds_an_object_through_a_trait.axle`.
+
 The full owned/borrow-field lowering (carry a 3-way ownership on the field
 through the parser/AST, wrap the field type by tier in `lower_field`, and the
 `own`-field single-free via the deferred owned-trait representation; the boxing

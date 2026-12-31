@@ -153,7 +153,7 @@ impl<'a> EscapeCollector<'a> {
             // A result that may be an argument escapes that argument with it:
             // `return a.me()` hands `a` out, and `return await view(h)` hands
             // out what `view`'s value names of `h`.
-            HirExprKind::Call(_) | HirExprKind::Await(_) => {
+            HirExprKind::Call(_) | HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => {
                 for arg in self.local_origins.arguments_named_by(expr) {
                     self.mark_reaching_allocs(arg);
                 }
