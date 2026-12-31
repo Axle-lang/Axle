@@ -274,7 +274,7 @@ messages), #4 (two generic classes that name each other). The other rows have no
 | `Shared<T> \| null` in E0737 | printed without parentheses |
 | `a ?? b ? c : d` | parses as `a ?? (b ? c : d)` |
 | `f32x32`, `i8x2` annotations | accepted |
-| `Future<T> \| null` store, `bool` array literal built from calls | fail in codegen |
+| `bool` array literal built from calls | fails in codegen |
 | Two generic classes that name each other | "Class `B` is not generic" |
 
 ---

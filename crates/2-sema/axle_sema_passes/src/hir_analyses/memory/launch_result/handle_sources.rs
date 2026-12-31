@@ -130,8 +130,9 @@ impl ResultProofs<'_> {
                 function: None,
                 owner: ResultOwner::consumer_when(self.callees.future_fields.proven(field)),
             }),
-            // A fresh buffer holds no handle until a store, recorded on its own.
-            HirExprKind::NewArray(_) => {}
+            // A fresh buffer holds no handle until a store, recorded on its own, and `null`
+            // names no task.
+            HirExprKind::NewArray(_) | HirExprKind::NullLiteral => {}
             // A handle from anywhere else, such as a parameter, names no launch
             // this function can see.
             HirExprKind::Prefetch(_)
@@ -158,7 +159,6 @@ impl ResultProofs<'_> {
             | HirExprKind::BoolLiteral(_)
             | HirExprKind::CharLiteral(_)
             | HirExprKind::StringLiteral(_)
-            | HirExprKind::NullLiteral
             | HirExprKind::Global(_)
             | HirExprKind::FnValue(_)
             | HirExprKind::EnvCapture(_)

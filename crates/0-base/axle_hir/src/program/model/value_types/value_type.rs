@@ -179,6 +179,24 @@ impl HirProgram {
         }
     }
 
+    /// Whether `ty` is a `T | null` carried as the tagged `{ present, value }` pair:
+    /// [`axle_hir_core::ty::nullable::is_tagged`], for a caller that holds the program and
+    /// asks about one type.
+    pub fn is_tagged_nullable(&self, ty: &HirType) -> bool {
+        let HirType::Nullable(payload) = ty else {
+            return false;
+        };
+        if let HirType::User(id) = payload.as_ref() {
+            return self.is_tagged_nullable_user(*id);
+        }
+        payload.is_tagged_nullable_inner()
+    }
+
+    /// Whether the values of `id` are laid out inline, with no bit pattern to spend on `null`.
+    fn is_tagged_nullable_user(&self, id: TypeId) -> bool {
+        self.is_value_type(id) && !self.stdlib_handle_classes.contains(&id)
+    }
+
     /// The `User` ids a `T | null` has to carry as the tagged
     /// `{ present, value }` pair — the value types, minus the stdlib
     /// handle classes, whose runtime value is an `i64` with `0` as its own
@@ -191,7 +209,7 @@ impl HirProgram {
     pub fn tagged_nullable_user_ids(&self) -> HashSet<TypeId> {
         self.types
             .iter()
-            .filter(|(id, _)| self.is_value_type(*id) && !self.stdlib_handle_classes.contains(id))
+            .filter(|(id, _)| self.is_tagged_nullable_user(*id))
             .map(|(id, _)| *id)
             .collect()
     }
@@ -333,6 +351,7 @@ impl HirProgram {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::naming::Visibility;
+    use axle_hir_core::ty::nullable::is_tagged;
 
     use super::*;
     use crate::program::{DeclaredKind, HirEnumVariant, HirField};
@@ -583,6 +602,38 @@ mod tests {
         assert!(tagged.contains(&e));
         assert!(!tagged.contains(&c));
         assert_eq!(tagged.len(), 2);
+    }
+
+    /// The program answers for one type what the set answers for a mapper, and a type
+    /// that is not nullable is never the pair.
+    #[test]
+    fn test_is_tagged_nullable_agrees_with_the_set_a_mapper_reads() {
+        let mut p = HirProgram::new();
+        let s = p.push_type(struct_def("S", Vec::new()));
+        let e = p.push_type(enum_def(Vec::new()));
+        let c = p.reserve_type(DeclaredKind::Class, "C", Span::dummy());
+        let handle = p.push_type(struct_def("Handle", Vec::new()));
+        p.add_stdlib_handle_class(handle);
+        let tagged_users = p.tagged_nullable_user_ids();
+
+        let payloads = [
+            HirType::User(s),
+            HirType::User(e),
+            HirType::User(c),
+            HirType::User(handle),
+            HirType::I32,
+            HirType::String,
+            HirType::Future(Box::new(HirType::String)),
+            HirType::HeapOwned(Box::new(HirType::User(c))),
+        ];
+        for payload in payloads {
+            assert_eq!(
+                p.is_tagged_nullable(&nullable(payload.clone())),
+                is_tagged(&payload, &tagged_users),
+                "{payload:?}"
+            );
+            assert!(!p.is_tagged_nullable(&payload), "{payload:?} is never null");
+        }
     }
 
     /// A named integer is an enum no variant of which carries a field. One field

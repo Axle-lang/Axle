@@ -151,6 +151,14 @@ fn is_tagged_nullable_inner_value_primitives_and_inline_aggregates() {
     ] {
         assert!(t.is_tagged_nullable_inner(), "{t:?} must be tagged");
     }
+    // A task handle is a number, whatever it resolves to.
+    for resolved in [HirType::I32, HirType::String, HirType::User(TypeId::new(1))] {
+        let handle = HirType::Future(Box::new(resolved));
+        assert!(
+            handle.is_tagged_nullable_inner(),
+            "{handle:?} must be tagged"
+        );
+    }
     for t in [
         HirType::Unit,
         HirType::String,

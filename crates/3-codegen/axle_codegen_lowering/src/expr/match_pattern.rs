@@ -30,6 +30,7 @@ use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
 use crate::ops::cmp::strings::{string_equals_maybe_null, StringNullability};
 use crate::read;
+use crate::types::nullable;
 
 /// What a pattern is tested against: the value, and the integer reading the
 /// scrutinee's own type gives its bits.
@@ -284,12 +285,15 @@ fn match_or<'ctx, 'hir>(
     )?)
 }
 
-/// `null` pattern: matches a null scrutinee pointer. Sema requires a
-/// pointer-shaped scrutinee here, so anything else is an internal error.
+/// `null` pattern: matches a tagged pair whose flag is down, or a null pointer. Sema
+/// requires a nullable scrutinee here, so anything else is an internal error.
 fn match_null_literal<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     scrutinee: Value<'ctx>,
 ) -> Result<Cond<'ctx>, CodegenError> {
+    if let Some(present) = nullable::present_flag(cg, scrutinee)? {
+        return Ok(cg.ir().cond_not(present, labels::LL_MATCH_IS_NULL)?);
+    }
     let p = scrutinee
         .as_pointer()
         .ok_or_else(|| internal_err(msg::NULL_PATTERN_SCRUTINEE_NOT_PTR))?;
@@ -441,7 +445,7 @@ mod tests {
 
     use axle_codegen_llvm_kernel::calls::{self, FnParams};
     use axle_codegen_llvm_kernel::ir::Context;
-    use axle_codegen_llvm_kernel::types::Repr;
+    use axle_codegen_llvm_kernel::types::{Packing, Repr};
 
     use super::*;
     use crate::CodegenOptions;
@@ -775,7 +779,32 @@ mod tests {
         );
     }
 
-    /// `null` on an integer subject is sema drift: the subject must be a pointer.
+    /// A payload with no bit pattern to spare carries its absence in a flag, so `null`
+    /// reads the flag and never the payload.
+    #[test]
+    fn test_pattern_matches_null_on_a_tagged_pair_reads_the_present_flag() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let types = context.types();
+        let payload = types.int(IntBits::B32).into();
+        let pair = types.struct_of(&[types.bool().into(), payload], Packing::Padded);
+        let (mut cg, subject) = probe_with_param(&context, &hir, pair);
+        let mut bindings = Vec::new();
+
+        pattern_matches(
+            &mut cg,
+            &HirPattern::NullLiteral,
+            PatternSubject::of_type(subject, &HirType::Nullable(Box::new(HirType::I32))),
+            &mut bindings,
+        )
+        .expect("a null pattern on a tagged pair must lower");
+        let ir = finish_probe(&mut cg);
+
+        assert!(ir.contains("extractvalue { i1, i32 } %0, 0"), "{ir}");
+        assert!(ir.contains("xor i1"), "absent is the flag's negation: {ir}");
+    }
+
+    /// `null` on an integer subject is sema drift: the subject must be nullable.
     #[test]
     fn test_pattern_matches_null_on_an_integer_subject_is_refused_as_an_internal_error() {
         let context = Context::new();

@@ -64,6 +64,7 @@ mod method_return_summary;
 mod name_refusals;
 mod nesting_limits;
 mod never_returning_call;
+mod null_into_tagged_slot;
 mod nullable_owner_release;
 mod nullable_return_lift;
 mod object_sharing;

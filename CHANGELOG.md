@@ -172,6 +172,8 @@ under **Breaking**.
 
 ### Fixed
 
+- **`null` can be stored in a nullable number, struct, enum or tuple.** `limit = null` on an `i32 | null`, `Options { limit: null }`, `limits[0] = null` and a `null =>` arm stopped the build with an internal error.
+- **A variable, a field or a parameter may be a `Future<T> | null`.** It holds a task or nothing, and is awaited after its `null` test; the type stopped the build with an internal error.
 - **A name that starts with `is` can follow a `!`.** `!isnew`, `!isnull` and `!is3D` were refused.
 - **A file that starts with a byte order mark compiles.**
 - **`axle fmt` keeps a string written inside a `${…}`.** `` `${f("x")}` `` came out between double quotes, which no longer parsed; it stays between backticks.

@@ -203,8 +203,16 @@ pub(super) fn widen_for_numeric_slot(ctx: &mut LowerCtx, value: &mut HirExpr, de
 /// the whole slot, through the one rule (`nullable_absorbs`), leaves such a
 /// value unwrapped and the caller's check then reports it. `VariableInit` is
 /// the context every caller of this function checks under.
+///
+/// A bare `null` is wrapped too where the slot holds the pair: the literal is a null
+/// address, and only the pair says which slot it empties. A slot that holds an address
+/// takes it as it is.
 pub(crate) fn wrap_for_nullable_slot(ctx: &mut LowerCtx, value: &mut HirExpr, declared: &HirType) {
-    if !matches!(declared, HirType::Nullable(_)) || matches!(value.ty, HirType::Nullable(_)) {
+    if !matches!(declared, HirType::Nullable(_)) {
+        return;
+    }
+    let empties_a_pair = value.is_null_literal() && ctx.program.is_tagged_nullable(declared);
+    if matches!(value.ty, HirType::Nullable(_)) && !empties_a_pair {
         return;
     }
     if ctx.is_assignable_in(&value.ty, declared, AssignContext::VariableInit) {

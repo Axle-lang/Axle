@@ -3204,7 +3204,7 @@ name the program never wrote.
 ### §1292 — A task kept in a field, or received through a parameter, leaks its result 🟡
 
 An awaiter releases what it receives when the handle is followed to its launch, in the same
-function or in one that returns the task. Four shapes stay out:
+function or in one that returns the task. Five shapes stay out:
 
 ```axle
 class Pool { pub fs : Future<Node>[]; Pool(own fs : Future<Node>[]) { self.fs = fs; } }
@@ -3215,6 +3215,7 @@ let p = new Pool(many(2)); let a = await p.fs[0];       // `p.fs[1]` is given up
 fn read(f : Future<Node>) : i32 { return (await f).v; } // the node is never freed
 let ns = await started();                               // the array is freed, not its nodes
 let gs = [...many(2)]; let b = await gs[0];             // the task of `gs[1]` is given up by nobody
+let g : Future<Node> | null = spawn node();             // never awaited, or emptied: nobody gives it up
 ```
 
 A slot copied elsewhere, returned or passed on withholds the whole array: the tasks that

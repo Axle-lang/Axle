@@ -192,6 +192,29 @@ fn test_awaited_values_task_launched_by_a_callee_is_owned() {
     }
 }
 
+/// `null` names no task, so a variable that starts empty, or is emptied after its await,
+/// is judged by the tasks it was given.
+#[test]
+fn test_awaited_values_a_nullable_handle_is_judged_by_its_launches() {
+    let stored = |task: &str| {
+        format!(
+            "fn consume(h : Shared<Holder>, k : i32) : i32 {{
+    var f : Future<Node> | null = null;
+    if (k > 0) {{ f = {task}; }}
+    if (f == null) {{ return 0; }}
+    let n = await f;
+    f = null;
+    return n.v;
+}}
+fn part(h : Shared<Holder>) : Node {{ return h.n; }}
+fn main() : i32 {{ return consume(share new Holder(new Node(3)), 1) - 3; }}
+"
+        )
+    };
+    assert!(awaited_is_owned(&stored("spawn fresh(3)"), "consume"));
+    assert!(!awaited_is_owned(&stored("spawn part(h)"), "consume"));
+}
+
 /// One path that returns a task whose value somebody else owns, or a handle that was given
 /// to the function, is enough: the awaiter releasing it would be the second release.
 #[test]
