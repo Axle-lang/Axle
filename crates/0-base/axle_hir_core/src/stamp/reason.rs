@@ -80,6 +80,10 @@ pub enum Reason {
     /// Every return path of the function yields an allocation made on that path,
     /// so the returned pointer aliases nothing the caller already holds.
     EveryReturnPathFreshAlloc,
+    /// Every return path of the function yields storage the caller now owns alone,
+    /// at least one of them an `own` parameter handed back: the caller releases the
+    /// result, whose pointer it may already have held.
+    EveryReturnPathSoleOwner,
     /// The element type carries a per-slot teardown, so an unwritten slot has to
     /// read as null for the teardown walk to skip it.
     ElementNeedsTeardown,

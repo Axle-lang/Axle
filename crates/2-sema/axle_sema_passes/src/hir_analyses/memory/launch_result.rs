@@ -6,7 +6,7 @@
 //! released under:
 //!
 //! - an owned object, a `T[]`, a struct — the callee leaves its caller the sole
-//!   owner (`returns_fresh`'s verdict, or the `returns_fresh_alloc` stamp it
+//!   owner (`returns_fresh`'s verdict, or the `returned_storage` stamp it
 //!   leaves behind);
 //! - a `string` — the callee hands back a fresh buffer (`OwnedStringProducers`);
 //! - a `Shared<T>` — always: a `Shared`-returning call hands its caller one
@@ -45,4 +45,4 @@ pub(crate) use awaited::AwaitedValues;
 pub(crate) use proofs::{
     result_may_borrow_arguments, CalleeVerdicts, ResultFacts, ResultOwner, ResultProofs,
 };
-pub(crate) use release::{release_of, release_of_result, ReleaseShapes};
+pub(crate) use release::{release_of, release_of_result, DeclaredShapes, ReleaseShapes};

@@ -50,7 +50,7 @@ impl ResultOwner {
             || never_returns_a_value(f)
             || match value {
                 HirType::String => f.returns_owned_string,
-                _ => *f.returns_fresh_alloc,
+                _ => f.returned_storage.caller_solely_owns(),
             };
         ResultOwner::consumer_when(proven)
     }
@@ -142,13 +142,13 @@ impl CalleeVerdicts {
         self.sole_owner.contains(&function)
     }
 
-    /// The verdicts read off the `returns_fresh_alloc` stamps `drop_insertion`
+    /// The verdicts read off the `returned_storage` stamps `drop_insertion`
     /// leaves — for a pass that runs after it.
     pub(crate) fn from_stamps(program: &HirProgram) -> Self {
         let sole_owner = program
             .functions
             .iter()
-            .filter(|f| *f.returns_fresh_alloc)
+            .filter(|f| f.returned_storage.caller_solely_owns())
             .map(|f| f.id)
             .collect();
         Self::new(program, sole_owner)

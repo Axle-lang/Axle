@@ -200,7 +200,7 @@ fn become_resume(f: &mut HirFunction, machine: HirBlock, frame: TypeId, span: Sp
     // The freshness proof was about the declared return, and the machine emits a
     // resume code in its place: kept, it puts `noalias` on an `i64`, which LLVM
     // rejects. `drop_insertion` read it before this pass ran.
-    f.withdraw_returns_fresh_alloc();
+    f.withdraw_returned_storage();
     f.set_returned_array_cleanup(None);
     f.set_machine(MachineForm::Resume { frame });
 }

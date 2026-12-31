@@ -1491,13 +1491,13 @@ became necessary again, nothing turns red.
 
 **Depends on** : §453 (the second pair that would require the first `forbids`).
 
-## §453 — `returns_fresh_alloc`: three writers in three phases, one of which erases, with no declared edge
+## §453 — `returned_storage`: three writers in three phases, one of which erases, with no declared edge
 
 > **To reconfirm:** the current positional order is correct — the mechanism
 > is missing, not the behaviour.
 
 The fact is written by `drop_insertion` (the proof), reset to
-`conservative(false)` by `machine_lowering` (the documented erasure), and imported
+`Unproven` by `machine_lowering` (the documented erasure), and imported
 from the exports by `free_function` (build). Nothing in a schedule expresses
 the erasure: it is the positional order of `clean_program` that carries the
 contract. Reordering `machine_lowering` after the post-check would make
@@ -2463,18 +2463,12 @@ verdict would prove part of it.
 Deciders still outside the centre: hand-over on the task side (`ArgHandover`: the verdict
 per argument of `spawn` lives on `HirSpawn`; `moved_out` and `payload_binder_move` reread
 it through `frame_gives_up`, `value_positions` through `departure_kinds::handed_over_kind`, instead
-of a key row `(spawn node, argument index)`), join and thread result (no table has a single
-writer for the release of the thread result), and:
+of a key row `(spawn node, argument index)`), and:
 
 | Decider | What remains |
 |---|---|
 | `refcount_balance` | whether a name gives its count back is settled in `CountTable`; the `RefcountInc` itself is not matched with the name it was placed for. The increments are prefixed statements located by position, so a naive closure would produce false internal errors: the pass would have to deposit each one under its name |
 | `register_cleanup` | the only records without claim are the counts (`walk/strong_count.rs`), the task handles and the two readers of `field_store`; `check_release_filed_through_one_door.sh` refuses any other |
-
-**Known blocker** (noted while handling this batch):
-
-- key `(spawn node, argument index)` and single table of the thread result: to be done together,
-  in `escape/handover/{stamp,last_use}.rs` and `hir_analyses/memory/thread_result_release.rs`.
 
 **Guard** : corpus green at each step, samples `-O 0 --alloc-stats` and `-O 2`,
 `ALLOC_UNBALANCED` markers removed when they become false.

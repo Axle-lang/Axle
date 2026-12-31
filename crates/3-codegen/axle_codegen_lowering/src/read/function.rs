@@ -240,8 +240,8 @@ pub(crate) fn result_window(f: &HirFunction) -> Option<SlotWindow> {
 
 /// Whether the returned value is provably a fresh allocation nothing else
 /// aliases, which earns the return slot `noalias`.
-pub(crate) fn returns_fresh_alloc(f: &HirFunction) -> bool {
-    *f.returns_fresh_alloc
+pub(crate) fn returns_fresh_object(f: &HirFunction) -> bool {
+    f.returns_fresh_object()
 }
 
 /// Whether the function is the shared release of a trait's objects, whose

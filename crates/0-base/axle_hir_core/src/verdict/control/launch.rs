@@ -126,8 +126,8 @@ pub enum DiscardedRelease {
     /// Through the runtime primitive [`SlotDropKind::of_value`] names.
     Slot(SlotDropKind),
     /// Through the release a transferred argument of that shape gets, for what
-    /// no primitive names: a `T[]`, a struct with a destructor, a stdlib handle,
-    /// or an object the entry took through `own` and handed back.
+    /// no primitive names: a `T[]`, a struct with a destructor, a trait's object
+    /// or a stdlib handle.
     Walked(HandedRelease),
 }
 

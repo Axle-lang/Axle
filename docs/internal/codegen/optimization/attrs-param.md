@@ -225,18 +225,18 @@ inspects HIR shape:
 |---|---|---|
 | `nonnull` | `HirFunction::return_pointer_claim == NonNull`: sema concluded `return_nullability.admits_nonnull_attr(effective_return_type)` **and** `!may_throw()` — a non-null pointer wrapper (a `shared<T>` only when every returned value is proven) | `hir_analyses::abi::return_pointer_claim` over `PointerNullability::admits_nonnull_attr` + `hir_passes::nullability::local_nullability` + `hir_analyses::effects::may_throw` |
 | `noundef` | same claim | as above |
-| `noalias` | `HirFunction.returns_fresh_alloc` — every return path (and the body tail) provably yields a freshly-minted `new T()` owned object. Exempt from the `may_throw` gate | `returns_fresh_alloc` read by `return_attrs::plan` (its sema writer is the freshness proof shared with `drop_insertion`) |
+| `noalias` | `HirFunction::returns_fresh_object` — every return path (and the body tail) provably yields a freshly-minted `new T()` owned object. Exempt from the `may_throw` gate | `HirFunction::returned_storage`, the verdict `drop_insertion` releases a call's result under, read by `return_attrs::plan` |
 | `dereferenceable(N)` | the `nonnull` predicate holds **and** `pointee::layout_of` resolves the pointee to a user class — the same derivation the parameter slots use | `pointee::layout_of` over the LLVM kernel layout oracle |
 | `align(A)` | the same `nonnull` + layout proof: the pointee's ABI alignment, capped by the parameter door's claim ceiling | `pointee::layout_of` → `ProvenAlignment::from_abi_alignment` |
 | `range(iN lo, hi)` | `HirFunction::result_window`: a bounded integer result whose every return was held to the window, in a private definition that cannot raise (see the section above) | `hir_analyses::abi::window_claims` → `value_window::result_range` |
 
-`returns_fresh_alloc` has one write door, `HirFunction::set_returns_fresh_alloc`
+`returned_storage` has one write door, `HirFunction::set_returned_storage`
 (`axle_hir/src/program/model/functions/function_doors.rs`). Three sites conclude it:
 
 - `hir_passes::memory::drop_insertion` (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/program/program_facts.rs`), from the return paths.
   This is the freshness proof it shares with the drop logic.
 - `hir_passes::concurrency::machine_lowering`, which withdraws it
-  (`withdraw_returns_fresh_alloc`) when it replaces the declared return.
+  (`withdraw_returned_storage`) when it replaces the declared return.
 - `hir_builder::stdlib_class::free_function`, from a stdlib export's stamp.
 
 `dereferenceable` on the return rests on the same filter as the parameter slots: `weak<T>` is excluded in both positions, because its payload may already have been freed. The byte count comes from the layout oracle and is never estimated — an over-stated `N` is UB on the caller's first speculative load past the object.
@@ -267,7 +267,7 @@ return-nullness / freshness is the FFI author's contract.
 
 `noalias` on the return is the malloc-style contract: the returned pointer is based on no pre-existing pointer and is not otherwise reachable to the caller. It is stamped **only** on a proven-fresh allocation.
 
-A move-through return (`return p;`), an interior projection (`return self.f;`), or any non-allocating path classifies `returns_fresh_alloc = false`, so a pointer that may alias the caller's own storage never earns `noalias`. A wrong stamp there would let LLVM assume no aliasing and reorder illegally.
+A move-through return (`return p;`), an interior projection (`return self.f;`), or any non-allocating path is at most `SoleOwner`, so a pointer that may alias the caller's own storage never earns `noalias`. A wrong stamp there would let LLVM assume no aliasing and reorder illegally.
 
 `noalias` rests on **two** facts:
 

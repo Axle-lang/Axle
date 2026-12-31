@@ -33,7 +33,7 @@ use std::ptr;
 
 use axle_hir_core::ids::{FunctionId, LocalId};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{FieldSlot, ResultAlias};
+use axle_hir_core::verdict::{FieldSlot, ResultAlias, ReturnedStorage};
 
 use axle_hir::expr::{HirCallTarget, HirExpr, StorageOrigin};
 use axle_hir::program::HirProgram;
@@ -42,7 +42,7 @@ use axle_sema_facts::call::trait_rows::TraitRows;
 use axle_sema_facts::ownership::provenance::Premises;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
-use crate::hir_passes::memory::drop_insertion::program::returns_fresh::{self, ReturnedStorage};
+use crate::hir_passes::memory::drop_insertion::program::returns_fresh;
 
 /// The bodies a call through a trait-typed receiver may run ([`TraitRows`]).
 ///

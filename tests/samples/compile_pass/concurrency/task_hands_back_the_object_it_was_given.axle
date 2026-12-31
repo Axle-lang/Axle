@@ -1,0 +1,141 @@
+// EXPECTED_EXIT: 0
+// A task that is given an object through `own` and hands it back leaves it to whoever
+// awaits it. When nobody does, or when the wait gave up first, the object is destroyed
+// once the task ends, like one the task made. An object that a holder still owns is not.
+//
+// exit codes:
+//  1 — an object handed back by a task nobody awaits was not destroyed exactly once
+//  2 — an object handed back after its deadline was not destroyed exactly once
+//  3 — an object handed back through two functions was not destroyed exactly once
+//  4 — an object handed back and awaited was wrong, or was not destroyed exactly once
+//  5 — an object handed back by a task that never waited was not destroyed exactly once
+//  6 — a part of a lent object was destroyed under its holder
+//  7 — an object a thread handed back was not destroyed exactly once
+
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+use std::lang::TimeoutException;
+
+class Tally {
+    pub(file) gone : i32;
+
+    Tally() {
+        self.gone = 0;
+    }
+}
+
+class Card {
+    pub(file) v     : i32;
+    pub(file) tally : Shared<Tally>;
+
+    Card(v : i32, tally : Shared<Tally>) {
+        self.v = v;
+        self.tally = tally;
+    }
+    drop() {
+        self.tally.gone = self.tally.gone + 1;
+    }
+}
+
+class Hand {
+    pub(file) card : Card;
+
+    Hand(own card : Card) {
+        self.card = card;
+    }
+}
+
+fn back(own c : Card) : Card {
+    sleep(20);
+    return c;
+}
+fn backAtOnce(own c : Card) : Card {
+    return c;
+}
+fn backThrough(own c : Card) : Card {
+    sleep(20);
+    return backAtOnce(own c);
+}
+fn partOf(h : Hand) : Card {
+    sleep(1);
+    return h.card;
+}
+
+@inline(never)
+fn left(t : Shared<Tally>) {
+    let f = spawn back(new Card(1, t));
+}
+
+@inline(never)
+fn leftAtOnce(t : Shared<Tally>) {
+    let f = spawn backAtOnce(new Card(5, t));
+}
+
+@inline(never)
+fn tooLate(t : Shared<Tally>) : i32 {
+    let f = spawn back(new Card(2, t));
+    try {
+        let c = await f.timeout(1);
+        return c.v;
+    } catch e : TimeoutException {
+        return 0;
+    }
+}
+
+@inline(never)
+fn leftThroughTwo(t : Shared<Tally>) {
+    let f = spawn backThrough(new Card(3, t));
+}
+
+@inline(never)
+fn awaited(t : Shared<Tally>) : i32 {
+    let c = await (spawn back(new Card(4, t)));
+    return c.v;
+}
+
+@inline(never)
+fn part(t : Shared<Tally>) : i32 {
+    let h = new Hand(new Card(6, t));
+    let c = await (spawn partOf(h));
+    if (t.gone != 0) { return 0; }
+    return c.v + h.card.v;
+}
+
+@inline(never)
+fn threaded(t : Shared<Tally>) ! IllegalStateException {
+    let worker = Thread::run(backAtOnce, new Card(7, t));
+    worker.join();
+}
+
+fn main() : i32 ! IllegalStateException {
+    let a = share new Tally();
+    left(a);
+    sleep(100);
+    if (a.gone != 1) { return 1; }
+
+    let b = share new Tally();
+    let late = tooLate(b);
+    sleep(100);
+    if (late != 0 || b.gone != 1) { return 2; }
+
+    let c = share new Tally();
+    leftThroughTwo(c);
+    sleep(100);
+    if (c.gone != 1) { return 3; }
+
+    let d = share new Tally();
+    if (awaited(d) != 4 || d.gone != 1) { return 4; }
+
+    let e = share new Tally();
+    leftAtOnce(e);
+    sleep(100);
+    if (e.gone != 1) { return 5; }
+
+    let f = share new Tally();
+    if (part(f) != 12 || f.gone != 1) { return 6; }
+
+    let g = share new Tally();
+    threaded(g);
+    if (g.gone != 1) { return 7; }
+    return 0;
+}

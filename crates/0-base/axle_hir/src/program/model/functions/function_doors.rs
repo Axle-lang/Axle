@@ -13,8 +13,8 @@ use axle_hir_core::tables::atomics::AtomicLowering;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
     ArrayElementCleanup, CalleeWrites, ErrorMask, FrameArrayDrop, FrameFieldDrop, MachineForm,
-    PointerNullability, Reach, ReturnPointerClaim, TraitReleaseBody, UnconsumedArray, ValueRelease,
-    Wait,
+    PointerNullability, Reach, ReturnPointerClaim, ReturnedStorage, TraitReleaseBody,
+    UnconsumedArray, ValueRelease, Wait,
 };
 
 use crate::program::model::function::HirFunction;
@@ -50,28 +50,35 @@ impl HirFunction {
         self.accessor = accessor;
     }
 
-    /// Stamp [`Self::returns_fresh_alloc`] with a verdict read off the return
+    /// Stamp [`Self::returned_storage`] with a verdict read off the return
     /// paths — the fact's concluding door.
     ///
     /// Two writers conclude it, never on the same body: `hir_passes::drop_insertion`
     /// from the return paths of a function with a body (it leaves a native alone),
     /// and the stdlib synthesis that restates the stamp a bodiless declaration's
     /// own compilation proved, through
-    /// `axle_hir_exports::schema::HirFunctionExport::returns_fresh_alloc_stamp`.
+    /// `axle_hir_exports::schema::HirFunctionExport::returned_storage_stamp`.
     /// Each writes whole and unconditionally. The one writer that revisits a
-    /// stamp is [`Self::withdraw_returns_fresh_alloc`], and it runs after
+    /// stamp is [`Self::withdraw_returned_storage`], and it runs after
     /// `drop_insertion` by the schedule.
-    pub fn set_returns_fresh_alloc(&mut self, returns_fresh_alloc: Stamped<bool>) {
-        self.returns_fresh_alloc = returns_fresh_alloc;
+    pub fn set_returned_storage(&mut self, returned_storage: Stamped<ReturnedStorage>) {
+        self.returned_storage = returned_storage;
     }
 
-    /// Take back the freshness proof: the declared return it was about is gone.
+    /// Take back the proof: the declared return it was about is gone.
     /// `hir_passes::machine_lowering` alone calls it, when the resume function
     /// returns a code in place of the declared type. The stamp left is the
-    /// conservative `false`: `drop_insertion` has already run, and a proof it
+    /// conservative default: `drop_insertion` has already run, and a proof it
     /// made is never made again about a body that no longer returns the object.
-    pub fn withdraw_returns_fresh_alloc(&mut self) {
-        self.returns_fresh_alloc = Stamped::conservative(false);
+    pub fn withdraw_returned_storage(&mut self) {
+        self.returned_storage = Stamped::default();
+    }
+
+    /// `true` when the function returns an object allocated on every return path,
+    /// which nothing else names: what earns the result `noalias`. An array or a
+    /// `T | null` is left out, whatever its paths prove.
+    pub fn returns_fresh_object(&self) -> bool {
+        self.returned_storage.is_fresh_alloc() && matches!(self.return_type, HirType::HeapOwned(_))
     }
 
     /// Stamp [`Self::atomic_lowering`] — the fact's one write door.
@@ -174,21 +181,49 @@ impl HirFunction {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::stamp::{PassId, Reason, Stamped};
+    use axle_hir_core::ids::TypeId;
+    use axle_hir_core::ty::ArraySize;
 
     use super::*;
 
     /// Reddens when the withdrawal leaves the proof (or its provenance) on a
     /// body whose declared return is gone: `noalias` would land on a resume code.
     #[test]
-    fn test_withdraw_returns_fresh_alloc_puts_back_the_conservative_stamp() {
+    fn test_withdraw_returned_storage_puts_back_the_conservative_stamp() {
         let mut function = HirFunction::default();
-        function.set_returns_fresh_alloc(Stamped::new(
-            true,
-            PassId::DropInsertion,
-            Reason::EveryReturnPathFreshAlloc,
-        ));
-        function.withdraw_returns_fresh_alloc();
-        assert_eq!(function.returns_fresh_alloc, Stamped::conservative(false));
+        function.set_returned_storage(ReturnedStorage::FreshAlloc.proven_by_return_paths());
+        function.withdraw_returned_storage();
+        assert_eq!(function.returned_storage, Stamped::default());
+    }
+
+    /// `noalias` needs an object made on every path: one handed back, a nullable
+    /// one and an array never earn it.
+    #[test]
+    fn test_returns_fresh_object_asks_the_verdict_and_the_type() {
+        let object = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))));
+        let array = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Dynamic,
+        };
+        let nullable = HirType::Nullable(Box::new(object.clone()));
+        let cases = [
+            (&object, ReturnedStorage::FreshAlloc, true),
+            (&object, ReturnedStorage::SoleOwner, false),
+            (&object, ReturnedStorage::Unproven, false),
+            (&nullable, ReturnedStorage::FreshAlloc, false),
+            (&array, ReturnedStorage::FreshAlloc, false),
+        ];
+        for (return_type, storage, fresh) in cases {
+            let function = HirFunction {
+                return_type: return_type.clone(),
+                returned_storage: storage.proven_by_return_paths(),
+                ..Default::default()
+            };
+            assert_eq!(
+                function.returns_fresh_object(),
+                fresh,
+                "{storage:?} of {return_type:?}"
+            );
+        }
     }
 }

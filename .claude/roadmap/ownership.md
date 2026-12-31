@@ -119,9 +119,8 @@ Also matching: #19 #20 #340 #375 #389 #395 #445 #579 #629.
 | `Walker` | 68 fields, `handle_stmt` over 150 lines with an inner `_`: split by question |
 | Relational `eval` | one 365-line match: a function per arm |
 | The spine of a statement | asked five ways |
-| Call results | `CallMoves`, `TakenFields`, `CalleeReturns`, `ReturnedStorage` are imported by the escape pass out of `drop_insertion` → a `memory/call_results/` folder |
+| Call results | `CallMoves`, `TakenFields`, `CalleeReturns` are imported by the escape pass out of `drop_insertion` → a `memory/call_results/` folder |
 | `string_array_release` | runs outside the schedule table; declines in silence |
-| `SpawnResult::Discarded` | two writers (`handover/stamp.rs`, `thread_result_release.rs`) |
 | Trait contracts | walked four ways (`param_passing/{lend,stamp}.rs`, `read_only.rs`, `bound_dispatch.rs`) |
 | `hands_over`, `owes_a_release`, `release_of` | several functions of one name with different meanings |
 | `arrays_named_by` | two meanings (`array_aliases.rs`, `elem_disqualifier/parts.rs`) |

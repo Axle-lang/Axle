@@ -204,10 +204,10 @@ let b = hand_back(make(1));      // `b` is the sole owner
 Such a function starts from the verdict its own build proved:
 
 1. A stdlib method is compiled with its body once, by the stdlib build, which
-   copies the `returns_fresh_alloc` stamp `drop_insertion` put on the body into
-   `HirFunctionExport::returns_fresh_alloc`.
+   says in `HirFunctionExport::returns_fresh_alloc` whether the `returned_storage`
+   stamp of the body is an object made on every path.
 2. Every program receives the method as a body-less `native` declaration
-   stamped by `HirFunctionExport::returns_fresh_alloc_stamp`.
+   stamped by `HirFunctionExport::returned_storage_stamp`.
 3. `returns_fresh::imported_verdict` seeds the fixpoint with it, and
    `drop_insertion` leaves the stamp as it came rather than re-deciding it over
    a body it does not have.

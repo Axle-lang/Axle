@@ -31,6 +31,7 @@ pub use refcount_atomicity::RefcountAtomicity;
 pub use release_shape::ReleaseShape;
 pub use result_alias::ResultAlias;
 pub use retention::{KeptAt, Retention};
+pub use returned_storage::ReturnedStorage;
 pub use sharing::{ClassSharing, SharingSite, SharingWitness, SharingWitnessKind};
 pub use store_shape::StoreShape;
 pub use trait_release::TraitReleaseBody;
@@ -41,7 +42,7 @@ use allocation::{abandoned, alloc_strategy, allocation_shape, confinement, escap
 
 use release::{
     departure_kind, element_cleanup, element_ownership, frame_drop, handed_release, inline_slots,
-    last_drop, release_shape, trait_release, unwind_owner, value_release,
+    last_drop, release_shape, returned_storage, trait_release, unwind_owner, value_release,
 };
 
 use input_flow::{result_alias, retention};

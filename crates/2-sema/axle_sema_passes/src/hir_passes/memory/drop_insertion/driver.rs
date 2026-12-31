@@ -16,7 +16,7 @@
 //! teardowns are settled against the field plan taken here: the ones it does not
 //! prove are pruned, and any disagreement left is reported before any body is
 //! rewritten. Exit: every body carries its scope-exit releases,
-//! `returns_fresh_alloc` is stamped on every function with a body, and each
+//! `returned_storage` is stamped on every function with a body, and each
 //! raising site's node carries its unwind-cleanup snapshot when it had
 //! anything live to release.
 
@@ -59,7 +59,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     let facts = ProgramFacts::of(program);
     facts.check_refinement(program, errors);
     facts.settle_enum_teardowns(program, errors);
-    facts.stamp_return_freshness(&mut program.functions);
+    facts.stamp_returned_storage(&mut program.functions);
     facts.stamp_unwind_owners(&mut program.functions, &program.types);
     facts.stamp_caller_elements(&mut program.functions);
     let tables = facts.tables(&program.types, &program.stdlib_handle_teardowns);

@@ -50,7 +50,7 @@ is rewritten.
 1. Escape analysis must have run. If not, one diagnostic is pushed and the walk
    leaks rather than double-frees.
 2. `ProgramFacts::of` derives each whole-program table once.
-3. The facts settle enum teardowns and stamp the program: `returns_fresh_alloc`,
+3. The facts settle enum teardowns and stamp the program: `returned_storage`,
    unwind owners, caller elements, returned arrays.
 4. Each body without `carried_body` is rewritten. A body carried from a generic
    stdlib class already holds its drop statements, so a second insertion would

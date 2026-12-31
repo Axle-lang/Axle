@@ -1812,3 +1812,15 @@ or the payload behind it. `PINNED_SCHEMA_VERSION` moves with it.
 
 **What the mis-decode would have cost:** a 110 reader would take the closing of a handle for the
 destruction of a mutex, and each later kind for its neighbour. `PINNED_SCHEMA_VERSION` moves with it.
+
+## 112 — a function says what it leaves its caller, not only that it is fresh
+
+**What changed:** `HirFunction::returned_storage: Stamped<ReturnedStorage>` takes the place of
+`returns_fresh_alloc: Stamped<bool>`, and `Reason` gains `EveryReturnPathSoleOwner` after
+`EveryReturnPathFreshAlloc`.
+
+**Why the bytes move:** a variant index stands where a bool stood, and every later `Reason` goes up
+by one.
+
+**What the mis-decode would have cost:** a 111 reader would refuse the index of `FreshAlloc` as a
+bool. `PINNED_SCHEMA_VERSION` moves with it.

@@ -18,7 +18,7 @@ signedness, ranges      intrinsics/ (@llvm.*)        @llvm.* calls      what it 
 | Family | Annotations | Licensing fact | Concluded by | Page |
 |---|---|---|---|---|
 | function attributes | `alwaysinline`, `inlinehint`, `noinline`, `cold`, `nounwind`, `mustprogress`, `memory(...)` | `inline_hint`, `cold_functions`, `termination`, `purity` | sema effects and dispatch passes | [`attrs-fn.md`](attrs-fn.md) |
-| parameter and return attributes | `noalias`, `nonnull`, `noundef`, `readonly`, `writeonly`, `captures(none)`, `dereferenceable`, `align` | `ParamAbiAttrs`, `returns_fresh_alloc`, `return_nullability` | sema ABI passes; the pointee layout is codegen's | [`attrs-param.md`](attrs-param.md) |
+| parameter and return attributes | `noalias`, `nonnull`, `noundef`, `readonly`, `writeonly`, `captures(none)`, `dereferenceable`, `align` | `ParamAbiAttrs`, `returned_storage`, `return_nullability` | sema ABI passes; the pointee layout is codegen's | [`attrs-param.md`](attrs-param.md) |
 | load, store and branch metadata | `!tbaa`, `!range`, `!invariant.*`, `!nonnull`, `!dereferenceable`, `!noundef`, `!align`, `!prof`, `!unpredictable`, `distinct` | `AccessBytes`, `load_attrs`, trip count, cold arms, `unpredictable_branches` | sema, or codegen where the fact is a representation invariant | [`metadata.md`](metadata.md) |
 | intrinsics | `llvm.lifetime.*`, fast-math flags, `memcpy` and `memset` inline | the escape verdict; `fp_mode` | sema, or codegen for the flag bundle | [`lifetime-fn.md`](lifetime-fn.md) |
 | divisor lowering | magic multiply, guard elision | `DivGuard`, operand intervals | sema arithmetic passes | [`const-div.md`](const-div.md) |

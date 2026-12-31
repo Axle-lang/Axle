@@ -14,7 +14,7 @@
 //! Exit invariant: a machine's sole parameter is its heap frame, its body is
 //! the `while(true)` dispatch machine, `effective_return_type` is `I64` (the
 //! resume ABI), `machine` carries the frame `TypeId`, no claim about the
-//! declared return survives on `returns_fresh_alloc`, and no plain `Call` to a
+//! declared return survives on `returned_storage`, and no plain `Call` to a
 //! machine remains anywhere in the program — in a body or in the
 //! unwind-cleanup list a raising node replays. A `spawn` of a machine that can
 //! run without a stack says so ([`launch::backing`]). A trait contract cannot be

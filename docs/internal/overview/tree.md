@@ -431,10 +431,10 @@ src/
     mod.rs                                     8
     operators.rs                             374
     update.rs                                 28
-  stamp/                                     533  (3 files)
+  stamp/                                     537  (3 files)
     mod.rs                                   131
     pass.rs                                   87
-    reason.rs                                315
+    reason.rs                                319
   tables/                                   1598  (11 files)
     atomics.rs                               144
     builtin_properties.rs                    120
@@ -499,7 +499,7 @@ src/
     result.rs                                 64
     shape.rs                                 306
     spelling.rs                               77
-  verdict/                                  5520  (82 files)
+  verdict/                                  5605  (83 files)
     mod.rs                                   109
     abi/                                     419  (8 files)
       mod.rs                                  17
@@ -557,8 +557,8 @@ src/
       local_role.rs                           42
       mod.rs                                  15
       reach.rs                                20
-    memory/                                 2163  (32 files)
-      mod.rs                                  51
+    memory/                                 2248  (33 files)
+      mod.rs                                  52
       allocation/                            485  (7 files)
         abandoned.rs                          55
         alloc_strategy.rs                    195
@@ -581,7 +581,7 @@ src/
         mod.rs                                 5
         refcount_atomicity.rs                 48
         sharing.rs                           101
-      release/                              1226  (13 files)
+      release/                              1310  (14 files)
         departure_kind.rs                     39
         element_cleanup.rs                   401
         element_ownership.rs                  93
@@ -590,8 +590,9 @@ src/
         handed_release.rs                     46
         inline_slots.rs                       43
         last_drop.rs                          31
-        mod.rs                                19
+        mod.rs                                20
         release_shape.rs                      49
+        returned_storage.rs                   83
         trait_release.rs                      34
         unwind_owner.rs                       82
         value_release.rs                      68
@@ -703,7 +704,7 @@ src/
       mod.rs                                 291
       ops.rs                                  45
       stmt.rs                                426
-  program/                                  7928  (66 files)
+  program/                                  7934  (66 files)
     analyses_run.rs                          150
     doors.rs                                 197
     fact_doors.rs                            295
@@ -721,7 +722,7 @@ src/
     mint/                                    121  (2 files)
       mod.rs                                   7
       node_id_alloc.rs                       114
-    model/                                  3720  (25 files)
+    model/                                  3726  (25 files)
       declared_types.rs                       87
       mod.rs                                  17
       bindings/                              420  (4 files)
@@ -729,11 +730,11 @@ src/
         binding_doors.rs                     144
         mod.rs                                 6
         param_rights.rs                       81
-      functions/                            1709  (8 files)
+      functions/                            1715  (8 files)
         analysis_doors.rs                    424
         annotation_value.rs                   92
-        function.rs                          467
-        function_doors.rs                    174
+        function.rs                          466
+        function_doors.rs                    181
         function_inline_gate.rs               69
         function_methods.rs                  426
         function_windows.rs                   45
@@ -889,11 +890,11 @@ src/
     mod.rs                                     7
     module_paths.rs                           74
     queries.rs                               353
-  schema/                                    871  (6 files)
+  schema/                                    866  (6 files)
     class_export.rs                          225
     container.rs                             165
     exports.rs                               124
-    function_export.rs                       233
+    function_export.rs                       228
     mod.rs                                    49
     type_ref.rs                               75
 ```

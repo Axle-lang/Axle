@@ -2,7 +2,7 @@
 
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
-use axle_hir_core::verdict::Wait;
+use axle_hir_core::verdict::{ReturnedStorage, Wait};
 
 use super::*;
 
@@ -71,17 +71,17 @@ fn fixture() -> StdlibMetadata {
 /// otherwise. Reddens when the rebuild names another pass or reason: the
 /// consumer's dump would credit a proof to a pass that did not make it.
 #[test]
-fn returns_fresh_alloc_stamp_rebuilds_the_provenance_drop_insertion_writes() {
+fn returned_storage_stamp_rebuilds_the_provenance_drop_insertion_writes() {
     let mut export = fixture().modules[0].hir.functions[0].clone();
     assert_eq!(
-        export.returns_fresh_alloc_stamp(),
-        Stamped::conservative(false)
+        export.returned_storage_stamp(),
+        Stamped::conservative(ReturnedStorage::Unproven)
     );
     export.returns_fresh_alloc = true;
     assert_eq!(
-        export.returns_fresh_alloc_stamp(),
+        export.returned_storage_stamp(),
         Stamped::new(
-            true,
+            ReturnedStorage::FreshAlloc,
             PassId::DropInsertion,
             Reason::EveryReturnPathFreshAlloc
         )

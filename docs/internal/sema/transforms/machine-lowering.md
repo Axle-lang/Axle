@@ -376,9 +376,9 @@ since the frame, not the exit sweep, is its releaser. See
 | `return_type` | stays the logical `T` | callers still type `Future<T>` |
 | `effective_return_type` | `I64` | the resume ABI (the `main`-promotion hook) |
 | `machine` | `MachineForm::Resume { frame }` | the field codegen dispatches on |
-| `returns_fresh_alloc` | back to its conservative `false` | see below |
+| `returned_storage` | back to `Unproven` | see below |
 
-`returns_fresh_alloc` is the freshness proof giving way with the returns it was
+`returned_storage` is the freshness proof giving way with the returns it was
 proved over. It described the object a return path mints, and the machine hands
 back a resume code in its place. Its reader
 ([`codegen/optimization/attrs-param.md`](../../codegen/optimization/attrs-param.md))

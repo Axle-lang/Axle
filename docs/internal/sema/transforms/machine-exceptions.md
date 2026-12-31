@@ -170,7 +170,7 @@ codegen passes to `axle_coro_create` as the result pair.
 The kind is kept only when the function hands its awaiter ownership of the
 value (`ResultOwner::of_returned_value`, in `launch_result/proofs.rs`). That is the same proof
 `hir_analyses::memory::launch_result` asks of a launch's consumer, read from the
-function's `returns_owned_string`, `returns_fresh_alloc` and
+function's `returns_owned_string`, `returned_storage` and
 `returned_array_cleanup` stamps before the
 lowering erases them. A result that may alias storage another owner releases
 (`return h.n;`) carries `None` and leaks when nobody awaits it rather than being freed twice.

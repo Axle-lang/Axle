@@ -86,7 +86,7 @@ fn exported_functions(hir: &HirProgram) -> Vec<HirFunctionExport> {
             // the consumer receives bodiless. Stamp it here, the only place the
             // body exists.
             returns_borrowed_field: returns_receiver_field(f),
-            returns_fresh_alloc: *f.returns_fresh_alloc,
+            returns_fresh_alloc: f.returns_fresh_object(),
 
             // As above: the body is here and nowhere else.
             kept_params: ownership.exported_keeps(f),

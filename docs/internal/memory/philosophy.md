@@ -63,7 +63,7 @@ Two live `mut` borrows of one value are not rejected: the flow lattice is branch
 - **A borrow laundered through an intermediate data structure is not tracked.** Co-ownership that must outlive a scope is the job of `Shared<T>`.
 - **A getter returning an owned field (`return self.buf;`) is admitted.** When that reference is returned out of the scope that owns the object, safety comes from **withholding the owner's teardown**, not from refusing the program. The owner then leaks, however the result is spelled.
 
-Removing that leak needs the callee's return proven fresh, the fact `returns_fresh_alloc` stamped by `hir_passes::drop_insertion`. The conservatism runs one way: a leak, never a read of a freed block ([`fresh-call-results.md`](ownership/fresh-call-results.md)).
+Removing that leak needs the callee's return proven fresh, the fact `returned_storage` stamped by `hir_passes::drop_insertion`. The conservatism runs one way: a leak, never a read of a freed block ([`fresh-call-results.md`](ownership/fresh-call-results.md)).
 
 ### Reference cycles
 

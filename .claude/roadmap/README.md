@@ -380,7 +380,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§449` | `loop_bounds_hoist` is declared `StampPass` "never adds" but rewrites `check` and retargets `call.target` | [`refactor.md`](refactor.md) |
 | `§450` | Three missing `requires` edges in the schedule: the order depends on the declaration, not on the contract | [`refactor.md`](refactor.md) |
 | `§452` | `set_declared_array_uninit_ok`: two writers of the same fact in two phases with no edge between them | [`refactor.md`](refactor.md) |
-| `§453` | `returns_fresh_alloc`: three writers in three phases, one of them an eraser, with no declared edge | [`refactor.md`](refactor.md) |
+| `§453` | `returned_storage`: three writers in three phases, one of them an eraser, with no declared edge | [`refactor.md`](refactor.md) |
 | `§454` | The handover reads the `returns_owned_string` proof before it is complete | [`refactor.md`](refactor.md) |
 | `§455` | `EnumeratedCalls` declares the complete constructors that no walk lists | [`refactor.md`](refactor.md) |
 | `§456` | `sole_class_bodies`: a missing dispatch row counts as agreement on the single body | [`refactor.md`](refactor.md) |

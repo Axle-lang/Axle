@@ -7,7 +7,7 @@ use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
 use axle_hir_core::positions::{FieldIndex, VariantIndex};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
-    ArrayCountCheck, ArrayCountProof, FrameConfinement, HirAllocStrategy,
+    ArrayCountCheck, ArrayCountProof, FrameConfinement, HirAllocStrategy, ReturnedStorage,
 };
 
 use axle_hir::expr::{
@@ -21,7 +21,6 @@ use super::ReleaseByName;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
     CalleeReturns, TraitDispatch,
 };
-use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
 const OBJECT_CLASS: TypeId = TypeId::new(1);
 

@@ -55,7 +55,9 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::positions::FieldIndex;
-use axle_hir_core::verdict::{ArrayElementCleanup, FieldSlot, LocalRole, ReleaseShape};
+use axle_hir_core::verdict::{
+    ArrayElementCleanup, FieldSlot, LocalRole, ReleaseShape, ReturnedStorage,
+};
 
 use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::visitor::walk_hir_function;
@@ -78,7 +80,6 @@ use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
     CalleeReturns, TraitDispatch,
 };
-use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 use crate::hir_passes::synth_destructors::field_cleanup::OwnedField;
 
 use super::accessor_views::AccessorViews;

@@ -12,8 +12,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
-use axle_hir_core::stamp::{PassId, Reason, Stamped};
-use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ReturnedStorage;
 
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 
@@ -24,7 +23,7 @@ use super::closure_env::{compute_returns_owned_closure, ClosureEnvDrop};
 use super::collectors::collect_owning_enums;
 use super::enum_teardown_check;
 use super::program_tables::ProgramTables;
-use super::returns_fresh::{self, ReturnedStorage};
+use super::returns_fresh;
 use super::unwind_owners;
 use crate::error::SemanticError;
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
@@ -325,26 +324,18 @@ impl ProgramFacts {
         );
     }
 
-    /// Stamp each function's freshness verdict, which codegen reads to mark a
-    /// returned object `noalias`.
-    pub(in super::super) fn stamp_return_freshness(&self, functions: &mut [HirFunction]) {
-        for (f, storage) in functions.iter_mut().zip(&self.elements.returns_owned_fresh) {
-            // A declaration without a body keeps the stamp its own compilation
-            // wrote: no return path was seen here to prove anything under.
-            if f.is_native {
-                continue;
-            }
-            let returns_object = matches!(f.return_type, HirType::HeapOwned(_));
-            let stamp = if returns_object && storage.is_fresh_alloc() {
-                Stamped::new(
-                    true,
-                    PassId::DropInsertion,
-                    Reason::EveryReturnPathFreshAlloc,
-                )
-            } else {
-                Stamped::conservative(false)
-            };
-            f.set_returns_fresh_alloc(stamp);
+    /// Stamp what each function leaves its caller holding: the release of a
+    /// launch's result reads it, and codegen marks a fresh object `noalias` from it.
+    pub(in super::super) fn stamp_returned_storage(&self, functions: &mut [HirFunction]) {
+        let verdicts = &self.elements.returns_owned_fresh;
+        // A declaration without a body keeps the stamp its own compilation
+        // wrote: no return path was seen here to prove anything under.
+        for (f, storage) in functions
+            .iter_mut()
+            .zip(verdicts)
+            .filter(|(f, _)| !f.is_native)
+        {
+            f.set_returned_storage(storage.proven_by_return_paths());
         }
     }
 

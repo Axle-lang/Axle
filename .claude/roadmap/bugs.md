@@ -566,9 +566,7 @@ Three forms stay leaked **on purpose**, because a wrong release would be a doubl
 
 **Where** : `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/launch_result/proofs.rs`
 (`CalleeVerdicts`, `call_hands_over`) ;
-`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_result_release.rs` ;
-`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/handover/fate.rs`
-(`thread_result_walk`).
+`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_result_release/mod.rs`.
 
 **Docs** : `docs/internal/concurrency/thread-world.md` (the result of a `Thread` entry) ;
 `docs/internal/sema/analyses/lowering-stamps.md` (`HirSpawn::result_release`).
@@ -581,7 +579,7 @@ wrong: it releases storage the caller still holds.
 
 **Guard** : no `ALLOC_BALANCED` marker, because the handle's slot is minted and returned
 in the staticlib that the counter does not see. Existing tests:
-`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/handover/tests.rs::test_handover_thread_handle_result_is_walked_by_the_worker`
+`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_result_release/program_tests.rs::test_thread_shape_without_a_primitive_is_walked`
 and
 `crates/6-tools/axle_cli/tests/integration/launch_result_ir.rs::test_a_thread_handle_result_is_released_by_its_worker`.
 The `string` result is held by
@@ -1122,7 +1120,7 @@ has been updated against the tree.*
 |---|---|---|
 | `§280` | open, declared copy fixed | `let g = spawn work(); let h = g;` now emits a `cancel_future_handle` on the owner (`Flow::rebind`, `Flow::revive_release`, `walk/alias.rs` ; guards `test_abandoned_handle_copy_*` in `handles/abandoned.rs`). Remain open: the assignment `h = g;` (lifetimes not ordered) and `let fs : Future<i32>[] = [ spawn work(), spawn work() ]; await fs[0];`, which emits no cancel for `fs[1]` — the release is indexed by `LocalId`, so there is no element. |
 | `§108` | open | `HANDLE_RAW_INDEX_METHOD = "rawHandle"` (`naming/handles.rs:50`) ; `ReleasedElsewhere::index_escaped` (`axle_sema_facts/src/ownership/locals/released_elsewhere.rs`) ; guard `handle_release_hir.rs::test_a_handle_whose_index_is_read_out_is_released_by_nobody` present. |
-| `§174` | open | `launch_result/proofs.rs`, `handover/fate.rs::thread_result_walk` (l. 93) present; the three tests cited exist (`handover/tests.rs`, `launch_result_ir.rs` ×2); the two `string` result samples exist under `tests/samples/compile_pass/memory/`. |
+| `§174` | open | `launch_result/proofs.rs`, `thread_result_release/mod.rs` present; the three tests cited exist (`thread_result_release/program_tests.rs`, `launch_result_ir.rs` ×2); the two `string` result samples exist under `tests/samples/compile_pass/memory/`. |
 | `§340` | open | `axle check` on the repro: `E0001 class ListIterator is not generic`. Guard `compile_fail/generics/mutual_generic_cycle.axle` added. |
 | `§281` | open | `KEYWORDS` contains `type`, `drop`, `malloc`, `free` (`keywords.rs:31,61,63,64`) and `of` (l. 87); `let of : i32 = 1;`: « expected an identifier, found `of` ». |
 | `§344` | open, not replayed | The pass has no notion of a projection result (`own_arg_temps.rs`: a field read « names a storage that its container owns », test `test_owes_release_refuses_a_field_projection`). My attempt (`take()` followed by `drop b`) double-releases because `h` already releases the buffer: it does not reproduce the receiver leak. |

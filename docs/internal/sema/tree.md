@@ -723,7 +723,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            51782  (399 files)
+  hir_analyses/                            51832  (400 files)
     mod.rs                                   150
     schedule.rs                              416
     schedule_bounds.rs                       137
@@ -1099,7 +1099,7 @@ src/
         journal.rs                            53
         journal_tests.rs                     224  [test]
         verdict.rs                            66
-    memory/                                 7310  (63 files)
+    memory/                                 7360  (64 files)
       abandoned_release.rs                    92
       address_taken.rs                       211
       array_count_check_downgrade.rs         180
@@ -1114,7 +1114,6 @@ src/
       returns_owned_string.rs                235
       shared_weak_usage.rs                    63
       string_accumulator.rs                  250
-      thread_result_release.rs               156
       zero_init.rs                           102
       alloc_routing/                         820  (9 files)
         fill_tier.rs                          29
@@ -1137,11 +1136,11 @@ src/
         handed_back_tests.rs                 247  [test]
         mod.rs                                61
         run.rs                                33
-      launch_result/                        1156  (5 files)
+      launch_result/                        1188  (5 files)
         awaited.rs                           439
         future_fields.rs                     167
         proofs.rs                            450
-        release.rs                           100
+        release.rs                           132
         tests.rs                             216  [test]
       loop_arena_scope/                     1181  (12 files)
         checker.rs                           261
@@ -1170,6 +1169,9 @@ src/
         run.rs                                44
         seed.rs                              357
         stamp.rs                             283
+      thread_result_release/                 174  (2 files)
+        mod.rs                               174
+        program_tests.rs                     225  [test]
     shared/                                 2916  (18 files)
       call_graph.rs                           74
       callee_lists.rs                        117
@@ -1330,7 +1332,7 @@ src/
       return_type.rs                         123
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              90502  (560 files)
+  hir_passes/                              90344  (560 files)
     config.rs                                295
     mod.rs                                    68
     temp_local.rs                            164
@@ -1512,7 +1514,7 @@ src/
         mod.rs                                73
         rewrite.rs                           282
         transform.rs                         225
-    memory/                                57051  (364 files)
+    memory/                                56893  (364 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                            91
       arm_ends.rs                             79
@@ -1542,7 +1544,7 @@ src/
         reach.rs                             284
         view_life.rs                         195
         view_life_tests.rs                   132
-      drop_insertion/                      35096  (225 files)
+      drop_insertion/                      35031  (225 files)
         awaited_tests.rs                     375  [test]
         chosen_names_tests.rs                 75  [test]
         driver.rs                            159
@@ -1551,8 +1553,8 @@ src/
         mod.rs                               113
         outlived_names_tests.rs              409  [test]
         test_support.rs                      230  [test]
-        tests.rs                            2027  [test]
-        bindings/                           9919  (53 files)
+        tests.rs                            2030  [test]
+        bindings/                           9918  (53 files)
           beyond_use.rs                      226
           borrow_alias.rs                     97
           call_moves.rs                      278
@@ -1584,7 +1586,7 @@ src/
           read_past_store_tests.rs           188
           reclaimable_ty.rs                  117
           release_by_name.rs                 132
-          release_by_name_tests.rs           254
+          release_by_name_tests.rs           253
           result_names.rs                    119
           sole_use_temps.rs                  176
           split_store.rs                     420
@@ -1617,7 +1619,7 @@ src/
           sites.rs                           224
           store_sites.rs                      80
           table.rs                           166
-        elements/                           4620  (35 files)
+        elements/                           4619  (35 files)
           appearance_modes.rs                 50
           array_aliases.rs                   162
           array_aliases_tests.rs              74
@@ -1625,7 +1627,7 @@ src/
           deferred_buffer.rs                  93
           elem_disqualifier.rs               394
           elem_ownership.rs                  336
-          element_reclaim.rs                 321
+          element_reclaim.rs                 320
           fresh_arrays.rs                     99
           lent_array_params.rs               173
           mod.rs                              47
@@ -1658,13 +1660,13 @@ src/
             tests.rs                         195  [test]
           unique_array_params/                 0  (1 files)
             tests.rs                         118  [test]
-        fields/                             3014  (26 files)
+        fields/                             3015  (26 files)
           accessor_views.rs                  326
           array_view_tests.rs                217  [test]
           decline.rs                          41
           disqualifier.rs                    337
           enum_view_tests.rs                 142  [test]
-          field_plan.rs                      391
+          field_plan.rs                      392
           field_release.rs                   149
           field_store.rs                     413
           inside_view_tests.rs               150  [test]
@@ -1710,7 +1712,7 @@ src/
           discarded_value.rs                  98
           mod.rs                              12
           store_site.rs                       11
-        program/                            3161  (15 files)
+        program/                            3097  (15 files)
           callee_returns.rs                  401
           closure_env.rs                     324
           collectors.rs                      217
@@ -1719,12 +1721,12 @@ src/
           join_ownership.rs                   43
           mod.rs                              21
           owned_object.rs                    126
-          path_verdict.rs                    318
-          program_facts.rs                   407
+          path_verdict.rs                    317
+          program_facts.rs                   398
           program_facts_tests.rs             282
-          program_tables.rs                  255
-          return_paths.rs                    151
-          returns_fresh.rs                   235
+          program_tables.rs                  256
+          return_paths.rs                    152
+          returns_fresh.rs                   179
           unwind_owners.rs                    59
         reclaim/                            3728  (21 files)
           alias_handoff.rs                    97
@@ -1790,7 +1792,7 @@ src/
           throw_exit.rs                       80
           walker.rs                          387
           walker_ops.rs                      342
-      escape/                               6741  (47 files)
+      escape/                               6648  (47 files)
         closure_tests.rs                     150  [test]
         conditional_tests.rs                 240  [test]
         dropped_place_tests.rs                77  [test]
@@ -1808,7 +1810,7 @@ src/
         owned_util.rs                         95
         parked_receiver_tests.rs             153  [test]
         promoter.rs                          245
-        result_tables.rs                      87
+        result_tables.rs                      88
         seal.rs                              166
         stamp.rs                              82
         struct_literal_tests.rs               62  [test]
@@ -1828,15 +1830,15 @@ src/
           mod.rs                             300
           reassign.rs                        278
           walk.rs                            269
-        handover/                           2449  (13 files)
+        handover/                           2355  (13 files)
           appearances.rs                     309
           block_scope.rs                      24
-          entry.rs                           160
-          fate.rs                            226
+          entry.rs                           153
+          fate.rs                            147
           last_use.rs                        255
           mod.rs                              41
-          stamp.rs                           117
-          tests.rs                           715  [test]
+          stamp.rs                           109
+          tests.rs                           547  [test]
           joined_tasks/                     1317  (5 files)
             candidates.rs                    313
             flow.rs                          387

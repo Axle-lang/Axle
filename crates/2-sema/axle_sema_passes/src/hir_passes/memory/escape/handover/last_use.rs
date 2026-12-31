@@ -206,7 +206,7 @@ fn rooted_release(
     }
     let every_holder_is_owned = chain.holders.iter().all(|holder| {
         holder.ty.sole_owned_class_id().is_some_and(|class| {
-            cx.tables.classes.contains(&class) || cx.tables.structs.contains(&class)
+            cx.tables.shapes.classes.contains(&class) || cx.tables.shapes.structs.contains(&class)
         })
     });
     if !every_holder_is_owned {
