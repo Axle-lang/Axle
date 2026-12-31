@@ -446,6 +446,19 @@ buffers without a runtime check.
 knows it through the count). For the scopes: a per-pointer alias oracle, which does not exist
 (intra-function provenance is absent).
 
+**Measured** (LLVM 21, `-O3`, x86-64-v3, the metadata added by hand to the raw IR of four loops
+over an array of 64 objects). `!dereferenceable` acts only together with `!nonnull` and `!align`;
+`!dereferenceable_or_null` changes nothing.
+
+| Loop | Without | With |
+|---|---|---|
+| reads one field of each object | 2.2 ms | 2.2 ms |
+| one object taken before the loop, its field read under a condition | 5.4 ms | 1.7 ms (vectorised) |
+| a field read under a condition on another field | 3.2 ms | 5.4 ms (the branch becomes a select) |
+
+So the fact pays for an object that outlives the loop and costs on the elements the loop walks:
+it is worth stamping only on an element read outside the loop that uses it.
+
 **What blocks.** For the scopes: a false alias assertion is a miscompile that `module.verify`
 does not see. The `noalias` subset on return (ownership property) is delivered; the scoped
 version awaits the oracle.
