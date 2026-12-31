@@ -723,7 +723,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            51808  (400 files)
+  hir_analyses/                            51718  (400 files)
     mod.rs                                   150
     schedule.rs                              416
     schedule_bounds.rs                       137
@@ -1099,9 +1099,9 @@ src/
         journal.rs                            53
         journal_tests.rs                     224  [test]
         verdict.rs                            66
-    memory/                                 7356  (64 files)
+    memory/                                 7276  (64 files)
       abandoned_release.rs                    92
-      address_taken.rs                       211
+      address_taken.rs                       131
       array_count_check_downgrade.rs         180
       ctor_base.rs                           111
       ctor_init.rs                           264
@@ -1172,11 +1172,11 @@ src/
       thread_result_release/                 174  (2 files)
         mod.rs                               174
         program_tests.rs                     225  [test]
-    shared/                                 2916  (18 files)
+    shared/                                 2906  (18 files)
       call_graph.rs                           74
       callee_lists.rs                        117
       div_facts.rs                           170
-      enumerated_calls.rs                    262
+      enumerated_calls.rs                    252
       enumerated_calls_tests.rs              103  [test]
       inline_expansion.rs                    143
       mod.rs                                  22
@@ -1333,7 +1333,7 @@ src/
       return_type.rs                         123
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              90667  (562 files)
+  hir_passes/                              90662  (562 files)
     config.rs                                295
     mod.rs                                    68
     temp_local.rs                            164
@@ -1956,10 +1956,10 @@ src/
       mod.rs                                  10
       refusal.rs                              42
       scan.rs                                411
-    reach/                                   543  (5 files)
+    reach/                                   538  (5 files)
       mod.rs                                 127
       reached.rs                             211
-      references.rs                           69
+      references.rs                           64
       tests.rs                                96  [test]
       type_edges.rs                          136
     redundancy/                              965  (5 files)

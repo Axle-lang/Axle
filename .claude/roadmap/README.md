@@ -331,7 +331,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§643` | An index `base + i` whose `base` does not move is taken for a scattered access | [`perf.md`](perf.md) |
 | `§644` | Almost all functions carry `inlinehint`: the IR doubles at `-O2` as a fallback | [`perf.md`](perf.md) |
 | `§646` | Some ten checks each do their own walk of the whole program | [`perf.md`](perf.md) |
-| `§647` | Three hand-written walks beside a shared door | [`perf.md`](perf.md) |
+| `§647` | Two hand-written walks beside a shared door | [`perf.md`](perf.md) |
 | `§580` | A native function that fills a buffer is held to `mut` only by its declaration | [`bugs.md`](bugs.md) |
 | `§641` | A checked `throw` of a local bound from a call is reported twice | [`bugs.md`](bugs.md) |
 | `§582` | `==` compares the contents: exact mixed numbers, tuples and `T[N]` remain to do | [`features.md`](features.md) |

@@ -618,20 +618,21 @@ src/
     type_id_rewrite.rs                       353
     type_id_rewrite/                           0  (1 files)
       tests.rs                              1177  [test]
-  expr/                                     9306  (63 files)
+  expr/                                     9401  (64 files)
     kind.rs                                  463
     mod.rs                                    79
     node.rs                                   64
     predicates.rs                            440
     project.rs                               410
-    calls/                                  1574  (8 files)
+    calls/                                  1669  (9 files)
       arg_mem.rs                             156
       argument_reach.rs                       47
       call_effect.rs                         355
       call_target.rs                         386
       closure.rs                             203
+      function_value.rs                       93
       hand_off.rs                            114
-      mod.rs                                  11
+      mod.rs                                  13
       unwind_edge.rs                         302
     memory/                                 1506  (12 files)
       aggregate_flow.rs                      251

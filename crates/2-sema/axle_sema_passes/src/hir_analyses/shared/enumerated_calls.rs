@@ -47,7 +47,7 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::{FunctionId, TypeId};
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::HirExpr;
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
@@ -127,17 +127,7 @@ struct ValueUses {
 
 impl HirVisit for ValueUses {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        match &expr.kind {
-            HirExprKind::FnValue(fid) => {
-                self.out.insert(*fid);
-            }
-            HirExprKind::Closure(c) => {
-                // The hoisted body carrying the closure ABI is called through
-                // the fat value, never by name.
-                self.out.insert(c.fid);
-            }
-            _ => {}
-        }
+        self.out.extend(expr.function_as_value());
         walk_hir_expr(self, expr);
     }
 }

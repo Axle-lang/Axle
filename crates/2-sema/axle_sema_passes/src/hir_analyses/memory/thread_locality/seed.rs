@@ -206,7 +206,7 @@ pub(super) fn seed_spawn_sites(
 
 /// One body walk over every `Spawn` node — the only variant this analysis
 /// needs a fresh HIR walk for (every other seed reads a table sema already
-/// built). Mirrors `hir_analyses::address_taken`'s `SpawnScanner`.
+/// built).
 struct SpawnWalker<'p> {
     program: &'p HirProgram,
     ownership: &'p OwnershipFacts,
