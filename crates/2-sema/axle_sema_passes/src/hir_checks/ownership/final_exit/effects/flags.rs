@@ -51,7 +51,8 @@ fn is_a_drop_flag(role: LocalRole) -> bool {
         | LocalRole::FieldReleaseCopy
         | LocalRole::ArrayWalkIndex
         | LocalRole::WalkedArray
-        | LocalRole::TransferredParam => false,
+        | LocalRole::TransferredParam
+        | LocalRole::LaunchedOwner => false,
     }
 }
 

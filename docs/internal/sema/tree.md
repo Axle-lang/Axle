@@ -1191,7 +1191,7 @@ src/
         walk/                                300  (2 files)
           alias.rs                           127
           control.rs                         173
-  hir_checks/                              15575  (113 files)
+  hir_checks/                              15580  (113 files)
     allocation_count.rs                       98
     harness.rs                                28
     impl_target_shape.rs                      53
@@ -1199,7 +1199,7 @@ src/
     main_present.rs                           66
     mod.rs                                    54
     unsupported_features.rs                  142
-    concurrency/                            1422  (12 files)
+    concurrency/                            1426  (12 files)
       closure_capture.rs                     216
       double_await.rs                         27
       handle_origins.rs                      388
@@ -1208,11 +1208,11 @@ src/
       type_reach.rs                          139
       double_await/                            0  (1 files)
         tests.rs                             940  [test]
-      launch_check/                          585  (5 files)
+      launch_check/                          589  (5 files)
         frame_form_journal.rs                 51
         handle_transport.rs                   84
         kept_stack.rs                         75
-        lent_launch.rs                       375
+        lent_launch.rs                       379
         tests.rs                             273  [test]
     ctor_field_init/                         488  (5 files)
       facts.rs                               157
@@ -1245,7 +1245,7 @@ src/
       definite_assignment/                   267  (2 files)
         collect.rs                           151
         mod.rs                               116
-    ownership/                              8847  (52 files)
+    ownership/                              8848  (52 files)
       borrow_escape.rs                       392
       closeable_check.rs                     234
       launch_borrow.rs                       175
@@ -1266,12 +1266,12 @@ src/
         flow/                                301  (2 files)
           expressions.rs                     156
           loops.rs                           145
-      final_exit/                           1034  (8 files)
+      final_exit/                           1035  (8 files)
         mod.rs                               124
         solve.rs                             168
         tests.rs                             254  [test]
-        effects/                             742  (5 files)
-          flags.rs                            78
+        effects/                             743  (5 files)
+          flags.rs                            79
           mod.rs                             138
           model.rs                           100
           statements.rs                      160
@@ -1328,10 +1328,10 @@ src/
       return_type.rs                         123
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              89945  (558 files)
+  hir_passes/                              90502  (560 files)
     config.rs                                295
-    mod.rs                                    67
-    temp_local.rs                            159
+    mod.rs                                    68
+    temp_local.rs                            164
     write_effects.rs                         203
     branch_outline/                          425  (5 files)
       extract.rs                             135
@@ -1339,7 +1339,7 @@ src/
       pass.rs                                 64
       region.rs                              193
       tests.rs                               604  [test]
-    concurrency/                            5804  (41 files)
+    concurrency/                            5805  (41 files)
       lent_arguments.rs                       61
       mod.rs                                   9
       native_launch.rs                        68
@@ -1352,15 +1352,15 @@ src/
         retarget.rs                           66
         tests.rs                             211  [test]
         waiting_teardowns.rs                 131
-      machine_lowering/                     4875  (30 files)
+      machine_lowering/                     4876  (30 files)
         machine.rs                           206
         mod.rs                               113
         test_hir.rs                           83  [test]
         test_programs.rs                      44  [test]
         tests.rs                            1314  [test]
-        frame/                              1919  (8 files)
+        frame/                              1920  (8 files)
           departure_hoist.rs                 251
-          flag_classes.rs                    312
+          flag_classes.rs                    313
           layout.rs                          265
           mod.rs                              15
           rebound_strings.rs                  95
@@ -1510,13 +1510,15 @@ src/
         mod.rs                                73
         rewrite.rs                           282
         transform.rs                         225
-    memory/                                56513  (362 files)
+    memory/                                57051  (364 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                            91
       arm_ends.rs                             79
       exception_message.rs                   325
+      launched_parts.rs                      344
+      launched_parts_tests.rs                197
       materialize_temps.rs                   298
-      mod.rs                                  35
+      mod.rs                                  36
       own_arg_temps.rs                       383
       owning_tuples.rs                       279
       param_keeps.rs                          46
@@ -1786,7 +1788,7 @@ src/
           throw_exit.rs                       80
           walker.rs                          387
           walker_ops.rs                      342
-      escape/                               6707  (47 files)
+      escape/                               6741  (47 files)
         closure_tests.rs                     150  [test]
         conditional_tests.rs                 240  [test]
         dropped_place_tests.rs                77  [test]
@@ -1824,7 +1826,7 @@ src/
           mod.rs                             300
           reassign.rs                        278
           walk.rs                            269
-        handover/                           2415  (13 files)
+        handover/                           2449  (13 files)
           appearances.rs                     309
           block_scope.rs                      24
           entry.rs                           160
@@ -1833,13 +1835,13 @@ src/
           mod.rs                              41
           stamp.rs                           117
           tests.rs                           715  [test]
-          joined_tasks/                     1283  (5 files)
-            candidates.rs                    282
+          joined_tasks/                     1317  (5 files)
+            candidates.rs                    313
             flow.rs                          387
             launches.rs                      429
-            mod.rs                           185
+            mod.rs                           188
             tests.rs                        1035  [test]
-      own_arg_temps/                        2869  (19 files)
+      own_arg_temps/                        2831  (19 files)
         emptied_slot.rs                       54
         emptied_slot_tests.rs                 82
         filled_in_place.rs                   144
@@ -1850,11 +1852,11 @@ src/
         held_objects_tests.rs                165
         held_views.rs                        264
         held_views_tests.rs                  123
-        in_place.rs                           87
+        in_place.rs                           71
         opened_block.rs                      241
         opened_block_tests.rs                332
         operand.rs                           132
-        operands.rs                          426
+        operands.rs                          404
         owned_value.rs                        39
         super_args.rs                         37
         unnamed.rs                           141
@@ -1960,10 +1962,10 @@ src/
         key.rs                               295
         mod.rs                               366
         writes.rs                            139
-    transforms_schedule/                     906  (3 files)
+    transforms_schedule/                     918  (3 files)
       mod.rs                                 215
       post_check.rs                          264
-      pre_check.rs                           427
+      pre_check.rs                           439
   pass/                                      301  (4 files)
     facts.rs                                 136
     mod.rs                                    39
@@ -2081,7 +2083,7 @@ src/
     cursor.rs                                252
     mod.rs                                    31
     tests.rs                                 403  [test]
-  ownership/                                7224  (39 files)
+  ownership/                                7243  (39 files)
     huge_tier.rs                              67
     mod.rs                                    59
     provenance.rs                            285
@@ -2113,8 +2115,8 @@ src/
         payload_transfer.rs                   34
         target.rs                             83
         unfollowed.rs                        148
-    retention/                              1095  (8 files)
-      aliases.rs                             189
+    retention/                              1114  (8 files)
+      aliases.rs                             208
       given.rs                                49
       kept.rs                                291
       lent_results.rs                        348

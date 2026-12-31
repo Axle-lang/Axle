@@ -157,6 +157,25 @@ impl OwnershipFacts {
         !self.arguments_named_by_result(call, &value.ty).is_empty()
     }
 
+    /// Whether `expr` awaits a task where it is launched and the result may name
+    /// one of its arguments. The task cannot release what its awaiter still
+    /// reads, so the frame names that argument and releases it, as for the same
+    /// call written plainly; any other launch hands a fresh argument to its task.
+    ///
+    /// Asked at the awaited type: the launch's own is a `Future`, which names no
+    /// storage.
+    pub fn awaited_result_names_an_argument(&self, expr: &HirExpr) -> bool {
+        let is_awaited = matches!(
+            expr.kind,
+            HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_)
+        );
+        let awaited = expr.produced_by_call().filter(|_| is_awaited);
+        awaited.is_some_and(|result| {
+            let named = self.arguments_named_by_result(result.call, result.read_at);
+            !named.is_empty()
+        })
+    }
+
     /// The expression `value` is, whole: `value` itself, or — while it is a
     /// call whose result is exactly one of its arguments — that argument.
     ///

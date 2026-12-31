@@ -241,7 +241,8 @@ pre-check   owning_tuples
             object_sharing · crate_symbols
             param_passing · for_of_range_end · const_fold · peephole · abs_idiom
             array_idioms · retention · result_alias · factory_inline · ctor_inline
-            returns_owned_string · escape (escape_analyse, escape_promote)
+            returns_owned_string · launched_parts
+            escape (escape_analyse, escape_promote)
             upsert_idiom · string_acquire · returns_owned_string_after_acquire
             param_keeps_after_acquire · materialize_temps
 

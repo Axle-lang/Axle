@@ -20,6 +20,8 @@
 //!  at no raise, at no normal exit      none                         at every exit
 //!  at a raise, at no normal exit       AwaitedAtEveryNormalExit     at the normal exits
 //!  past a deadline the frame survives  MayOutliveTheFrame           nowhere
+//!  past the frame, on an owner the     MayOutliveTheFrame           nowhere
+//!  source gave no name to
 //! ```
 //!
 //! [`launches`] describes the body, [`candidates`] says what to ask of it, [`flow`] gives it
@@ -29,7 +31,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{HirNodeId, LocalId};
-use axle_hir_core::verdict::{AllocEscape, Reach};
+use axle_hir_core::verdict::{AllocEscape, LocalRole, Reach};
 
 use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind, HirSpawn};
 use axle_hir::program::HirFunction;
@@ -103,14 +105,16 @@ fn joined_launches(
         origins: &origins,
         rebound: &rebound,
         beyond,
+        unnamed_owners: &function.locals_in_role(LocalRole::LaunchedOwner),
     };
     let candidates = lent.candidates();
-    let mut joined = match candidates.owners.is_empty() {
-        true => JoinedLaunches::default(),
-        false => match solve_joins(body, &survey, &rebound, &candidates) {
-            Some(flow) => candidates.settled_by(&flow),
-            None => candidates.unsolved(),
-        },
+    let flow = match candidates.owners.is_empty() {
+        true => None,
+        false => solve_joins(body, &survey, &rebound, &candidates),
+    };
+    let mut joined = match flow {
+        Some(flow) => candidates.settled_by(&flow),
+        None => candidates.unsolved(),
     };
     let made = survey.made_for_a_timed_wait.into_iter();
     joined

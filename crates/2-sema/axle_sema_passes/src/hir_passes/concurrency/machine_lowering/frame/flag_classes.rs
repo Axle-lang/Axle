@@ -73,7 +73,8 @@ impl FlagClasses {
                     | LocalRole::FieldReleaseCopy
                     | LocalRole::ArrayWalkIndex
                     | LocalRole::WalkedArray
-                    | LocalRole::TransferredParam => return None,
+                    | LocalRole::TransferredParam
+                    | LocalRole::LaunchedOwner => return None,
                 };
                 fields.get(&local.id).map(|field| (*field, kind))
             })

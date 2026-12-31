@@ -47,15 +47,16 @@ pub(super) struct HeldObject {
 /// A local some launch lends a value of, whatever its storage is.
 pub(super) struct LentOwner {
     local: LocalId,
-    /// The wait for one of its tasks has a deadline.
-    may_be_given_up_on: bool,
+    /// The launch checks accept that one of its tasks runs on past the frame: the wait for
+    /// it has a deadline, or the owner has no name to refuse it by.
+    may_be_left_running: bool,
 }
 
 impl LentOwner {
     /// What is said of its tasks when no flow answers. A wait nobody writes is refused by the
-    /// launch checks, so a value with no deadline on its tasks is awaited at a normal exit.
+    /// launch checks, so a value whose tasks may not run on is awaited at a normal exit.
     fn joins_unsolved(&self) -> LaunchJoins {
-        match self.may_be_given_up_on {
+        match self.may_be_left_running {
             true => LaunchJoins::MayOutliveTheFrame,
             false => LaunchJoins::AwaitedAtEveryNormalExit,
         }
@@ -78,6 +79,8 @@ pub(super) struct LentValues<'a> {
     pub(super) rebound: &'a HashSet<LocalId>,
     /// The allocations that escape for a reason other than a launch.
     pub(super) beyond: &'a HashSet<HirNodeId>,
+    /// The owners the source gave no name to (`LocalRole::LaunchedOwner`).
+    pub(super) unnamed_owners: &'a HashSet<LocalId>,
 }
 
 /// What a body launches joinable tasks on, before the flow is asked whether
@@ -88,6 +91,9 @@ pub(super) struct Candidates {
     objects: Vec<Candidate<HeldObject>>,
     reassigned: Vec<Candidate<HeldObject>>,
     handles: Vec<Candidate<HeldObject>>,
+    /// The owners the source gave no name to that a task nothing waits for may read. No
+    /// flow is asked: the task may run on past any exit.
+    left_to_tasks: Vec<LocalId>,
 }
 
 impl Candidates {
@@ -106,17 +112,24 @@ impl Candidates {
     /// to a task is kept from every raise, which may come while the task runs.
     pub(super) fn unsolved(&self) -> JoinedLaunches {
         let owners = self.owners.iter().map(|owner| &owner.subject);
-        let locals = owners.map(|owner| (owner.local, owner.joins_unsolved()));
+        let joins = owners.map(|owner| (owner.local, owner.joins_unsolved()));
         JoinedLaunches {
-            locals: locals.collect(),
+            locals: joins.chain(self.joins_of_the_left()).collect(),
             ..JoinedLaunches::default()
         }
     }
 
+    /// What is known of the tasks on each owner left to them.
+    fn joins_of_the_left(&self) -> impl Iterator<Item = (LocalId, LaunchJoins)> + '_ {
+        let left = self.left_to_tasks.iter();
+        left.map(|owner| (*owner, LaunchJoins::MayOutliveTheFrame))
+    }
+
     /// The candidates whose launches `flow` finds awaited at every exit.
     pub(super) fn settled_by(self, flow: &PendingFlow) -> JoinedLaunches {
+        let joins = self.owners.iter().filter_map(|owner| owner.joins(flow));
         let mut joined = JoinedLaunches {
-            locals: self.owners.iter().filter_map(|o| o.joins(flow)).collect(),
+            locals: joins.chain(self.joins_of_the_left()).collect(),
             ..JoinedLaunches::default()
         };
         let handles = self.handles.into_iter().filter(|h| h.is_settled_by(flow));
@@ -135,8 +148,8 @@ impl Candidates {
 impl Candidate<LentOwner> {
     /// The local, with what `flow` tells of the tasks on its value.
     ///
-    /// `None` when none runs past a raise. A task left running with no deadline on its wait
-    /// is one nobody awaits, which the launch checks refuse.
+    /// `None` when none runs past a raise. Any other task left running is one nobody
+    /// awaits, which the launch checks refuse.
     fn joins(&self, flow: &PendingFlow) -> Option<(LocalId, LaunchJoins)> {
         let tasks = OpenObligations::of(&self.launches);
         let joins = match (flow.verdict(&tasks), flow.at_raises(&tasks)) {
@@ -146,7 +159,7 @@ impl Candidate<LentOwner> {
             (PendingVerdict::SettledAtEveryExit, RaiseVerdict::SettledAtEveryRaise) => None,
             (PendingVerdict::StillPendingAt { .. }, _) => self
                 .subject
-                .may_be_given_up_on
+                .may_be_left_running
                 .then_some(LaunchJoins::MayOutliveTheFrame),
         }?;
         Some((self.subject.local, joins))
@@ -164,31 +177,49 @@ impl Candidate<HeldObject> {
 impl LentValues<'_> {
     /// The values to ask the flow about.
     pub(super) fn candidates(&self) -> Candidates {
+        let tasks_on = self.tasks_on_each_owner();
         Candidates {
-            owners: self.owners(),
+            owners: self.owners(&tasks_on),
+            left_to_tasks: self.left_to_tasks(&tasks_on),
             objects: self.objects(),
             reassigned: self.reassigned(),
             handles: self.handles(),
         }
     }
 
-    /// Every local a launch lends a value of, with the tasks that may read it: the frame can
-    /// wait for each of them.
-    fn owners(&self) -> Vec<Candidate<LentOwner>> {
+    /// Every local a launch lends a value of, with the launches that do.
+    fn tasks_on_each_owner(&self) -> HashMap<LocalId, Vec<&Launch>> {
         let mut tasks_on: HashMap<LocalId, Vec<&Launch>> = HashMap::new();
         for launch in &self.survey.launches {
             for owner in self.survey.owners_lent_by(launch) {
                 tasks_on.entry(owner).or_default().push(launch);
             }
         }
+        tasks_on
+    }
+
+    /// The unnamed owners of `tasks_on` the frame cannot wait for every task of.
+    fn left_to_tasks(&self, tasks_on: &HashMap<LocalId, Vec<&Launch>>) -> Vec<LocalId> {
+        let unnamed = tasks_on
+            .iter()
+            .filter(|(owner, _)| self.unnamed_owners.contains(owner));
+        unnamed
+            .filter(|(_, launches)| !launches.iter().all(|launch| launch.is_joinable()))
+            .map(|(owner, _)| *owner)
+            .collect()
+    }
+
+    /// The owners of `tasks_on` the frame can wait for each task of.
+    fn owners(&self, tasks_on: &HashMap<LocalId, Vec<&Launch>>) -> Vec<Candidate<LentOwner>> {
         let joinable = tasks_on
-            .into_iter()
+            .iter()
             .filter(|(_, launches)| launches.iter().all(|launch| launch.is_joinable()));
         joinable
             .map(|(local, launches)| Candidate {
                 subject: LentOwner {
-                    local,
-                    may_be_given_up_on: launches.iter().any(|l| self.survey.may_expire(l)),
+                    local: *local,
+                    may_be_left_running: self.unnamed_owners.contains(local)
+                        || launches.iter().any(|l| self.survey.may_expire(l)),
                 },
                 launches: launches.iter().map(|launch| launch.obligation).collect(),
             })

@@ -5,12 +5,26 @@
 //! question get one answer. The block type itself is declared in the parent.
 
 use axle_diagnostics::Span;
+use axle_hir_core::ty::HirType;
 
 use crate::expr::{HirAssignExpr, HirExpr, HirExprKind};
 
 use super::{HirBlock, HirStmt, HirStmtKind};
 
 impl HirBlock {
+    /// Make `value` what the block yields. A `Unit` one is its last statement:
+    /// there is nothing to yield.
+    pub fn end_with(&mut self, value: HirExpr) {
+        match value.ty == HirType::Unit {
+            true => {
+                let span = value.span;
+                let last = HirStmt::new(HirStmtKind::Expression(value), span);
+                self.stmts.push(last);
+            }
+            false => self.result = Some(Box::new(value)),
+        }
+    }
+
     /// The assignment a block holds when it is exactly one expression
     /// statement and no tail expression, or `None` for any other shape.
     ///

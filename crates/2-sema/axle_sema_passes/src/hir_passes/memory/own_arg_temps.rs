@@ -344,7 +344,7 @@ impl Binder<'_> {
             return;
         }
         block.stmts.extend(names);
-        Self::end_with(block, *tail);
+        block.end_with(*tail);
     }
 }
 

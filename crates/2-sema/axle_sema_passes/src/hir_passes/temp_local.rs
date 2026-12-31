@@ -139,6 +139,11 @@ impl LocalMinter {
         }
     }
 
+    /// Whether `local` is a name this minter handed out.
+    pub(crate) fn has_minted(&self, local: LocalId) -> bool {
+        self.minted.iter().any(|minted| minted.id == local)
+    }
+
     /// Append the minted locals onto `f` and raise its id counter, so the
     /// next pass to mint into `f` starts past everything this one used.
     pub(crate) fn commit_to(self, f: &mut HirFunction) {

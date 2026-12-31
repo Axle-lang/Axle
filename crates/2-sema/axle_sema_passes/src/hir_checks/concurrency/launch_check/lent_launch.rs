@@ -95,9 +95,11 @@ impl<'a> LaunchFacts<'a> {
 /// Refuse every handle of `f` that leaves the frame, or dies with it, while its
 /// task borrows a local the frame keeps.
 pub(super) fn run(facts: &LaunchFacts<'_>, errors: &mut Vec<SemanticError>, f: &HirFunction) {
+    let mut kept_by_tasks = f.locals_in_role(LocalRole::TransferredParam);
+    kept_by_tasks.extend(f.locals_in_role(LocalRole::LaunchedOwner));
     let launches = LentLaunches {
         facts,
-        parameters: f.locals_in_role(LocalRole::TransferredParam),
+        kept_by_tasks,
     };
     let origins = HandleOrigins::traced(&launches, f);
     let mut leaving = LeavingHandles {
@@ -121,10 +123,10 @@ pub(super) fn run(facts: &LaunchFacts<'_>, errors: &mut Vec<SemanticError>, f: &
 /// What a task launch stands for here: the locals it borrows.
 struct LentLaunches<'a> {
     facts: &'a LaunchFacts<'a>,
-    /// The entry locals of the `own` parameters. Like the parameter it stands for,
-    /// such a local is released by nobody once a task borrows it, so nothing is freed
-    /// under the task.
-    parameters: HashSet<LocalId>,
+    /// The locals released by nobody once a task that may outlive the frame borrows
+    /// them, so nothing is freed under the task: the entry locals of the `own`
+    /// parameters, and the owners the compiler named for a launch.
+    kept_by_tasks: HashSet<LocalId>,
 }
 
 impl LentLaunches<'_> {
@@ -140,7 +142,7 @@ impl LentLaunches<'_> {
     /// Add the local of this frame that `arg`, borrowed by a task, reads from.
     fn note_borrowed(&self, arg: &HirExpr, out: &mut HashSet<LocalId>) {
         if let Some(Binding::Local(local)) = arg.peel_transparent().root_binding() {
-            if !self.parameters.contains(&local) {
+            if !self.kept_by_tasks.contains(&local) {
                 out.insert(local);
             }
         }

@@ -35,4 +35,8 @@ pub enum LocalRole {
     /// plan reads the storage the caller transferred as owned storage this
     /// binding releases, and flags it as it flags any other local.
     TransferredParam,
+    /// The object an argument of a launch is read out of, when the source gave it
+    /// no name. The author cannot be told to await the task for it, so a task that
+    /// may outlive the frame keeps it, and it is released by nobody.
+    LaunchedOwner,
 }

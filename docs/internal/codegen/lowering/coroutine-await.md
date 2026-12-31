@@ -338,6 +338,7 @@ what made the value, so no kind of storage is left out:
 | at no raise and at no normal exit | `Unproven` | released | released |
 | at a raise only: ahead of its `await`, or past a deadline | `AwaitedAtEveryNormalExit` | released | kept |
 | past a deadline a handler goes on from | `MayOutliveTheFrame` | kept | kept |
+| past the frame, on an object the source did not name ([`launched_parts`](../../sema/transforms/overview.md#launched_parts)) | `MayOutliveTheFrame` | kept | kept |
 
 ```text
  let xs = make();
@@ -349,7 +350,8 @@ what made the value, so no kind of storage is left out:
 ```
 
 A body the graph does not describe (one with a `defer`) gets the prudent row:
-`MayOutliveTheFrame` when a wait has a deadline, `AwaitedAtEveryNormalExit` otherwise.
+`MayOutliveTheFrame` when a wait has a deadline or the object has no name in the source,
+`AwaitedAtEveryNormalExit` otherwise.
 
 `PendingFlow::at_raises` tells the first two rows apart. A launch on a second name (`let ys =
 xs`), on a part (`b.cell`), or on what a call may hand back of its argument counts against

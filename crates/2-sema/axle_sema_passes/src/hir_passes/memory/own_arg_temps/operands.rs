@@ -139,7 +139,7 @@ impl Binder<'_> {
     /// Lift what the evaluation of `expr` owes, for each shape whose operands are
     /// all evaluated, unconditionally and in a known order.
     pub(super) fn lift_operand(&mut self, expr: &mut HirExpr) -> Vec<HirStmt> {
-        let names_an_argument = self.awaited_result_names_an_argument(expr);
+        let names_an_argument = self.known.facts.awaited_result_names_an_argument(expr);
         match &mut expr.kind {
             HirExprKind::Call(_)
             | HirExprKind::StackAlloc(_)
@@ -263,28 +263,6 @@ impl Binder<'_> {
     /// [`Self::lift_in_order`] for an operation that only reads its operands.
     fn lift_read(&mut self, operands: Vec<Operand<'_>>) -> Vec<HirStmt> {
         self.lift_in_order(operands, HolderDuringUse::Stays)
-    }
-
-    /// Whether `expr` awaits a task where it is launched and the result may name
-    /// one of its arguments. The task cannot release what its awaiter still
-    /// reads, so the frame names that argument and releases it, as for the same
-    /// call written plainly; any other launch hands a fresh argument to its task.
-    ///
-    /// Asked at the awaited type: the launch's own is a `Future`, which names no
-    /// storage.
-    fn awaited_result_names_an_argument(&self, expr: &HirExpr) -> bool {
-        let is_awaited = matches!(
-            expr.kind,
-            HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_)
-        );
-        is_awaited
-            && expr.produced_by_call().is_some_and(|result| {
-                let named = self
-                    .known
-                    .facts
-                    .arguments_named_by_result(result.call, result.read_at);
-                !named.is_empty()
-            })
     }
 
     /// Visit `operands` left to right, collecting the declarations of whatever

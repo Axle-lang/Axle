@@ -499,7 +499,7 @@ src/
     result.rs                                 64
     shape.rs                                 306
     spelling.rs                               77
-  verdict/                                  5516  (82 files)
+  verdict/                                  5520  (82 files)
     mod.rs                                   109
     abi/                                     419  (8 files)
       mod.rs                                  17
@@ -551,10 +551,10 @@ src/
       mod.rs                                  11
       summary.rs                             118
       writes.rs                              106
-    function/                                371  (5 files)
+    function/                                375  (5 files)
       hints.rs                               208
       kind.rs                                 90
-      local_role.rs                           38
+      local_role.rs                           42
       mod.rs                                  15
       reach.rs                                20
     memory/                                 2163  (32 files)
@@ -692,13 +692,13 @@ src/
     invariants.rs                            220
     mod.rs                                    26
     node_id_uniqueness.rs                     67
-  pretty/                                   1903  (9 files)
+  pretty/                                   1904  (9 files)
     mod.rs                                   250
-    hir_dump/                               1653  (8 files)
+    hir_dump/                               1654  (8 files)
       decisions.rs                           102
       expr.rs                                345
       forms.rs                               251
-      locals.rs                              103
+      locals.rs                              104
       loops.rs                                90
       mod.rs                                 291
       ops.rs                                  45
@@ -844,8 +844,8 @@ src/
       raw_gather.rs                           60
       raw_reader.rs                          167
       vector_lanes.rs                         35
-  stmt/                                     2181  (20 files)
-    block.rs                                  91
+  stmt/                                     2195  (20 files)
+    block.rs                                 105
     bulk_array.rs                             85
     kind.rs                                  316
     mod.rs                                   156

@@ -13,10 +13,8 @@
 
 use std::mem;
 
-use axle_hir_core::ty::HirType;
-
 use axle_hir::expr::{HirExpr, HirExprKind, HirMatch};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirBlock, HirStmt};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
 use super::Binder;
@@ -38,21 +36,7 @@ impl Binder<'_> {
         let block = HirExprKind::Block(Box::new(HirBlock::new(stmts, span)));
         let computed = mem::replace(value, HirExpr::new(self.ids.fresh(), span, ty, block));
         if let HirExprKind::Block(block) = &mut value.kind {
-            Self::end_with(block, computed);
-        }
-    }
-
-    /// Make `value` what `block` yields. A `Unit` one is its last statement:
-    /// there is nothing to yield.
-    pub(super) fn end_with(block: &mut HirBlock, value: HirExpr) {
-        match value.ty == HirType::Unit {
-            true => {
-                let span = value.span;
-                block
-                    .stmts
-                    .push(HirStmt::new(HirStmtKind::Expression(value), span));
-            }
-            false => block.result = Some(Box::new(value)),
+            block.end_with(computed);
         }
     }
 
