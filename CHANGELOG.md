@@ -203,6 +203,7 @@ under **Breaking**.
 - **An object lent to a function that waits stays its caller's.** `await read(o)`, where `o` is not `own`, released `o` when the call finished: reading it afterwards, or lending it a second time, used freed memory. The caller now keeps it and releases it once.
 - **An object lent to `await spawn f(o)` is released.** Awaited on the spot, the launch left `o` to nobody and its `drop()` never ran; through `let t = spawn f(o); await t;` it already did. The same holds when what `f` returns may be `o` itself or a part of it.
 - **A task whose variable takes a new `spawn` no longer leaks its result.** After `var g = spawn a(); g = spawn b();` nobody could await the first task and what it returned was never released. It still runs to its end, and its result is then released.
+- **A task whose variable takes another task no longer leaks its result.** `g = h;` between two tasks left the one `g` named to nobody.
 - **A `Thread` prepared and never run gives back what it was handed.** The arguments of `Thread::create(f, x)` stayed allocated for the life of the program when nothing called `run()`.
 - **A detached `Thread` gives its place back.** A program that launched threads without joining them kept a record of each one.
 - **A join kept in a variable releases its array.** `let j = Future::all(fs); let got = await j;` never gave `got` back; only a join awaited where it was written did.

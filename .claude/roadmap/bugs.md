@@ -431,9 +431,9 @@ handle to a second name, the reservation follows the owner of the handle, and a 
 by any name settles the alias set — a cancel is due exactly when
 no name reads it on any path. The target of a declared copy dies at the latest
 with its source, so a cancel at the source's exit finds no surviving name.
-Overlap by assignment (`h = g;`) remains a leak: the lifetimes of the two
-names are not ordered there, and the reservation is abandoned rather than emitting a
-cancel under a surviving name.
+An assignment (`g = h;`) gives up the task `g` named. When no path reads `g` nor `h`
+afterwards, the task `h` named leaks: the lifetimes of the two names are not ordered, and
+the reservation is abandoned rather than emitting a cancel under a surviving name.
 
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/shared/handle_flow/flow.rs`
 (`Flow::rebind`, `Flow::settle`, `Flow::revive_release`),

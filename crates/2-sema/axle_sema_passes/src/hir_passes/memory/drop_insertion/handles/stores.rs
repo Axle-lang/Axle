@@ -4,8 +4,8 @@
 //! it at every exit must not reach that owner's row. The store therefore clears
 //! the local (`x = NO_TASK_HANDLE`): `axle_coro_cancel` finds no row for it, so
 //! the exit cancel is a no-op on a path that gave the handle away and abandons
-//! the task on a path that did not. Overwriting a handle with a new launch
-//! cancels the old one first, for the same reason.
+//! the task on a path that did not. Overwriting a handle, with a new launch or a copy of
+//! another handle, cancels the old one first, for the same reason.
 //!
 //! Entry: the handles `handles::abandoned::HandleStoreScan` found stored once,
 //! and those `handles::relaunched::RelaunchScan` found with no other name. Exit:
@@ -40,13 +40,13 @@ pub(in super::super) struct HandleStores {
     handed_over: BTreeSet<LocalId>,
     /// How many stores of each handle the walk has followed with a clearing.
     cleared: BTreeMap<LocalId, usize>,
-    /// The handles no other name holds when a launch overwrites them.
+    /// The handles no other name holds when a store overwrites them.
     solely_owned: HashSet<LocalId>,
 }
 
 impl HandleStores {
     /// The handles of `f` a launch mints and one store hands over, and those a
-    /// later launch may cancel first.
+    /// later store may cancel first.
     pub(in super::super) fn of(f: &HirFunction) -> Self {
         Self {
             solely_owned: RelaunchScan::solely_owned_handles(f),
@@ -78,17 +78,19 @@ impl HandleStores {
             .filter(|local| self.tracks(*local))
     }
 
-    /// The handle `expr` overwrites with a new launch, when this frame alone
-    /// owes the task it displaces.
-    pub(super) fn relaunched_by(&self, expr: &HirExpr) -> Option<LocalId> {
-        expr.local_overwritten_by_launch()
-            .filter(|local| self.tracks(*local) || self.solely_owned.contains(local))
+    /// The handle `expr` overwrites, when this frame alone owes the task it displaces.
+    pub(super) fn displaced_by(&self, expr: &HirExpr) -> Option<LocalId> {
+        let solely_owned = |local: &LocalId| self.solely_owned.contains(local);
+        match expr.local_overwritten_by_launch() {
+            Some(local) => Some(local).filter(|l| self.tracks(*l) || solely_owned(l)),
+            None => expr.local_overwritten_by_copy().filter(solely_owned),
+        }
     }
 
     /// Whether `expr` is a store the walk emits statements around.
     pub(in super::super) fn surrounds(&self, expr: &HirExpr) -> bool {
         self.stored_by(expr)
-            .or_else(|| self.relaunched_by(expr))
+            .or_else(|| self.displaced_by(expr))
             .is_some()
     }
 
@@ -110,7 +112,7 @@ impl HandleStores {
 /// The statements emitted around one statement that moves a task handle.
 #[derive(Default)]
 pub(in super::super) struct AroundStatement {
-    /// Cancels the old handle before a relaunch overwrites it.
+    /// Cancels the old handle before a store overwrites it.
     pub(in super::super) before: Option<HirStmt>,
     /// Clears the local after a store gave its handle to another owner.
     pub(in super::super) after: Option<HirStmt>,
@@ -118,7 +120,7 @@ pub(in super::super) struct AroundStatement {
 
 impl Walker<'_> {
     /// The statements to emit around `expr`: a store of a tracked handle into a
-    /// place gets the local cleared after it, and a launch that overwrites one
+    /// place gets the local cleared after it, and a store that overwrites one
     /// gets the old handle cancelled before it. Anything else gets nothing.
     pub(in super::super) fn around_hand_over(
         &mut self,
@@ -133,7 +135,7 @@ impl Walker<'_> {
             };
         }
 
-        if let Some(local) = self.handle_stores.relaunched_by(expr) {
+        if let Some(local) = self.handle_stores.displaced_by(expr) {
             return self.cancel_displaced_handle(local, span);
         }
         AroundStatement::default()

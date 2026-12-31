@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 15
+// EXPECTED_STDOUT: 25
+//
+// `g = h` between two tasks: the task `g` named has no name left, so it is given up and
+// what it returns is released. The one `h` named is awaited through `g`.
+
+class Answer {
+    pub v : i32;
+    Answer(v : i32) { self.v = v; }
+}
+
+@inline(never)
+fn make(n : i32) : Answer {
+    sleep(1);
+    return new Answer(n);
+}
+
+@inline(never)
+fn replaced(n : i32) : i32 {
+    var g = spawn make(n);
+    let h = spawn make(n + 1);
+    g = h;
+    let answer = await g;
+    return answer.v;
+}
+
+// The first task was awaited before its name is reused: nothing is left to give up.
+@inline(never)
+fn awaited_then_replaced(n : i32) : i32 {
+    var g = spawn make(n);
+    let first = await g;
+    let h = spawn make(n + 1);
+    g = h;
+    let second = await g;
+    return first.v + second.v;
+}
+
+fn main() : i32 {
+    var replaced_sum = 0;
+    var both_sum = 0;
+    for (i of 0..5) {
+        replaced_sum = replaced_sum + replaced(i);
+        both_sum = both_sum + awaited_then_replaced(i);
+    }
+    println(replaced_sum);
+    println(both_sum);
+    sleep(50);
+    return 0;
+}
