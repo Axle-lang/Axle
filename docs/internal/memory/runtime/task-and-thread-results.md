@@ -14,6 +14,7 @@ decided before codegen runs.
 |---|---|
 | Who releases an argument? | [Arguments](#arguments-the-task-owns-what-it-is-given) |
 | When is an awaited value released? | [Results](#results-the-value-a-task-hands-back) |
+| Another function launched it? | [A task another function launched](#a-task-another-function-launched) |
 | Nobody awaits, or a field holds the handle? | [An array nobody awaits](#an-array-nobody-awaits), [a handle held in a field](#a-handle-held-in-a-field) |
 | What about `Thread` entries? | [The value a `Thread` entry returns](#the-value-a-thread-entry-returns) |
 
@@ -21,7 +22,7 @@ decided before codegen runs.
 
 | Step | File (under `crates/`) |
 |---|---|
-| Proofs for a result | `2-sema/axle_sema_passes/src/hir_analyses/memory/launch_result/` (`proofs.rs`, `awaited.rs`, `future_fields.rs`) |
+| Proofs for a result | `2-sema/axle_sema_passes/src/hir_analyses/memory/launch_result/` (`proofs.rs`, `awaited.rs`, `handle_sources.rs`, `launchers.rs`, `future_fields.rs`) |
 | Abandoned results | `hir_analyses::thread_result_release` |
 | Worker-side release | `3-codegen/axle_codegen_lowering/src/concurrency/launch/discard.rs` |
 
@@ -60,7 +61,7 @@ still releases, and every release site below refuses it.
 
 | Site | Released when |
 |---|---|
-| a `let` bound to an `await` or `.timeout(ms)` (`drop_insertion`, `acquisition`) | the awaited handle is followed to a proven launch in the same function: a `spawn`, or a local every write of which is one. A handle from a parameter or a call proves nothing; one read from a `Future<T>` field proves when every store into that field does ([below](#a-handle-held-in-a-field)). |
+| a `let` bound to an `await` or `.timeout(ms)` (`drop_insertion`, `acquisition`) | the awaited handle is followed to a proven launch in the same function: a `spawn`, a call that [returns one](#a-task-another-function-launched), or a local every write of which is one of these. A handle from a parameter proves nothing; one read from a `Future<T>` field proves when every store into that field does ([below](#a-handle-held-in-a-field)). |
 | an awaited `string` (`ffi_string_ownership`) | the same proof, or a bodiless `Future<string>` shim |
 | the objects inside an array one task returns, `let h = spawn pair(); let r = await h;` (`elem_ownership`) | every function the handle may have launched hands over the slots of the array it returns, the verdict a direct call of it is held to (`AwaitedValues::returned_by_only`) |
 | the array an `await Future::all(..)` produces (`elem_ownership`) | its buffer always; its objects and strings when every child is a proven launch |
@@ -70,6 +71,36 @@ still releases, and every release site below refuses it.
 
 Each refusal is a leak: the value stays with whoever made it, or with nobody. It is
 never a second release.
+
+### A task another function launched
+
+A function that returns a task hands over what the task resolves to when it would own it itself.
+The answer is the callee's own verdict, so the awaiter never looks inside it:
+
+```text
+ fn work() : Node { return new Node(); }        returned_storage: the caller's
+        ▲ runs
+ fn start() : Future<Node> { return spawn work(); }
+        ▲ calls                                 returned_storage: the caller's, read of the Node
+ let r = await start();                         r is released here
+```
+
+| The function returns | Who answers |
+|---|---|
+| one task of an object, an array or a struct | `returns_fresh`: a `Future<T>` is judged by its `T`, and a `spawn` stands for what it resolves to |
+| one task of a `string` | `returns_owned_string`, in the same way |
+| an array of tasks | `launchers.rs`: the verdict above is about the buffer, so every handle put in the array is followed as well |
+
+A copy of an array of tasks (`[...many()]`, `Future::all(many())`) is judged by what it copies.
+
+| Doubt | Answer |
+|---|---|
+| one path returns a task that resolves to somebody else's object | the function hands nothing over |
+| the task came in through a parameter | the same |
+| the array was lent to a callee that may store into it | the same |
+| the function returns its own result (`return deep(k - 1);`) | proves only once another path does |
+
+Guard: `compile_pass/concurrency/a_task_launched_by_a_callee_gives_its_result_to_the_awaiter.axle`.
 
 ### An array nobody awaits
 
@@ -106,12 +137,12 @@ One consumption: a `Future` is consumed once (E0510), and the holder's exit canc
 
 | Doubt | Answer |
 |---|---|
-| a store from a parameter, a field, a call, a compound update or an address taken | the field is unproven |
+| a store from a parameter, a field, a compound update or an address taken, or from a call that hands no task over | the field is unproven |
 | a class somebody extends (its field key is the receiver's static type) | unproven |
 | a class whose layout is not written here, or a machine frame (the runtime fills it) | unproven |
 | a field nothing stores into | unproven |
 
-The fact rides on `CalleeVerdicts`, attached by `with_future_field_launches` where the frame
+The fact rides on `CalleeVerdicts`, attached by `followed_across_functions` where the frame
 and its caller must agree: `drop_insertion`'s program facts and the escape handover, which
 both read it through `AwaitedValues`. Other readers keep the older answer, a leak.
 

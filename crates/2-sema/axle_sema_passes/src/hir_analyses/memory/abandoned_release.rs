@@ -45,10 +45,7 @@ struct BlockOwningConstructors {
 impl BlockOwningConstructors {
     fn of(program: &HirProgram) -> Self {
         let ids = program
-            .functions
-            .iter()
-            .filter(|f| matches!(f.unwind_owner, Some(UnwindOwner::Allocation { .. })))
-            .map(|f| f.id)
+            .function_ids_where(|f| matches!(f.unwind_owner, Some(UnwindOwner::Allocation { .. })))
             .collect();
         Self { ids }
     }

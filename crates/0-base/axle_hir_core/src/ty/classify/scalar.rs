@@ -302,6 +302,9 @@ impl HirType {
     /// pointer (null pointer = sentinel) and return `false`; so does `Unit`
     /// (`Nullable<Unit>` is the bare `null` literal's floor, never stored).
     ///
+    /// A `Future<T>` is tagged although no task is numbered `0`: a null is then a
+    /// flag or a null pointer everywhere, and no reader meets a third form.
+    ///
     /// **This is not the whole representation question.** A value *type* — a
     /// `struct` or an `enum` — is equally unable to spare a null and is equally
     /// tagged, but it is spelled `User(id)` exactly like a class, and telling
@@ -316,7 +319,7 @@ impl HirType {
     /// [`is_inline_aggregate`](Self::is_inline_aggregate), so each shape is
     /// classified at one enumerated site.
     pub fn is_tagged_nullable_inner(&self) -> bool {
-        self.is_value_primitive() || self.is_inline_aggregate()
+        self.is_value_primitive() || self.is_inline_aggregate() || self.is_future_handle()
     }
 
     /// `true` for the aggregates laid out inline whose type alone says so: a

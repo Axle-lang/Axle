@@ -56,6 +56,7 @@ One cooperative **event loop per thread**, split into focused sub-modules.
 | `concurrency/result_drop.rs` | `ResultDrop` — how a discarded value is released (a resolved handle's result, a join's element), decoded once from the ABI discriminant a coroutine, task, join element or inbox loan carries |
 | `coro/io.rs` | `IoPollable` trait (`interest` / `try_complete`), `PollInterest`, `RawSocketHandle`, `register_io` / `register_io_eager` (stdlib entry points for non-blocking socket ops) |
 | `coro/offload/outcome.rs` | `OffloadOutcome` and the write-once `OffloadSlot` a worker publishes into |
+| `coro/offload/job.rs` | one job and where its outcome goes: it runs, a full queue refuses it, or it is skipped because nobody waits for it ([`limits.md`](limits.md)) |
 | `coro/offload/pool.rs` | the **elastic** pool draining one job queue, libuv-style: `OFFLOAD_POOL_SIZE` workers kept for good, one more started when a job finds none idle, up to `OFFLOAD_POOL_MAX`, and a grown worker idle for `IDLE_RETIRE` leaving. A worker is reused across jobs and drains its exception slot around each one — and it names no process-wide state, so a test drives its own instance |
 | `coro/offload/gate.rs` | the first-call gate, a `sync::PublishOnce`: `pool()` starts, `started_pool()` only peeks, without a lock |
 | `coro/offload/mod.rs` | `register_offload`, `submit_handoff` (the second submit door), `has_pending`, `wait_for_completion` |
@@ -295,7 +296,7 @@ and counted as settled all the same.
 
 ### One pool, two submit doors
 
-`pool.rs` carries a second submit door and a `Completion` enum naming where a
+`pool.rs` carries a second submit door, and `job.rs` a `Completion` enum naming where a
 finished job's outcome goes:
 
 - the coroutine client publishes and broadcasts the process-wide condvar;

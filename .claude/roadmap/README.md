@@ -331,7 +331,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§643` | An index `base + i` whose `base` does not move is taken for a scattered access | [`perf.md`](perf.md) |
 | `§644` | Almost all functions carry `inlinehint`: the IR doubles at `-O2` as a fallback | [`perf.md`](perf.md) |
 | `§646` | Some ten checks each do their own walk of the whole program | [`perf.md`](perf.md) |
-| `§647` | Two hand-written walks beside a shared door | [`perf.md`](perf.md) |
+| `§647` | A hand-written walk beside a shared door | [`perf.md`](perf.md) |
 | `§580` | A native function that fills a buffer is held to `mut` only by its declaration | [`bugs.md`](bugs.md) |
 | `§641` | A checked `throw` of a local bound from a call is reported twice | [`bugs.md`](bugs.md) |
 | `§582` | `==` compares the contents: exact mixed numbers, tuples and `T[N]` remain to do | [`features.md`](features.md) |
@@ -497,7 +497,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§937` | Allocation tiers: the arena pass skips lambda bodies because their capture set is opaque | [`perf.md`](perf.md) |
 | `§938` | Trait dispatch: a `switch` over the receiver's type tag where a per-trait vtable array would do | [`perf.md`](perf.md) |
 | `§939` | For-of over a nullable range is rejected by a shape test that peels nothing | [`perf.md`](perf.md) |
-| `§940` | Array element storage: a debug-only guard that the storage type agrees with the HIR mapping | [`perf.md`](perf.md) |
 | `§941` | Loop exits re-emit the unwind steps by hand instead of reading the function-exit list | [`refactor.md`](refactor.md) |
 | `§943` | String-free calls are repeated in five codegen sites instead of one helper | [`refactor.md`](refactor.md) |
 | `§944` | A parameter array aliased by a non-`own` local: no evidence yet whether it is rejected | [`bugs.md`](bugs.md) |
@@ -619,7 +618,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1076` | No shared-library output: an Axle library cannot be loaded by a host that loads DLLs | [`features.md`](features.md) |
 | `§1079` | isLoopback answers false for loopback spellings the connection resolves | [`bugs.md`](bugs.md) |
 | `§1082` | The HTTP client has no default timeout, and a timeout bounds each read, not the exchange | [`bugs.md`](bugs.md) |
-| `§1087` | The offload pool queue is unbounded and cancelling a future leaves its job queued | [`bugs.md`](bugs.md) |
 | `§1103` | A redirect's absolute Location is read after the response that owned it is released | [`bugs.md`](bugs.md) |
 | `§1131` | A trait bound on a generic free function does not make the trait's methods callable | [`bugs.md`](bugs.md) |
 | `§1136` | `await spawn f(x).timeout(ms)` is refused with E0015 on the task's result type, not on the precedence that caused it | [`bugs.md`](bugs.md) |
@@ -719,7 +717,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§1252` | An object whose method returns one of its fields is never freed once that field is given to an owner | [`bugs.md`](bugs.md) |
 | `§1253` | In a cycle of imports, the type argument of a field that comes from a third module is unknown | [`bugs.md`](bugs.md) |
 | `§1254` | `let x : Shared<T> = f() catch e { return ...; };` is refused as a read before assignment | [`bugs.md`](bugs.md) |
-| `§1292` | A task kept in a field, or reached through a handle another function made, leaks its result | [`bugs.md`](bugs.md) |
+| `§1292` | A task kept in a field, or received through a parameter, leaks its result | [`bugs.md`](bugs.md) |
 | `§X8` | `axle test`: settle §74, and first decide where the tests run | [`tooling.md`](tooling.md) |
 | `§X9` | Test profiles: environment, network redirection, servers to start | [`tooling.md`](tooling.md) |
 | `§X13` | Agent evaluation suite, with ratchet | [`tooling.md`](tooling.md) |

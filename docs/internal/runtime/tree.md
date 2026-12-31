@@ -155,7 +155,7 @@ src/
   strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             19093  (138 files)
+  concurrency/                             19504  (140 files)
     frame_pool.rs                            196
     refusal.rs                               210
     result_drop.rs                           152
@@ -164,7 +164,7 @@ src/
     synchronized.rs                           64
     blocker/                                 293  (5 files)
       call.rs                                131
-      call_tests.rs                          221  [test]
+      call_tests.rs                          218  [test]
       handoff.rs                              99
       mod.rs                                  63
       tests.rs                               595  [test]
@@ -188,8 +188,8 @@ src/
       send.rs                                105
       state.rs                               138
       tests.rs                               419  [test]
-    coro/                                   4574  (29 files)
-      consume.rs                             253
+    coro/                                   4985  (31 files)
+      consume.rs                             254
       create.rs                              213
       deadline_tests.rs                      212  [test]
       future_word.rs                          49
@@ -209,11 +209,13 @@ src/
       task_wait_tests.rs                     247  [test]
       tests.rs                              1134  [test]
       types.rs                               277
-      offload/                               710  (4 files)
+      offload/                              1120  (6 files)
         gate.rs                               54
-        mod.rs                               119
-        outcome.rs                           157
-        pool.rs                              380
+        job.rs                               115
+        mod.rs                               121
+        outcome.rs                           168
+        pool.rs                              363
+        pool_tests.rs                        299
       scheduler/                             360  (5 files)
         capture.rs                            86
         look_budget.rs                        50

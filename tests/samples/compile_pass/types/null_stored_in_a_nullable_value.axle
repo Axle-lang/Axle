@@ -1,0 +1,119 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+//
+// `null` empties a place whatever the place holds. A number, a struct or a tuple has no
+// value to spare for `null`, so its place keeps a flag beside the value.
+
+struct Point {
+    pub x : i32;
+
+    pub y : i32;
+}
+
+struct Options {
+    pub limit : i32 | null;
+    pub step  : i32 | null = null;
+}
+
+enum Shape {
+    Dot,
+
+    Circle(i32),
+}
+
+class Gauge {
+    pub level : i32 | null;
+
+    Gauge(level : i32 | null) {
+        self.level = level;
+    }
+    pub fn empty(mut self) {
+        self.level = null;
+    }
+}
+
+class Fixed extends Gauge {
+    Fixed(level : i32) {
+        super(level);
+    }
+}
+
+class Blank extends Gauge {
+    Blank() {
+        super(null);
+    }
+}
+
+fn variables() : i32 {
+    var number : i32 | null = 0;
+    if (number == null) { return 1; }
+    number = null;
+    if (number != null) { return 2; }
+    var ratio : f64 | null = 1.5;
+    ratio = null;
+    if (ratio != null) { return 3; }
+    var flag : bool | null = false;
+    if (flag == null) { return 4; }
+    flag = null;
+    if (flag != null) { return 5; }
+    var letter : char | null = 'a';
+    letter = null;
+    if (letter != null) { return 6; }
+    var pair : (i32, i32) | null = (1, 2);
+    pair = null;
+    if (pair != null) { return 7; }
+    var point : Point | null = Point { x: 1, y: 2 };
+    point = null;
+    if (point != null) { return 8; }
+    var shape : Shape | null = Shape::Circle(3);
+    shape = null;
+    if (shape != null) { return 9; }
+    number = 7;
+    return (number ?? 0) - 7;
+}
+
+fn places() : i32 {
+    let options = Options { limit: null };
+    if (options.limit != null || options.step != null) {
+        return 1;
+    }
+    let gauge = new Gauge(4);
+    if ((gauge.level ?? 0) != 4) { return 2; }
+    gauge.empty();
+    if (gauge.level != null) { return 3; }
+    let slots = new (i32 | null)[3];
+    slots[0] = 5;
+    slots[1] = 6;
+    slots[0] = null;
+    if (slots[0] != null || (slots[1] ?? 0) != 6 || slots[2] != null) {
+        return 4;
+    }
+    let listed : (i32 | null)[] = [null, 4, null];
+    if (listed[0] != null || (listed[1] ?? 0) != 4) {
+        return 5;
+    }
+    let fixed = new Fixed(7);
+    let blank = new Blank();
+    if ((fixed.level ?? 0) != 7 || blank.level != null) {
+        return 6;
+    }
+    return 0;
+}
+
+fn matched(value : i32 | null) : i32 {
+    return match (value) {
+        null => 1,
+        held => (held ?? 0) + 10,
+    };
+}
+
+fn main() : i32 {
+    let stored = variables();
+    if (stored != 0) { return stored; }
+    let placed = places();
+    if (placed != 0) { return 10 + placed; }
+    if (matched(null) != 1 || matched(0) != 10 || matched(5) != 15) {
+        return 20;
+    }
+    return 0;
+}

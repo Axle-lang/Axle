@@ -103,12 +103,7 @@ impl ReturnSummaries {
     /// The summarisable functions of `program`, none derived yet.
     pub(in crate::hir_analyses) fn of(program: &HirProgram) -> Self {
         Self {
-            summarisable: program
-                .functions
-                .iter()
-                .filter(|f| is_summarisable(f))
-                .map(|f| f.id)
-                .collect(),
+            summarisable: program.function_ids_where(is_summarisable).collect(),
             derived_from: LastInputs::default(),
         }
     }

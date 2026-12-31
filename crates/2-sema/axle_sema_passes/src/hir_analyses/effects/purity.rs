@@ -101,7 +101,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     // A native FFI declaration has no analysable body; only the per-symbol
     // whitelist can vouch for its effects.
     let mut table: HashMap<FunctionId, PurityInfo> = HashMap::new();
-    for native in program.functions.iter().filter(|f| f.is_native) {
+    for native in program.iter_native_functions() {
         let claim = NativeClaim::of(native);
         claim.file();
         if let Some(info) = claim.info {

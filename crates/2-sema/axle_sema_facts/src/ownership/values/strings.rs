@@ -53,10 +53,7 @@ impl OwnedStringProducers {
         Self {
             native: native_string_fns(program),
             owned_returning: program
-                .functions
-                .iter()
-                .filter(|f| f.returns_owned_string)
-                .map(|f| f.id)
+                .function_ids_where(|f| f.returns_owned_string)
                 .collect(),
         }
     }
@@ -129,14 +126,11 @@ impl ProvenStrings<'_> {
 /// buffer, which a fresh reading would free under it.
 pub fn native_string_fns(program: &HirProgram) -> HashSet<FunctionId> {
     program
-        .functions
-        .iter()
-        .filter(|f| {
+        .function_ids_where(|f| {
             f.is_native
                 && matches!(f.return_type.awaited_value(), HirType::String)
                 && program.declared_native_result(f.id) == DeclaredNativeResult::Minted
         })
-        .map(|f| f.id)
         .collect()
 }
 

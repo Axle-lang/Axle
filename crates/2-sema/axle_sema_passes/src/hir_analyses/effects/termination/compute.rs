@@ -35,12 +35,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
     // the compiler ships, so it is seeded as proven rather than denied —
     // see the module `//!` on why denying it would forfeit the attribute
     // program-wide without closing a reachable hazard.
-    let natives: HashSet<FunctionId> = program
-        .functions
-        .iter()
-        .filter(|f| f.is_native)
-        .map(|f| f.id)
-        .collect();
+    let natives: HashSet<FunctionId> = program.function_ids_where(|f| f.is_native).collect();
     let proven = will_return_fixpoint(&locals, natives);
     let entries: Vec<(FunctionId, TerminationInfo)> = locals
         .iter()

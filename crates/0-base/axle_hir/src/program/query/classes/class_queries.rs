@@ -80,9 +80,7 @@ impl HirProgram {
     /// function is registered: a constructor, a destructor and a method all
     /// answer the same `kind.class()`.
     pub fn classes_with_a_native_fn(&self) -> HashSet<TypeId> {
-        self.functions
-            .iter()
-            .filter(|f| f.is_native)
+        self.iter_native_functions()
             .filter_map(|f| f.kind.class())
             .collect()
     }
@@ -102,7 +100,7 @@ impl HirProgram {
     /// instance back is handing out a reference the callee may keep.
     pub fn classes_reachable_from_a_native_fn(&self) -> HashSet<TypeId> {
         let mut out = HashSet::new();
-        for f in self.functions.iter().filter(|f| f.is_native) {
+        for f in self.iter_native_functions() {
             for p in &f.params {
                 p.ty.collect_class_ids(&mut out);
             }

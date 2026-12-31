@@ -60,10 +60,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     let errors = program.errors.clone();
     let writes_nothing = program.functions_writing_nothing();
     let moves_no_buffer: HashSet<FunctionId> = program
-        .functions
-        .iter()
-        .filter(|f| f.writes_when_called.stored_slots().is_some())
-        .map(|f| f.id)
+        .function_ids_where(|f| f.writes_when_called.stored_slots().is_some())
         .collect();
     let mut pass = CallEffectPass {
         callees: &callees,

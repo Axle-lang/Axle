@@ -52,7 +52,7 @@ impl FutureFieldLaunches {
         }
         let mut stored = HashSet::new();
         let mut unproven = HashSet::new();
-        for f in program.functions.iter().filter(|f| f.holds_a_body()) {
+        for f in program.iter_user_functions() {
             let mut body = BodyStores {
                 function: f,
                 candidates: &candidates,

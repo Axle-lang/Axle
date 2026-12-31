@@ -37,10 +37,7 @@ use super::{ArgsOwner, Binder};
 /// The functions of `program` a call to which never raises.
 pub(super) fn quiet_functions(program: &HirProgram) -> HashSet<FunctionId> {
     program
-        .functions
-        .iter()
-        .filter(|function| !unwind::callee_may_raise(function))
-        .map(|function| function.id)
+        .function_ids_where(|function| !unwind::callee_may_raise(function))
         .collect()
 }
 

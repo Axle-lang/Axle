@@ -54,7 +54,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1020` | Two owned fields of a class cannot be swapped (E0765) | 🟢 | sema · ownership |
 | `§1079` | isLoopback answers false for loopback spellings the connection resolves | 🟢 | stdlib · security review |
 | `§1082` | The HTTP client has no default timeout, and a timeout bounds each read, not the exchange | 🟢 | stdlib · security review |
-| `§1087` | The offload pool queue is unbounded and cancelling a future leaves its job queued | 🟢 | concurrency · security review |
 | `§466` | A pool of reused cells leaks its moved cells: re-laying a grid grows without end | 🟡 | Leaks and memory releases |
 | `§515` | A value type cannot be shared: `share a` on a struct is the intended door, and it is refused | — | Evidence and context |
 | `§772` | An accessor that returns a field of its receiver leaks the receiver at `-O 0` | 🟢 | Evidence and context |
@@ -126,7 +125,7 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1252` | An object whose method returns one of its fields is never freed once that field is given to an owner | 🔴 | Requested by a server program |
 | `§1253` | In a cycle of imports, the type argument of a field that comes from a third module is unknown | 🟠 | Requested by a server program |
 | `§1254` | `let x : Shared<T> = f() catch e { return ...; };` is refused as a read before assignment | 🟠 | Requested by a server program |
-| `§1292` | A task kept in a field, or reached through a handle another function made, leaks its result | 🟡 | sema · drop_insertion |
+| `§1292` | A task kept in a field, or received through a parameter, leaks its result | 🟡 | sema · drop_insertion |
 
 ## Leaks and memory releases
 
@@ -1713,19 +1712,6 @@ When a timeout is set, the TLS layer applies it as the socket read and write tim
 **Size**: M
 **Source**: security review of the tree at `c5038b5`, read and not run.
 
-### §1087 — The offload pool queue is unbounded and cancelling a future leaves its job queued 🟢
-
-`Pool::enqueue` (`crates/4-runtime/axle_runtime/src/concurrency/coro/offload/pool.rs:198`) pushes onto `q.jobs`, a `VecDeque`, with no limit. The pool grows workers only up to `OFFLOAD_POOL_MAX` (256, line 39); past that, jobs wait in the queue. Cancelling the future that submitted a job does not remove or flag the queued job: it still runs, and `OffloadSlot` releases its outcome afterwards.
-
-A burst of slow jobs (for example name resolutions that block on the resolver) behind a saturated pool makes the queue, and the memory it holds, grow with the number of submissions.
-
-Same queue as §139, a different symptom: here the queue grows.
-
-**Guard**: A runtime test that saturates the pool with blocked jobs, submits more than the bound, and asserts the refusal; and a test that cancels a queued job and asserts it never runs.
-**Where**: `crates/4-runtime/axle_runtime/src/concurrency/coro/offload/pool.rs`
-**Size**: M
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
 ### §1103 — A redirect's absolute Location is read after the response that owned it is released 🟠
 
 `runExchange` (`crates/5-stdlib/axle_stdlib/axle/net/httpcall.axle`) takes `response.header("Location")`, resolves it, and stores the answer in `url` for the next hop while `response` is released at the end of the iteration. For a relative reference `resolveLocation` builds a new string; for an absolute one it returned its argument, a view into the released response, so the next `exchange` read freed memory (`unsupported URL scheme: AxleString`, or a crash). The loop now copies the absolute case, which closes this site; the mechanism is general: a borrowed getter result that survives its owner is not refused anywhere in sema.
@@ -3201,17 +3187,21 @@ name the program never wrote.
 **Size**: S.
 **Source**: requested by a server program.
 
-### §1292 — A task kept in a field, or reached through a handle another function made, leaks its result 🟡
+### §1292 — A task kept in a field, or received through a parameter, leaks its result 🟡
 
-A local array of tasks gives up the ones nobody awaits, and a `let` bound to an `await`
-releases what it received when the launch is in the same function. Two shapes stay out:
+An awaiter releases what it receives when the handle is followed to its launch, in the same
+function or in one that returns the task. Five shapes stay out:
 
 ```axle
 class Pool { pub fs : Future<Node>[]; Pool(own fs : Future<Node>[]) { self.fs = fs; } }
-fn launched(n : i32) : Future<Node>[] { … }
+fn nodes() : Node[] { … }
+fn started() : Future<Node[]> { return spawn nodes(); }
 
-let p = new Pool(launched(2)); let a = await p.fs[0];   // `p.fs[1]` is given up by nobody
-let fs = launched(2);          let b = await fs[0];     // `b` is never freed
+let p = new Pool(many(2)); let a = await p.fs[0];       // `p.fs[1]` is given up by nobody
+fn read(f : Future<Node>) : i32 { return (await f).v; } // the node is never freed
+let ns = await started();                               // the array is freed, not its nodes
+let gs = [...many(2)]; let b = await gs[0];             // the task of `gs[1]` is given up by nobody
+let g : Future<Node> | null = spawn node();             // never awaited, or emptied: nobody gives it up
 ```
 
 A slot copied elsewhere, returned or passed on withholds the whole array: the tasks that
@@ -3219,9 +3209,9 @@ stayed in the other slots leak with it.
 
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/synth_destructors/field_teardown.rs`
 (`ElementOwnership::tasks` stays `Borrowed`),
-`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/launch_result/proofs.rs`
+`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/launch_result/handle_sources.rs`
 **Docs**: `docs/internal/memory/runtime/task-and-thread-results.md`
 **What blocks**: the type `Future<T>` does not say whether its result is the awaiter's; the proof
-follows the handle to its launch, and a parameter, a field and a returned array end the walk.
-**Guard.** The two programs above, each node counted by its `drop()`: as many destroyed as made.
+follows the handle to its launch, and a parameter ends the walk.
+**Guard.** The programs above, each node counted by its `drop()`: as many destroyed as made.
 **Size**: M.

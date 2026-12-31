@@ -29,12 +29,7 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
     purity::run(program);
     may_throw::compute(program);
     let purity = program.purity.clone();
-    let may_throw: HashSet<FunctionId> = program
-        .functions
-        .iter()
-        .filter(|f| f.may_throw())
-        .map(|f| f.id)
-        .collect();
+    let may_throw: HashSet<FunctionId> = program.function_ids_where(|f| f.may_throw()).collect();
     let may_trap = trap::functions_that_may_trap(program);
     let mut ids = program.take_node_id_allocator();
 

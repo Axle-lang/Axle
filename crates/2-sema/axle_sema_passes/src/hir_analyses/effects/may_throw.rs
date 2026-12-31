@@ -426,12 +426,7 @@ mod tests {
 
     /// Every function whose mask lets something out.
     fn throwing(program: &HirProgram) -> HashSet<FunctionId> {
-        program
-            .functions
-            .iter()
-            .filter(|f| f.may_throw())
-            .map(|f| f.id)
-            .collect()
+        program.function_ids_where(|f| f.may_throw()).collect()
     }
 
     #[test]

@@ -44,9 +44,22 @@ is the `i64` the launch entry returned.
 
 ## Tagged nullable
 
-A `Nullable<T>` is a tagged `{ i1 present, T value }` struct when `axle_hir_core::ty::nullable::is_tagged` holds for `T`: every value primitive, every inline aggregate the type alone names (a tuple, a static `T[N]`, a function value, a SIMD vector), and every value type (`struct` / `enum`) other than a stdlib handle class.
+A `Nullable<T>` is a tagged `{ i1 present, T value }` struct when `axle_hir_core::ty::nullable::is_tagged` holds for `T`: every value primitive, every inline aggregate the type alone names (a tuple, a static `T[N]`, a function value, a SIMD vector), every task handle (`Future<T>`), and every value type (`struct` / `enum`) other than a stdlib handle class.
 
 A handle class's `T | null` is the `i64` of the handle, as above. Otherwise it is an opaque `PointerRepr` in which `null` is the sentinel.
+
+A task handle could spend `0`, which numbers no task. It takes the flag all the same, so that `null` has two forms and no reader meets a third.
+
+Where the pair comes from, for a value that enters a slot:
+
+| The value | What sema writes | What codegen stores |
+|---|---|---|
+| a `T` | a `NullableWrap` cast to the slot's type | `{ true, value }` |
+| `null`, into a tagged slot | the same cast over the literal | `{ false, undef }` |
+| `null`, into an address slot | the bare literal | the null address |
+| a `T \| null` | nothing | the value as it is |
+
+The cast is written by `wrap_for_nullable_slot`, whatever the slot is: a variable, a field, an array slot, an argument. The `null` pattern reads the flag of a pair and the address of anything else.
 
 The rule is answered against the id set `HirProgram::tagged_nullable_user_ids` builds. The mapper carries the set because `map` runs with no program in reach, and sema's `param_abi_attrs` asks the same rule, so an ABI attribute can never describe a slot the emitter did not emit.
 

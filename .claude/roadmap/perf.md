@@ -114,7 +114,7 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 6.9 | Floor of a binary: what remains after weaning off `std` | 🟡 | runtime + link |
 | 470 | An access `get(i) ?? d` on a collection keeps its bound since `size()` is `i64` | 🟡 | Values and bounds |
 | 646 | About ten checks each walk the whole program on their own | 🟢 | Compile time on the sema side |
-| 647 | Two walks written by hand next to a shared gate | 🟢 | Compile time on the sema side |
+| 647 | A walk written by hand next to a shared gate | 🟢 | Compile time on the sema side |
 | 368 | A trait applied or generic keeps its `switch` per site | 🟡 | Memory, measurement and binary |
 | 561 | An AST `Statement` weighs 384 bytes and an `ExpressionKind` 112: every node pays for its largest variant | 🟡 | Memory footprint of the compiler |
 | 562 | Each codegen unit adds about thirty MB to the peak of a build | 🟡 | Memory footprint of the compiler |
@@ -445,6 +445,19 @@ buffers without a runtime check.
 **Missing fact.** For `!dereferenceable`: the size of the pointee at the indexing site (sema
 knows it through the count). For the scopes: a per-pointer alias oracle, which does not exist
 (intra-function provenance is absent).
+
+**Measured** (LLVM 21, `-O3`, x86-64-v3, the metadata added by hand to the raw IR of four loops
+over an array of 64 objects). `!dereferenceable` acts only together with `!nonnull` and `!align`;
+`!dereferenceable_or_null` changes nothing.
+
+| Loop | Without | With |
+|---|---|---|
+| reads one field of each object | 2.2 ms | 2.2 ms |
+| one object taken before the loop, its field read under a condition | 5.4 ms | 1.7 ms (vectorised) |
+| a field read under a condition on another field | 3.2 ms | 5.4 ms (the branch becomes a select) |
+
+So the fact pays for an object that outlives the loop and costs on the elements the loop walks:
+it is worth stamping only on an element read outside the loop that uses it.
 
 **What blocks.** For the scopes: a false alias assertion is a miscompile that `module.verify`
 does not see. The `noalias` subset on return (ownership property) is delivered; the scoped
@@ -1547,20 +1560,27 @@ Cloning the body and rebuilding the CFG weigh almost nothing (under 15 ms in tot
 
 ---
 
-### 647. Two walks written by hand next to a shared gate 🟢
+### 647. A walk written by hand next to a shared gate 🟢
 
 **The fact.** Several passes each redo, with its own visitor, a read that another already owns. Each copy is one more walk of the program, and a rule that can diverge.
 
 | Reading | Copies | Gate to keep |
 |---|---|---|
-| direct calls grouped by callee | `nonneg_params::CallSites`, `interproc_fault::collect_call_sites`, `nullability::body_reading` | a call table in `axle_sema_facts::call` |
 | rewritten parameters, plus borrow captures | `bounds::range::collect::collect_rewritten_params` | `HirBlock::binding_writes`, once `HirExprKind::write` can classify a borrow capture |
 
-The last case comes from a gap: `CaptureMode::Borrow` exists, no pass produces it, and `HirExprKind::write` does not count it as a write. The day a lowering produces it, all the readers of `binding_writes` will miss it.
+Three readers also group direct calls by callee, and are **not** copies to merge:
 
-**Repro.** Read the three files of each row: same visitor, same condition.
+| Reader | What sets it apart |
+|---|---|
+| `nonneg_params::CallSites` | every body, imported ones included: its completeness oracle counts them |
+| `interproc_fault::collect_call_sites` | the program's own functions only, and keeps the argument expressions |
+| `nullability::body_reading` | one walk that also reads the locals and the returns: a call table would add a walk |
 
-**Where.** `crates/2-sema/axle_sema_passes/src/hir_analyses/arithmetic/nonneg_params/call_sites.rs`,
+The case left comes from a gap: `CaptureMode::Borrow` exists, no pass produces it, and `HirExprKind::write` does not count it as a write. The day a lowering produces it, all the readers of `binding_writes` will miss it.
+
+**Repro.** Read both sides of the row: same visitor, same condition.
+
+**Where.** `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/range/collect.rs`,
 `crates/0-base/axle_hir/src/expr/places/writes.rs`.
 
 **Guard.** The raw IR identical on the benches and `compile_pass`; for the borrow capture, a test in `writes.rs` that classifies it.
@@ -3150,20 +3170,6 @@ Repro: `let r : Range<i32>? = …; for (i of r) { … }` is refused with E0517 a
 **Size**: S
 
 **Source**: `.claude/audit/proposals/codegen/coverage-gap-hardening.md` (item B2).
-
-### §940 — Array element storage: a debug-only guard that the storage type agrees with the HIR mapping 🟢
-
-`narrow_to_hir` and `widen_to_storage` special-case only `Bool` and pass every other type through, assuming the element storage type equals the natural HIR mapping. This holds today (`Char` is stored as `i32`), but a future narrowing (for example `Char` to `i16`) would corrupt array element reads and writes silently. A `debug_assert!` in the non-`Bool` branch, comparing `array_elem_storage_type(target)` with `map(target)`, turns that into a loud failure in debug builds and tests, at no cost in release.
-
-Repro: change the storage of one element type in `array_elem_storage_type` without the HIR mapping: no test fails today, and the element reads are corrupted.
-
-**Guard**: a debug test that makes the assertion fire for a deliberately mismatched storage type, red until the assertion is written.
-
-**Where**: `crates/3-codegen/axle_codegen_lowering/src/types/array_storage.rs` (`narrow_to_hir`, `widen_to_storage`); `crates/3-codegen/axle_codegen_lowering/src/types/table.rs` (`array_elem_storage_type`).
-
-**Size**: S
-
-**Source**: `.claude/audit/proposals/codegen/coverage-gap-hardening.md` (item B3).
 
 ### §953 — Arena chunks have a fixed 64 KiB size: a scope above it makes a cascade of chunk allocations 🟡
 

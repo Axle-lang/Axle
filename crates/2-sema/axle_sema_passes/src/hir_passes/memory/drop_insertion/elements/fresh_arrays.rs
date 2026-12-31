@@ -53,10 +53,9 @@ impl FreshArrayProducers {
     pub(in super::super) fn of(program: &HirProgram, facts: &OwnershipFacts) -> Self {
         Self {
             callees: program
-                .functions
-                .iter()
-                .filter(|f| f.returns_only_new_scalar_buffers() || Self::returns_filled(f, facts))
-                .map(|f| f.id)
+                .function_ids_where(|f| {
+                    f.returns_only_new_scalar_buffers() || Self::returns_filled(f, facts)
+                })
                 .collect(),
         }
     }

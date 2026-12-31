@@ -105,14 +105,5 @@ pub(super) fn classify_user_cast(
 /// pointer only when the program's type table says the id is a reference, so
 /// the answer needs the program.
 pub(super) fn nullable_value_cast(ctx: &LowerCtx, from: &HirType, to: &HirType) -> bool {
-    is_tagged_nullable(ctx, from) || is_tagged_nullable(ctx, to)
-}
-
-/// Whether `ty` is a `Nullable` whose payload `nullable::is_tagged` calls
-/// inline-laid-out.
-fn is_tagged_nullable(ctx: &LowerCtx, ty: &HirType) -> bool {
-    let HirType::Nullable(inner) = ty else {
-        return false;
-    };
-    axle_hir_core::ty::nullable::is_tagged(inner, &ctx.program.tagged_nullable_user_ids())
+    ctx.program.is_tagged_nullable(from) || ctx.program.is_tagged_nullable(to)
 }

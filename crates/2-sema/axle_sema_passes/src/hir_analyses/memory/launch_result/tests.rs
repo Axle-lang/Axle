@@ -146,6 +146,156 @@ fn main() : i32 {{ return consume(spawn fresh(3)) - 3; }}
     assert!(!awaited_is_owned(&consumer("g"), "consume"));
 }
 
+/// Whether the awaiter releases the `Node` that `awaited` resolves to, when `declared` holds
+/// the functions that launch it.
+///
+/// Read off the release itself: the proof is made before the arrays get theirs, which are
+/// more uses of an array than the proof admits.
+fn resolves_to_an_owned_node(declared: &str, awaited: &str) -> bool {
+    let program = tests::analyze_code_uninlined(&format!(
+        "{PRELUDE}fn part(h : Shared<Holder>) : Node {{ return h.n; }}
+fn started() : Future<Node> {{ return spawn fresh(3); }}
+fn lent(h : Shared<Holder>) : Future<Node> {{ return spawn part(h); }}
+{declared}
+fn consume(h : Shared<Holder>, k : i32) : i32 {{
+    let n = await {awaited};
+    return n.v;
+}}
+fn main() : i32 {{ return consume(share new Holder(new Node(3)), 0) - 3; }}
+"
+    ));
+    let releases = tests::count_stmts(&program, "consume", |kind| {
+        matches!(kind, HirStmtKind::DropOwnedObject { .. })
+    });
+    releases == 1
+}
+
+/// A function that returns a task it launched hands its caller the value the task resolves
+/// to, however the handle reaches the `return`.
+#[test]
+fn test_awaited_values_task_launched_by_a_callee_is_owned() {
+    let launchers = [
+        "return spawn fresh(k);",
+        "let f = spawn fresh(k); return f;",
+        "let f = spawn fresh(k); let g = f; return g;",
+        "var f = spawn fresh(1); if (k > 0) { f = spawn fresh(2); } return f;",
+        "if (k > 0) { return spawn fresh(k); } return started();",
+        "return k > 0 ? started() : spawn fresh(k);",
+        "return match (k) { 0 => started(), _ => spawn fresh(k) };",
+    ];
+    for body in launchers {
+        let declared = format!("fn start(k : i32) : Future<Node> {{ {body} }}");
+        assert!(
+            resolves_to_an_owned_node(&declared, "start(k)"),
+            "`{body}` returns only tasks it launched"
+        );
+    }
+}
+
+/// `null` names no task, so a variable that starts empty, or is emptied after its await,
+/// is judged by the tasks it was given.
+#[test]
+fn test_awaited_values_a_nullable_handle_is_judged_by_its_launches() {
+    let stored = |task: &str| {
+        format!(
+            "fn consume(h : Shared<Holder>, k : i32) : i32 {{
+    var f : Future<Node> | null = null;
+    if (k > 0) {{ f = {task}; }}
+    if (f == null) {{ return 0; }}
+    let n = await f;
+    f = null;
+    return n.v;
+}}
+fn part(h : Shared<Holder>) : Node {{ return h.n; }}
+fn main() : i32 {{ return consume(share new Holder(new Node(3)), 1) - 3; }}
+"
+        )
+    };
+    assert!(awaited_is_owned(&stored("spawn fresh(3)"), "consume"));
+    assert!(!awaited_is_owned(&stored("spawn part(h)"), "consume"));
+}
+
+/// One path that returns a task whose value somebody else owns, or a handle that was given
+/// to the function, is enough: the awaiter releasing it would be the second release.
+#[test]
+fn test_awaited_values_task_of_a_callee_that_may_resolve_to_a_borrow_is_not_owned() {
+    let launchers = [
+        "return lent(h);",
+        "let f = lent(h); return f;",
+        "var f = spawn fresh(1); if (k > 0) { f = lent(h); } return f;",
+        "if (k > 0) { return lent(h); } return spawn fresh(k);",
+        "return k > 0 ? lent(h) : spawn fresh(k);",
+        "return match (k) { 0 => lent(h), _ => spawn fresh(k) };",
+        "return given(lent(h));",
+    ];
+    for body in launchers {
+        let declared = format!(
+            "fn given(f : Future<Node>) : Future<Node> {{ return f; }}
+fn start(h : Shared<Holder>, k : i32) : Future<Node> {{ {body} }}"
+        );
+        assert!(
+            !resolves_to_an_owned_node(&declared, "start(h, k)"),
+            "`{body}` may return the task of a borrowed value"
+        );
+    }
+}
+
+/// An array of tasks is judged by every handle put in it, through each function that
+/// returns it.
+#[test]
+fn test_awaited_values_array_of_tasks_made_by_a_callee() {
+    let filled = |second: &str| {
+        format!(
+            "fn many(h : Shared<Holder>) : Future<Node>[] {{
+    let fs = new Future<Node>[2];
+    fs[0] = spawn fresh(1);
+    fs[1] = {second};
+    return fs;
+}}
+fn relayed(h : Shared<Holder>) : Future<Node>[] {{ return many(h); }}"
+        )
+    };
+    for awaited in ["many(h)[k]", "relayed(h)[k]"] {
+        assert!(
+            resolves_to_an_owned_node(&filled("started()"), awaited),
+            "every slot of `{awaited}` was launched for the caller"
+        );
+        assert!(
+            !resolves_to_an_owned_node(&filled("lent(h)"), awaited),
+            "one slot of `{awaited}` resolves to a part of `h`"
+        );
+    }
+}
+
+/// Copying an array of tasks copies its handles: the copy is judged by what it was copied from.
+#[test]
+fn test_awaited_values_copied_array_of_tasks_follows_its_source() {
+    let copied = |task: &str| {
+        format!(
+            "fn many(h : Shared<Holder>) : Future<Node>[] {{ return [{task}]; }}
+fn copy(h : Shared<Holder>) : Future<Node>[] {{ let fs = many(h); return [...fs]; }}
+fn joined(h : Shared<Holder>) : Future<Node>[] {{ return [...many(h), ...many(h)]; }}"
+        )
+    };
+    for awaited in ["copy(h)[k]", "joined(h)[k]"] {
+        assert!(resolves_to_an_owned_node(&copied("started()"), awaited));
+        assert!(!resolves_to_an_owned_node(&copied("lent(h)"), awaited));
+    }
+}
+
+/// An array the callee hands to somebody else may come back with other tasks in it.
+#[test]
+fn test_awaited_values_array_of_tasks_a_callee_lets_others_fill_is_not_owned() {
+    let declared = "fn fill(mut fs : Future<Node>[], h : Shared<Holder>) { fs[0] = lent(h); }
+fn many(h : Shared<Holder>) : Future<Node>[] {
+    var fs = new Future<Node>[1];
+    fs[0] = spawn fresh(1);
+    fill(mut fs, h);
+    return fs;
+}";
+    assert!(!resolves_to_an_owned_node(declared, "many(h)[k]"));
+}
+
 /// The result array of a join is minted by the join, so it is the awaiter's even
 /// where its children are scalars nothing hands over, whichever local kept the
 /// handle and with a deadline or without.

@@ -13,6 +13,8 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-31 — Any function can wait (`async` is gone), constructors named after their class, and a large round of memory fixes
+
 ### Added
 
 - **A function that only waits costs no stack when it is launched with `spawn`.** The compiler runs it as a small saved state that goes back to the pool at each wait, so a program can hold a hundred thousand waiting tasks: the peak is about 100 MB where it was 420 MB (Windows, `-O2`). Nothing changes in the source, and a direct call still runs the function where it is called.
@@ -134,6 +136,7 @@ under **Breaking**.
 
 ### Changed
 
+- **Blocking calls no longer pile up without end.** When every worker is busy, at most 131,072 blocking calls (an `accept`, a socket read, a name lookup) wait for one. The next is refused at once with an `IOException`, or with the call's own "no" answer when it declares no exception. A call still waiting for a worker when its `timeout` expires is not made.
 - **A large program compiles faster and in less memory.** A program of 116,000 lines builds at `-O3` in 8.3 s instead of 9.0 s, with a peak of 1.7 GB instead of 2.0 GB: the checks and analyses that come before LLVM take a quarter less time, and each part handed to LLVM copies less library code. The program produced behaves the same.
 - **A loop that comes after other loops keeps fewer bounds checks.** The compiler used to stop looking for a proof sooner in a loop that had others before it. A table filled by one loop and read by the next, `while (i < n) { … t[i] … }`, no longer checks `t[i]` when the first loop proves that `n` stays within the table.
 - **`--alloc-stats` counts in `frees` only the blocks it handed out.** A `free` of null, or of memory it never saw, used to count as a release and could hide a leak. The second is reported as `foreign_frees`.
@@ -172,6 +175,8 @@ under **Breaking**.
 
 ### Fixed
 
+- **`null` can be stored in a nullable number, struct, enum or tuple.** `limit = null` on an `i32 | null`, `Options { limit: null }`, `limits[0] = null` and a `null =>` arm stopped the build with an internal error.
+- **A variable, a field or a parameter may be a `Future<T> | null`.** It holds a task or nothing, and is awaited after its `null` test; the type stopped the build with an internal error.
 - **A name that starts with `is` can follow a `!`.** `!isnew`, `!isnull` and `!is3D` were refused.
 - **A file that starts with a byte order mark compiles.**
 - **`axle fmt` keeps a string written inside a `${…}`.** `` `${f("x")}` `` came out between double quotes, which no longer parsed; it stays between backticks.
@@ -271,6 +276,7 @@ under **Breaking**.
 - **An object held through its base class runs its own `drop()`.**
 - **A `Shared` returned by a method and used without a name lowers its count.** So does a variable given another `share x`.
 - **Texts built at run time are released** through a trait call, a constructor argument or a choice.
+- **What a task returns is released when another function launched it.** After `fn start() : Future<Node> { return spawn work(); }`, `let r = await start();` never destroyed `r`; only a `spawn` written in the function that awaits did. The same holds for a function that returns an array of tasks, awaited one by one or through `Future::all`.
 - **A task result nobody awaits is released** when it is an array, when it is an object the task was given with `own` and hands back, when its handle was copied over another one (`g = h;`), when its handle is left in a local array (`let fs = [spawn a(), spawn b()]; await fs[0];`), or when it comes from a wait given up just after it ended.
 
 *Valid programs that were refused, or stopped the compiler.*

@@ -45,10 +45,7 @@ impl WaitingTeardowns {
         traits: TraitPolicy<'_>,
     ) -> Result<Self, CfgError> {
         let waiting: Vec<FunctionId> = program
-            .functions
-            .iter()
-            .filter(|f| f.kind.destructor_class().is_some())
-            .map(|f| f.id)
+            .function_ids_where(|f| f.kind.destructor_class().is_some())
             .filter(|&destructor| frames.lets_another_task_run(destructor))
             .collect();
         if waiting.is_empty() {

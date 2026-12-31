@@ -40,7 +40,7 @@ fn agreement_of(program: &HirProgram) -> Agreement {
     let read = OwnershipFacts::build(&unstated);
 
     let mut agreement = Agreement::default();
-    let with_a_body = program.functions.iter().filter(|f| f.holds_a_body());
+    let with_a_body = program.iter_user_functions();
     for function in with_a_body {
         for index in 0..function.params.len() {
             let says: Keep = stated.body_keep_of_param(function.id, index);

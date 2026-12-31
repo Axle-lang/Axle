@@ -74,9 +74,7 @@ impl EnumeratedCalls {
         let overridden = overridden_methods(program);
         let trait_bound = trait_slot_methods(program);
         let ok = program
-            .functions
-            .iter()
-            .filter(|f| {
+            .function_ids_where(|f| {
                 !f.is_native
                     && !f.is_machine()
                     && f.link_symbol.is_none()
@@ -87,7 +85,6 @@ impl EnumeratedCalls {
                     && !overridden.contains(&f.id)
                     && !trait_bound.contains(&f.id)
             })
-            .map(|f| f.id)
             .collect();
         Self { ok }
     }

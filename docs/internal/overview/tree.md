@@ -448,18 +448,18 @@ src/
       query.rs                               139
       table.rs                               387
       tests.rs                               189  [test]
-  ty/                                       4757  (38 files)
+  ty/                                       4760  (38 files)
     mod.rs                                   311
     render.rs                                 83
     tuple.rs                                 191
-    classify/                               1320  (7 files)
+    classify/                               1323  (7 files)
       contents.rs                             98
       mod.rs                                  20
       ownership.rs                           332
       pointer.rs                             188
-      scalar.rs                              378
+      scalar.rs                              381
       storage.rs                             304
-      tests.rs                               320  [test]
+      tests.rs                               328  [test]
     hierarchy/                               318  (3 files)
       chain.rs                               146
       mod.rs                                  12
@@ -705,7 +705,7 @@ src/
       mod.rs                                 291
       ops.rs                                  45
       stmt.rs                                434
-  program/                                  7946  (66 files)
+  program/                                  7981  (66 files)
     analyses_run.rs                          150
     doors.rs                                 197
     fact_doors.rs                            295
@@ -723,7 +723,7 @@ src/
     mint/                                    121  (2 files)
       mod.rs                                   7
       node_id_alloc.rs                       114
-    model/                                  3726  (25 files)
+    model/                                  3744  (25 files)
       declared_types.rs                       87
       mod.rs                                  17
       bindings/                              420  (4 files)
@@ -747,16 +747,16 @@ src/
         type_def.rs                          303
         type_def_accessors.rs                274
         type_def_param_abi.rs                 38
-      value_types/                           715  (5 files)
+      value_types/                           733  (5 files)
         equality_shape.rs                    104
         mod.rs                                 7
         object_address.rs                    117
         owned_resource.rs                    156
-        value_type.rs                        331
-    query/                                  2275  (26 files)
-      function_scan.rs                        59
+        value_type.rs                        349
+    query/                                  2292  (26 files)
+      function_scan.rs                        81
       mod.rs                                  19
-      queries.rs                             350
+      queries.rs                             347
       spelled_names.rs                        32
       bindings/                              162  (3 files)
         binding_queries.rs                   117
@@ -768,9 +768,9 @@ src/
         launch_storage.rs                     30
         mod.rs                                 9
         native_result.rs                      77
-      classes/                               457  (5 files)
+      classes/                               455  (5 files)
         class_members.rs                      44
-        class_queries.rs                     181
+        class_queries.rs                     179
         class_shape.rs                        69
         hierarchy.rs                         155
         mod.rs                                 8

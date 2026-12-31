@@ -91,14 +91,11 @@ fn own_symbol(path: &str, f: &HirFunction) -> String {
 /// Derive one module's frames with every import in `parking` seeded as parking.
 fn derive_module(hir: &HirProgram, parking: &HashSet<String>) -> SuspendingFrames {
     let known: HashSet<FunctionId> = hir
-        .functions
-        .iter()
-        .filter(|f| {
+        .function_ids_where(|f| {
             f.link_symbol
                 .as_ref()
                 .is_some_and(|symbol| parking.contains(symbol))
         })
-        .map(|f| f.id)
         .collect();
     let rows = TraitRows::of(hir);
     suspending::derive_with_known_parks(hir, TraitPolicy::Expand(&rows), &known)

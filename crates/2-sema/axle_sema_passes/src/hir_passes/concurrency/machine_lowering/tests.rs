@@ -924,12 +924,7 @@ return 0;
 }
 "#;
     let p = analyze_code(src).expect("must analyze");
-    let machine_ids: HashSet<FunctionId> = p
-        .functions
-        .iter()
-        .filter(|f| f.is_machine())
-        .map(|f| f.id)
-        .collect();
+    let machine_ids: HashSet<FunctionId> = p.function_ids_where(|f| f.is_machine()).collect();
     assert!(!machine_ids.is_empty(), "the fixture must hold a machine");
 
     /// A plain `Call` to one of `machine_ids` anywhere in `block`.

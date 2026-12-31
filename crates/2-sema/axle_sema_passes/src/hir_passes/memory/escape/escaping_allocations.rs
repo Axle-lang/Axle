@@ -38,9 +38,7 @@ pub(in crate::hir_passes) fn escaping_allocations(program: &HirProgram) -> HashS
     let results = ResultTables::of(program, &facts);
     let calls = results.call_moves(&facts, &program.stdlib_handle_teardowns);
     program
-        .functions
-        .iter()
-        .filter(|function| function.is_rewritable_body())
+        .iter_rewritable_functions()
         .flat_map(|function| {
             let taken = TakenFields::of(function, &program.types);
             let body = EscapeBody {

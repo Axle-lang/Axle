@@ -21,9 +21,7 @@ use axle_sema_facts::call::suspending;
 /// Rewrite every `spawn` of a native that has a suspend form.
 pub(crate) fn run(program: &mut HirProgram) {
     let twins: HashMap<FunctionId, HirCallTarget> = program
-        .functions
-        .iter()
-        .filter(|f| f.is_native)
+        .iter_native_functions()
         .filter_map(|f| {
             let twin = program.try_function(suspending::twin_of(program, f)?)?;
             Some((f.id, program.target_naming(twin)))

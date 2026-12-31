@@ -95,7 +95,7 @@ The exception is `FixedLengths`: `.length` of a frame-resident `new T[k]` or an 
 
 For `T[N]`, a `T[N]` filled with a value, and `new T[N]` locals, the count is stamped on `HirLocal::static_buf_count`. Sema reads it through `BufferCounts` (`axle_sema_facts::place::counts`) for its length and bounds proofs; codegen does not read the field.
 
-The layout helpers live under `axle_codegen_lowering/src/aggregates/array/`. `axle_codegen_lowering/src/types/array_storage.rs` is a different table: it widens the `Bool` element between `i8` and `i1`.
+The layout helpers live under `axle_codegen_lowering/src/aggregates/array/`. `axle_codegen_lowering/src/types/array_storage.rs` is a different table: `ElementStorage` says how a slot holds its element, the slot type and the two conversions read it, and only `Bool` is widened, between `i1` and `i8`.
 
 Guard: `crates/6-tools/axle_cli/tests/integration/array_length_range_ir.rs`, `field_len_ir.rs` and `realloc_idiom_ir.rs`.
 

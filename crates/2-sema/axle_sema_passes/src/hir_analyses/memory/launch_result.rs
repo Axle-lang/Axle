@@ -23,8 +23,10 @@
 //! (`proofs`). The consumer side holds a handle, and a handle says nothing
 //! about the launch behind it: [`AwaitedValues`] (`awaited`) follows one within
 //! a function, through locals every write of which is a proven launch, and
-//! answers no for a handle that came from anywhere else — a parameter, a call
-//! returning one — and for a field unless every store into it is a proven launch
+//! answers no for a handle that came from anywhere else, such as a parameter. Three
+//! doors carry the proof from one function to another: a call returning a task,
+//! judged by the callee's own verdict; a call returning an array of them
+//! (`launchers`); and a field every store into which is a proven launch
 //! (`FutureFieldLaunches`).
 //!
 //! # Which way it errs
@@ -36,6 +38,8 @@
 
 mod awaited;
 mod future_fields;
+mod handle_sources;
+mod launchers;
 mod proofs;
 mod release;
 #[cfg(test)]

@@ -184,16 +184,6 @@ impl ElementVerdicts {
     }
 }
 
-/// The functions `keep` accepts.
-fn function_ids(program: &HirProgram, keep: impl Fn(&HirFunction) -> bool) -> HashSet<FunctionId> {
-    program
-        .functions
-        .iter()
-        .filter(|f| keep(f))
-        .map(|f| f.id)
-        .collect()
-}
-
 /// The functions `early` proves hand their result over and `refined` does not.
 fn lost_by_refinement(
     program: &HirProgram,
@@ -270,13 +260,13 @@ impl ProgramFacts {
         Self {
             fresh_arrays: FreshArrayProducers::of(program, ownership),
             returns_owned_closure: compute_returns_owned_closure(program, ownership),
-            native_fns: function_ids(program, |f| f.is_native),
+            native_fns: program.function_ids_where(|f| f.is_native).collect(),
             unminted_returns: program.unminted_stdlib_results().collect(),
             // The member name is qualified (`SocketInputStream.rawHandle`) like
             // every method's, hence `member_name`.
-            raw_index_fns: function_ids(program, |f| {
-                f.member_name() == naming::HANDLE_RAW_INDEX_METHOD
-            }),
+            raw_index_fns: program
+                .function_ids_where(|f| f.member_name() == naming::HANDLE_RAW_INDEX_METHOD)
+                .collect(),
             declared_throws: program
                 .functions
                 .iter()

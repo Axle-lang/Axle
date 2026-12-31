@@ -1,0 +1,140 @@
+// EXPECTED_EXIT: 0
+//
+// A `Future<T> | null` holds a task or nothing: in a variable, a field, an array slot, a
+// parameter and a result. The object an awaited task returns is released once.
+
+class Tally {
+    pub(file) gone : i32;
+
+    Tally() {
+        self.gone = 0;
+    }
+}
+
+class Node {
+    pub v       : i32;
+    pub(file) t : Shared<Tally>;
+
+    Node(v : i32, t : Shared<Tally>) {
+        self.v = v;
+        self.t = t;
+    }
+    drop() {
+        self.t.gone = self.t.gone + 1;
+    }
+}
+
+fn work(n : i32, t : Shared<Tally>) : Node {
+    sleep(1);
+    return new Node(n, t);
+}
+
+fn number(n : i32) : i32 {
+    sleep(1);
+    return n;
+}
+
+fn startedLater(launch : bool, t : Shared<Tally>) : i32 {
+    var task : Future<Node> | null = null;
+    if (launch) { task = spawn work(1, t); }
+    if (task == null) { return 100; }
+    let node = await task;
+    task = null;
+    return node.v + (task == null ? 10 : 20);
+}
+
+fn declared(t : Shared<Tally>) : i32 {
+    let task : Future<Node> | null = spawn work(2, t);
+    if (task == null) { return 100; }
+    let node = await task;
+    return node.v;
+}
+
+fn maybe(n : i32, t : Shared<Tally>) : Future<Node> | null {
+    if (n > 0) { return spawn work(n, t); }
+    return null;
+}
+
+fn returned(t : Shared<Tally>) : i32 {
+    var sum = 0;
+    for (n of 0..3) {
+        let task = maybe(n, t);
+        if (task != null) {
+            let node = await task;
+            sum = sum + node.v;
+        }
+    }
+    return sum;
+}
+
+fn given(task : Future<i32> | null) : i32 {
+    if (task == null) { return 40; }
+    return await task;
+}
+
+class Slot {
+    pub task : Future<i32> | null;
+
+    Slot() {
+        self.task = null;
+    }
+}
+
+struct Held {
+    pub task : Future<i32> | null;
+}
+
+fn stored() : i32 {
+    var sum = 0;
+    let slot = new Slot();
+    if (slot.task == null) { sum = sum + 1; }
+    slot.task = spawn number(2);
+    let fromField = slot.task;
+    if (fromField != null) {
+        sum = sum + await fromField;
+    }
+
+    let held = Held { task: spawn number(4) };
+    let empty = Held { task: null };
+    let fromStruct = held.task;
+    if (fromStruct != null) {
+        sum = sum + await fromStruct;
+    }
+    if (empty.task == null) { sum = sum + 8; }
+
+    let tasks = new (Future<i32> | null)[3];
+    tasks[1] = spawn number(16);
+    for (i of 0..3) {
+        let task = tasks[i];
+        if (task != null) {
+            sum = sum + await task;
+        } else {
+            sum = sum + 32;
+        }
+    }
+    return sum;
+}
+
+fn otherwise() : i32 {
+    let none : Future<i32> | null = null;
+    let task = none ?? spawn number(7);
+    return await task;
+}
+
+fn main() : i32 {
+    let t = share new Tally();
+    if (startedLater(true, t) != 11 || t.gone != 1) {
+        return 1;
+    }
+    if (startedLater(false, t) != 100 || t.gone != 1) {
+        return 2;
+    }
+    if (declared(t) != 2 || t.gone != 2) { return 3; }
+    if (returned(t) != 3 || t.gone != 4) { return 4; }
+    if (given(null) != 40 || given(spawn number(3)) != 3) {
+        return 5;
+    }
+    if (stored() != 95) { return 6; }
+    if (otherwise() != 7) { return 7; }
+    return 0;
+}

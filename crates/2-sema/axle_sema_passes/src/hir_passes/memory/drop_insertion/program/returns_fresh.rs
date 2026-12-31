@@ -161,9 +161,12 @@ fn imported_verdict(f: &HirFunction) -> ReturnedStorage {
 ///
 /// A `T | null` over one of these is one too: while it is not null it owns
 /// what `T` owns, and its release skips a null.
+///
+/// So is a `Future<T>`: the verdict is then about the `T` its awaiter receives,
+/// the handle itself being a number nobody frees.
 pub(super) fn returns_single_owner(ty: &HirType) -> bool {
     matches!(
-        ty.peel_nullable(),
+        ty.peel_nullable().awaited_value().peel_nullable(),
         HirType::HeapOwned(_)
             | HirType::Array {
                 size: ArraySize::Dynamic,

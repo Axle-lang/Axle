@@ -108,6 +108,7 @@ fn super_arg_check(
         // A bounded parameter is laid out as its base integer; the window is what
         // `hold_to_window` holds the argument to, last.
         arg.widen_into(ctx.node_ids(), pty.peel_bounds());
+        arg.lift_into_nullable(ctx.node_ids(), pty);
         calls::signature::hold_to_window(ctx, arg, pty);
     }
     // The base constructor's parameters claim their rights as any callee's do,
