@@ -723,7 +723,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            51832  (400 files)
+  hir_analyses/                            51808  (400 files)
     mod.rs                                   150
     schedule.rs                              416
     schedule_bounds.rs                       137
@@ -1018,23 +1018,23 @@ src/
         mod.rs                                52
         tests.rs                             858  [test]
         walker.rs                            175
-    layout/                                 1986  (14 files)
+    layout/                                 1966  (14 files)
       access_align.rs                        285
       access_bytes.rs                        233
       field_receiver.rs                       68
       mod.rs                                  14
       rtti_layout.rs                         247
-      field_inline/                          822  (6 files)
+      field_inline/                          815  (6 files)
         fold.rs                              112
-        gate.rs                              195
+        gate.rs                              188
         mod.rs                                85
         run.rs                                59
         scan.rs                              371
         source_tests.rs                      358  [test]
-      field_layout/                          317  (3 files)
+      field_layout/                          304  (3 files)
         mod.rs                                44
         rank.rs                              140
-        slots.rs                             133
+        slots.rs                             120
     length/                                 1524  (14 files)
       declarations.rs                         33
       declarations_tests.rs                   55  [test]
@@ -1099,7 +1099,7 @@ src/
         journal.rs                            53
         journal_tests.rs                     224  [test]
         verdict.rs                            66
-    memory/                                 7360  (64 files)
+    memory/                                 7356  (64 files)
       abandoned_release.rs                    92
       address_taken.rs                       211
       array_count_check_downgrade.rs         180
@@ -1136,9 +1136,9 @@ src/
         handed_back_tests.rs                 247  [test]
         mod.rs                                61
         run.rs                                33
-      launch_result/                        1188  (5 files)
+      launch_result/                        1184  (5 files)
         awaited.rs                           439
-        future_fields.rs                     167
+        future_fields.rs                     163
         proofs.rs                            450
         release.rs                           132
         tests.rs                             216  [test]
@@ -1193,7 +1193,7 @@ src/
         walk/                                300  (2 files)
           alias.rs                           127
           control.rs                         173
-  hir_checks/                              15691  (114 files)
+  hir_checks/                              15752  (115 files)
     allocation_count.rs                       98
     harness.rs                                28
     impl_target_shape.rs                      53
@@ -1312,11 +1312,12 @@ src/
         tests.rs                             307  [test]
       shared_view/                             0  (1 files)
         tests.rs                             130  [test]
-    traits/                                  962  (8 files)
+    traits/                                 1023  (9 files)
       edge_arity.rs                          134
       mod.rs                                  21
       trait_conformance.rs                   259
-      trait_field_gate.rs                    102
+      trait_field_gate.rs                    110
+      trait_field_gate_tests.rs               53
       trait_handle_dispatch.rs               130
       trait_qualified_members.rs             135
       trait_redeclared_methods.rs             89

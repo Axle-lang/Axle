@@ -22,7 +22,9 @@ pub(crate) fn run(program: &mut HirProgram) {
     if program.is_stdlib_build {
         return;
     }
-    let frames = machine_frames(program);
+    // A frame must not move: the runtime reads its state word at a position
+    // neither side re-derives.
+    let frames = program.machine_frames();
     let inherited = inheritance_chains(program);
     let permuted: Vec<(TypeId, Vec<u32>)> = program
         .types
@@ -35,21 +37,6 @@ pub(crate) fn run(program: &mut HirProgram) {
         })
         .collect();
     program.field_slots.extend(permuted);
-}
-
-/// Every machine's state-machine frame type.
-///
-/// A frame is a class in the type table like any other and is the one kind that
-/// must not move: its layout is an ABI shared with the coroutine runtime, which
-/// drives a suspended frame through a `i64 (ptr)` resume entry and reads the
-/// state word at a position neither side re-derives. Permuting it is a
-/// miscompile that no type error catches.
-pub(super) fn machine_frames(program: &HirProgram) -> HashSet<TypeId> {
-    program
-        .functions
-        .iter()
-        .filter_map(|f| f.machine_frame())
-        .collect()
 }
 
 /// Every class that stands in an inheritance chain — one that has a base,

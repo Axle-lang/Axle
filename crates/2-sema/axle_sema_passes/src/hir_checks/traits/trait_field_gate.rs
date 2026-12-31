@@ -32,6 +32,9 @@
 //! field to change. The part held through the trait is not released, which
 //! `hir_passes::memory::owning_tuples` files in the decision journal.
 //!
+//! So is the frame of a machine, whose fields are the parameters and the locals of a
+//! function that waits.
+//!
 //! Partitioned against E0605 (`value_trait_use`): a trait with **no**
 //! declarer at all is E0605 (unusable value type, which also visits the
 //! field position); a trait with a genuine class declarer is E0709 here.
@@ -66,8 +69,9 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         }
     }
 
+    let frames = program.machine_frames();
     for (id, def) in &program.types {
-        if program.tuple_structs.contains(id) {
+        if program.tuple_structs.contains(id) || frames.contains(id) {
             continue;
         }
         let (HirTypeDef::Class { fields, .. }
@@ -100,3 +104,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "trait_field_gate_tests.rs"]
+mod tests;

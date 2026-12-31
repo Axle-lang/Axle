@@ -23,14 +23,7 @@ use axle_sema_kernel::dataflow;
 /// apart from its parent is the scan's question.
 pub(super) fn candidates(program: &HirProgram) -> HashMap<FieldSlot, TypeId> {
     let with_destructor = program.destructor_classes();
-    // Collected once, not re-scanned per type: `functions` is the largest
-    // table in the program and the answer does not depend on which type is
-    // being asked about.
-    let frames: HashSet<TypeId> = program
-        .functions
-        .iter()
-        .filter_map(|f| f.machine_frame())
-        .collect();
+    let frames = program.machine_frames();
     let hierarchical = hierarchical_classes(program);
     let mut out = HashMap::new();
     for (id, def) in &program.types {

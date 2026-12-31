@@ -704,7 +704,7 @@ src/
       mod.rs                                 291
       ops.rs                                  45
       stmt.rs                                426
-  program/                                  7934  (66 files)
+  program/                                  7946  (66 files)
     analyses_run.rs                          150
     doors.rs                                 197
     fact_doors.rs                            295
@@ -752,7 +752,7 @@ src/
         object_address.rs                    117
         owned_resource.rs                    156
         value_type.rs                        331
-    query/                                  2263  (26 files)
+    query/                                  2275  (26 files)
       function_scan.rs                        59
       mod.rs                                  19
       queries.rs                             350
@@ -767,9 +767,9 @@ src/
         launch_storage.rs                     30
         mod.rs                                 9
         native_result.rs                      77
-      classes/                               445  (5 files)
+      classes/                               457  (5 files)
         class_members.rs                      44
-        class_queries.rs                     169
+        class_queries.rs                     181
         class_shape.rs                        69
         hierarchy.rs                         155
         mod.rs                                 8

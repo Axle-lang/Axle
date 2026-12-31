@@ -18,7 +18,7 @@ that raises it and a sample that holds it.
 | E0705 | A type declaration (`class`, `exception`, `struct`, `enum`, `trait`, type alias) inside a function body, or a `use`, variable declaration or destructuring binding where a body statement cannot hold one. Only a nested `fn` is lifted to a top-level item. | LIVE | `error/msg/unsupported.rs` (`nested_type_not_implemented`, `declaration_not_allowed_here`), raised by `hir_builder/stmt/nested.rs` and `hir_builder/stmt/mod.rs` | `compile_fail/unsupported/nested_type_in_body.axle` |
 | E0707 | Raw-pointer operation outside `unsafe`: a dereference of a `ptr<T>`, or an `i64 ↔ ptr<T>` cast. | ENFORCED | `error/msg/memory.rs` (`raw_ptr_op_outside_unsafe`); gates in `hir_builder/expr/access_grp/pointer_ops.rs` (deref) and `hir_builder/expr/coerce/type_ops.rs` (casts) | `compile_fail/unsafe/deref_read_outside_unsafe.axle`, `compile_fail/unsafe/cast_to_ptr_outside_unsafe.axle` |
 | E0708 | `getUnchecked` / `setUnchecked`, or an unchecked word access (`getU32BEUnchecked`, …), outside `unsafe`. | ENFORCED | `error/msg/memory.rs`; `hir_builder/expr/dispatch/calls/intrinsics/unchecked_index.rs` | `compile_fail/unsafe/unchecked_index_outside_unsafe.axle`, `compile_fail/unsafe/word_access_unchecked_outside_unsafe.axle` |
-| E0709 | A trait-typed field (`source : Trait`) whose trait has a genuine class declarer ([note](#why-a-trait-typed-field-is-refused)) | ENFORCED | `hir_checks/traits/trait_field_gate.rs` | none yet (see Limits) |
+| E0709 | A trait-typed field (`source : Trait`) whose trait has a genuine class declarer ([note](#why-a-trait-typed-field-is-refused)) | ENFORCED | `hir_checks/traits/trait_field_gate.rs` | `compile_fail/oop/class_stored_in_a_trait_typed_field.axle` |
 
 ### Which lambdas lower
 
@@ -80,4 +80,3 @@ in [`../../sema/checks/unsafe-gate.md`](../../sema/checks/unsafe-gate.md).
 | Item | State | Where it would plug in |
 |---|---|---|
 | E0704 | No variant. The number is free to claim, but only by adding the variant first. | `error/code.rs`, with a factory and a sample. |
-| E0709 has no `compile_fail` sample | The shape needs a source that declares a class implementing a trait and stores it in a trait-typed field. | A `compile_fail` sample for the trait-typed owned field. |

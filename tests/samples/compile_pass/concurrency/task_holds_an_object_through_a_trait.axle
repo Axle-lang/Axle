@@ -1,0 +1,150 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+
+// A function that waits may hold an object through a trait, as a parameter or as a local.
+// The object is destroyed once, however the task ends.
+//
+// exit codes: the number of the first check of `main` whose count was wrong.
+
+use std::lang::IllegalStateException;
+
+class Tally {
+    pub(file) gone : i32;
+
+    Tally() {
+        self.gone = 0;
+    }
+}
+
+trait Job {
+    fn run(self) : i32;
+}
+
+class Tick : Job {
+    pub(file) tally : Shared<Tally>;
+
+    Tick(tally : Shared<Tally>) {
+        self.tally = tally;
+    }
+    pub fn run(self) : i32 {
+        return 1;
+    }
+    drop() {
+        self.tally.gone = self.tally.gone + 1;
+    }
+}
+
+class Tock : Job {
+    pub(file) tally : Shared<Tally>;
+    pub(file) turns : i32[];
+
+    Tock(tally : Shared<Tally>) {
+        self.tally = tally;
+        self.turns = [1, 2];
+    }
+    pub fn run(self) : i32 {
+        return self.turns[1];
+    }
+    drop() {
+        self.tally.gone = self.tally.gone + 1;
+    }
+}
+
+fn eat(own j : Job) : i32 {
+    return j.run();
+}
+
+fn check(fails : bool) ! IllegalStateException {
+    if (fails) {
+        throw IllegalStateException("check");
+    }
+}
+
+fn given(own j : Job) : i32 {
+    sleep(10);
+    return j.run();
+}
+
+fn passedOn(own j : Job, eaten : bool) : i32 {
+    sleep(10);
+    if (eaten) { return eat(own j); }
+    return 0;
+}
+
+fn renamed(own j : Job) : i32 {
+    let k = j;
+    sleep(10);
+    return k.run();
+}
+
+fn failing(own j : Job, fails : bool) : i32 ! IllegalStateException {
+    sleep(10);
+    check(fails);
+    return j.run();
+}
+
+fn lent(j : Job) : i32 {
+    sleep(10);
+    return j.run();
+}
+
+fn made(t : Shared<Tally>) : i32 {
+    let j : Job = new Tock(t);
+    sleep(10);
+    return j.run();
+}
+
+@inline(never)
+fn left(t : Shared<Tally>) {
+    let f = spawn given(new Tick(t));
+}
+
+@inline(never)
+fn borrowed(t : Shared<Tally>) : i32 {
+    let j = new Tock(t);
+    return await (spawn lent(j));
+}
+
+@inline(never)
+fn attempt(t : Shared<Tally>, fails : bool) : i32 {
+    try {
+        return await (spawn failing(new Tick(t), fails));
+    } catch e : IllegalStateException {
+        return 9;
+    }
+}
+
+fn main() : i32 {
+    let a = share new Tally();
+    let both = await (spawn given(new Tick(a))) + await (spawn given(new Tock(a)));
+    if (both != 3 || a.gone != 2) { return 1; }
+
+    let b = share new Tally();
+    let some = await (spawn passedOn(new Tock(b), true))
+        + await (spawn passedOn(new Tick(b), false));
+    if (some != 2 || b.gone != 2) { return 2; }
+
+    let c = share new Tally();
+    if (await (spawn renamed(new Tick(c))) != 1 || c.gone != 1) {
+        return 3;
+    }
+
+    let d = share new Tally();
+    if (attempt(d, true) != 9 || attempt(d, false) != 1 || d.gone != 2) {
+        return 4;
+    }
+
+    let e = share new Tally();
+    if (borrowed(e) != 2 || e.gone != 1) { return 5; }
+
+    let f = share new Tally();
+    if (await (spawn made(f)) != 2 || f.gone != 1) {
+        return 6;
+    }
+
+    let g = share new Tally();
+    left(g);
+    sleep(150);
+    if (g.gone != 1) { return 7; }
+    return 0;
+}
