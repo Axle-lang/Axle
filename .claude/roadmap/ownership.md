@@ -118,7 +118,6 @@ Also matching: #19 #20 #340 #375 #389 #395 #445 #579 #629.
 |---|---|
 | `Walker` | 68 fields, `handle_stmt` over 150 lines with an inner `_`: split by question |
 | Relational `eval` | one 365-line match: a function per arm |
-| "The operands may not run", #733 | five lists that disagree → one method on `HirExprKind`. Readers: `materialize_temps::defers_evaluation`, `place_aliases::enter_expr`, joins, `own_arg_temps`, unconditional calls |
 | "Is this statement a release", #734 | `FieldWriters::is_a_release` misses `MutexDestroy`, `CloseStdlibHandle`, `CancelFutureHandle` → a method on `HirStmtKind`; three readers |
 | The spine of a statement | asked five ways |
 | Call results | `CallMoves`, `TakenFields`, `CalleeReturns`, `ReturnedStorage` are imported by the escape pass out of `drop_insertion` → a `memory/call_results/` folder |

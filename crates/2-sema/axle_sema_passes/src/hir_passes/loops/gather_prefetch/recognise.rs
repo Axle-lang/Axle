@@ -116,30 +116,11 @@ impl HirVisit for Scan {
 
         // The same rule one level down: an operator that evaluates a child only
         // sometimes puts that child on a path the head of the body is not on.
-        if evaluates_a_child_conditionally(&expr.kind) {
+        if !expr.kind.runs_every_operand() {
             return;
         }
         walk_hir_expr(self, expr);
     }
-}
-
-/// Whether `kind` evaluates at least one of its children only on some paths.
-///
-/// Named positively and kept short, because the list is the interesting part:
-/// everything else — arithmetic, casts, indexing, calls, field reads — runs all
-/// of its operands whenever it runs at all, so a gather inside one is reached
-/// exactly when the enclosing statement is.
-fn evaluates_a_child_conditionally(kind: &HirExprKind) -> bool {
-    matches!(
-        kind,
-        HirExprKind::Ternary(_)
-            | HirExprKind::LogicBinary(_)
-            | HirExprKind::NullCoalesce(_)
-            | HirExprKind::Match(_)
-            | HirExprKind::MatchType(_)
-            | HirExprKind::Block(_)
-            | HirExprKind::Closure(_)
-    )
 }
 
 /// The gather `expr` is, if it is one.

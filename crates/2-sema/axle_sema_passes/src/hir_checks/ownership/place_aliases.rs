@@ -26,7 +26,7 @@ use std::collections::{HashMap, HashSet};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 
-use axle_hir::expr::{ControlFlowRef, HirExpr, OperatorRef};
+use axle_hir::expr::{HirExpr, OperandRun};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
@@ -225,13 +225,9 @@ impl<V: Clone + PartialEq> PlaceAliases<V> {
     /// Enters `expr`; a short-circuit operand, a conditional's arm and a match
     /// arm may not run.
     pub(super) fn enter_expr(&mut self, expr: &HirExpr) -> Region {
-        let branches = expr
-            .as_control_flow()
-            .is_some_and(|flow| !matches!(flow, ControlFlowRef::Block(_)));
-        let short_circuits = matches!(expr.as_operator(), Some(OperatorRef::Logic(_)));
-        let region = match branches || short_circuits {
-            true => Region::Conditional,
-            false => Region::Straight,
+        let region = match expr.kind.operand_run() {
+            OperandRun::OnSomePaths => Region::Conditional,
+            OperandRun::InPlace | OperandRun::InItsBlock | OperandRun::Apart => Region::Straight,
         };
         self.enter(region)
     }

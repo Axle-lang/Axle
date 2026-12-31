@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use axle_hir_core::ids::{HirNodeId, LocalId};
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind, OperandRun};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_pattern, HirVisit};
 
@@ -169,9 +169,8 @@ impl HirVisit for RaisingSites {
 
 /// The futures a plain `await` consumes on every path through an expression.
 ///
-/// An `await` under a conditional value, a short-circuit's right operand, a
-/// closure or a deferred block may not run, so the walk stops at each: a join
-/// that is not provably executed settles nothing.
+/// An `await` under a choice, a closure or a block may not run, so the walk stops at
+/// each: a join that is not provably executed settles nothing.
 #[derive(Default)]
 struct Awaits {
     futures: Vec<LocalId>,
@@ -179,88 +178,17 @@ struct Awaits {
 
 impl HirVisit for Awaits {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        match &expr.kind {
-            HirExprKind::Await(awaited) => {
-                if let HirExprKind::Local(future) = awaited.future.peel_casts().kind {
-                    self.futures.push(future);
+        if let HirExprKind::Await(awaited) = &expr.kind {
+            self.futures.extend(awaited.future.reads_local_under_casts());
+        }
+        match expr.kind.operand_run() {
+            OperandRun::InPlace => walk_hir_expr(self, expr),
+            OperandRun::OnSomePaths => {
+                if let Some(always_run) = expr.kind.operand_ahead_of_the_choice() {
+                    self.visit_expr(always_run);
                 }
             }
-            // Only the left operand of `&&` / `||` always runs.
-            HirExprKind::LogicBinary(logic) => {
-                self.visit_expr(&logic.lhs);
-                return;
-            }
-            // A conditional value runs one arm, and a closure, a deferred block
-            // or a launch runs later or elsewhere: nothing under them is a join
-            // this path is sure to perform.
-            HirExprKind::Block(_)
-            | HirExprKind::Ternary(_)
-            | HirExprKind::Match(_)
-            | HirExprKind::NullCoalesce(_)
-            | HirExprKind::MatchType(_)
-            | HirExprKind::Closure(_)
-            | HirExprKind::Spawn(_) => return,
-            // Every operand of these runs whenever the expression does.
-            HirExprKind::IntLiteral(_)
-            | HirExprKind::FloatLiteral(_)
-            | HirExprKind::BoolLiteral(_)
-            | HirExprKind::CharLiteral(_)
-            | HirExprKind::StringLiteral(_)
-            | HirExprKind::NullLiteral
-            | HirExprKind::Local(_)
-            | HirExprKind::Param(_)
-            | HirExprKind::Global(_)
-            | HirExprKind::Field(_)
-            | HirExprKind::SafeField(_)
-            | HirExprKind::Index(_)
-            | HirExprKind::ArrayLen(_)
-            | HirExprKind::ScopedPath { .. }
-            | HirExprKind::EnumCtor { .. }
-            | HirExprKind::SelfExpr
-            | HirExprKind::ArithBinary(_)
-            | HirExprKind::CmpBinary(_)
-            | HirExprKind::BitBinary(_)
-            | HirExprKind::RangeBinary(_)
-            | HirExprKind::StringConcat { .. }
-            | HirExprKind::Unary(_)
-            | HirExprKind::Call(_)
-            | HirExprKind::Assign(_)
-            | HirExprKind::Compound(_)
-            | HirExprKind::IncDec(_)
-            | HirExprKind::Cast(_)
-            | HirExprKind::TypeCheck(_)
-            | HirExprKind::StructInit(_)
-            | HirExprKind::ArrayInit(_)
-            | HirExprKind::TupleInit(_)
-            | HirExprKind::TupleAccess { .. }
-            | HirExprKind::HeapArrayInit { .. }
-            | HirExprKind::ArrayConcat { .. }
-            | HirExprKind::ArrayRepeat { .. }
-            | HirExprKind::NewArray(_)
-            | HirExprKind::HeapAlloc(_)
-            | HirExprKind::StackAlloc(_)
-            | HirExprKind::ArenaAlloc(_)
-            | HirExprKind::SharedAlloc(_)
-            | HirExprKind::ShareOwned(_)
-            | HirExprKind::RefcountInc { .. }
-            | HirExprKind::RefcountDec { .. }
-            | HirExprKind::TryUnwrapShared(_)
-            | HirExprKind::Downgrade(_)
-            | HirExprKind::UpgradeWeak(_)
-            | HirExprKind::WeakDec(_)
-            | HirExprKind::Deref(_)
-            | HirExprKind::AddrOf(_)
-            | HirExprKind::Prefetch(_)
-            | HirExprKind::LayoutQuery(_)
-            | HirExprKind::HandleIsDone(_)
-            | HirExprKind::HandleIsAlive(_)
-            | HirExprKind::AwaitTimeout(_)
-            | HirExprKind::CoroCreate(_)
-            | HirExprKind::JoinCreate(_)
-            | HirExprKind::FnValue(_)
-            | HirExprKind::EnvCapture(_)
-            | HirExprKind::Error => {}
+            OperandRun::InItsBlock | OperandRun::Apart => {}
         }
-        walk_hir_expr(self, expr);
     }
 }

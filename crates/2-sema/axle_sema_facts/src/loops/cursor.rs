@@ -244,18 +244,7 @@ impl HirVisit for EmbeddedSteps {
                 });
             }
         }
-        let defers = matches!(
-            expr.kind,
-            HirExprKind::LogicBinary(_)
-                | HirExprKind::Ternary(_)
-                | HirExprKind::Match(_)
-                | HirExprKind::MatchType(_)
-                | HirExprKind::NullCoalesce(_)
-                | HirExprKind::SafeField(_)
-                | HirExprKind::Block(_)
-                | HirExprKind::Closure(_)
-                | HirExprKind::Spawn(_)
-        );
+        let defers = !expr.kind.runs_every_operand();
         self.deferred += u32::from(defers);
         walk_hir_expr(self, expr);
         self.deferred -= u32::from(defers);
