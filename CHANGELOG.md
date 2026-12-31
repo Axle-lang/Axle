@@ -13,6 +13,8 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-31 — Any function can wait (`async` is gone), constructors named after their class, and a large round of memory fixes
+
 ### Added
 
 - **A function that only waits costs no stack when it is launched with `spawn`.** The compiler runs it as a small saved state that goes back to the pool at each wait, so a program can hold a hundred thousand waiting tasks: the peak is about 100 MB where it was 420 MB (Windows, `-O2`). Nothing changes in the source, and a direct call still runs the function where it is called.
