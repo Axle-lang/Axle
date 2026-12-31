@@ -719,7 +719,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§1252` | An object whose method returns one of its fields is never freed once that field is given to an owner | [`bugs.md`](bugs.md) |
 | `§1253` | In a cycle of imports, the type argument of a field that comes from a third module is unknown | [`bugs.md`](bugs.md) |
 | `§1254` | `let x : Shared<T> = f() catch e { return ...; };` is refused as a read before assignment | [`bugs.md`](bugs.md) |
-| `§1292` | A task kept in a field, or reached through a handle another function made, leaks its result | [`bugs.md`](bugs.md) |
+| `§1292` | A task kept in a field, or received through a parameter, leaks its result | [`bugs.md`](bugs.md) |
 | `§X8` | `axle test`: settle §74, and first decide where the tests run | [`tooling.md`](tooling.md) |
 | `§X9` | Test profiles: environment, network redirection, servers to start | [`tooling.md`](tooling.md) |
 | `§X13` | Agent evaluation suite, with ratchet | [`tooling.md`](tooling.md) |

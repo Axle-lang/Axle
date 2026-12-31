@@ -24,7 +24,8 @@ use axle_hir::visitor::{
 use axle_sema_facts::place::addr_taken;
 use axle_sema_kernel::dataflow::conjunctive::KeyedRequirements;
 
-use super::proofs::{HandleSources, ResultProofs};
+use super::handle_sources::{HandleSources, JoinSource};
+use super::proofs::ResultProofs;
 
 /// The handles of one function whose launch is proven to hand its value to
 /// the consumer.
@@ -146,27 +147,6 @@ impl<'a> AwaitedValues<'a> {
     }
 }
 
-/// Where a value read as the handle of a join comes from.
-enum JoinSource {
-    /// A `Future::all` written there.
-    Minted,
-    /// Whatever this local holds.
-    Copied(LocalId),
-    /// Anything else: a launch, a parameter, a field.
-    Unknown,
-}
-
-impl JoinSource {
-    #[allow(clippy::wildcard_enum_match_arm)] // every other form may be any handle
-    fn of(handle: &HirExpr) -> Self {
-        match &handle.peel_transparent().kind {
-            HirExprKind::JoinCreate(_) => Self::Minted,
-            HirExprKind::Local(local) => Self::Copied(*local),
-            _ => Self::Unknown,
-        }
-    }
-}
-
 /// What one write puts in a local.
 struct Write {
     handles: HandleSources,
@@ -179,7 +159,7 @@ fn keeps_a_handle(ty: &HirType) -> bool {
 }
 
 /// `true` for an array whose elements are handles, at any depth.
-fn is_handle_array(ty: &HirType) -> bool {
+pub(super) fn is_handle_array(ty: &HirType) -> bool {
     let HirType::Array { elem, .. } = ty.peel_nullable() else {
         return false;
     };
@@ -194,7 +174,7 @@ struct Writes<'a> {
     by_local: HashMap<LocalId, Vec<Write>>,
     /// Locals written where no write is recorded: an address taken, a capture, a
     /// compound store, an argument a `mut` parameter may write back through, and
-    /// an array of handles that is more than indexed, measured or joined.
+    /// an array of handles that is more than indexed, measured or copied.
     poisoned: HashSet<LocalId>,
 }
 
@@ -273,6 +253,15 @@ impl<'a> Writes<'a> {
             .push(Write { handles, join });
     }
 
+    /// `true` for `return fs;`: the body is over, so nothing can store into the array
+    /// behind this walk's back.
+    fn returns_a_handle_array(&self, stmt: &HirStmt) -> bool {
+        let HirStmtKind::Return(Some(value)) = &stmt.kind else {
+            return false;
+        };
+        self.handle_array(value).is_some()
+    }
+
     /// The handle array a bare read names, when it names one.
     fn handle_array(&self, expr: &HirExpr) -> Option<LocalId> {
         let HirExprKind::Local(local) = expr.kind else {
@@ -304,6 +293,9 @@ impl HirVisit for Writes<'_> {
                 self.record(decl.local, init);
             }
         }
+        if self.returns_a_handle_array(stmt) {
+            return;
+        }
         walk_hir_stmt(self, stmt);
     }
 
@@ -329,15 +321,13 @@ impl HirVisit for Writes<'_> {
                 return;
             }
             HirExprKind::ArrayLen(len) if self.handle_array(&len.receiver).is_some() => return,
-            HirExprKind::JoinCreate(join) => {
-                if let HirExprKind::ArrayConcat { segments, .. } = &join.futures.kind {
-                    for segment in segments {
-                        if self.handle_array(segment.inner()).is_none() {
-                            self.visit_expr(segment.inner());
-                        }
+            HirExprKind::ArrayConcat { segments, .. } => {
+                for segment in segments {
+                    if self.handle_array(segment.inner()).is_none() {
+                        self.visit_expr(segment.inner());
                     }
-                    return;
                 }
+                return;
             }
             HirExprKind::Local(local) if self.handle_arrays.contains(local) => {
                 self.poisoned.insert(*local);
@@ -355,7 +345,7 @@ impl HirVisit for Writes<'_> {
             HirExprKind::Index(_)
             | HirExprKind::ArrayLen(_)
             | HirExprKind::Local(_)
-            | HirExprKind::ArrayConcat { .. }
+            | HirExprKind::JoinCreate(_)
             | HirExprKind::IntLiteral(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)

@@ -1,5 +1,4 @@
-//! The producer-side proof: what a launch's target hands back, and what a
-//! handle-valued expression is made of.
+//! The producer-side proof: what a launch's target hands back.
 //!
 //! Entry: the program's callee facts, gathered once per pass.
 //!
@@ -7,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::{FunctionId, LocalId};
+use axle_hir_core::ids::FunctionId;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
@@ -19,6 +18,7 @@ use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::{OwnedStringProducers, ProvenStrings};
 
 use super::future_fields::FutureFieldLaunches;
+use super::launchers::launchers;
 
 /// Who releases the value a call or a launch resolves to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,52 +88,62 @@ pub(crate) struct CalleeVerdicts {
     /// Functions whose body never hands a value back — no valued `return`,
     /// no tail — so a launch of one has nothing it could alias.
     no_value: HashSet<FunctionId>,
+    /// The functions returning an array of proven launches: what a handle read from
+    /// such an array is trusted under. Empty, which proves nothing, until
+    /// [`Self::followed_across_functions`] fills it.
+    launchers: HashSet<FunctionId>,
     /// The `Future<T>` fields every store into which is a proven launch: what
-    /// a handle read from a field is trusted under. Empty until
-    /// [`Self::with_future_field_launches`] fills it, which proves nothing.
-    future_fields: FutureFieldLaunches,
+    /// a handle read from a field is trusted under. Filled with [`Self::launchers`].
+    pub(super) future_fields: FutureFieldLaunches,
 }
 
 impl CalleeVerdicts {
     /// The verdicts, given the sole-owner set the calling pass proved.
     pub(crate) fn new(program: &HirProgram, sole_owner: HashSet<FunctionId>) -> Self {
-        let ids = |keep: &dyn Fn(&HirFunction) -> bool| {
-            program
-                .functions
-                .iter()
-                .filter(|f| keep(f))
-                .map(|f| f.id)
-                .collect()
-        };
         Self {
             sole_owner,
-            future_minters: ids(&|f| mints_future_handle(program, f)),
-            no_value: ids(&never_returns_a_value),
+            future_minters: program
+                .function_ids_where(|f| mints_future_handle(program, f))
+                .collect(),
+            no_value: program.function_ids_where(never_returns_a_value).collect(),
+            launchers: HashSet::new(),
             future_fields: FutureFieldLaunches::default(),
         }
     }
 
-    /// These verdicts, plus the fact that a handle read from a `Future<T>` field
-    /// resolves to a value its awaiter owns whenever every store into the field
-    /// is a proven launch.
+    /// These verdicts, plus the two facts that follow a handle out of the function
+    /// that launched it: the functions that return an array of them, then the fields
+    /// that hold one.
     ///
-    /// The stores are judged under the verdicts as they stand, without the
-    /// field fact, so a handle copied from one field into another is not
-    /// proven. A pass whose frame and caller must agree on a field's await
-    /// builds its verdicts through this, so they read one answer.
-    pub(crate) fn with_future_field_launches(
+    /// Each is judged without the field fact, so a handle a field gave out is
+    /// proven neither through a second field nor through the function that reads
+    /// it. A pass whose frame and caller must agree on an await builds its verdicts
+    /// through this, so they read one answer.
+    fn followed_across_functions(
         mut self,
         program: &HirProgram,
         ownership: &OwnershipFacts,
         strings: &OwnedStringProducers,
     ) -> Self {
-        let proofs = ResultProofs {
-            ownership,
-            strings: strings.proven(),
-            callees: &self,
-        };
-        self.future_fields = FutureFieldLaunches::compute(program, proofs);
+        let strings = strings.proven();
+        self.launchers = launchers(program, self.proofs(ownership, strings));
+        self.future_fields = FutureFieldLaunches::compute(program, self.proofs(ownership, strings));
         self
+    }
+
+    /// The proofs a launch is judged under, `strings` naming the callees that hand back a
+    /// fresh text.
+    pub(crate) fn proofs<'a>(
+        &'a self,
+        ownership: &'a OwnershipFacts,
+        strings: ProvenStrings<'a>,
+    ) -> ResultProofs<'a> {
+        ResultProofs {
+            ownership,
+            strings,
+            callees: self,
+            launchers: &self.launchers,
+        }
     }
 
     /// `true` when `function` is proven to leave its caller the sole owner of
@@ -146,10 +156,7 @@ impl CalleeVerdicts {
     /// leaves — for a pass that runs after it.
     pub(crate) fn from_stamps(program: &HirProgram) -> Self {
         let sole_owner = program
-            .functions
-            .iter()
-            .filter(|f| f.returned_storage.caller_solely_owns())
-            .map(|f| f.id)
+            .function_ids_where(|f| f.returned_storage.caller_solely_owns())
             .collect();
         Self::new(program, sole_owner)
     }
@@ -209,7 +216,7 @@ impl ResultFacts {
     ) -> Self {
         let strings = OwnedStringProducers::build(program);
         let callees = CalleeVerdicts::new(program, sole_owner)
-            .with_future_field_launches(program, ownership, &strings);
+            .followed_across_functions(program, ownership, &strings);
         Self { strings, callees }
     }
 
@@ -223,11 +230,7 @@ impl ResultFacts {
     }
 
     pub(crate) fn proofs<'a>(&'a self, ownership: &'a OwnershipFacts) -> ResultProofs<'a> {
-        ResultProofs {
-            ownership,
-            strings: self.strings.proven(),
-            callees: &self.callees,
-        }
+        self.callees.proofs(ownership, self.strings.proven())
     }
 }
 
@@ -240,6 +243,8 @@ pub(crate) struct ResultProofs<'a> {
     pub(crate) strings: ProvenStrings<'a>,
     /// The per-callee verdicts for every other value.
     pub(crate) callees: &'a CalleeVerdicts,
+    /// The functions returning an array of proven launches.
+    pub(crate) launchers: &'a HashSet<FunctionId>,
 }
 
 impl ResultProofs<'_> {
@@ -285,7 +290,11 @@ impl ResultProofs<'_> {
     }
 
     /// Who releases the value of the handle a call typed `Future<value_ty>` returns.
-    fn future_result_owner(&self, target: &HirCallTarget, value_ty: &HirType) -> ResultOwner {
+    pub(super) fn future_result_owner(
+        &self,
+        target: &HirCallTarget,
+        value_ty: &HirType,
+    ) -> ResultOwner {
         let minted = self
             .ownership
             .resolve(target)
@@ -299,152 +308,5 @@ impl ResultProofs<'_> {
             return None;
         };
         self.ownership.resolve(&call.target)
-    }
-
-    /// Fold what `expr` is made of into `out`: the launches it performs and
-    /// the locals whose handles it reads.
-    pub(super) fn summarise(&self, expr: &HirExpr, out: &mut HandleSources) {
-        let leaf = expr.peel_transparent();
-        match &leaf.kind {
-            HirExprKind::Spawn(spawn) => {
-                let owner = match spawn.runtime.is_pooled() {
-                    true => self.launched_result_owner(&spawn.call),
-                    false => ResultOwner::Unproven,
-                };
-                out.launches.push(HandleLaunch {
-                    function: self.function_called_by(&spawn.call),
-                    owner,
-                });
-            }
-            HirExprKind::Call(call) => match leaf.ty.peel_nullable().future_value() {
-                Some(value) => out.launches.push(HandleLaunch {
-                    function: self.function_called_by(leaf),
-                    owner: self.future_result_owner(&call.target, value),
-                }),
-                None => out.launches.push(HandleLaunch::UNSEEN),
-            },
-            HirExprKind::JoinCreate(join) => self.summarise(&join.futures, out),
-            HirExprKind::ArrayConcat { segments, .. } => {
-                for segment in segments {
-                    self.summarise(segment.inner(), out);
-                }
-            }
-            HirExprKind::ArrayInit(elements) | HirExprKind::HeapArrayInit { elements, .. } => {
-                for element in elements {
-                    self.summarise(element, out);
-                }
-            }
-            HirExprKind::Index(index) => self.summarise(&index.receiver, out),
-            HirExprKind::Local(local) => out.locals.push(*local),
-            // A handle held in a field is the one its stores put there.
-            HirExprKind::Field(field) => out.launches.push(HandleLaunch {
-                function: None,
-                owner: ResultOwner::consumer_when(self.callees.future_fields.proven(field)),
-            }),
-            // A fresh buffer holds no handle until a store, recorded on its own.
-            HirExprKind::NewArray(_) => {}
-            // A handle from anywhere else — a parameter, a call that returns
-            // one — names no launch this function can see.
-            HirExprKind::Prefetch(_)
-            | HirExprKind::Param(_)
-            | HirExprKind::SelfExpr
-            | HirExprKind::SafeField(_)
-            | HirExprKind::Deref(_)
-            | HirExprKind::ArrayLen(_)
-            | HirExprKind::TupleAccess { .. }
-            | HirExprKind::ArithBinary(_)
-            | HirExprKind::CmpBinary(_)
-            | HirExprKind::LogicBinary(_)
-            | HirExprKind::BitBinary(_)
-            | HirExprKind::RangeBinary(_)
-            | HirExprKind::Unary(_)
-            | HirExprKind::TypeCheck(_)
-            | HirExprKind::Cast(_)
-            | HirExprKind::Assign(_)
-            | HirExprKind::Compound(_)
-            | HirExprKind::IncDec(_)
-            | HirExprKind::Closure(_)
-            | HirExprKind::IntLiteral(_)
-            | HirExprKind::FloatLiteral(_)
-            | HirExprKind::BoolLiteral(_)
-            | HirExprKind::CharLiteral(_)
-            | HirExprKind::StringLiteral(_)
-            | HirExprKind::NullLiteral
-            | HirExprKind::Global(_)
-            | HirExprKind::FnValue(_)
-            | HirExprKind::EnvCapture(_)
-            | HirExprKind::Error
-            | HirExprKind::Ternary(_)
-            | HirExprKind::Match(_)
-            | HirExprKind::MatchType(_)
-            | HirExprKind::NullCoalesce(_)
-            | HirExprKind::AddrOf(_)
-            | HirExprKind::Block(_)
-            | HirExprKind::Await(_)
-            | HirExprKind::AwaitTimeout(_)
-            | HirExprKind::StackAlloc(_)
-            | HirExprKind::ArenaAlloc(_)
-            | HirExprKind::HeapAlloc(_)
-            | HirExprKind::SharedAlloc(_)
-            | HirExprKind::StructInit(_)
-            | HirExprKind::TupleInit(_)
-            | HirExprKind::StringConcat { .. }
-            | HirExprKind::ArrayRepeat { .. }
-            | HirExprKind::ShareOwned(_)
-            | HirExprKind::TryUnwrapShared(_)
-            | HirExprKind::Downgrade(_)
-            | HirExprKind::UpgradeWeak(_)
-            | HirExprKind::WeakDec(_)
-            | HirExprKind::HandleIsDone(_)
-            | HirExprKind::HandleIsAlive(_)
-            | HirExprKind::CoroCreate(_)
-            | HirExprKind::RefcountInc { .. }
-            | HirExprKind::RefcountDec { .. }
-            | HirExprKind::LayoutQuery(_)
-            | HirExprKind::ScopedPath { .. }
-            | HirExprKind::EnumCtor { .. } => out.launches.push(HandleLaunch::UNSEEN),
-        }
-    }
-}
-
-/// One launch a handle may come from.
-#[derive(Debug)]
-pub(super) struct HandleLaunch {
-    /// The function it runs, `None` when it names none.
-    function: Option<FunctionId>,
-    /// Who releases what it resolves to.
-    owner: ResultOwner,
-}
-
-impl HandleLaunch {
-    /// A launch made where this walk cannot look.
-    const UNSEEN: Self = Self {
-        function: None,
-        owner: ResultOwner::Unproven,
-    };
-}
-
-/// What a handle-valued expression is made of.
-#[derive(Debug, Default)]
-pub(super) struct HandleSources {
-    /// Every launch it performs.
-    launches: Vec<HandleLaunch>,
-    /// The locals whose handles it reads.
-    pub(super) locals: Vec<LocalId>,
-}
-
-impl HandleSources {
-    /// `true` when every launch performed here hands its value to the consumer.
-    pub(super) fn launches_proven(&self) -> bool {
-        self.launches
-            .iter()
-            .all(|launch| launch.owner == ResultOwner::Consumer)
-    }
-
-    /// `true` when every launch performed here runs a function `accepts` takes.
-    pub(super) fn launches_only(&self, accepts: impl Fn(FunctionId) -> bool) -> bool {
-        self.launches
-            .iter()
-            .all(|launch| launch.function.is_some_and(&accepts))
     }
 }

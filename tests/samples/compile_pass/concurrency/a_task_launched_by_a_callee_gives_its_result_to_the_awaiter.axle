@@ -1,0 +1,193 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+
+// A task launched by one function and awaited by another resolves to an object the awaiter
+// destroys, once. A task that resolves to a part of somebody else's object leaves it alone.
+//
+// exit codes: the number of the first check of `main` whose count was wrong.
+
+class Tally {
+    pub(file) gone : i32;
+
+    Tally() {
+        self.gone = 0;
+    }
+}
+
+class Node {
+    pub(file) v     : i32;
+    pub(file) tally : Shared<Tally>;
+
+    Node(v : i32, tally : Shared<Tally>) {
+        self.v = v;
+        self.tally = tally;
+    }
+    drop() {
+        self.tally.gone = self.tally.gone + 1;
+    }
+}
+
+class Holder {
+    pub(file) n : Node;
+
+    Holder(own n : Node) {
+        self.n = n;
+    }
+}
+
+struct Pair {
+    pub(file) left  : Node;
+    pub(file) right : i32;
+}
+
+trait Source {
+    fn next(self, t : Shared<Tally>) : Future<Node>;
+}
+
+class Direct : Source {
+    Direct() {}
+
+    pub fn next(self, t : Shared<Tally>) : Future<Node> {
+        return spawn work(4, t);
+    }
+}
+
+class Relayed : Source {
+    Relayed() {}
+
+    pub fn next(self, t : Shared<Tally>) : Future<Node> {
+        return relayed(5, t);
+    }
+}
+
+fn work(n : i32, t : Shared<Tally>) : Node {
+    sleep(2);
+    return new Node(n, t);
+}
+
+fn pair(n : i32, t : Shared<Tally>) : Pair {
+    sleep(2);
+    return Pair { left: new Node(n, t), right: 1 };
+}
+
+fn part(h : Shared<Holder>) : Node {
+    sleep(2);
+    return h.n;
+}
+
+@inline(never)
+fn started(n : i32, t : Shared<Tally>) : Future<Node> {
+    return spawn work(n, t);
+}
+
+@inline(never)
+fn relayed(n : i32, t : Shared<Tally>) : Future<Node> {
+    let f = started(n, t);
+    return f;
+}
+
+@inline(never)
+fn either(k : i32, h : Shared<Holder>, t : Shared<Tally>) : Future<Node> {
+    if (k > 0) {
+        return spawn part(h);
+    }
+    return started(3, t);
+}
+
+@inline(never)
+fn paired(n : i32, t : Shared<Tally>) : Future<Pair> {
+    return spawn pair(n, t);
+}
+
+@inline(never)
+fn many(n : i32, t : Shared<Tally>) : Future<Node>[] {
+    let fs = new Future<Node>[n];
+    for (i of 0..n) {
+        fs[i] = spawn work(i, t);
+    }
+    return fs;
+}
+
+@inline(never)
+fn awaited(t : Shared<Tally>) : i32 {
+    let f = started(1, t);
+    let a = await f;
+    let b = await relayed(2, t);
+    return a.v + b.v;
+}
+
+@inline(never)
+fn handedOn(t : Shared<Tally>) : Node {
+    let a = await relayed(6, t);
+    return a;
+}
+
+@inline(never)
+fn lookedAt(h : Shared<Holder>, t : Shared<Tally>) : i32 {
+    let a = await either(1, h, t);
+    return a.v + h.n.v;
+}
+
+@inline(never)
+fn throughATrait(s : Source, t : Shared<Tally>) : i32 {
+    let a = await s.next(t);
+    return a.v;
+}
+
+@inline(never)
+fn oneOfMany(t : Shared<Tally>) : i32 {
+    let fs = many(3, t);
+    let a = await fs[1];
+    return a.v;
+}
+
+@inline(never)
+fn allOfMany(t : Shared<Tally>) : i32 {
+    let rs = await Future::all(many(3, t));
+    return rs[0].v + rs[1].v + rs[2].v;
+}
+
+@inline(never)
+fn ofAPair(t : Shared<Tally>) : i32 {
+    let p = await paired(8, t);
+    return p.left.v + p.right;
+}
+
+fn settled(t : Shared<Tally>, expected : i32) : bool {
+    for (i of 0..400) {
+        if (t.gone == expected) {
+            return true;
+        }
+        sleep(5);
+    }
+    return false;
+}
+
+fn main() : i32 {
+    let t = share new Tally();
+
+    if (awaited(t) != 3 || t.gone != 2) {
+        return 1;
+    }
+    let on = handedOn(t);
+    if (on.v != 6 || t.gone != 2) {
+        return 2;
+    }
+    let h = share new Holder(new Node(7, t));
+    if (lookedAt(h, t) != 14 || t.gone != 2) {
+        return 3;
+    }
+    if (throughATrait(new Direct(), t) + throughATrait(new Relayed(), t) != 9 || t.gone != 4) {
+        return 4;
+    }
+    if (ofAPair(t) != 9 || t.gone != 5) {
+        return 5;
+    }
+    if (allOfMany(t) != 3 || t.gone != 8) {
+        return 6;
+    }
+    if (oneOfMany(t) != 1 || !settled(t, 11)) {
+        return 7;
+    }
+    return 0;
+}

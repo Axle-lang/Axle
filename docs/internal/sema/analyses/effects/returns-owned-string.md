@@ -13,6 +13,11 @@ Index: [`../effects.md`](../effects.md). Read next: [FFI string ownership](ffi-s
 
 ## `hir_analyses/memory/returns_owned_string.rs`
 
+| File (under `returns_owned_string/`) | Holds |
+|---|---|
+| `callees.rs` | what the program says of each callee, and what one round of the fixpoint adds |
+| `owning_values.rs` | which values of one body are its own to hand over |
+
 | Question | Answer |
 |---|---|
 | Where is it scheduled? | two rows of the pre-check table (`hir_passes/transforms_schedule/pre_check.rs`): `returns_owned_string` (before `materialize_temps` hoists such calls), then `returns_owned_string_after_acquire` |
@@ -28,7 +33,9 @@ returned choice may be (`return c ? made(1) : made(2);`):
   are treated alike), or a trait call whose every body is one;
 - a `__string_clone`;
 - a never-written `own : string` parameter, whose buffer the caller transferred in
-  and gets back.
+  and gets back;
+- the `await` of a task that runs one of these calls, or, for a function declared
+  `Future<string>`, the task itself.
 
 **The pass runs a second time, just after `string_acquire`.** That transform wraps a
 returning view of a message in `__string_clone`, a fresh buffer no other name owns.

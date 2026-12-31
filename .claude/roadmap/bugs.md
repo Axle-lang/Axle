@@ -126,7 +126,7 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1252` | An object whose method returns one of its fields is never freed once that field is given to an owner | 🔴 | Requested by a server program |
 | `§1253` | In a cycle of imports, the type argument of a field that comes from a third module is unknown | 🟠 | Requested by a server program |
 | `§1254` | `let x : Shared<T> = f() catch e { return ...; };` is refused as a read before assignment | 🟠 | Requested by a server program |
-| `§1292` | A task kept in a field, or reached through a handle another function made, leaks its result | 🟡 | sema · drop_insertion |
+| `§1292` | A task kept in a field, or received through a parameter, leaks its result | 🟡 | sema · drop_insertion |
 
 ## Leaks and memory releases
 
@@ -3201,17 +3201,20 @@ name the program never wrote.
 **Size**: S.
 **Source**: requested by a server program.
 
-### §1292 — A task kept in a field, or reached through a handle another function made, leaks its result 🟡
+### §1292 — A task kept in a field, or received through a parameter, leaks its result 🟡
 
-A local array of tasks gives up the ones nobody awaits, and a `let` bound to an `await`
-releases what it received when the launch is in the same function. Two shapes stay out:
+An awaiter releases what it receives when the handle is followed to its launch, in the same
+function or in one that returns the task. Four shapes stay out:
 
 ```axle
 class Pool { pub fs : Future<Node>[]; Pool(own fs : Future<Node>[]) { self.fs = fs; } }
-fn launched(n : i32) : Future<Node>[] { … }
+fn nodes() : Node[] { … }
+fn started() : Future<Node[]> { return spawn nodes(); }
 
-let p = new Pool(launched(2)); let a = await p.fs[0];   // `p.fs[1]` is given up by nobody
-let fs = launched(2);          let b = await fs[0];     // `b` is never freed
+let p = new Pool(many(2)); let a = await p.fs[0];       // `p.fs[1]` is given up by nobody
+fn read(f : Future<Node>) : i32 { return (await f).v; } // the node is never freed
+let ns = await started();                               // the array is freed, not its nodes
+let gs = [...many(2)]; let b = await gs[0];             // the task of `gs[1]` is given up by nobody
 ```
 
 A slot copied elsewhere, returned or passed on withholds the whole array: the tasks that
@@ -3219,9 +3222,9 @@ stayed in the other slots leak with it.
 
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/synth_destructors/field_teardown.rs`
 (`ElementOwnership::tasks` stays `Borrowed`),
-`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/launch_result/proofs.rs`
+`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/launch_result/handle_sources.rs`
 **Docs**: `docs/internal/memory/runtime/task-and-thread-results.md`
 **What blocks**: the type `Future<T>` does not say whether its result is the awaiter's; the proof
-follows the handle to its launch, and a parameter, a field and a returned array end the walk.
-**Guard.** The two programs above, each node counted by its `drop()`: as many destroyed as made.
+follows the handle to its launch, and a parameter ends the walk.
+**Guard.** The programs above, each node counted by its `drop()`: as many destroyed as made.
 **Size**: M.
