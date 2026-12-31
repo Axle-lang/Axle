@@ -101,6 +101,12 @@ leaks (`Decline::PartGivenAway`): emptying its `next` first would let it be rele
 
 ### The big rebuilds
 
+**Measure before sharing one.** `OwnershipFacts::build` is asked about twenty times per build
+(#216, #444), and all of them together are about 3 % of sema on a program of 12 600 lines: `param_keeps`
+stamps what each body keeps, so only the first builds read the bodies. A hand-off between two
+passes would cost more to read than it saves. The time is in `drop_insertion` and
+`relational`, near half of sema between them, and both grow a little faster than the program.
+
 | What is rebuilt | Where | Issues |
 |---|---|---|
 | `final_exit::check`, on every build | after the final releases | |
