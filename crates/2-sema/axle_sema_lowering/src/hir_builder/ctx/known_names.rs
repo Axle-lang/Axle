@@ -55,7 +55,12 @@ impl LowerCtx {
     }
 
     /// Report `receiver.field` where the type has no such field.
+    ///
+    /// Silent on a receiver whose type failed to resolve, which is already reported.
     pub(crate) fn err_unknown_field(&mut self, receiver: &HirType, field: &str, span: Span) {
+        if receiver.contains_error() {
+            return;
+        }
         let owner = self.owner_name(receiver);
         let fields = self.fields_of(receiver);
         let is_method = self.methods_of(receiver).iter().any(|name| name == field);

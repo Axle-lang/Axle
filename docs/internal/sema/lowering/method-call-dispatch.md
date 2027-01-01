@@ -46,7 +46,7 @@ The first step that applies returns; no later step sees the call.
 |---|---|---|---|
 | 0 | Head is a primitive type (`i8::from(x)`) | `primitive_members::call`; no receiver is lowered | The head is a type, so the member is looked up on the type |
 | 1 | Bare identifier naming a type, or a vector type name | Refused: a static is reached with `::` (E0027). A local or param falls through | Otherwise `Class.method()` would resolve as a value call |
-| 2 | `HirType::Error` | Walk the arguments for errors, return an error node | The failure is already reported |
+| 2 | A type that is or holds `HirType::Error`, as `Shared<…>` over an unknown name | Walk the arguments for errors, return an error node | The failure is already reported |
 | 3 | `Nullable`, not proven non-null | Refused with the nullable-receiver diagnostic (E0001) | Asked once above every later dispatch; `?.` needs no exemption |
 | 4 | Array, `.concat(other)` with one argument | Sugar for `[...arr, ...other]` through `build_array_concat` | An array's `.concat` would fall to "method not found" |
 | 5 | `Future<T>` | The task methods (`concurrency_method_call`) | A `Future` has no class |

@@ -363,7 +363,7 @@ resolved HIR, and has no edge to the passes that run on it. Its door is on its
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_builder/                             51220  (304 files)
+  hir_builder/                             51226  (304 files)
     declaration_visitor.rs                   120
     mod.rs                                    44
     module_key.rs                             46
@@ -384,13 +384,13 @@ src/
       propagate.rs                           138
       scope.rs                               226
       tests.rs                               321  [test]
-    ctx/                                    2055  (13 files)
+    ctx/                                    2060  (13 files)
       callable.rs                            112
       crate_ctx.rs                            91
       diagnostics.rs                         137
       function_ctx.rs                        156
       generics.rs                            224
-      known_names.rs                         222
+      known_names.rs                         227
       lower_ctx.rs                           431
       mod.rs                                  29
       options.rs                              95
@@ -398,7 +398,7 @@ src/
       snapshot.rs                            168
       synthesis_guards.rs                    119
       type_declarations.rs                   144
-    expr/                                  22161  (139 files)
+    expr/                                  22162  (139 files)
       layout_query.rs                        162
       mod.rs                                 394
       tests.rs                               328  [test]
@@ -456,12 +456,12 @@ src/
           pattern_lower.rs                   443
           pattern_variant.rs                 147
           tests.rs                           854  [test]
-      dispatch/                             7105  (57 files)
+      dispatch/                             7106  (57 files)
         concurrency.rs                       138
         mod.rs                                 6
-        calls/                              6961  (55 files)
+        calls/                              6962  (55 files)
           called_method.rs                    20
-          method.rs                          418
+          method.rs                          419
           mod.rs                              47
           thread_call.rs                      93
           args/                              854  (6 files)
