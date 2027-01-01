@@ -215,3 +215,98 @@ fn main() : i32 {{ return 0; }}"
         "for (n of b.items) { s = s + n.v; b.grow(3); }"
     ));
 }
+
+/// Whether `Ring.grow` releases the buffer it displaces beside `reader`, a function
+/// called with the field and what follows it in `arguments`.
+fn released_beside_a_reader(reader: &str, arguments: &str) -> bool {
+    displaced_buffer_is_released(&format!(
+        "{reader}
+fn show(r : Ring) : i64 {{ return read(r.cells{arguments}); }}
+fn main() : i32 {{ var r = new Ring(2); r.grow(4); return show(r) as i32; }}
+"
+    ))
+}
+
+/// The function the field is lent to takes the address of something else: a pointer to
+/// a number or to a text cannot put another buffer in the field.
+#[test]
+fn test_array_lent_beside_the_address_of_another_value_keeps_the_displaced_release() {
+    let readers = [
+        (
+            "fn read(raw : i64[], n : i64) : i64 { unsafe { return raw[0] + *(&n); } }",
+            ", 1",
+        ),
+        (
+            "fn read(raw : i64[], text : string) : i64 { unsafe { return raw[0] + *((&text) as ptr<i64>); } }",
+            ", \"abc\"",
+        ),
+        (
+            "fn read(raw : i64[]) : i64 { var n : i64 = 1; unsafe { *(&n) = 2; } return raw[0] + n; }",
+            "",
+        ),
+        // One call further down.
+        (
+            "fn word(text : string) : i64 { unsafe { return *((&text) as ptr<i64>); } }
+fn read(raw : i64[], text : string) : i64 { return raw.length + word(text); }",
+            ", \"abc\"",
+        ),
+        // The address of another array.
+        (
+            "fn read(raw : i64[], other : i64[]) : i64 { unsafe { let at = &other[0]; return raw[0] + *at; } }",
+            ", [1, 2]",
+        ),
+        // The address of a field of another class.
+        (
+            "class Counter { pub n : i64; Counter() { self.n = 1; } }
+fn read(raw : i64[]) : i64 { let c = new Counter(); unsafe { return raw[0] + *(&c.n); } }",
+            "",
+        ),
+    ];
+    for (reader, arguments) in readers {
+        assert!(released_beside_a_reader(reader, arguments), "{reader}");
+    }
+}
+
+/// The function the field is lent to really gives the array a second holder, or replaces
+/// it: an address taken beside that changes nothing.
+#[test]
+fn test_array_kept_by_its_reader_drops_the_displaced_release() {
+    let handed_back = "fn read(raw : i64[], n : i64) : i64[] { let at = &n; return raw; }
+fn show(mut r : Ring) : i64 {
+    let c = read(r.cells, 1);
+    r.grow(8);
+    return c[0];
+}
+fn main() : i32 { return 0; }
+";
+    let replaced = "fn read(raw : i64[], mut r : Ring, n : i64) : i64 {
+    let at = &n;
+    r.grow(8);
+    return raw[0];
+}
+fn show(mut r : Ring) : i64 { return read(r.cells, mut r, 1); }
+fn main() : i32 { return 0; }
+";
+    for user in [handed_back, replaced] {
+        assert!(!displaced_buffer_is_released(user), "{user}");
+    }
+}
+
+/// A pointer into the viewed buffer outlives the name it was taken through.
+#[test]
+fn test_array_view_pointed_into_across_a_store_drops_the_displaced_release() {
+    let reading = |between: &str| {
+        displaced_buffer_is_released(&format!(
+            "fn stale(mut r : Ring) : i64 {{
+    let c : i64[] = r.cells;
+    let at = &c[0];
+    {between}
+    unsafe {{ return *at; }}
+}}
+fn main() : i32 {{ return 0; }}
+"
+        ))
+    };
+    assert!(reading("r.cells[0] = 5;"));
+    assert!(!reading("r.grow(8);"));
+}

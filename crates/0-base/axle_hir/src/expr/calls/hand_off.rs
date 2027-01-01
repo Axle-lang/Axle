@@ -99,16 +99,68 @@ impl HirExprKind {
 
     /// `true` when evaluating this kind hands control to code whose stores a
     /// walk of the enclosing body cannot see: another task
-    /// ([`Self::hands_off_to_another_task`]), a function value, a closure, or an
-    /// address through which anything may be written.
+    /// ([`Self::hands_off_to_another_task`]), a function value or a closure.
+    ///
+    /// Taking an address runs nothing. Of a field, it is a store into that field
+    /// ([`HirExpr::field_write`](crate::expr::HirExpr::field_write)); of a name, what
+    /// matters is whether the pointer outlives it, which only the reader of that
+    /// name can ask.
     pub fn runs_code_the_walk_cannot_follow(&self) -> bool {
         self.hands_off_to_another_task()
             || matches!(
                 self,
-                HirExprKind::AddrOf(_)
-                    | HirExprKind::Closure(_)
-                    | HirExprKind::FnValue(_)
-                    | HirExprKind::EnvCapture(_)
+                HirExprKind::Closure(_) | HirExprKind::FnValue(_) | HirExprKind::EnvCapture(_)
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
+
+    use super::*;
+    use crate::expr::{HirAwait, HirExpr};
+
+    const NAME: LocalId = LocalId::new(4);
+    const CALLEE: FunctionId = FunctionId::new(2);
+
+    fn name() -> Box<HirExpr> {
+        Box::new(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Local(NAME),
+        ))
+    }
+
+    /// An address is a value like another. Counted as unseen code, one `&n` anywhere would
+    /// make its function a writer of every field of the program.
+    #[test]
+    fn test_runs_code_the_walk_cannot_follow_an_address_runs_nothing() {
+        let address = HirExprKind::AddrOf(name());
+        assert!(!address.runs_code_the_walk_cannot_follow());
+        assert!(!HirExprKind::Deref(name()).runs_code_the_walk_cannot_follow());
+        assert!(!address.hands_off_to_another_task());
+    }
+
+    /// A function value runs on this task, out of sight all the same.
+    #[test]
+    fn test_runs_code_the_walk_cannot_follow_a_function_value_hides_a_body() {
+        let value = HirExprKind::FnValue(CALLEE);
+        assert!(value.runs_code_the_walk_cannot_follow());
+        assert!(!value.hands_off_to_another_task());
+    }
+
+    /// Whatever lets another task run is code the walk does not see.
+    #[test]
+    fn test_runs_code_the_walk_cannot_follow_holds_for_every_hand_off() {
+        let wait = HirExprKind::Await(HirAwait {
+            future: name(),
+            unwind: Default::default(),
+        });
+        assert!(wait.hands_off_to_another_task());
+        assert!(wait.runs_code_the_walk_cannot_follow());
     }
 }
