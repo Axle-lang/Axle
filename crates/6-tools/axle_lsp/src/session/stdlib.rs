@@ -60,6 +60,28 @@ fn merge_runtime_modules(meta: &mut StdlibMetadata) {
     }
 }
 
+/// Root segment of every path into the stdlib.
+const ROOT: &str = "std";
+
+/// What joins the segments of a module path in the metadata.
+const MODULE_PATH_SEP: &str = "/";
+
+/// Whether the `use` path `segments` starts in the stdlib.
+pub(crate) fn is_rooted(segments: &[&str]) -> bool {
+    segments.first() == Some(&ROOT)
+}
+
+/// Whether the `use` path `segments` names a module of the stdlib, or a folder of
+/// modules.
+pub(crate) fn is_module(segments: &[&str]) -> bool {
+    is_rooted(segments) && {
+        let path = segments.join(MODULE_PATH_SEP);
+        let inside = format!("{path}{MODULE_PATH_SEP}");
+        let mut modules = stdlib().modules.iter();
+        modules.any(|module| module.path == path || module.path.starts_with(&inside))
+    }
+}
+
 /// Whether the embedded stdlib metadata failed to decode. The server
 /// surfaces this to the client once (via `showMessage`) so the degraded
 /// state is visible rather than silent. Forces the one-time decode first.

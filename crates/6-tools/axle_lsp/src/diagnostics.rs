@@ -6,6 +6,7 @@
 //! the buffer end) fall back to a zero-length range at the document
 //! origin — better than dropping the diagnostic.
 
+mod explained;
 pub mod lints;
 
 use tower_lsp::lsp_types::{
@@ -21,6 +22,8 @@ use axle_sema::{SemanticError, SemanticErrorData};
 
 use crate::session::analysis::AnalysisReport;
 use crate::session::conversions;
+use crate::session::unresolved_import::UnresolvedImport;
+use explained::ExplainedErrors;
 use lints::Lint;
 
 const AXLE_SOURCE: &str = "axle";
@@ -38,6 +41,9 @@ const ERROR_DOCS_URL: &str =
 const LEX_CODE: &str = "lex";
 /// Wire code carried by a parser error (same rationale as [`LEX_CODE`]).
 const PARSE_CODE: &str = "parse";
+/// Wire code carried by an import that leads nowhere (same rationale as
+/// [`LEX_CODE`]).
+const IMPORT_CODE: &str = "import";
 
 /// The `code_description` link shared by every coded diagnostic.
 fn error_docs() -> Option<CodeDescription> {
@@ -59,20 +65,24 @@ pub fn collect_for_source(report: &AnalysisReport, source: SourceId) -> Vec<Diag
         .iter()
         .filter(|e| e.span.source() == source)
         .map(|e| report.parse_diagnostic(e));
-    let checked = report
-        .semantic_errors
+    let explained = ExplainedErrors::of(report, source);
+    let imports = explained
+        .causes()
+        .map(|cause| report.import_diagnostic(cause));
+    let checked = explained
+        .others
         .iter()
-        .filter(|e| e.span.source() == source)
         .map(|e| report.semantic_diagnostic(e));
 
     // The lints walk the program, which exists only when sema accepted it.
     let lints = report
         .analysis
         .iter()
-        .flat_map(|analysis| lints::collect(&analysis.hir, source))
+        .flat_map(|analysis| lints::collect(&analysis.hir, source, &report.semantic_errors))
         .map(|lint| report.lint_diagnostic(lint));
 
-    lexed.chain(parsed).chain(checked).chain(lints).collect()
+    let refused = lexed.chain(parsed).chain(imports).chain(checked);
+    refused.chain(lints).collect()
 }
 
 /// The wire form of each stage's findings, built against the report's source
@@ -96,6 +106,11 @@ impl AnalysisReport {
             PARSE_CODE,
             with_hint(&e.message, e.hint.as_deref()),
         )
+    }
+
+    fn import_diagnostic(&self, import: &UnresolvedImport) -> Diagnostic {
+        let message = with_hint(&import.message, Some(&import.hint));
+        self.diagnostic(&import.at, IMPORT_CODE, message)
     }
 
     /// A sema error also carries its secondary labels ("declared `i32` here") as

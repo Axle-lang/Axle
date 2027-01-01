@@ -15,7 +15,8 @@
 //!   the embedded metadata), with `@param` / `@return` / `@throws`
 //!   rendered,
 //! - `textDocument/definition` — navigate to the source of locals,
-//!   params, functions, methods, fields, types,
+//!   params, functions, methods, fields, types, and of every word of a
+//!   `use` path,
 //! - `textDocument/documentSymbol` — outline (classes, structs,
 //!   enums, traits, top-level functions),
 //! - `textDocument/completion` — context-aware (member / scoped-path /
@@ -72,8 +73,6 @@ pub use navigation::{
     call_hierarchy, goto, highlight, identifier_at, references, rename, rename_plan,
     type_hierarchy, type_nav,
 };
-pub use outline::{
-    code_lens, document_link, document_symbols, folding, selection, workspace_symbols,
-};
+pub use outline::{code_lens, document_symbols, folding, selection, workspace_symbols};
 pub use server::{logging, AxleLanguageServer};
 pub use session::{analysis, document, stdlib};

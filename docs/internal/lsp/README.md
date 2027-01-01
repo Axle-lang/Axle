@@ -40,6 +40,7 @@ Paths are under `crates/6-tools/axle_lsp/src/`.
 | Per-file state | `session/document.rs` | `Document` |
 | Which open files keep their program | `server/retention.rs` | `to_release` |
 | The tokens of a file, strings opened | `session/code_tokens.rs` | `code_tokens` |
+| What a word of a `use` line names | `session/import_word.rs`, `session/use_path.rs` | |
 | Where a function is declared | `navigation/declaration_heads.rs` | |
 
 ## Public surface

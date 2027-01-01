@@ -6,8 +6,7 @@
 //! - **`var` never reassigned** — a `var` binding sema proved is never written
 //!   and never `&`-taken (`slot_class == Direct`), so it can be a `let`.
 //!
-//! Both are computed only when sema succeeded (the HIR is present), so the
-//! usage walk runs on a well-formed program. Findings are filtered to the
+//! Both speak only of a body sema accepted whole. Findings are filtered to the
 //! file being published.
 
 use std::collections::HashSet;
@@ -24,6 +23,8 @@ use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirFunction, HirLocal, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
+
+use axle_sema::SemanticError;
 
 /// Diagnostic `code` for an unused binding.
 pub const UNUSED: &str = "axle.unused";
@@ -88,11 +89,18 @@ impl Lint {
     }
 }
 
-/// The lints of the functions written in `source`. A native function has no body,
-/// so nothing can be said of its parameters.
-pub fn collect(hir: &HirProgram, source: SourceId) -> Vec<Lint> {
+/// The lints of the functions written in `source`.
+///
+/// A native function has no body, so nothing can be said of its parameters. Neither
+/// can anything of a body the compiler refused a part of: what it could not read is
+/// not in the program, and the use of a binding may be there.
+pub fn collect(hir: &HirProgram, source: SourceId, errors: &[SemanticError]) -> Vec<Lint> {
+    let is_refused = |f: &HirFunction| {
+        let mut places = errors.iter().map(|error| error.span);
+        places.any(|at| f.body.span.contains(at.source(), at.start()))
+    };
     hir.functions_written_in(source)
-        .filter(|f| !f.is_native)
+        .filter(|f| !f.is_native && !is_refused(f))
         .flat_map(|f| lint_function(f, source))
         .collect()
 }

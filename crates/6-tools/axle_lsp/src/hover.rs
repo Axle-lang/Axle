@@ -29,7 +29,6 @@ use crate::navigation::goto;
 use crate::session::conversions::position_to_offset;
 use crate::session::document::Document;
 
-use card::Card;
 use hover_docs::DocCtx;
 use hover_keyword::{Construct, Role};
 
@@ -37,15 +36,15 @@ use hover_keyword::{Construct, Role};
 pub fn hover_at(doc: &Document, position: Position) -> Option<Hover> {
     // No node survives a `use` line, and the answer needs no analysis: a file with
     // an error elsewhere still explains its imports.
-    if let Some(import) = hover_import::resolve(doc, position) {
-        return Some(Card::of_markdown(import).into_hover());
+    let offset = position_to_offset(&doc.rope, position)?;
+    if let Some(import) = hover_import::resolve(doc, offset) {
+        return Some(import.into_hover());
     }
     let Some((report, analysis)) = doc.current_analysis() else {
         let (before, position) = doc.before_the_edit(position)?;
         return hover_at(before, position);
     };
 
-    let offset = position_to_offset(&doc.rope, position)?;
     let (src_text, comments) = doc.doc_comments();
     let ctx = DocCtx {
         report,

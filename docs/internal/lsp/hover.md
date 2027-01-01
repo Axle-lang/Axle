@@ -46,6 +46,21 @@ The first step with an answer gives it.
 2. **Expression.** The offset maps to a `HirNodeId` through `SpanIndex::smallest_enclosing`, then to the expression and its function through `goto::find_expr_with_fn`. Statements carry no node id (see [`identifier-spans.md`](identifier-spans.md)).
 3. **Declared name.** A binding, a function, a type or a member has no expression node. It is matched against the spans sema stamped on the declarations of the file. A name imported from the stdlib points at its `use` line without being written there, so it never answers for that line.
 
+## On a `use` line
+
+Each word is a place of its own (`session/import_word.rs`), for hover and for go-to-definition alike:
+
+| Word of `use crate::geometry::disc::Disc;` | Hover | Go to |
+|---|---|---|
+| `geometry`, `disc` | the module the path reaches there, what it offers, and its place from the root of the project | the file, or nothing for a folder |
+| `Disc` | its signature and its doc | its declaration, through any `pub use` that hands it on |
+
+Lowering drops `use` declarations, so the statement is read from the text. A path is shown from the root of the project, never as the system spells it (`ModulePlace::shown`).
+
+## An expression whose type is unknown
+
+It has no card. The error is already on screen, and a card that says so teaches nothing.
+
 ## While the author types
 
 A re-analysis takes longer than moving the mouse. Until it lands, hover answers from the text that was analysed, through `Document::before_the_edit`: `session/text_change.rs` finds the part the edit replaced, and maps the cursor back. A word the edit touches has no answer, since it may be another name now.

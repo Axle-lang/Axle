@@ -45,6 +45,7 @@ State of every protocol method `axle_lsp` advertises (or could). The advertised 
 ### `textDocument/publishDiagnostics` (push) notes
 
 - Lex / parse / sema errors converted via `diagnostics::collect_for_source`.
+- An import that leads nowhere is reported once, on its line, with the module or the package that is missing. The errors on the name it should have brought are left out, see [`project-model.md`](project-model.md#an-import-that-leads-nowhere).
 - Each sema error keeps its `ErrorCode` (encoded via `ErrorCode::stable_id()`), `Span`, message, optional hint, and a machine-readable `SemanticErrorData` payload in `Diagnostic.data` (consumed by `codeAction`).
 - The LSP-computed lints (`axle.unused`, `axle.unused-var` — see [`lints.md`](lints.md)) are appended to the published set.
 
@@ -233,7 +234,7 @@ A type-argument list such as `g<A, B>(x)` is skipped whole:
 | Method | Status | Notes |
 |---|---|---|
 | `textDocument/linkedEditingRange` | Not planned | Low priority. |
-| `textDocument/documentLink` | Implemented (`outline/document_link.rs`) | Advertised with `resolve_provider: false` (links ship fully resolved). |
+| `textDocument/documentLink` | Not planned | An editor underlines a link at all times. Each word of a `use` path answers `definition` instead, which underlines the word under the pointer alone. |
 | `textDocument/codeLens` | Implemented (`outline/code_lens.rs`) | See [below](#textdocumentcodelens-notes) |
 | `textDocument/moniker` | Not planned | Out of scope. |
 | `textDocument/inlineValue` | Not planned | Debugger scope. |

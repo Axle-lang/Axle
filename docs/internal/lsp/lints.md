@@ -21,7 +21,7 @@ diagnostics::collect_for_source(report, source)
         └─ if report.analysis is present    (a recovered HIR counts, even with sema errors)
                  │
                  ▼
-           lints::collect(hir, source)
+           lints::collect(hir, source, errors)
                  │
                  ├─ user functions only (no synthetic, no native)
                  ├─ Usage visitor per function body (lambdas included)
@@ -41,7 +41,7 @@ A `let` is never a candidate for `axle.unused-var`, because it is already the bi
 
 ## Algorithm
 
-`lints::collect(hir, source)` walks the functions `HirProgram::functions_written_in` answers, which
+`lints::collect(hir, source, errors)` walks the functions `HirProgram::functions_written_in` answers, which
 leaves out synthetic constructors and destructors, and skips native functions, whose parameters no
 Axle body reads.
 
@@ -68,6 +68,8 @@ Three kinds of name are exempt from the unused check, through `may_be_unused`:
 3. the implicit `self` receiver.
 
 The unused message suggests the `_` prefix as the silencing idiom.
+
+**A body with an error is not linted.** A name used in an expression that did not resolve looks unused, and the quick fix would rename it for nothing. `collect` receives the errors of the file and skips the functions that hold one; the others are linted as usual.
 
 ## Wire-up
 

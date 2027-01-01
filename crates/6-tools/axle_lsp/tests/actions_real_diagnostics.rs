@@ -18,7 +18,7 @@ const PATH: &str = "/tmp/scratch.axle";
 fn actions_for_lint(src: &str, code: &str) -> Vec<CodeAction> {
     let report = analyze_once(src, PATH);
     let hir = &report.analysis.as_ref().expect("program compiles").hir;
-    let lint = lints::collect(hir, report.source_id)
+    let lint = lints::collect(hir, report.source_id, &report.semantic_errors)
         .into_iter()
         .find(|l| l.finding.code() == code)
         .expect("the lint fires");

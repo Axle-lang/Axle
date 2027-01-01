@@ -105,10 +105,10 @@ subdirectories. One block per crate, in the order the registry declares them.
 ```
 src/
   code_actions.rs                             45
-  diagnostics.rs                             176
-  hover.rs                                    85
+  diagnostics.rs                             191
+  hover.rs                                    84
   inlay_hints.rs                             313
-  lib.rs                                      79
+  lib.rs                                      78
   bin/                                        22  (1 files)
     axle-lsp.rs                               22
   code_actions/                             1234  (8 files)
@@ -133,8 +133,9 @@ src/
     scoped.rs                                166
     snippets.rs                              216
     type_ref.rs                               55
-  diagnostics/                               184  (1 files)
-    lints.rs                                 184
+  diagnostics/                               258  (2 files)
+    explained.rs                              66
+    lints.rs                                 192
   formatting/                                519  (6 files)
     config.rs                                 28
     edits.rs                                 128
@@ -142,7 +143,7 @@ src/
     mod.rs                                    26
     request.rs                               177
     run.rs                                    48
-  hover/                                    2901  (19 files)
+  hover/                                    2836  (19 files)
     arguments.rs                              63
     card.rs                                   54
     declaration.rs                           315
@@ -150,7 +151,7 @@ src/
     doc_comments.rs                          244
     doc_tags.rs                              125
     hover_docs.rs                            221
-    hover_import.rs                          258
+    hover_import.rs                          193
     hover_keyword.rs                         151
     kinds.rs                                 124
     memory.rs                                118
@@ -165,12 +166,12 @@ src/
       word_access.rs                          62
   inlay_hints/                               115  (1 files)
     anchors.rs                               115
-  navigation/                               2480  (18 files)
+  navigation/                               2544  (18 files)
     call_hierarchy.rs                        179
     call_sites.rs                             71
     declaration_heads.rs                     124
     declaration_index.rs                      80
-    goto.rs                                  162
+    goto.rs                                  226
     highlight.rs                              73
     identifier_at.rs                          71
     mod.rs                                    20
@@ -184,12 +185,11 @@ src/
     type_nav.rs                               93
     type_refs.rs                             203
     unit_view.rs                              67
-  outline/                                   776  (8 files)
+  outline/                                   661  (7 files)
     code_lens.rs                             175
-    document_link.rs                         114
     document_symbols.rs                      144
     folding.rs                                73
-    mod.rs                                     9
+    mod.rs                                     8
     selection.rs                              90
     symbol_kind.rs                            17
     workspace_symbols.rs                     154
@@ -202,27 +202,31 @@ src/
     legend.rs                                237
     lexical.rs                               264
     mod.rs                                    82
-  server/                                   1666  (11 files)
+  server/                                   1645  (11 files)
     backlog.rs                               153
-    capabilities.rs                          109
+    capabilities.rs                          105
     client_refresh.rs                         76
     dispatch.rs                               47
     logging.rs                                26
     mod.rs                                    19
     reanalysis.rs                            327
     requests.rs                              363
-    requests_nav.rs                           80
+    requests_nav.rs                           70
     retention.rs                              55
-    server.rs                                411
-  session/                                  1136  (9 files)
-    analysis.rs                              331
+    server.rs                                404
+  session/                                  1725  (13 files)
+    analysis.rs                              352
     code_tokens.rs                            96
     conversions.rs                           134
+    declared_item.rs                         101
     document.rs                              317
+    import_word.rs                           167
     imports.rs                                78
-    mod.rs                                    11
-    stdlib.rs                                 93
+    mod.rs                                    15
+    stdlib.rs                                115
     text_change.rs                            59
+    unresolved_import.rs                     140
+    use_path.rs                              134
     word.rs                                   17
   signature_help/                           1257  (5 files)
     call_site.rs                             225
