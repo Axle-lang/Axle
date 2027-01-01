@@ -1,4 +1,4 @@
-//! A struct or an enum built in an argument, which owns what it holds.
+//! A struct, an enum or a `T[N]` built in an argument, which owns what it holds.
 //!
 //! ```text
 //! read(Slot::Full(new Node(1)))        nobody releases the object
@@ -7,33 +7,24 @@
 //! read(arg);                           the block of `arg` releases it
 //! ```
 //!
-//! Such a value has no address of its own to free: its release goes through its fields, or
-//! the payload of its variant, and is filed against a name.
+//! Such a value has no address of its own to free: its release goes through its fields, the
+//! payload of its variant or its elements, and is filed against a name.
 //!
 //! Entry: an argument, and who receives it. Exit: whether it takes a name.
-
-use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::HirExpr;
 
 use super::{ArgsOwner, Binder};
 
 impl Binder<'_> {
-    /// Whether `arg` is a struct or an enum made for the call, whose fields own storage.
+    /// Whether `arg` is a value made for the call and laid out in its own slot, whose
+    /// parts own storage.
     ///
     /// A constructor keeps what it is handed, so the value is the object's. A choice is made
     /// for the call when each of its arms is: one that gives a name has an owner on that path.
     pub(super) fn owes_a_value(&self, owner: ArgsOwner, arg: &HirExpr) -> bool {
-        let HirType::User(id) = arg.ty else {
-            return false;
-        };
-        let types = self.known.types;
-        let owns_storage = types.is_value_type(id) && !types.is_inert_value_type(id);
-        let is_made_here = || {
-            let mut values = arg.value_leaves_through_casts().into_iter();
-            values.all(|value| value.storage_origin().is_a_new_value())
-        };
-        owner != ArgsOwner::Constructor && owns_storage && is_made_here()
+        let owns_storage = self.known.types.inline_value_owns_a_resource(&arg.ty);
+        owner != ArgsOwner::Constructor && owns_storage && arg.is_made_where_it_is_written()
     }
 }
 
@@ -61,6 +52,12 @@ fn sum(pack : Pack) : i32 { return pack.node.v + pack.k; }
 fn count(c : Count) : i32 { return match c { One(k) => k, None => 0, }; }
 @inline(never)
 fn far(p : Point) : i32 { return p.x + p.y; }
+@inline(never)
+fn pair(nodes : Node[2]) : i32 { return nodes[0].v + nodes[1].v; }
+@inline(never)
+fn rows(nodes : Node[1][2]) : i32 { return nodes[0][0].v; }
+@inline(never)
+fn digits(ns : i32[2]) : i32 { return ns[0] + ns[1]; }
 ";
 
     /// How many arguments `job`, whose body is `body`, names.
@@ -86,6 +83,10 @@ fn far(p : Point) : i32 { return p.x + p.y; }
             "let node = made(n); return read(Slot::Full(node));",
             "return read(n > 1 ? Slot::Full(new Node(n)) : Slot::Empty);",
             "return read(n > 1 ? full(n) : (n > 0 ? Slot::Num(n) : full(2)));",
+            "return pair([new Node(n), new Node(2)]);",
+            "return pair([made(n), new Node(2)]);",
+            "let node = made(n); return pair([node, made(n)]);",
+            "return rows([[new Node(n)], [made(n)]]);",
         ];
         for body in bodies {
             assert_eq!(named_by_job(body), 1, "{body}");
@@ -97,6 +98,7 @@ fn far(p : Point) : i32 { return p.x + p.y; }
         let bodies = [
             "return count(Count::One(n));",
             "return far(Point { x: n, y: 2 });",
+            "return digits([n, 2]);",
         ];
         for body in bodies {
             assert_eq!(named_by_job(body), 0, "{body}");
@@ -109,6 +111,7 @@ fn far(p : Point) : i32 { return p.x + p.y; }
         let bodies = [
             "let slot = full(n); return read(slot);",
             "let slot = full(n); return read(n > 1 ? slot : Slot::Empty);",
+            "let nodes = [new Node(n), made(n)]; return pair(nodes);",
             "let keep = new Keep(Slot::Full(new Node(n))); return n;",
         ];
         for body in bodies {

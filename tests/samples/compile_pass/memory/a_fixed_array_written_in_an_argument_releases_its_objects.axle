@@ -1,0 +1,167 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+//
+// A `T[N]` written where it is only lent has no name in the source. Its objects are
+// released once, at the end of the block that made it.
+//
+// exit codes: the number of the first check of `main` that failed.
+
+class Tally {
+    pub(file) gone : i32;
+
+    Tally() {
+        self.gone = 0;
+    }
+}
+
+class Card {
+    pub v           : i32;
+    pub(file) tally : Shared<Tally>;
+
+    Card(v : i32, tally : Shared<Tally>) {
+        self.v = v;
+        self.tally = tally;
+    }
+    drop() {
+        self.tally.gone = self.tally.gone + 1;
+    }
+}
+
+struct Seat {
+    card : Card;
+}
+
+class Table {
+    Table() {}
+
+    pub fn total(self, cards : Card[2]) : i32 {
+        return cards[0].v + cards[1].v;
+    }
+}
+
+@inline(never)
+fn made(v : i32, t : Shared<Tally>) : Card {
+    return new Card(v, t);
+}
+
+@inline(never)
+fn sum(cards : Card[2]) : i32 {
+    return cards[0].v + cards[1].v;
+}
+
+@inline(never)
+fn first(cards : Card[2]) : Card {
+    return cards[0];
+}
+
+@inline(never)
+fn corner(rows : Card[1][2]) : i32 {
+    return rows[1][0].v;
+}
+
+@inline(never)
+fn seated(seats : Seat[2]) : i32 {
+    return seats[1].card.v;
+}
+
+@inline(never)
+fn present(cards : (Card | null)[2]) : i32 {
+    return cards[1] == null ? 1 : 2;
+}
+
+@inline(never)
+fn lentOnly(a : Card, b : Card) : i32 {
+    return sum([a, b]);
+}
+
+@inline(never)
+fn named(t : Shared<Tally>) : i32 {
+    let a = new Card(1, t);
+    return sum([a, new Card(2, t)]);
+}
+
+@inline(never)
+fn eachTurn(t : Shared<Tally>) : i32 {
+    var s = 0;
+    for (i of 0..3) {
+        s = s + sum([new Card(i, t), made(1, t)]);
+    }
+    return s;
+}
+
+@inline(never)
+fn inACondition(t : Shared<Tally>) : i32 {
+    var i = 0;
+    while (sum([new Card(i, t), new Card(0, t)]) < 2) {
+        i = i + 1;
+    }
+    return i;
+}
+
+@inline(never)
+fn onOnePath(k : i32, t : Shared<Tally>) : bool {
+    return k == 0 && sum([new Card(1, t), new Card(2, t)]) == 3;
+}
+
+@inline(never)
+fn readAfter(t : Shared<Tally>) : i32 {
+    let card = first([new Card(5, t), new Card(6, t)]);
+    let other = new Card(7, t);
+    return card.v;
+}
+
+fn main() : i32 {
+    let t = share new Tally();
+
+    if (sum([new Card(1, t), new Card(2, t)]) != 3) {
+        return 1;
+    }
+    if (sum([made(1, t), made(2, t)]) != 3) {
+        return 2;
+    }
+    if (named(t) != 3 || t.gone != 2) { return 3; }
+    if (eachTurn(t) != 6 || t.gone != 8) { return 4; }
+    if (inACondition(t) != 2 || t.gone != 14) {
+        return 5;
+    }
+    if (!onOnePath(0, t) || onOnePath(1, t) || t.gone != 16) {
+        return 6;
+    }
+    if (readAfter(t) != 5 || t.gone != 19) {
+        return 7;
+    }
+
+    let a = made(3, t);
+    let b = made(4, t);
+    let before = t.gone;
+    if (lentOnly(a, b) != 7 || a.v + b.v != 7 || t.gone != before) {
+        return 8;
+    }
+    return inBlocks(t);
+}
+
+@inline(never)
+fn inBlocks(t : Shared<Tally>) : i32 {
+    let before = t.gone;
+    {
+        let n = new Table().total([new Card(1, t), new Card(2, t)]);
+        if (n != 3) { return 10; }
+    }
+    if (t.gone != before + 2) { return 11; }
+    {
+        let n = corner([[new Card(1, t)], [new Card(2, t)]]);
+        if (n != 2) { return 12; }
+    }
+    if (t.gone != before + 4) { return 13; }
+    {
+        let n = seated([Seat { card: new Card(1, t) }, Seat { card: new Card(2, t) }]);
+        if (n != 2) { return 14; }
+    }
+    if (t.gone != before + 6) { return 15; }
+    {
+        let n = present([new Card(1, t), null]);
+        if (n != 1) { return 16; }
+    }
+    if (t.gone != before + 7) { return 17; }
+    return 0;
+}

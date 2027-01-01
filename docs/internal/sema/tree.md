@@ -723,7 +723,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            51818  (405 files)
+  hir_analyses/                            51821  (405 files)
     mod.rs                                   150
     schedule.rs                              416
     schedule_bounds.rs                       137
@@ -974,7 +974,7 @@ src/
       trait_box_synth.rs                      38
       trait_dispatch_rows.rs                  41
       trait_impl_closure.rs                   53
-    effects/                                4007  (36 files)
+    effects/                                4010  (36 files)
       arena_usage.rs                          49
       body_stamps.rs                          38
       call_effects.rs                        385
@@ -987,7 +987,7 @@ src/
       may_throw.rs                           369
       mod.rs                                  24
       nofree.rs                              284
-      purity.rs                              346
+      purity.rs                              349
       tail_call.rs                           239
       tail_expr.rs                            59
       call_effects/                           75  (1 files)
@@ -1339,7 +1339,7 @@ src/
       return_type.rs                         123
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              90639  (562 files)
+  hir_passes/                              90640  (562 files)
     config.rs                                295
     mod.rs                                    68
     temp_local.rs                            164
@@ -1521,7 +1521,7 @@ src/
         mod.rs                                73
         rewrite.rs                           282
         transform.rs                         225
-    memory/                                57203  (366 files)
+    memory/                                57204  (366 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                            91
       arm_ends.rs                             79
@@ -1801,9 +1801,9 @@ src/
           throw_exit.rs                       80
           walker.rs                          387
           walker_ops.rs                      342
-      escape/                               6647  (47 files)
+      escape/                               6656  (47 files)
         closure_tests.rs                     150  [test]
-        conditional_tests.rs                 240  [test]
+        conditional_tests.rs                 284  [test]
         dropped_place_tests.rs                77  [test]
         escaping_allocations.rs               51
         frame_confinement.rs                 220
@@ -1834,11 +1834,11 @@ src/
             route.rs                          86
             visit.rs                         235
             walker.rs                        270
-        collector/                           968  (4 files)
+        collector/                           977  (4 files)
           entry.rs                           121
-          mod.rs                             300
+          mod.rs                             313
           reassign.rs                        278
-          walk.rs                            269
+          walk.rs                            265
         handover/                           2356  (13 files)
           appearances.rs                     309
           block_scope.rs                      24
@@ -1854,7 +1854,7 @@ src/
             launches.rs                      429
             mod.rs                           189
             tests.rs                        1033  [test]
-      own_arg_temps/                        2828  (19 files)
+      own_arg_temps/                        2820  (19 files)
         emptied_slot.rs                       54
         emptied_slot_tests.rs                 82
         filled_in_place.rs                   144
@@ -1867,10 +1867,10 @@ src/
         held_views_tests.rs                  123
         in_place.rs                           71
         opened_block.rs                      241
-        opened_block_tests.rs                332
+        opened_block_tests.rs                333
         operand.rs                           132
         operands.rs                          404
-        owned_value.rs                        39
+        owned_value.rs                        30
         super_args.rs                         37
         unnamed.rs                           141
         waits_for_a_raise.rs                 107

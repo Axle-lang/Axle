@@ -618,14 +618,14 @@ src/
     type_id_rewrite.rs                       353
     type_id_rewrite/                           0  (1 files)
       tests.rs                              1177  [test]
-  expr/                                     9401  (64 files)
+  expr/                                     9451  (64 files)
     kind.rs                                  463
     mod.rs                                    79
     node.rs                                   64
-    predicates.rs                            440
+    predicates.rs                            445
     project.rs                               410
-    calls/                                  1669  (9 files)
-      arg_mem.rs                             156
+    calls/                                  1679  (9 files)
+      arg_mem.rs                             166
       argument_reach.rs                       47
       call_effect.rs                         355
       call_target.rs                         386
@@ -634,7 +634,7 @@ src/
       hand_off.rs                            114
       mod.rs                                  13
       unwind_edge.rs                         302
-    memory/                                 1506  (12 files)
+    memory/                                 1522  (12 files)
       aggregate_flow.rs                      251
       allocation.rs                           70
       allocation_site.rs                     256
@@ -646,8 +646,8 @@ src/
       new_array.rs                           181
       owned_value.rs                         101
       realloc.rs                              70
-      storage_origin.rs                      179
-    payloads/                               1622  (12 files)
+      storage_origin.rs                      195
+    payloads/                               1628  (12 files)
       access.rs                              119
       alloc.rs                               322
       arena_finalizer.rs                      15
@@ -656,15 +656,15 @@ src/
       control.rs                             186
       handover.rs                            102
       mod.rs                                  29
-      operators.rs                           292
+      operators.rs                           298
       tests.rs                               220  [test]
       type_ops.rs                            138
       window_check.rs                         39
-    places/                                 1127  (11 files)
+    places/                                 1140  (11 files)
       access_bytes.rs                         26
       buffer_scalar.rs                        67
       enclosing.rs                            45
-      field_leaves.rs                        148
+      field_leaves.rs                        161
       field_write.rs                          81
       handle_read_through.rs                  47
       mod.rs                                  16
@@ -705,7 +705,7 @@ src/
       mod.rs                                 291
       ops.rs                                  45
       stmt.rs                                434
-  program/                                  7981  (66 files)
+  program/                                  7988  (66 files)
     analyses_run.rs                          150
     doors.rs                                 197
     fact_doors.rs                            295
@@ -753,13 +753,13 @@ src/
         object_address.rs                    117
         owned_resource.rs                    156
         value_type.rs                        349
-    query/                                  2292  (26 files)
+    query/                                  2299  (26 files)
       function_scan.rs                        81
       mod.rs                                  19
       queries.rs                             347
       spelled_names.rs                        32
-      bindings/                              162  (3 files)
-        binding_queries.rs                   117
+      bindings/                              169  (3 files)
+        binding_queries.rs                   124
         mod.rs                                 5
         written_value.rs                      40
       calls/                                 383  (5 files)
@@ -785,7 +785,7 @@ src/
       zeroed_value/                          177  (2 files)
         mod.rs                               177
         tests.rs                             188  [test]
-  query/                                    4787  (51 files)
+  query/                                    4805  (51 files)
     mod.rs                                    40
     classes/                                 291  (3 files)
       exception_coverage.rs                  121
@@ -809,8 +809,8 @@ src/
       guard_sites.rs                         116
       indexed_accesses.rs                    183
       mod.rs                                   7
-    locals/                                  876  (5 files)
-      binders.rs                             214
+    locals/                                  894  (5 files)
+      binders.rs                             232
       local_collect.rs                       421
       local_mentions.rs                      109
       mod.rs                                   7

@@ -17,6 +17,7 @@ under **Breaking**.
 
 - **A function that reads an object through another one gets the right value at `-O 2`.** `fn deep(m : Mid) : i32 { return m.leaf.v; }` could return garbage when it was not inlined: the write of `v` before the call was removed. The same happened with an element of an array of objects and with a `T[N]` parameter returned as it is.
 - **What the operand of `synchronized` makes is released.** In `synchronized (pick(m, new Node())) { … }`, and in a `match` or a block written there, the object made to find the lock stayed allocated until the program ended.
+- **The objects of a `T[N]` written in an argument are released.** `sum([new Card(1), new Card(2)])` and `[new Card(1), new Card(2)][k].v` kept their objects until the program ended. A choice between two such arrays, and one given with `own` or handed to a task, still do.
 - **An element taken from an array literal and kept by an object is destroyed once.** In `new Hand(first([new Card(1), new Card(2)]))` and `new Hand(own [new Card(1), new Card(2)][0])`, destructors ran again on freed memory, and a class without one could crash.
 - **An arm of several statements that ends with a name leaves its object to that name.** After `let p = match (k) { 0 => { log(k); a; }, _ => new Node() };`, neither `a` nor the new object was released, and their `drop()` never ran.
 
