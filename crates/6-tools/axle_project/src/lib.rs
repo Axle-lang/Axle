@@ -49,6 +49,7 @@ pub mod layout {
 pub mod graph;
 pub mod manifest;
 pub mod model;
+mod module_places;
 mod pathutil;
 pub mod ports;
 mod qualifiers;
@@ -58,4 +59,6 @@ mod use_sig;
 pub mod version_req;
 pub mod workspace;
 
+pub use module_places::ModulePlace;
+pub use pathutil::readable;
 pub use use_paths::module_dir_for;

@@ -232,10 +232,11 @@ src/
 ```
 src/
   graph.rs                                   332
-  lib.rs                                      61
+  lib.rs                                      64
   manifest.rs                                449
   model.rs                                   388
-  pathutil.rs                                 39
+  module_places.rs                            87
+  pathutil.rs                                 82
   qualifiers.rs                              150
   unit.rs                                    244
   use_paths.rs                               279
