@@ -206,6 +206,22 @@ names it:
 **Whose object.** The refusal is for an object the *caller* owns: a parameter that is not `own`, or the receiver.
 An object that belongs to a local is left to `drop_insertion`, which withholds the release of the owner.
 
+**The object of a `Shared<T>`.** Its handles release it, and a counted release cannot be held back. So a part of
+it is refused to a second owner whoever holds the handle, a local included:
+
+```text
+ let s = share new Spare();
+
+ h.one = s.get()                 E0513: the last handle of `s` releases the card
+ eat(s.get())                    E0513
+ read(s.get()),  s.get().v       a look
+ h.shared = s                    the handle itself: one more count
+```
+
+A method reads the object through a view of the handle (`HirExpr::shared_view_handle`), and
+`BorrowedValues::holders_behind` follows the view back to it. A launch is not refused on this ground
+(`Keeper::Handles`): only what the caller releases is (E0509).
+
 **An array of the function.** A slot of it may hold a lent object: the array carries what its slots are given, and
 is judged where it goes. `return [held(s)];` leaves each object to its holder, and `h.cards = [held(s)];` is E0513.
 What a slot gives back is judged like a call's result, whoever filled the slot:

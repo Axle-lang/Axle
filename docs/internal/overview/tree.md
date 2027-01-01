@@ -720,10 +720,10 @@ src/
       mod.rs                                 291
       ops.rs                                  45
       stmt.rs                                434
-  program/                                  8108  (67 files)
+  program/                                  8107  (67 files)
     analyses_run.rs                          150
     doors.rs                                 197
-    fact_doors.rs                            303
+    fact_doors.rs                            302
     hir_program.rs                           444
     mod.rs                                    56
     table_fingerprint.rs                     257

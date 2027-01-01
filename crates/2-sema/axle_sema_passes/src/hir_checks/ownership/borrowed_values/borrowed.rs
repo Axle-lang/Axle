@@ -8,11 +8,21 @@ use axle_hir::program::HirProgram;
 
 use axle_sema_facts::ownership::retention::lent_results::LentPart;
 
+/// Who releases an object this function only reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Keeper {
+    /// The caller, which lent it for the call.
+    Caller,
+    /// The handles of a `Shared<T>`: the last one to go releases it.
+    Handles,
+}
+
 /// A place inside an object this function borrows: the borrowed name, then the fields
 /// read on the way.
 #[derive(Debug, Clone, PartialEq)]
 pub(in super::super) struct Place {
     pub(in super::super) owner: String,
+    pub(super) kept_by: Keeper,
     pub(super) fields: Vec<FieldSlot>,
 }
 
@@ -20,6 +30,11 @@ impl Place {
     pub(super) fn field(mut self, field: FieldSlot) -> Self {
         self.fields.push(field);
         self
+    }
+
+    /// Whether the caller releases this place, and may do so as soon as the call returns.
+    pub(in super::super) fn is_kept_by_the_caller(&self) -> bool {
+        self.kept_by == Keeper::Caller
     }
 
     pub(super) fn is_inside(&self, holder: &Place) -> bool {
@@ -98,6 +113,21 @@ impl Borrowed {
             part: LentPart::Object,
             around: Vec::new(),
         }
+    }
+
+    /// The object counted by this handle. The slot an array keeps the handle in is no slot
+    /// of the object.
+    pub(super) fn behind_a_handle(self) -> Self {
+        Borrowed {
+            part: LentPart::Object,
+            ..self
+        }
+    }
+
+    /// This object, released by its handles and not by the caller.
+    pub(super) fn kept_by_handles(mut self) -> Self {
+        self.place.kept_by = Keeper::Handles;
+        self
     }
 
     /// The value read one `field` further, `None` when the function put the borrowed

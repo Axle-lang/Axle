@@ -26,7 +26,14 @@
 //! `let first = self.head;`, `self.head = first.after();` leaves the list one owner.
 //!
 //! An object that belongs to a **local** is not refused: the function that owns the
-//! local keeps the release of what it lent to itself.
+//! local keeps the release of what it lent to itself. The object of a `Shared<T>` is, even
+//! when the handle is a local: a release that is counted cannot be held back.
+//!
+//! ```text
+//!  let s = share new Spare();
+//!  h.one = s.get();               refused: the last handle of `s` releases the card
+//!  read(s.get())                  a look
+//! ```
 //!
 //! Entry: the author's bodies, before any inliner. Exit: every such gift is reported.
 
