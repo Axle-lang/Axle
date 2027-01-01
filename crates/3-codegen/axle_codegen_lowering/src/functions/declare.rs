@@ -117,7 +117,7 @@ pub(crate) fn declare<'ctx, 'hir>(
     // so a test compares the positions as values.
     let plan = FnAttrPlan::default()
         .with_target(cg)
-        .with_inline_hint(cg, f, role)
+        .with_inline_hint(cg, f)
         .with_unwind()
         .with_purity(cg, f)
         .with_cold(cg, f)
@@ -194,8 +194,7 @@ trait DeclaredAttrs {
     fn with_target(self, cg: &ProgramCodegen<'_, '_>) -> Self;
 
     /// The inlining attribute sema's stamp earns at the level being built, if any.
-    fn with_inline_hint(self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction, role: BodyRole)
-        -> Self;
+    fn with_inline_hint(self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> Self;
 
     /// Files LLVM's `nounwind`; without it every call site must assume the callee
     /// may unwind, blocking inlining, fold-across-call CSE and unwind-table
@@ -271,13 +270,8 @@ impl DeclaredAttrs for FnAttrPlan {
         self
     }
 
-    fn with_inline_hint(
-        mut self,
-        cg: &ProgramCodegen<'_, '_>,
-        f: &HirFunction,
-        role: BodyRole,
-    ) -> Self {
-        self.fn_attrs.extend(inline_hint::attr(cg, f, role));
+    fn with_inline_hint(mut self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> Self {
+        self.fn_attrs.extend(inline_hint::attr(cg, f));
         self
     }
 
@@ -375,7 +369,7 @@ mod tests {
     use axle_common::abi::symbol;
     use axle_diagnostics::Span;
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::CallConvention;
+    use axle_hir_core::verdict::{CallConvention, InlineHint};
 
     use axle_hir::program::HirProgram;
     use axle_hir::stmt::HirBlock;
@@ -384,7 +378,8 @@ mod tests {
     use axle_codegen_llvm_kernel::ir::Context;
 
     use super::*;
-    use crate::{compile_hir_to_module_with_meta_and_opts, CodegenOptions};
+    use crate::units::{BodySelection, UnitPlan};
+    use crate::{compile_hir_to_module_with_meta_and_opts, CodegenOptions, OptLevel};
 
     /// A symbol two native bindings share in the first probe, so the declaration
     /// dedup is what the test observes.
@@ -523,6 +518,33 @@ mod tests {
             !ir.contains(&format!("\"{}\"", module::LL_ATTR_TARGET_CPU)),
             "IR was:\n{ir}",
         );
+    }
+
+    /// A body every codegen unit defines is offered to the inliner like any other.
+    /// Forced, each copy would land in the next one up the chain and the sizes would
+    /// multiply at every level.
+    #[test]
+    fn test_small_body_is_offered_and_never_forced_whatever_its_unit_role() {
+        let mut hir = HirProgram::new();
+        let mut small = user_fn("probe_small", HirType::I32);
+        small.set_inline_hint(InlineHint::Always);
+        small.expanded_size = u32::MAX;
+        hir.push_function(small);
+
+        for role in [BodyRole::Owned, BodyRole::Replicated] {
+            let opts = CodegenOptions {
+                opt_level: OptLevel::O2,
+                unit: UnitPlan {
+                    bodies: BodySelection::Selected(vec![role].into()),
+                    ..UnitPlan::default()
+                },
+                ..Default::default()
+            };
+            let ir = lower_under(&hir, opts).expect("must compile");
+
+            assert!(ir.contains("inlinehint"), "{role:?}, IR was:\n{ir}");
+            assert!(!ir.contains("alwaysinline"), "{role:?}, IR was:\n{ir}");
+        }
     }
 
     /// Under the internal-linkage default a function sema granted

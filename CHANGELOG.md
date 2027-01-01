@@ -15,6 +15,7 @@ under **Breaking**.
 
 ### Fixed
 
+- **Building a large program no longer takes minutes and gigabytes at `-O 1` and above.** Split into several codegen units, a program where many small functions call each other grew out of proportion: one went from 190 s and 5.2 GB to 6.5 s and 0.55 GB. Version 0.26.0 is the only one concerned; `--codegen-units 1` avoided it.
 - **A function that reads an object through another one gets the right value at `-O 2`.** `fn deep(m : Mid) : i32 { return m.leaf.v; }` could return garbage when it was not inlined: the write of `v` before the call was removed. The same happened with an element of an array of objects and with a `T[N]` parameter returned as it is.
 - **What the operand of `synchronized` makes is released.** In `synchronized (pick(m, new Node())) { … }`, and in a `match` or a block written there, the object made to find the lock stayed allocated until the program ended.
 - **The objects of a `T[N]` written in an argument are released.** `sum([new Card(1), new Card(2)])` and `[new Card(1), new Card(2)][k].v` kept their objects until the program ended. A choice between two such arrays, and one given with `own` or handed to a task, still do.

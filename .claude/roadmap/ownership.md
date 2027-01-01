@@ -167,7 +167,7 @@ three oldest reviews survive only as the lines of this file.
   `SpawnResult::Handed { unclaimed }` would name the argument, not the value.
 - Optimisations measured and left as they are: #175, #322.
 - A null-checked release at the first store into a buffer just made, or over a null start, is useless.
-- LLVM: the cost of `REVECTORISE_TAIL` (§1247), redundant pass runs.
+- LLVM: the cost of `REVECTORISE_TAIL`, redundant pass runs.
 
 ---
 
