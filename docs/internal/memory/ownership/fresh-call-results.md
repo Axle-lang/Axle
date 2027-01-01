@@ -14,7 +14,7 @@
 
 `drop_insertion` stamps the verdict on the function (`HirFunction::returned_storage`), for the readers that run after it.
 
-The verdicts are ordered, so a path takes the minimum of its parts and a function climbs round by round.
+The verdicts are ordered, so a path takes the minimum of its parts and a function comes down to its weakest path.
 
 ## In the code
 
@@ -31,18 +31,38 @@ All paths are under `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_i
 ## The fixpoint
 
 ```text
- once per body                                 every round, until no verdict climbs
+ once per body                                 until no verdict falls
  ReturnPaths::of ──────────────────────────►  ReturnPaths::verdict(callee verdicts)
  what the body writes, parks, transfers in,    what each `return` hands over, a call
  takes out of a field                          reading its callee's current verdict
 ```
 
-A round asks again only the bodies that call one whose verdict climbed, through the kernel engine `climb_worklist`: a chain of `return next();` costs one question per body and one per link, not one round of the whole program per link.
+Every body is **assumed** to hand over a fresh allocation, and comes down to what its weakest path shows. That is what a recursive function needs, since one of its paths is its own verdict:
 
 ```text
- leaf climbs ──► asks its callers again ──► middle climbs ──► asks its callers again ──► …
-                 every other body keeps its verdict
+ fn rows(n) : i64[] { if (n == 0) { return new i64[40]; } return rows(n - 1); }
+
+                    path 1: new i64[40]   path 2: rows(n - 1)    rows
+ from "unproven"    FreshAlloc            Unproven               Unproven    the caller leaks
+ from "fresh"       FreshAlloc            FreshAlloc             FreshAlloc  the caller releases
 ```
+
+The assumption is sound because a result exists only once the recursion ended. The innermost call ended on a path that calls nobody of the cycle, and that path was judged on its own; each call above it handed on what the one below did. Functions that only return each other's result never return.
+
+One borrowed path brings the whole cycle down, and every caller that hands the result on. The kernel engine `descend_worklist` asks again only the bodies that call one whose verdict fell:
+
+```text
+ leaf falls ──► asks its callers again ──► middle falls ──► asks its callers again ──► …
+                every other body keeps its verdict
+```
+
+Three neighbours rest on themselves the same way and start from the same assumption:
+
+| Proof | Question |
+|---|---|
+| `elements/owned_array_producers.rs` | who owns the slots of a returned array of objects |
+| `program/closure_env.rs` | who releases the environment of a returned function value, and how |
+| `hir_analyses/memory/returns_owned_string.rs` | who releases a returned text |
 
 A body whose return type no single owner can hold (`returns_single_owner`) has no `ReturnPaths`: no round can prove anything of it. A `string` is not in that set (its ownership is `returns_owned_string`'s), nor is a refcounted `Shared<T>`.
 

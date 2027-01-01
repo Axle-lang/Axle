@@ -11,9 +11,10 @@
 //! is a genuine fixpoint: every survivor was verified under the very set
 //! returned.
 //!
-//! Two entry points, same algebra, differing only in how a round is costed:
-//! [`refine_greatest_fixpoint`] asks one candidate at a time, and
-//! [`refine_greatest_fixpoint_batch`] asks for the whole verdict vector at once.
+//! Three entry points, same algebra, differing in how a round is costed and how a
+//! candidate is named: [`refine_greatest_fixpoint`] asks one candidate at a time,
+//! [`refine_greatest_fixpoint_batch`] asks for the whole verdict vector at once, and
+//! [`shrink_fixpoint`] keeps the set by the caller's own ids.
 //!
 //! Reach for the batch form whenever deciding a candidate is *expensive and
 //! shared* — verifying N class-invariant edges costs one dataflow solve per
@@ -31,6 +32,40 @@
 //!
 //! Language-agnostic (L0, R-09): a candidate is a bare index in `0..n`; the
 //! kernel never learns what one means.
+
+use std::collections::HashSet;
+use std::hash::Hash;
+
+/// The largest subset of `candidates` whose members all survive over that very subset: start
+/// from every candidate, and drop the ones `survives(candidate, &standing)` refuses until a
+/// whole pass drops none.
+///
+/// The dual of [`grow_fixpoint`](super::grow_fixpoint). Members that only rest on each other
+/// stay out of a growing set, for want of a first one, and stand in this one. Reach for it
+/// when a member may be assumed while it is being checked.
+///
+/// # Contract
+/// `survives` SHOULD be **monotone**: a candidate dropped over a set is dropped over every
+/// smaller one. The passes end whatever it answers, since each but the last drops a member,
+/// and the last one confirmed every survivor over the set returned.
+pub fn shrink_fixpoint<N, F>(candidates: &[N], mut survives: F) -> HashSet<N>
+where
+    N: Copy + Eq + Hash,
+    F: FnMut(N, &HashSet<N>) -> bool,
+{
+    let mut standing: HashSet<N> = candidates.iter().copied().collect();
+    loop {
+        let before = standing.len();
+        for &candidate in candidates {
+            if standing.contains(&candidate) && !survives(candidate, &standing) {
+                standing.remove(&candidate);
+            }
+        }
+        if standing.len() == before {
+            return standing;
+        }
+    }
+}
 
 /// Greatest-fixpoint refinement where **one round decides every candidate at
 /// once**: `verify(active)` receives the current active mask and returns the
@@ -93,6 +128,8 @@ where
 
 #[cfg(test)]
 mod tests {
+    use crate::dataflow::grow_fixpoint;
+
     use super::*;
 
     #[test]
@@ -129,6 +166,46 @@ mod tests {
             vec![false, false, false],
             "the whole cascade collapses"
         );
+    }
+
+    /// Every system of needs over three members, each also refused on its own or not.
+    #[test]
+    fn test_shrink_fixpoint_over_every_three_member_system_matches_the_refinement() {
+        const MEMBERS: usize = 3;
+        const NEEDS: usize = MEMBERS * MEMBERS;
+        for system in 0u32..1 << (NEEDS + MEMBERS) {
+            let needs =
+                |member: usize, other: usize| system & (1 << (member * MEMBERS + other)) != 0;
+            let refused = |member: usize| system & (1 << (NEEDS + member)) != 0;
+
+            let kept = shrink_fixpoint(&[2, 0, 1], |member: usize, standing| {
+                let backed =
+                    (0..MEMBERS).all(|other| !needs(member, other) || standing.contains(&other));
+                !refused(member) && backed
+            });
+            let refined = refine_greatest_fixpoint(MEMBERS, |member, active| {
+                let backed = (0..MEMBERS).all(|other| !needs(member, other) || active[other]);
+                !refused(member) && backed
+            });
+            let expected = (0..MEMBERS).filter(|&member| refined[member]).collect();
+            assert_eq!(kept, expected, "system={system:b}");
+        }
+    }
+
+    /// The case that tells it from `grow_fixpoint`: a member that needs itself.
+    #[test]
+    fn test_shrink_fixpoint_keeps_a_member_that_rests_on_itself() {
+        let on_itself = |member: u32, set: &HashSet<u32>| set.contains(&member);
+        assert_eq!(shrink_fixpoint(&[7, 7], on_itself), HashSet::from([7]));
+        assert!(grow_fixpoint(&[7], on_itself).is_empty());
+    }
+
+    /// A predicate that favours small sets still ends, on a set it confirms.
+    #[test]
+    fn test_shrink_fixpoint_ends_under_a_non_monotone_predicate() {
+        let few = |_: u32, set: &HashSet<u32>| set.len() < 3;
+        assert_eq!(shrink_fixpoint(&[1, 2, 3, 4], few).len(), 2);
+        assert!(shrink_fixpoint(&[], few).is_empty());
     }
 
     /// A small deterministic PRNG — `Math::random` is unavailable and a fixed

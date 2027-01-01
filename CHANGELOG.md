@@ -13,6 +13,10 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Fixed
+
+- **What a recursive function returns is released by its caller.** With `fn rows(n : i32) : i32[] { if (n == 0) { return new i32[40]; } return rows(n - 1); }`, every array it returned stayed allocated until the program ended. The same happened with an object, an array of objects, a `string` and a function value, and with two functions that call each other.
+
 ## [0.26.1] - 2027-01-01 — Large programs build fast again, a wrong read at `-O 2` is gone, and six memory fixes
 
 ### Fixed

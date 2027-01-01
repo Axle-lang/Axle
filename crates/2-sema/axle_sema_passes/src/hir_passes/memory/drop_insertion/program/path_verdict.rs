@@ -23,7 +23,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::transferred::Transferre
 
 use super::callee_returns::CalleeReturns;
 
-/// What the path analysis reads: the callee verdicts so far, the names the
+/// What the path analysis reads: the callee verdicts of the round, the names the
 /// caller transferred in, the slots the body writes after binding them, and
 /// the locals found to hold a proven value.
 pub(super) struct PathCtx<'a> {

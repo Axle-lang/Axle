@@ -19,7 +19,7 @@ use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_sema_facts::ownership::clean_move_ins::CleanMoveIns;
 
 use super::callee_returns::{CalleeReturns, TraitDispatch};
-use super::closure_env::{compute_returns_owned_closure, ClosureEnvDrop};
+use super::closure_env::{compute_returns_owned_closure, HandedEnvironment};
 use super::collectors::collect_owning_enums;
 use super::enum_teardown_check;
 use super::program_tables::ProgramTables;
@@ -61,7 +61,7 @@ pub(in super::super) struct ProgramFacts {
     trait_dispatch: TraitDispatch,
     /// Who owns the objects arrays hold, and the call results that follow from it.
     elements: ElementVerdicts,
-    returns_owned_closure: Vec<Option<ClosureEnvDrop>>,
+    returns_owned_closure: Vec<HandedEnvironment>,
     /// Functions with no body in this compilation.
     native_fns: HashSet<FunctionId>,
     /// Stdlib functions whose result the call did not mint: a receiver field

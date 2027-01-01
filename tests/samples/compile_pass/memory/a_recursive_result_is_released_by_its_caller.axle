@@ -1,0 +1,180 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: object -1
+// EXPECTED_STDOUT: list 3 -3 -2 -1 -0
+// EXPECTED_STDOUT: pair 12 -4 -8
+// EXPECTED_STDOUT: mutual 2 -2
+// EXPECTED_STDOUT: rebuilt 0 -1 -2 -3 -0
+// EXPECTED_STDOUT: adder 7
+// EXPECTED_STDOUT: nothing
+// EXPECTED_STDOUT: raised 5 -5 caught
+// EXPECTED_STDOUT: lent 6 6 -9 -6
+// EXPECTED_STDOUT: text yyyx
+// ALLOC_BALANCED
+//
+// What a function returns through a call to itself belongs to the caller, which
+// releases it once. `lent` is the twin: one of its paths hands out a field, so the
+// caller releases nothing and the object dies with its holder.
+
+class Node {
+    pub v    : i32;
+    pub next : Node | null;
+    data     : i64[];
+
+    Node(v : i32, own next : Node | null) {
+        self.v = v;
+        self.next = next;
+        self.data = new i64[40];
+    }
+
+    drop() {
+        print(" -${self.v}");
+    }
+}
+
+@inline(never)
+fn object(n : i32) : Node {
+    if (n == 0) { return new Node(1, null); }
+    return object(n - 1);
+}
+
+@inline(never)
+fn list(n : i32) : Node {
+    if (n == 0) { return new Node(0, null); }
+    return new Node(n, list(n - 1));
+}
+
+@inline(never)
+fn pair(n : i32) : Node[] {
+    if (n == 0) { return [new Node(4, null), new Node(8, null)]; }
+    return pair(n - 1);
+}
+
+@inline(never)
+fn even(n : i32) : Node {
+    if (n == 0) { return new Node(2, null); }
+    return odd(n - 1);
+}
+
+@inline(never)
+fn odd(n : i32) : Node {
+    if (n == 0) { return new Node(3, null); }
+    let made = even(n - 1);
+    return made;
+}
+
+@inline(never)
+fn rebuilt(n : i32) : Node {
+    var made = new Node(n, null);
+    if (n > 0) { made = rebuilt(n - 1); }
+    return made;
+}
+
+@inline(never)
+fn adder(k : i32, n : i32) : (i32) => i32 {
+    if (n == 0) { return (x : i32) => x + k; }
+    return adder(k, n - 1);
+}
+
+@inline(never)
+fn nothing(n : i32) : Node | null {
+    if (n == 0) { return null; }
+    if (n == 9) { return new Node(9, null); }
+    return nothing(n - 1);
+}
+
+@inline(never)
+fn raised(n : i32) : Node ! Exception {
+    if (n == 9) { throw Exception("nine"); }
+    if (n == 0) { return new Node(5, null); }
+    return raised(n - 1);
+}
+
+@inline(never)
+fn lent(holder : Node, n : i32) : Node | null {
+    if (n == 0) { return holder.next; }
+    if (n == 9) { return new Node(1, null); }
+    return lent(holder, n - 1);
+}
+
+@inline(never)
+fn text(n : i32) : string {
+    if (n == 0) { return "x"; }
+    return "y" + text(n - 1);
+}
+
+fn showObject() : void {
+    print("object");
+    let node = object(3);
+}
+
+fn showList() : void {
+    let node = list(3);
+    print("list ${node.v}");
+}
+
+fn showPair() : void {
+    let nodes = pair(3);
+    print("pair ${nodes[0].v + nodes[1].v}");
+}
+
+fn showMutual() : void {
+    let node = even(4);
+    print("mutual ${node.v}");
+}
+
+fn showRebuilt() : void {
+    print("rebuilt 0");
+    let node = rebuilt(3);
+}
+
+fn showAdder() : void {
+    let add = adder(3, 3);
+    print("adder ${add(4)}");
+}
+
+fn showNothing() : void {
+    let node = nothing(3);
+    if (node == null) { print("nothing"); }
+}
+
+fn showRaised() : void {
+    try {
+        let node = raised(3);
+        print("raised ${node.v}");
+        let never = raised(12);
+        print("unreached ${never.v}");
+    } catch e : Exception {
+        print(" caught");
+    }
+}
+
+fn showLent() : void {
+    let holder = new Node(9, new Node(6, null));
+    let inner = lent(holder, 3);
+    if (inner != null) { print("lent ${inner.v}"); }
+    let again = lent(holder, 2);
+    if (again != null) { print(" ${again.v}"); }
+}
+
+fn main() : i32 {
+    showObject();
+    println("");
+    showList();
+    println("");
+    showPair();
+    println("");
+    showMutual();
+    println("");
+    showRebuilt();
+    println("");
+    showAdder();
+    println("");
+    showNothing();
+    println("");
+    showRaised();
+    println("");
+    showLent();
+    println("");
+    println("text ${text(3)}");
+    return 0;
+}

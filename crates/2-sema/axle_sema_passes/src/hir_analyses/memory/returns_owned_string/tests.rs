@@ -63,13 +63,73 @@ fn test_returns_owned_string_call_hands_on_what_its_callee_does() {
     assert_not_owned("fn subject(p : Shared<Page>) : string { return read(p); }");
 }
 
-/// The set grows from empty: a cycle with no text made in it proves nothing.
+/// Neither ever returns, so no text contradicts the stamp and no caller reads it.
 #[test]
-fn test_returns_owned_string_functions_returning_each_other_are_not_owned() {
-    assert_not_owned(
+fn test_returns_owned_string_functions_that_never_return_keep_the_stamp() {
+    assert_owned(
         "fn subject(n : i32) : string { return other(n); }
 fn other(n : i32) : string { return subject(n); }",
     );
+}
+
+/// A function that returns its own result is judged by its other paths.
+#[test]
+fn test_returns_owned_string_recursion_is_judged_by_its_other_paths() {
+    assert_owned(
+        r#"fn subject(n : i32) : string {
+    if (n == 0) { return numbered(n); }
+    return subject(n - 1);
+}"#,
+    );
+    assert_owned(
+        r#"fn subject(n : i32) : string {
+    if (n == 0) { return "x"; }
+    return subject(n - 1) + "y";
+}"#,
+    );
+    assert_owned(
+        r#"fn subject(n : i32) : string {
+    if (n == 0) { return numbered(n); }
+    let inner : string = subject(n - 1);
+    return inner;
+}"#,
+    );
+    assert_not_owned(
+        "fn subject(p : Shared<Page>, n : i32) : string {
+    if (n == 0) { return p.title; }
+    return subject(p, n - 1);
+}",
+    );
+    assert_not_owned(
+        "fn subject(s : string, n : i32) : string {
+    if (n == 0) { return s; }
+    if (n == 1) { return numbered(n); }
+    return subject(s, n - 1);
+}",
+    );
+}
+
+/// A borrowed text on one function of a cycle reaches every function of it.
+#[test]
+fn test_returns_owned_string_borrowed_text_falls_around_a_whole_cycle() {
+    let ring = |last: &str| {
+        format!(
+            "fn subject(p : Shared<Page>, n : i32) : string {{
+    if (n == 0) {{ return numbered(n); }}
+    return second(p, n - 1);
+}}
+fn second(p : Shared<Page>, n : i32) : string {{
+    if (n == 0) {{ return numbered(n); }}
+    return third(p, n - 1);
+}}
+fn third(p : Shared<Page>, n : i32) : string {{
+    if (n == 0) {{ return {last}; }}
+    return subject(p, n - 1);
+}}"
+        )
+    };
+    assert_owned(&ring("made(p)"));
+    assert_not_owned(&ring("p.title"));
 }
 
 /// A local written again holds its own text only when every store puts one there.

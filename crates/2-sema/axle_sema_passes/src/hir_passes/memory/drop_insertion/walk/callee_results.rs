@@ -62,6 +62,10 @@ impl Walker<'_> {
             return None;
         };
         let fid = self.tables.exit_retention.facts.resolve(&call.target)?;
-        self.tables.returns_owned_closure.get(fid.index())?.clone()
+        self.tables
+            .returns_owned_closure
+            .get(fid.index())?
+            .owed()
+            .cloned()
     }
 }

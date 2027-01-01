@@ -29,7 +29,7 @@ use super::elements::lent_array_params::LentArrayParams;
 use super::elements::owned_array_producers::OwnedArrayProducers;
 use super::fields::field_plan::FieldPlan;
 use super::program::callee_returns::TraitDispatch;
-use super::program::closure_env::ClosureEnvDrop;
+use super::program::closure_env::HandedEnvironment;
 use super::program::program_facts::ProgramFacts;
 use super::program::program_tables::ProgramTables;
 use super::unwind::unwind_reach::Raised;
@@ -59,7 +59,7 @@ pub(super) struct Fixture {
     facts: OwnershipFacts,
     returns_owned_fresh: Vec<ReturnedStorage>,
     trait_dispatch: TraitDispatch,
-    returns_owned_closure: Vec<Option<ClosureEnvDrop>>,
+    returns_owned_closure: Vec<HandedEnvironment>,
     handle_teardowns: HashMap<TypeId, FunctionId>,
     native_fns: HashSet<FunctionId>,
     unminted_returns: HashSet<FunctionId>,

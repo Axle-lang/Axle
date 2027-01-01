@@ -2,7 +2,7 @@
 //! it is lent.
 //!
 //! Entry: the program, read once. Exit: [`Callees`], the answers of one round, which differ from
-//! the previous round's by the functions proven since.
+//! the previous round's by the functions refuted since.
 
 use std::collections::HashSet;
 
@@ -40,13 +40,13 @@ impl ProgramCallees {
         }
     }
 
-    /// The callees of one round, `proven` being the functions found owning so far.
-    pub(super) fn with_proven<'a>(&'a self, proven: &'a HashSet<FunctionId>) -> Callees<'a> {
+    /// The callees of one round, `standing` being the functions no `return` contradicted so far.
+    pub(super) fn believing<'a>(&'a self, standing: &'a HashSet<FunctionId>) -> Callees<'a> {
         Callees {
             program: self,
             strings: ProvenStrings {
                 native: &self.native_strings,
-                owned_returning: proven,
+                owned_returning: standing,
             },
         }
     }
@@ -56,7 +56,7 @@ impl ProgramCallees {
 #[derive(Clone, Copy)]
 pub(super) struct Callees<'a> {
     program: &'a ProgramCallees,
-    /// The native shims and the functions proven owning so far.
+    /// The native shims and the functions still believed to hand over their text.
     strings: ProvenStrings<'a>,
 }
 
