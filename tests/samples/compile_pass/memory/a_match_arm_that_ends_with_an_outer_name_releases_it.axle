@@ -1,0 +1,212 @@
+// EXPECTED_EXIT: 0
+//
+// An arm that runs statements and then gives a name declared around the choice gives away
+// nothing: that name still owns its object, and releases it once.
+//
+// exit codes: the number of the first check of `main` that failed.
+
+class Tally {
+    pub(file) gone : i32;
+
+    Tally() {
+        self.gone = 0;
+    }
+}
+
+class Node {
+    pub v           : i32;
+    pub(file) tally : Shared<Tally>;
+
+    Node(v : i32, tally : Shared<Tally>) {
+        self.v = v;
+        self.tally = tally;
+    }
+    drop() {
+        self.tally.gone = self.tally.gone + 1;
+    }
+}
+
+class Holder {
+    pub node : Node;
+
+    Holder(own node : Node) {
+        self.node = node;
+    }
+}
+
+exception Refused {
+    Refused(message : string) {
+        super(message);
+    }
+}
+
+@inline(never)
+fn checked(v : i32) : i32 ! Refused {
+    if (v < 0) {
+        throw Refused("negative");
+    }
+    return v;
+}
+
+@inline(never)
+fn read(node : Node) : i32 {
+    return node.v;
+}
+
+fn readLater(node : Node) : i32 {
+    sleep(1);
+    return node.v;
+}
+
+@inline(never)
+fn orNew(k : i32, t : Shared<Tally>) : i32 {
+    let a = new Node(1, t);
+    let picked = match (k) {
+        0 => {
+            let seen = a.v;
+            a;
+        },
+        _ => new Node(2, t),
+    };
+    return picked.v + a.v;
+}
+
+@inline(never)
+fn ofTwo(k : i32, t : Shared<Tally>) : i32 {
+    let a = new Node(1, t);
+    let b = new Node(2, t);
+    let picked = match (k) {
+        0 => {
+            let seen = a.v;
+            a;
+        },
+        _ => {
+            let seen = b.v;
+            b;
+        },
+    };
+    return picked.v;
+}
+
+@inline(never)
+fn stored(k : i32, t : Shared<Tally>) : i32 {
+    let a = new Node(1, t);
+    var picked = new Node(5, t);
+    picked = match (k) {
+        0 => {
+            let seen = a.v;
+            a;
+        },
+        _ => new Node(2, t),
+    };
+    return picked.v;
+}
+
+@inline(never)
+fn orAPart(k : i32, t : Shared<Tally>) : i32 {
+    let a = new Node(1, t);
+    let holder = new Holder(new Node(2, t));
+    let picked = match (k) {
+        0 => {
+            let seen = a.v;
+            a;
+        },
+        _ => holder.node,
+    };
+    return picked.v;
+}
+
+@inline(never)
+fn lent(k : i32, t : Shared<Tally>) : i32 {
+    let a = new Node(1, t);
+    return read(match (k) {
+        0 => {
+            let seen = a.v;
+            a;
+        },
+        _ => new Node(2, t),
+    });
+}
+
+@inline(never)
+fn lentToATask(k : i32, t : Shared<Tally>) : i32 {
+    let a = new Node(1, t);
+    return await (spawn readLater(match (k) {
+        0 => {
+            let seen = a.v;
+            a;
+        },
+        _ => a,
+    }));
+}
+
+@inline(never)
+fn inALoop(t : Shared<Tally>) : i32 {
+    var sum = 0;
+    for (i of 0..3) {
+        let a = new Node(i, t);
+        let picked = match (i) {
+            1 => {
+                let seen = a.v;
+                a;
+            },
+            _ => new Node(9, t),
+        };
+        sum = sum + picked.v;
+    }
+    return sum;
+}
+
+@inline(never)
+fn raised(v : i32, t : Shared<Tally>) : i32 {
+    let a = new Node(1, t);
+    try {
+        let picked = match (v) {
+            7 => new Node(7, t),
+            _ => {
+                let seen = checked(v);
+                a;
+            },
+        };
+        return picked.v;
+    } catch _ : Refused {
+        return a.v + 10;
+    }
+}
+
+fn main() : i32 {
+    let t = share new Tally();
+
+    if (orNew(0, t) != 2 || t.gone != 1) { return 1; }
+    if (orNew(1, t) != 3 || t.gone != 3) { return 2; }
+    if (ofTwo(0, t) != 1 || ofTwo(1, t) != 2 || t.gone != 7) {
+        return 3;
+    }
+    if (stored(0, t) != 1 || t.gone != 9) {
+        return 4;
+    }
+    if (stored(1, t) != 2 || t.gone != 12) {
+        return 5;
+    }
+    if (orAPart(0, t) != 1 || orAPart(1, t) != 2 || t.gone != 16) {
+        return 6;
+    }
+    if (lent(0, t) != 1 || t.gone != 17) { return 7; }
+    if (lent(1, t) != 2 || t.gone != 19) { return 8; }
+    if (lentToATask(0, t) != 1 || t.gone != 20) {
+        return 9;
+    }
+    if (inALoop(t) != 19 || t.gone != 25) {
+        return 10;
+    }
+    if (raised(1, t) != 1 || t.gone != 26) {
+        return 11;
+    }
+    if (raised(-1, t) != 11 || t.gone != 27) {
+        return 12;
+    }
+    if (raised(7, t) != 7 || t.gone != 29) {
+        return 13;
+    }
+    return 0;
+}

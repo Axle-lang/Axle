@@ -17,11 +17,7 @@ use super::EscapeCollector;
 
 impl<'a> HirVisit for EscapeCollector<'a> {
     fn visit_block(&mut self, block: &HirBlock) {
-        // The block's tail expression acts like a return value — an
-        // escape point for whatever `HeapAlloc` materialises there.
-        if let Some(result) = &block.result {
-            self.mark_if_heap(result);
-        }
+        self.mark_block_tail(block);
         walk_hir_block(self, block);
     }
 

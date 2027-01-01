@@ -211,6 +211,7 @@ fn test_opened_block_leaves_whole_a_choice_with_nothing_to_open() {
         "let node = match n { 1 => new Node(1), _ => new Node(2), }; return node.v;",
         "let count = match n { 1 => 1, _ => { let k = turns(n); k; }, }; return count;",
         "let row = match n { 1 => [1, 2], _ => [3, 4], }; return row[0];",
+        "let a = new Node(1); let node = match n { 1 => { turns(n); a; }, _ => new Node(2), }; return node.v;",
     ];
     for body in bodies {
         assert_eq!(choices_taken_whole(body), 1, "{body}");

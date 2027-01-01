@@ -311,6 +311,7 @@ would release it beside what the call hands over:
 | declares only the name it yields, which nothing reads before the end (`HirBlock::name_it_only_fills`) | yes |
 | holds another name or a `defer` | no: their end would move |
 | yields a number | no: there is nothing to release |
+| is an arm that yields a name from outside it (`HirBlock::yields_a_name_from_outside`) | no: that name already owns the value |
 | is an arm of `?:` or of `match` whose value goes to a name | yes, with the choice around it (`HirExpr::fills_a_name_in_an_arm`) |
 | runs on one path only anywhere else, or behind an operand that keeps its place | it stays where the value stands |
 

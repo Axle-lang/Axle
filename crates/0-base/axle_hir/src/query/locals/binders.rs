@@ -30,13 +30,18 @@ impl HirExpr {
         self.has_an_arm_that(Self::only_fills_a_name)
     }
 
-    /// Whether a choice has an arm that runs statements before it gives its value, in this
-    /// choice or in one of its arms. The block an array literal lowers to is the literal.
+    /// Whether a choice has an arm that runs statements before it gives a value of its
+    /// own, in this choice or in one of its arms. The block an array literal lowers to is
+    /// the literal, and one that yields a name from outside builds nothing: that name
+    /// already owns the value.
     pub fn builds_its_value_in_an_arm(&self) -> bool {
         self.has_an_arm_that(|arm| {
-            let gives_after_statements =
-                matches!(&arm.kind, HirExprKind::Block(block) if block.result.is_some());
-            gives_after_statements && !arm.is_an_array_literal_block()
+            let HirExprKind::Block(block) = &arm.kind else {
+                return false;
+            };
+            let gives_a_value_of_its_own =
+                block.result.is_some() && !block.yields_a_name_from_outside();
+            gives_a_value_of_its_own && !arm.is_an_array_literal_block()
         })
     }
 
@@ -62,6 +67,19 @@ impl HirExpr {
     /// Whether this is a block which only fills a name ([`HirBlock::name_it_only_fills`]).
     pub fn only_fills_a_name(&self) -> bool {
         matches!(&self.kind, HirExprKind::Block(block) if block.name_it_only_fills().is_some())
+    }
+
+    /// Whether every value `self` can be is a local `bound` does not hold. An array literal
+    /// is a value of its own, whatever its elements name.
+    fn is_always_a_name_out_of(&self, bound: &HashSet<LocalId>) -> bool {
+        if let Some(name) = self.reads_local_under_casts() {
+            return !bound.contains(&name);
+        }
+        let mut names_only = true;
+        let is_a_choice = self.peel_casts().for_each_value_out(|value| {
+            names_only &= value.is_always_a_name_out_of(bound);
+        });
+        is_a_choice && names_only
     }
 }
 
@@ -95,14 +113,12 @@ impl HirBlock {
         (holds_nothing_else && starts_empty && !is_read).then_some(yielded)
     }
 
-    /// Whether the block yields a local declared around it, under any cast:
-    /// `{ t = make(); t }`, and not `{ let t = make(); t }`.
+    /// Whether the block yields a local declared around it, under any cast and through
+    /// any choice: `{ t = make(); t }` and `{ log(); c ? t : u }`, not `{ let t = make(); t }`.
     pub fn yields_a_name_from_outside(&self) -> bool {
-        let yielded = self
-            .result
-            .as_ref()
-            .and_then(|value| value.reads_local_under_casts());
-        yielded.is_some_and(|name| !self.locals_bound_within().contains(&name))
+        let bound_within = self.locals_bound_within();
+        let tail = self.result.as_deref();
+        tail.is_some_and(|value| value.is_always_a_name_out_of(&bound_within))
     }
 
     /// Every local this block binds, at any depth.
@@ -219,7 +235,7 @@ mod tests {
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
 
-    use crate::expr::{HirAssignExpr, HirExprKind, HirLValue, HirMatch};
+    use crate::expr::{HirAssignExpr, HirConditional, HirExprKind, HirLValue, HirMatch};
     use crate::pattern::HirPattern;
     use crate::stmt::{HirForOfStmt, HirVariableDecl};
 
@@ -295,11 +311,55 @@ mod tests {
         assert!(!block_yielding(HirExprKind::Local(DECLARED)).yields_a_name_from_outside());
     }
 
+    /// One arm that gives a name of the block, or a new value, is enough to refuse.
+    #[test]
+    fn test_yields_a_name_from_outside_asks_every_arm_of_a_choice() {
+        let between = |then_value: HirExprKind, else_value: HirExprKind| {
+            let choice = HirConditional {
+                cond: Box::new(expr(HirExprKind::BoolLiteral(true))),
+                then_expr: Box::new(expr(then_value)),
+                else_expr: Box::new(expr(else_value)),
+            };
+            block_yielding(HirExprKind::Ternary(choice)).yields_a_name_from_outside()
+        };
+        let outer = || HirExprKind::Local(TURN);
+
+        assert!(between(outer(), HirExprKind::Local(ARM)));
+        assert!(!between(outer(), HirExprKind::Local(DECLARED)));
+        assert!(!between(HirExprKind::IntLiteral(1), outer()));
+        let array_of_names = HirExprKind::ArrayInit(vec![expr(outer())]);
+        assert!(!between(array_of_names, outer()));
+    }
+
     #[test]
     fn test_yields_a_name_from_outside_refuses_a_block_that_yields_no_name() {
         assert!(!block_yielding(HirExprKind::IntLiteral(1)).yields_a_name_from_outside());
         let silent = HirBlock::new(vec![declaration()], sp());
         assert!(!silent.yields_a_name_from_outside());
+    }
+
+    #[test]
+    fn test_builds_its_value_in_an_arm_asks_what_the_block_gives() {
+        let chosen = |arm: HirBlock| {
+            let arm = HirMatchArm {
+                pattern: HirPattern::Wildcard,
+                guard: None,
+                body: expr(HirExprKind::Block(Box::new(arm))),
+                span: sp(),
+            };
+            expr(HirExprKind::Match(HirMatch {
+                scrutinee: Box::new(expr(HirExprKind::IntLiteral(1))),
+                arms: vec![arm],
+            }))
+        };
+        let own_name = block_yielding(HirExprKind::Local(DECLARED));
+        let outer_name = block_yielding(HirExprKind::Local(TURN));
+        let silent = HirBlock::new(vec![declaration()], sp());
+
+        assert!(chosen(own_name).builds_its_value_in_an_arm());
+        assert!(chosen(block_yielding(HirExprKind::IntLiteral(1))).builds_its_value_in_an_arm());
+        assert!(!chosen(outer_name).builds_its_value_in_an_arm());
+        assert!(!chosen(silent).builds_its_value_in_an_arm());
     }
 
     #[test]

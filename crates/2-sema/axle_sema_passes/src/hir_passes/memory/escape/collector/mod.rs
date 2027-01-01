@@ -19,6 +19,7 @@ use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
 use axle_hir_core::verdict::LentArguments;
 
 use axle_hir::expr::{AggregateFlow, HirCallExpr, HirExpr, HirExprKind, HirSpawn};
+use axle_hir::stmt::HirBlock;
 
 use axle_sema_facts::ownership::retention::{ConstructorArgument, OwnershipFacts};
 
@@ -88,6 +89,18 @@ impl<'a> EscapeCollector<'a> {
             return;
         }
         self.mark_if_heap(expr);
+    }
+
+    /// The tail of a block leaves it like a returned value: what the block made or named
+    /// outlives it. A name from outside does not: it goes on past the block, and whatever
+    /// receives the value of the block is followed to it.
+    fn mark_block_tail(&mut self, block: &HirBlock) {
+        if block.yields_a_name_from_outside() {
+            return;
+        }
+        if let Some(tail) = &block.result {
+            self.mark_if_heap(tail);
+        }
     }
 
     /// Keep on the heap what a `drop` of `operand` releases: the allocator is
