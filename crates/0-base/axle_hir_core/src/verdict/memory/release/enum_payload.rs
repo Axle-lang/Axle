@@ -139,3 +139,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "enum_payload_tests.rs"]
+mod enum_payload_tests;

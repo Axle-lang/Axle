@@ -122,3 +122,7 @@ impl HirLocal {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "binding_queries_tests.rs"]
+mod binding_queries_tests;

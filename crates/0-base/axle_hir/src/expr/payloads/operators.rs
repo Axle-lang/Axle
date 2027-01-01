@@ -409,3 +409,7 @@ mod tests {
         assert!(op.division_cannot_trap());
     }
 }
+
+#[cfg(test)]
+#[path = "operators_tests.rs"]
+mod operators_tests;

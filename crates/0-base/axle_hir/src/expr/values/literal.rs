@@ -121,3 +121,7 @@ mod tests {
         assert_eq!(local_read().as_bool_literal(), None);
     }
 }
+
+#[cfg(test)]
+#[path = "literal_tests.rs"]
+mod literal_tests;

@@ -286,3 +286,7 @@ mod tests {
         assert_eq!(e.ty, HirType::F64);
     }
 }
+
+#[cfg(test)]
+#[path = "float_width_tests.rs"]
+mod float_width_tests;

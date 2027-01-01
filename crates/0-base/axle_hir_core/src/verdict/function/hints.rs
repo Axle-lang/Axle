@@ -206,3 +206,7 @@ impl FunctionAddress {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "hints_tests.rs"]
+mod hints_tests;

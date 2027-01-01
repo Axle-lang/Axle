@@ -375,3 +375,7 @@ mod tests {
         assert!(local().field_leaf_keys().is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "field_leaves_tests.rs"]
+mod field_leaves_tests;

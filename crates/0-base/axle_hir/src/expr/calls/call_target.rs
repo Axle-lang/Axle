@@ -793,3 +793,7 @@ mod call_target_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "call_target_shape_tests.rs"]
+mod call_target_shape_tests;

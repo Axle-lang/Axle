@@ -351,3 +351,7 @@ mod tests {
         assert_eq!(null.allocation_shape(), None);
     }
 }
+
+#[cfg(test)]
+#[path = "storage_origin_tests.rs"]
+mod storage_origin_tests;

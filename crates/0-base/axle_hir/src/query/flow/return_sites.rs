@@ -480,3 +480,7 @@ mod tests {
         return_value_nodes(f).into_iter().map(u32::from).collect()
     }
 }
+
+#[cfg(test)]
+#[path = "return_sites_tests.rs"]
+mod return_sites_tests;

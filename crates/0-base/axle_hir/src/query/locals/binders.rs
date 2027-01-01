@@ -436,3 +436,7 @@ mod tests {
         assert_eq!(value.locals_declared_within(), HashSet::from([DECLARED]));
     }
 }
+
+#[cfg(test)]
+#[path = "binders_tests.rs"]
+mod binders_tests;

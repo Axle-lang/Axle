@@ -371,3 +371,7 @@ mod tests {
         assert_eq!(block.stored_local(), Some(BUFFER));
     }
 }
+
+#[cfg(test)]
+#[path = "literal_block_tests.rs"]
+mod literal_block_tests;

@@ -271,3 +271,6 @@ mod tests {
         .is_none());
     }
 }
+
+#[cfg(test)]
+mod whole_value_tests;

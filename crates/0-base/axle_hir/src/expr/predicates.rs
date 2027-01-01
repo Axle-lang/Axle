@@ -1159,3 +1159,7 @@ mod tests {
         assert!(!local_read().is_null_literal());
     }
 }
+
+#[cfg(test)]
+#[path = "predicates_tests.rs"]
+mod predicates_tests;
