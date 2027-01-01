@@ -13,6 +13,8 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.26.3] - 2027-01-02 — Eight memory and evaluation fixes, and `&x` only in `unsafe`
+
 ### Breaking
 
 - **`&x` needs an `unsafe` block.** Taking the address of a variable, a field or an array element was accepted anywhere, and so was the `*` that reads or writes through it, though nothing checks that the value is still there. Both are refused outside `unsafe { … }` with `E0707`, as a `ptr<T>` is. To migrate, pass the value itself, since an object or an array passed to a function is lent and not copied, or put the lines in `unsafe { … }` when the address is for a C function. `*handle` on a `Shared<T>` stays allowed everywhere.
