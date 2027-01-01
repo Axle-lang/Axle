@@ -26,6 +26,13 @@
 //! of those buffers — or a direct allocation, whose unset slots are null — leaves
 //! the caller their sole owner.
 //!
+//! # Why every candidate is assumed first
+//!
+//! `return rows(n - 1);` inside `rows` rests on the verdict of `rows`. The set is
+//! therefore the largest one whose members all hold over that very set, and a
+//! recursive builder stays in it unless another of its paths refuses
+//! (`program::returns_fresh` states why the assumption is sound).
+//!
 //! Which way it errs: towards refusing, so towards leaking. A callee that builds
 //! its result from an operand, parks it anywhere, or fills a slot with a
 //! projection is not in the set.
@@ -38,7 +45,7 @@ use axle_hir::expr::{HirCallTarget, StorageOrigin};
 use axle_hir::program::{HirFunction, HirProgram};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-use axle_sema_kernel::dataflow::iterate_to_fixpoint;
+use axle_sema_kernel::dataflow::refine_greatest_fixpoint_batch;
 
 use super::body_values::BodyValues;
 use super::elem_ownership::ElementTables;
@@ -63,8 +70,8 @@ impl OwnedArrayProducers {
 }
 
 impl OwnedArrayProducers {
-    /// The producers of `program`, as a monotone fixpoint: a chained one
-    /// (`return make(n)`) is proven once its callee is.
+    /// The producers of `program`: every candidate that holds while the others that
+    /// hold are believed.
     ///
     /// Only the verdict of a call moves between two rounds, so what a body awaits
     /// is followed once, and only in a body that returns an array of objects.
@@ -79,18 +86,27 @@ impl OwnedArrayProducers {
                 values: BodyValues::of(f, tables.results),
             })
             .collect();
-        let rounds = u32::try_from(candidates.len()).unwrap_or(u32::MAX);
-        iterate_to_fixpoint(Self::default(), rounds.saturating_add(1), |proven| Self {
-            functions: candidates
+        let standing = refine_greatest_fixpoint_batch(candidates.len(), |standing| {
+            let believed = Self::still_standing(&candidates, standing);
+            candidates
                 .iter()
-                .filter(|candidate| {
-                    proven.contains(candidate.function.id)
-                        || candidate.hands_back_owned_array(&tables, proven)
+                .zip(standing)
+                .map(|(candidate, &stands)| {
+                    stands && candidate.hands_back_owned_array(&tables, &believed)
                 })
-                .map(|candidate| candidate.function.id)
-                .collect(),
-        })
-        .widened()
+                .collect()
+        });
+        Self::still_standing(&candidates, &standing)
+    }
+
+    fn still_standing(candidates: &[Candidate<'_>], standing: &[bool]) -> Self {
+        let kept = candidates
+            .iter()
+            .zip(standing)
+            .filter(|(_, &stands)| stands);
+        Self {
+            functions: kept.map(|(candidate, _)| candidate.function.id).collect(),
+        }
     }
 
     /// `true` when `function` is one of them.
@@ -116,14 +132,14 @@ struct Candidate<'a> {
 
 impl Candidate<'_> {
     /// Every return path hands back a buffer `sole_object_owners` proved, a direct
-    /// allocation, or what a proven producer returned.
+    /// allocation, or what a producer returned.
     fn hands_back_owned_array(
         &self,
         tables: &ElementTables<'_>,
-        proven: &OwnedArrayProducers,
+        believed: &OwnedArrayProducers,
     ) -> bool {
         let f = self.function;
-        let element = tables.element_facts(f, &self.values, proven, AskedOf::ObjectArrays);
+        let element = tables.element_facts(f, &self.values, believed, AskedOf::ObjectArrays);
         let sole = element.sole_object_owners_handed_over(f);
         f.returns_every(|value| {
             let value = value.peel_transparent();
@@ -157,8 +173,8 @@ mod tests {
         })
     }
 
-    /// Each caller is written before its callee, so a round proves one more link
-    /// and the chain needs as many rounds as it has links.
+    /// Each caller is written before its callee, the order that judges a link ahead of
+    /// what it rests on.
     const CHAIN: &str = "@inline(never)
 fn outer() : Item[] { return middle(); }
 @inline(never)
@@ -230,6 +246,52 @@ fn main() : i32 {
 ";
         for name in ["same", "relay"] {
             assert!(!is_producer(body, name), "{name}");
+        }
+    }
+
+    /// A builder that calls itself is judged by its other paths, and a cycle falls
+    /// whole with the one function that returns somebody else's array.
+    #[test]
+    fn test_owned_array_producers_recursion_is_judged_by_its_other_paths() {
+        let cycle = |last: &str| {
+            format!(
+                "@inline(never)
+fn made() : Item[] {{
+    var fresh : Item[] = new Item[1];
+    fresh[0] = new Item(1);
+    return fresh;
+}}
+@inline(never)
+fn rows(items : Item[], n : i32) : Item[] {{
+    if (n == 0) {{ return made(); }}
+    return rows(items, n - 1);
+}}
+@inline(never)
+fn even(items : Item[], n : i32) : Item[] {{
+    if (n == 0) {{ return rows(items, n); }}
+    return odd(items, n - 1);
+}}
+@inline(never)
+fn odd(items : Item[], n : i32) : Item[] {{
+    if (n == 0) {{ return {last}; }}
+    return even(items, n - 1);
+}}
+fn main() : i32 {{
+    var items : Item[] = new Item[1];
+    items[0] = new Item(3);
+    return rows(items, 2)[0].v + even(items, 3)[0].v;
+}}
+"
+            )
+        };
+        let built = cycle("made()");
+        let borrowed = cycle("items");
+        for name in ["rows", "even", "odd"] {
+            assert!(is_producer(&built, name), "{name}");
+        }
+        assert!(is_producer(&borrowed, "rows"));
+        for name in ["even", "odd"] {
+            assert!(!is_producer(&borrowed, name), "{name}");
         }
     }
 

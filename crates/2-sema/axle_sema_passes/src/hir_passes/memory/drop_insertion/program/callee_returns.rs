@@ -1,4 +1,4 @@
-//! What a call hands the caller, over the verdicts proven so far.
+//! What a call hands the caller, over the verdicts of the current round.
 //!
 //! A `Function` or `Method` target names one body, and its verdict is that
 //! body's own (`returns_fresh`). A `TraitMethod` target names none: the
@@ -6,8 +6,8 @@
 //! **weakest among every body dispatch may reach** — the caller is the result's
 //! sole owner only if each declarer hands it over.
 //!
-//! Entry: the program (for the dispatch rows) and the verdict vector as proven
-//! so far. Exit: one answer per call target, which the return-path analysis, the
+//! Entry: the program (for the dispatch rows) and the verdict vector of the
+//! round. Exit: one answer per call target, which the return-path analysis, the
 //! element reclaim proofs, the ledger's acquisition and `object_sharing` all
 //! read. They read it here rather than each resolving a callee, so a target
 //! cannot be proven fresh by one reader and aliasing by another.
@@ -139,8 +139,8 @@ impl<'a> ProgramCallees<'a> {
     }
 }
 
-/// The verdict of one call target, read over the callee facts and the verdicts
-/// proven so far.
+/// The verdict of one call target, read over the callee facts and the verdicts of
+/// the round.
 #[derive(Clone, Copy)]
 pub(crate) struct CalleeReturns<'a> {
     /// Resolution and the per-parameter argument conventions.

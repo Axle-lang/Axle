@@ -8,11 +8,11 @@
 what is the answer shaped as?
    │
    ├─ a set of ids closed under a rule ──▶ grow_fixpoint
-   ├─ a verdict per node, on others' ────▶ worklist::climb_worklist
+   ├─ a verdict per node, on others' ────▶ worklist::descend_worklist
    ├─ a set reached along edges ─────────▶ propagate · propagate_bounded · propagate_joined
    ├─ a state per CFG node, least, fwd ──▶ solve_forward · forward_dataflow_widened
    ├─ "is every opened thing settled at every exit" ─▶ pending::solve_pending
-   ├─ a set refined down from a guess ───▶ refine_greatest_fixpoint[_batch] · assume_verify_loop_invariants
+   ├─ a set refined down from a guess ───▶ refine_greatest_fixpoint[_batch] · shrink_fixpoint · assume_verify_loop_invariants
    ├─ the same, each verdict an "all of" ─▶ conjunctive::Requirements
    ├─ a state folded round by round ─────▶ iterate_to_fixpoint · loop_cycle::settle_loop_cycle
    ├─ did a node's inputs move since its last visit ─▶ last_inputs::LastInputs
@@ -24,17 +24,18 @@ what is the answer shaped as?
 
 | Engine | Solves | Kernel guarantees | Caller must guarantee | Consumers |
 |---|---|---|---|---|
-| `grow_fixpoint` | least fixpoint of a membership predicate | at most `candidates.len()` productive rounds, whatever the predicate | `admits` monotone, so the result does not depend on order | `memory::returns_owned_string`, `effects::termination`, `relational::dataflow::nonneg` |
+| `grow_fixpoint` | least fixpoint of a membership predicate | at most `candidates.len()` productive rounds, whatever the predicate | `admits` monotone, so the result does not depend on order | `effects::termination`, `relational::dataflow::nonneg` |
 | `propagate` / `propagate_bounded` | reachability over an edge relation | each node enqueued once, `O(nodes + edges)`; no budget to exhaust | the successor relation names ids of the universe (`propagate` does not filter them; `propagate_bounded` drops them) | widely used across sema passes and lowering walks; `propagate_bounded`: `memory::escape::seal`, `memory::caller_reach`, `hir_passes::reach::reached` |
 | `propagate_joined` | reachability carrying a joined label | a node is re-expanded only when its label strictly moves, and at most `ExpansionCap` times: past it the answer is an `Unsettled` refusal, which carries the over-approximation (every reached node takes the join of every label produced) a may-analysis takes explicitly | `join` is the least upper bound of its arguments | `effects::may_throw`, `axle_sema_facts::call::graph::param_index`, `axle_sema_facts::ownership::param::store_away`, `axle_sema_facts::call::writes` |
-| `worklist::climb_worklist` | one verdict per node, each resting on others | a node is asked once, then only when a value it reads rose: `nodes + height · edges` questions; a taller lattice is `Capped` | `reads` over-declares: a read left out keeps a node lower than it should be; the question is monotone | `drop_insertion::program::returns_fresh` |
+| `worklist::descend_worklist` | greatest verdict per node, each resting on others | a node is asked once, then only when a value it reads fell: `nodes + height · edges` questions; a taller lattice is `Capped` | `reads` over-declares: a read left out keeps a node higher than it should be; the question is monotone | `drop_insertion::program::returns_fresh` |
 | `solve_forward` | least fixpoint of a forward problem over a `BuiltCfg` | converges within `nodes + height · edges + 1` re-evaluations, or reports `Capped` / `NonMonotone` | `init` is ⊥; `meet` and `transfer` monotone; `lattice_height` honest | `drop_insertion::reclaim::local_flow`, `drop_insertion::walk::walker`, `hir_checks::ownership::final_exit` |
 | `pending::solve_pending` | the obligations a point may still owe, over a `BuiltCfg`: every normal exit checked, an obligation opened while open recorded | solved on `solve_forward` over the set of what is open, so no number of obligations is refused; a refusal is a value (`NotConverged`, `NonMonotone`, `MissingExitState`), never a truncated answer; an exit that unwinds is not checked | `ObligationEffect::{opened, settled, exit_kind}` honest; the caller refuses the control flow its graph does not model (the descent wires a `try` handler from the try's entry only) | `hir_passes::memory::escape::handover::joined_tasks` |
 | `forward_dataflow_widened` | forward solve with delayed widening at loop headers | terminates by `max_iters` per stretch; settles a loop before reading the code after it; re-evaluates only nodes whose inputs moved | `meet`, `transfer`, `widen` pure; `widen` over-approximates the join and has finite height | `bounds::relational::dataflow::flow` |
 | `loop_cycle::settle_loop_cycle` | a loop header's state walked to its fixpoint | the cap is a `TurnBound` argued from the lattice height and the loop size; an unsettled walk is a `#[must_use] CycleVerdict::Unsettled` that hands the untouched entry back | the ascent steps given to `TurnBound::for_ascent` are an honest bound; `step` is monotone | `hir_checks::ownership::flow`, `hir_checks::ownership::place_aliases`, `hir_checks::ownership::closeable_check` |
 | `iterate_to_fixpoint` | fold of one state under a step function | at most `max_iters` rounds; `Fixpoint::trusted` returns the state only when converged | the consumer decides what an unconverged run means | `arithmetic::nonneg_params::tours`, `bounds::range::loop_exec`, `bounds::relational::fault::fault_lower` (`inline_locals`), `dispatch::inline_trivial`, `redundancy::dce`, `drop_insertion` producer summaries |
 | `last_inputs::LastInputs` | which nodes of a repeated sweep to visit again | `moved` answers the inputs once and `None` until they change; a visit made before the sweep counts (`after`) | the inputs hold everything the visit reads: one left out keeps a stale answer | `arithmetic::nonneg_params::tours`, `shared::return_summary` |
-| `refine_greatest_fixpoint[_batch]` | largest self-consistent subset of candidates | candidate set shrinks monotonically; bounded by the candidate count | the `check` predicate is sound for the set it keeps | `bounds::relational::invariant` (batch), `bounds::relational::container::positivity` |
+| `refine_greatest_fixpoint[_batch]` | largest self-consistent subset of candidates | candidate set shrinks monotonically; bounded by the candidate count | the `check` predicate is sound for the set it keeps | `bounds::relational::invariant` (batch), `drop_insertion::elements::owned_array_producers` (batch), `bounds::relational::container::positivity` |
+| `shrink_fixpoint` | the same subset, kept as a set of the caller's ids: the dual of `grow_fixpoint` | each pass but the last drops a member; the last confirms every survivor | `survives` monotone | `memory::returns_owned_string` |
 | `conjunctive::Requirements` | largest self-consistent subset when a candidate holds iff everything it needs holds | one propagation from the refuted nodes, `O(nodes + edges)`; a need outside the universe refutes its node | every need of a node is posted: an omitted edge lets a node hold unchecked | `hir_passes::nullability` (`body_reading`, `param_nullability`) |
 | `assume_verify_loop_invariants` | greatest fixpoint: assume at header, verify at back edge | at most `n + 1` solves; the active set strictly shrinks | `solve` returns `n` verdicts and is monotone in the assumed set | `bounds::relational::interproc::whole_program::fixpoint` |
 | `handler_entry` | the state a `catch` starts from, under the lattice's one policy | answers from the observation the policy reads, or refuses with `Unobserved`; never substitutes another policy | the lattice states `HANDLER_ENTRY` once and the walker hands over what it observed | `hir_checks::ownership::flow` (`JoinOfRaisingSites`), `hir_checks::ownership::closeable_check` (`AfterEveryRelease`), `hir_checks::flow::assignment_flow` (`StartOfTheBlock`, through `MustAssigned`) |
@@ -160,24 +161,30 @@ Its merge is the `max` of that order, and its transfer sets each touched slot to
 a constant, so both are monotone and the solve converges within
 `nodes + 2·slots · edges + 1` re-evaluations.
 
-## `climb_worklist` — a verdict that rests on other verdicts
+## `descend_worklist` — a verdict that rests on other verdicts
 
 "What does this function hand its caller" depends on what the functions it calls hand
 back. Asked of every function at every round, a chain of calls costs one round per link:
 
 ```text
- a() ──returns──► b() ──returns──► c() ──returns──► new T()
+ a() ──returns──► b() ──returns──► c() ──returns──► h.field
 
- every round       a b c │ a b c │ a b c      each link waits for the next round
- climb_worklist    a b c │   b   │ a          c rose: ask b.  b rose: ask a.
+ every round         a b c │ a b c │ a b c      each link waits for the next round
+ descend_worklist    a b c │   b   │ a          c fell: ask b.  b fell: ask a.
 ```
 
-The caller states what each node **reads**. The engine turns the relation around once, asks
-every node once, then asks a node again only when a value it reads rose. A value never comes
-down, so each one rises at most `height` times.
+The caller states what each node **reads** and the value it **assumes** of it. The engine
+turns the relation around once, asks every node once, then asks a node again only when a
+value it reads fell. A value never goes back up, so each one falls at most `height` times.
 
-A read left out leaves a node lower than it should be. For a proof (`returns_fresh`) that is
-the safe direction: less is proven. Naming one too many costs a question.
+**Why it descends.** A function that returns its own result reads its own verdict. From the
+bottom it waits for itself; from the top it keeps what was assumed unless another of its
+paths contradicts it. The caller owes the argument that the assumption is sound, and states
+it where it rides the engine.
+
+A read left out leaves a node **higher** than it should be, which is an unfounded proof.
+Naming one too many costs a question. A `Capped` descent still holds assumptions, so a
+proof reads nothing of it.
 
 ## `nodes_on_cycle` — recursion detector
 
@@ -374,7 +381,7 @@ result. The kernel states this contract explicitly in every interface.
 ## Where the code is
 
 - `crates/2-sema/axle_sema_kernel/src/dataflow/mod.rs` — `grow_fixpoint`, `propagate`, `iterate_to_fixpoint`, `nodes_on_cycle`.
-- `crates/2-sema/axle_sema_kernel/src/dataflow/worklist/` — `solve_forward` (`forward.rs`), `FixpointSpec` / `Solved` (`spec.rs`), `propagate_bounded` / `propagate_joined` (`sets.rs`), `climb_worklist` (`climb.rs`).
+- `crates/2-sema/axle_sema_kernel/src/dataflow/worklist/` — `solve_forward` (`forward.rs`), `FixpointSpec` / `Solved` (`spec.rs`), `propagate_bounded` / `propagate_joined` (`sets.rs`), `descend_worklist` (`descend.rs`).
 - `crates/2-sema/axle_sema_kernel/src/dataflow/loop_cycle.rs` — `settle_loop_cycle`, `TurnBound`, `CycleVerdict`, `Unsettled`.
 - `crates/2-sema/axle_sema_kernel/src/dataflow/forward/` — `forward_dataflow_widened` (`widened.rs`) and the building blocks the forward solvers share (`meet_all`, `in_state_from`, `EdgeKind`, in `arrival.rs`).
 - `crates/2-sema/axle_sema_kernel/src/dataflow/last_inputs.rs` — `LastInputs`.

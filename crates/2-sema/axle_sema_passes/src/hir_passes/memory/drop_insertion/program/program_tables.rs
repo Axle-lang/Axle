@@ -26,7 +26,7 @@ use axle_hir::expr::HirExpr;
 use axle_hir::program::{HirFunction, HirTypeDef};
 
 use super::callee_returns::{CalleeReturns, TraitDispatch};
-use super::closure_env::{ClosureEnvDrop, ClosureReturns};
+use super::closure_env::{ClosureReturns, HandedEnvironment};
 use crate::hir_analyses::memory::launch_result::ResultProofs;
 use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
 use crate::hir_passes::memory::drop_insertion::bindings::departure_doors::DepartureDoors;
@@ -82,7 +82,7 @@ pub(in super::super) struct ProgramTables<'a> {
     pub(in super::super) returns_owned_fresh: &'a [ReturnedStorage],
     /// `returns_owned_closure[fid.index()]` — see
     /// `program::closure_env::compute_returns_owned_closure`.
-    pub(in super::super) returns_owned_closure: &'a [Option<ClosureEnvDrop>],
+    pub(in super::super) returns_owned_closure: &'a [HandedEnvironment],
     /// The functions with no body in this compilation.
     pub(in super::super) native_fns: &'a HashSet<FunctionId>,
     /// The methods that answer a handle's registry index

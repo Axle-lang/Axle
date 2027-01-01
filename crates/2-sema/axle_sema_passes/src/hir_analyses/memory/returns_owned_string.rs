@@ -14,8 +14,10 @@
 //! Anything else, such as a borrowed parameter or a field, still has an owner. A function that
 //! returns the `Future<string>` of such a task is stamped too: the stamp speaks of the text.
 //!
-//! The set grows from empty over the call graph, so two functions that only return each other's
-//! result stay out of it.
+//! The set starts with every function that returns a text, and drops the ones a `return`
+//! contradicts until no `return` does. A function that returns its own result
+//! (`return pad(n - 1);`) is thus judged by its other paths. A set grown from empty would wait
+//! for that function's own stamp, and nobody would release its text.
 //!
 //! Entry: the program before `materialize_temps`, which adds `let`s and changes no answer. Exit:
 //! [`HirFunction::returns_owned_string`], read by [`super::ffi_string_ownership`] and by
@@ -53,9 +55,9 @@ pub(crate) fn compute(program: &mut HirProgram) {
     }
 
     let known = ProgramCallees::of(program);
-    let owning = dataflow::grow_fixpoint(&candidates, |id, proven| {
+    let owning = dataflow::shrink_fixpoint(&candidates, |id, standing| {
         let function = program.function(id);
-        let values = OwningValues::of(function, known.with_proven(proven));
+        let values = OwningValues::of(function, known.believing(standing));
         function.returns_every(|value| values.produces(value))
     });
 

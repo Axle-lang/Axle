@@ -17,8 +17,18 @@
 //! not owned — a memory-safe leak rather than a double-free. A field the walk takes
 //! out of a holder it releases (`fields::taken_field`) is the caller's.
 //!
-//! Computed as a monotone fixpoint over the call graph; mutual recursion that
-//! proves nothing stays `Unproven`.
+//! # Why it assumes before it proves
+//!
+//! `return rows(n - 1);` inside `rows` hands over what `rows` hands over. Starting
+//! from "nothing is proven", that path waits for the answer it is part of, and no
+//! caller of a recursive function ever releases what it receives. So the verdict is
+//! the **greatest** fixpoint over the call graph: every body is assumed to hand over a
+//! fresh allocation, and comes down to what its weakest path shows.
+//!
+//! The assumption is sound because a result exists only once the recursion ended. The
+//! innermost call ended on a path that calls nobody of the cycle, and that path was
+//! judged on its own; each call above it handed on what the one below did. Bodies that
+//! only return each other's result never return.
 //!
 //! # Why the verdict is not a boolean
 //!
@@ -46,7 +56,7 @@ use axle_hir::program::{HirFunction, HirProgram};
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
-use axle_sema_kernel::dataflow::{climb_worklist, Solved};
+use axle_sema_kernel::dataflow::descend_worklist;
 
 use crate::hir_passes::memory::drop_insertion::elements::taken_element::TakenElementOwners;
 
@@ -55,11 +65,10 @@ use super::return_paths::ReturnPaths;
 
 /// What each function leaves the caller holding, at index `fid`.
 ///
-/// Every function starts at [`imported_verdict`], and one climbs when every return
-/// path is proven under the verdicts so far — a call on a path reads its callee's
-/// current verdict, so a chain of hand-backs is proven link by link and a cycle
-/// nobody breaks stays at the bottom. A function is asked again only when a function
-/// it calls climbed ([`climb_worklist`]).
+/// Every body starts at the strongest verdict and comes down to its weakest return
+/// path; a call on a path reads its callee's current verdict, so one borrowed result
+/// brings down every function that hands it on, around a cycle too. A function is asked
+/// again only when a function it calls came down ([`descend_worklist`]).
 pub(in crate::hir_passes) fn compute(
     program: &HirProgram,
     facts: &OwnershipFacts,
@@ -79,11 +88,19 @@ pub(in crate::hir_passes) fn compute_taking(
     taken: &TakenElementOwners,
 ) -> Vec<ReturnedStorage> {
     let strings = OwnedStringProducers::build(program);
-    let imported = program.functions.iter().map(imported_verdict).collect();
     let bodies: Vec<Option<ReturnPaths<'_>>> = program
         .functions
         .iter()
         .map(|f| ReturnPaths::of(f, facts, &strings, &program.types))
+        .collect();
+    let assumed = program
+        .functions
+        .iter()
+        .zip(&bodies)
+        .map(|(f, body)| match body {
+            Some(_) => ReturnedStorage::FreshAlloc,
+            None => unread_verdict(f),
+        })
         .collect();
     let nothing_proven = CalleeReturns {
         facts,
@@ -91,36 +108,27 @@ pub(in crate::hir_passes) fn compute_taking(
         dispatch,
     };
 
-    let climbed = climb_worklist(
-        imported,
+    let settled = descend_worklist(
+        assumed,
         ReturnedStorage::HEIGHT,
         |function| match &bodies[function] {
             Some(paths) => paths.bodies_called(nothing_proven),
             None => Vec::new(),
         },
-        |function, proven| match &bodies[function] {
+        |function, standing| match &bodies[function] {
             Some(paths) => {
                 let callees = CalleeReturns {
-                    proven,
+                    proven: standing,
                     ..nothing_proven
                 };
                 paths.verdict(callees, taken)
             }
-            None => ReturnedStorage::Unproven,
+            None => standing[function],
         },
     );
-    proven_so_far(climbed)
-}
-
-/// The verdicts of a climb, settled or cut short: one cut short has proven *less*, and
-/// every reader asks [`ReturnedStorage::caller_solely_owns`], so it costs a binding left
-/// un-freed and never a double free.
-fn proven_so_far(climbed: Solved<Vec<ReturnedStorage>>) -> Vec<ReturnedStorage> {
-    match climbed {
-        Solved::Converged { state, .. } | Solved::Capped { state, .. } => state,
-        // No state to read: every function answers the bottom, for want of an entry.
-        Solved::NonMonotone { .. } => Vec::new(),
-    }
+    // Cut short, a descent still holds assumptions: an empty table answers `Unproven` for
+    // every function, which leaks and never frees twice.
+    settled.trusted().unwrap_or_default()
 }
 
 /// The functions whose verdict leaves its caller the sole
@@ -136,15 +144,15 @@ pub(in crate::hir_passes) fn sole_owner_fids(verdicts: &[ReturnedStorage]) -> Ha
         .collect()
 }
 
-/// Where a function starts: what its own compilation proved, when this one
-/// cannot see its body.
+/// The verdict of a function whose return paths nobody reads here: what its own
+/// compilation proved, when this one cannot see its body.
 ///
 /// A stdlib method is compiled with its body once, by the stdlib build, and
 /// reaches every program as a body-less declaration whose `returned_storage`
-/// stamp is that build's verdict. Started at `Unproven`, its result would have
-/// no release at the caller. A body this pass reads, or a foreign function
-/// nobody stamped, starts at the bottom and earns its verdict here.
-fn imported_verdict(f: &HirFunction) -> ReturnedStorage {
+/// stamp is that build's verdict. Read as `Unproven`, its result would have no
+/// release at the caller. A foreign function nobody stamped, and a body whose
+/// result no single owner can hold, prove nothing.
+fn unread_verdict(f: &HirFunction) -> ReturnedStorage {
     match f.is_native {
         true => *f.returned_storage,
         false => ReturnedStorage::Unproven,
@@ -993,10 +1001,10 @@ mod tests {
         );
     }
 
-    /// `fn a() { return b(); } fn b() { return a(); }` — a cycle nobody
-    /// breaks proves nothing, and the loop still ends.
+    /// `fn a() { return b(); } fn b() { return a(); }` — neither ever returns, so no
+    /// result contradicts what was assumed, and the descent still ends.
     #[test]
-    fn test_returns_fresh_fixpoint_leaves_a_cycle_unproven() {
+    fn test_returns_fresh_fixpoint_keeps_a_cycle_that_never_returns() {
         let mut p = HirProgram::new();
         p.push_function(array_fn(
             0,
@@ -1014,7 +1022,7 @@ mod tests {
         ));
         let facts = OwnershipFacts::build(&p);
         let verdicts = compute(&p, &facts, &TraitDispatch::of(&p));
-        assert_eq!(verdicts, vec![ReturnedStorage::Unproven; 2]);
+        assert_eq!(verdicts, vec![ReturnedStorage::FreshAlloc; 2]);
     }
 
     // ── a returned struct literal over a parked producer ──────────────────

@@ -20,6 +20,7 @@
 //!   ascent**, not an over-approximation of anything: the nodes still on the
 //!   worklist hold values their predecessors have already outgrown. A
 //!   must-analysis that reads it proves facts the program does not support.
+//!   Cut short, [`descend_worklist`] is no better: what it holds is still assumed.
 //! - [`Solved::NonMonotone`] — a transfer moved a node's state *down* the
 //!   lattice. Termination here rests on every rewrite ascending, so a descent is
 //!   not "slow convergence"; it is a caller invariant broken, and it is a
@@ -50,12 +51,12 @@
 //! Language-agnostic (L0, R-09): the state is a caller [`Lattice`], the graph is
 //! a [`BuiltCfg`] of bare indices, the transfers are closures.
 
-mod climb;
+mod descend;
 mod forward;
 pub mod sets;
 mod spec;
 
-pub use climb::climb_worklist;
+pub use descend::descend_worklist;
 pub use forward::{arriving_at, solve_forward, ForwardPlan};
 pub use sets::{propagate_bounded, propagate_joined, ExpansionCap, Unsettled};
 pub use spec::{FixpointSpec, GraphSize, Solved};

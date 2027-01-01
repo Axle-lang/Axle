@@ -241,7 +241,7 @@ Such a function starts from the verdict its own build proved:
    stamp of the body is an object made on every path.
 2. Every program receives the method as a body-less `native` declaration
    stamped by `HirFunctionExport::returned_storage_stamp`.
-3. `returns_fresh::imported_verdict` seeds the fixpoint with it, and
+3. `returns_fresh::unread_verdict` enters it in the fixpoint as it is, and
    `drop_insertion` leaves the stamp as it came rather than re-deciding it over
    a body it does not have.
 

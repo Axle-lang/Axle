@@ -16,9 +16,15 @@
 //!
 //! Entry: escape analysis has stamped each closure's `env_tier` and each
 //! capture's `refcount_on_capture` — both are read here, never re-derived.
-//! Exit: a `Some` layout means one release, filed at one site, covers every
-//! path; a `None` means no teardown is registered at all, which leaks the
+//! Exit: an owed teardown means one release, filed at one site, covers every
+//! path; any other answer registers no teardown at all, which leaks the
 //! environment and never double-frees it.
+//!
+//! # A function that returns its own result
+//!
+//! `return make(k, n - 1);` inside `make` hands over what `make` hands over, teardown
+//! included. Every function is therefore [`Undecided`](HandedEnvironment::Undecided)
+//! first, and an undecided call leaves the answer to the other sources.
 
 use std::collections::HashMap;
 
@@ -49,38 +55,59 @@ pub(in super::super) struct ClosureEnvDrop {
     pub(in super::super) owned_fields: Vec<OwnedEnvField>,
 }
 
+/// What one function hands its caller with the function value it returns.
+#[derive(Debug, Clone, PartialEq)]
+pub(in super::super) enum HandedEnvironment {
+    /// No source has decided yet. A function still here once the table is settled only
+    /// ever returns through itself, or returns a plain function: nobody owes a release.
+    Undecided,
+    /// The caller is the sole holder and owes this teardown.
+    Owed(ClosureEnvDrop),
+    /// Some return may hand back what another name releases, or has no environment.
+    NothingOwed,
+}
+
+impl HandedEnvironment {
+    /// The teardown the receiver runs, `None` when it runs none.
+    pub(in super::super) fn owed(&self) -> Option<&ClosureEnvDrop> {
+        match self {
+            Self::Owed(teardown) => Some(teardown),
+            Self::Undecided | Self::NothingOwed => None,
+        }
+    }
+}
+
 /// What the functions of the program hand their callers, read while the table
 /// is still being built and once it is.
 #[derive(Clone, Copy)]
 pub(in super::super) struct ClosureReturns<'a> {
     pub(in super::super) facts: &'a OwnershipFacts,
     /// By `FunctionId`.
-    pub(in super::super) environments: &'a [Option<ClosureEnvDrop>],
+    pub(in super::super) environments: &'a [HandedEnvironment],
 }
 
-/// Per-function `returns_owned_closure[fid.index()]`: the teardown a caller owes for
-/// the environment of the function value it is handed, `None` when some return
-/// may hand back an environment another name releases, or when none has one.
+/// Per-function `returns_owned_closure[fid.index()]`: what a caller owes for the
+/// environment of the function value it is handed.
 ///
-/// A function may return what another one made (`return make(k);`), so the table
-/// grows until a round adds nothing: a verdict only ever goes from `None` to
-/// `Some`.
+/// A function may return what another one made (`return make(k);`), so the table is
+/// asked again until a round changes nothing. It settles: a verdict goes from undecided
+/// to a teardown to nothing, never back.
 pub(super) fn compute_returns_owned_closure(
     program: &HirProgram,
     facts: &OwnershipFacts,
-) -> Vec<Option<ClosureEnvDrop>> {
-    let mut environments = vec![None; program.functions.len()];
+) -> Vec<HandedEnvironment> {
+    let mut environments = vec![HandedEnvironment::Undecided; program.functions.len()];
     loop {
         let returns = ClosureReturns {
             facts,
             environments: &environments,
         };
-        let next: Vec<Option<ClosureEnvDrop>> = program
+        let next: Vec<HandedEnvironment> = program
             .functions
             .iter()
             .map(|f| match f.return_type {
                 HirType::Function(_) => ClosureNames::of(f, returns).returned(),
-                _ => None,
+                _ => HandedEnvironment::NothingOwed,
             })
             .collect();
         if next == environments {
@@ -90,7 +117,7 @@ pub(super) fn compute_returns_owned_closure(
     }
     for f in &program.functions {
         if matches!(f.return_type, HirType::Function(_)) {
-            let handed_over = environments[f.id.index()].is_some();
+            let handed_over = environments[f.id.index()].owed().is_some();
             note_environment_release(ReleaseSite::Function(f.id), handed_over);
         }
     }
@@ -104,11 +131,25 @@ enum ClosureSource {
     Owned(ClosureEnvDrop),
     /// A plain function, whose environment is null.
     NoEnvironment,
+    /// What a function not decided yet returns: the other sources decide.
+    Undecided,
     /// The value a local holds.
     Name(LocalId),
     /// A parameter, a field, a capture, a stack environment: not this value's
     /// holder's to release.
     Foreign,
+}
+
+impl ClosureSource {
+    /// What receiving `environment` gives: a receiver owed nothing holds what somebody
+    /// else releases.
+    fn handed(environment: &HandedEnvironment) -> Self {
+        match environment {
+            HandedEnvironment::Undecided => Self::Undecided,
+            HandedEnvironment::Owed(teardown) => Self::Owned(teardown.clone()),
+            HandedEnvironment::NothingOwed => Self::Foreign,
+        }
+    }
 }
 
 impl ClosureReturns<'_> {
@@ -123,8 +164,8 @@ impl ClosureReturns<'_> {
             HirExprKind::Call(call) => self
                 .facts
                 .resolve(&call.target)
-                .and_then(|fid| self.environments.get(fid.index())?.clone())
-                .map_or(ClosureSource::Foreign, ClosureSource::Owned),
+                .and_then(|fid| self.environments.get(fid.index()))
+                .map_or(ClosureSource::Foreign, ClosureSource::handed),
             _ => ClosureSource::Foreign,
         }
     }
@@ -141,31 +182,42 @@ impl ClosureReturns<'_> {
     }
 }
 
-/// The one teardown that releases whichever of `sources` a name holds, `None`
-/// when no single one does.
+/// The one teardown that releases whichever of `sources` a name holds, nothing
+/// when no single one does, and no answer while no source gives one.
 ///
 /// A scalar-only free needs no layout and frees a null environment harmlessly,
 /// so such sources agree whatever their shapes. A teardown that lowers counts
 /// reads the environment first: every source must then have that very layout.
-fn one_teardown(sources: impl IntoIterator<Item = ClosureSource>) -> Option<ClosureEnvDrop> {
+fn one_teardown(sources: impl IntoIterator<Item = ClosureSource>) -> HandedEnvironment {
     let mut owned: Vec<ClosureEnvDrop> = Vec::new();
     let mut may_be_null = false;
+    let mut is_undecided = false;
     for source in sources {
         match source {
             ClosureSource::Owned(teardown) => owned.push(teardown),
             ClosureSource::NoEnvironment => may_be_null = true,
-            ClosureSource::Name(_) | ClosureSource::Foreign => return None,
+            ClosureSource::Undecided => is_undecided = true,
+            ClosureSource::Name(_) | ClosureSource::Foreign => {
+                return HandedEnvironment::NothingOwed
+            }
         }
     }
-    let first = owned.first()?;
+    let Some(first) = owned.first() else {
+        return match is_undecided {
+            true => HandedEnvironment::Undecided,
+            false => HandedEnvironment::NothingOwed,
+        };
+    };
     let frees_only = owned
         .iter()
         .all(|teardown| teardown.owned_fields.is_empty());
-    match frees_only {
-        true => Some(ClosureEnvDrop::default()),
-        false => {
-            (!may_be_null && owned.iter().all(|teardown| teardown == first)).then(|| first.clone())
-        }
+    if frees_only {
+        return HandedEnvironment::Owed(ClosureEnvDrop::default());
+    }
+    let share_a_layout = owned.iter().all(|teardown| teardown == first);
+    match share_a_layout && !may_be_null {
+        true => HandedEnvironment::Owed(first.clone()),
+        false => HandedEnvironment::NothingOwed,
     }
 }
 
@@ -217,29 +269,27 @@ impl<'a> ClosureNames<'a> {
     pub(in super::super) fn kept_to_themselves(&self) -> HashMap<LocalId, ClosureEnvDrop> {
         self.given
             .keys()
-            .filter_map(|name| Some((*name, self.teardown_kept_by(*name)?)))
+            .filter_map(|name| Some((*name, self.kept_by(*name).owed()?.clone())))
             .collect()
     }
 
-    fn teardown_kept_by(&self, name: LocalId) -> Option<ClosureEnvDrop> {
+    /// What the holder of `name` owes: nothing once another holder may exist.
+    fn kept_by(&self, name: LocalId) -> HandedEnvironment {
         let reads = self.reads.get(&name).copied().unwrap_or_default();
-        match self.given.get(&name)?.as_slice() {
-            [once] if reads.all == reads.harmless => one_teardown(once.iter().cloned()),
-            _ => None,
+        match self.given.get(&name).map(Vec::as_slice) {
+            Some([once]) if reads.all == reads.harmless => one_teardown(once.iter().cloned()),
+            _ => HandedEnvironment::NothingOwed,
         }
     }
 
     /// What the caller owes for the function value this body returns.
-    fn returned(&self) -> Option<ClosureEnvDrop> {
-        one_teardown(self.returned.iter().map(|source| {
-            match source {
-                ClosureSource::Name(name) => self
-                    .teardown_kept_by(*name)
-                    .map_or(ClosureSource::Foreign, ClosureSource::Owned),
-                ClosureSource::Owned(_) | ClosureSource::NoEnvironment | ClosureSource::Foreign => {
-                    source.clone()
-                }
-            }
+    fn returned(&self) -> HandedEnvironment {
+        one_teardown(self.returned.iter().map(|source| match source {
+            ClosureSource::Name(name) => ClosureSource::handed(&self.kept_by(*name)),
+            ClosureSource::Owned(_)
+            | ClosureSource::NoEnvironment
+            | ClosureSource::Undecided
+            | ClosureSource::Foreign => source.clone(),
         }))
     }
 
@@ -338,7 +388,9 @@ mod tests {
             .find(|f| f.name == name)
             .expect("the fixture declares the function");
         with_program_tables(program, |tables| {
-            tables.returns_owned_closure[function.id.index()].is_some()
+            tables.returns_owned_closure[function.id.index()]
+                .owed()
+                .is_some()
         })
     }
 
@@ -363,6 +415,9 @@ fn subject(c : i64, k : i64, theirs : (i64) => i64) : (i64) => i64 {{ {body} }}
             "return c > 0 ? (x : i64) => x + k : made(c);",
             "if (c > 0) { return made(k); } return (x : i64) => x * k;",
             "return c > 0 ? plain : made(k);",
+            "if (c > 0) { return subject(c - 1, k, theirs); } return (x : i64) => x + k;",
+            "if (c > 0) { let deeper = subject(c - 1, k, theirs); return deeper; } return made(k);",
+            "return c > 0 ? subject(c - 1, k, theirs) : made(k);",
         ] {
             assert!(verdict_of(body), "handed over: {body}");
         }
@@ -375,6 +430,8 @@ fn subject(c : i64, k : i64, theirs : (i64) => i64) : (i64) => i64 {{ {body} }}
         for body in [
             "return theirs;",
             "if (c > 0) { return theirs; } return (x : i64) => x + k;",
+            "if (c > 0) { return subject(c - 1, k, theirs); } return theirs;",
+            "if (c > 1) { return subject(c - 1, k, theirs); } if (c > 0) { return theirs; } return made(k);",
             "return c > 0 ? theirs : made(k);",
             "var held = made(k); if (c > 0) { held = theirs; } return held;",
         ] {
@@ -384,7 +441,13 @@ fn subject(c : i64, k : i64, theirs : (i64) => i64) : (i64) => i64 {{ {body} }}
 
     #[test]
     fn test_closure_env_a_plain_function_has_no_environment_to_hand_over() {
-        assert!(!verdict_of("return plain;"));
+        for body in [
+            "return plain;",
+            "if (c > 0) { return subject(c - 1, k, theirs); } return plain;",
+            "return subject(c - 1, k, theirs);",
+        ] {
+            assert!(!verdict_of(body), "no environment: {body}");
+        }
     }
 
     fn counting(field: u32) -> ClosureEnvDrop {
@@ -401,14 +464,18 @@ fn subject(c : i64, k : i64, theirs : (i64) => i64) : (i64) => i64 {{ {body} }}
     #[test]
     fn test_closure_env_one_teardown_needs_one_layout_once_a_count_is_lowered() {
         let owned = ClosureSource::Owned;
+        let owed = HandedEnvironment::Owed;
         assert_eq!(
             one_teardown([owned(counting(0)), owned(counting(0))]),
-            Some(counting(0))
+            owed(counting(0))
         );
-        assert_eq!(one_teardown([owned(counting(0)), owned(counting(1))]), None);
+        assert_eq!(
+            one_teardown([owned(counting(0)), owned(counting(1))]),
+            HandedEnvironment::NothingOwed
+        );
         assert_eq!(
             one_teardown([owned(counting(0)), ClosureSource::NoEnvironment]),
-            None,
+            HandedEnvironment::NothingOwed,
             "the teardown would read a null environment"
         );
         assert_eq!(
@@ -416,9 +483,39 @@ fn subject(c : i64, k : i64, theirs : (i64) => i64) : (i64) => i64 {{ {body} }}
                 owned(ClosureEnvDrop::default()),
                 ClosureSource::NoEnvironment
             ]),
-            Some(ClosureEnvDrop::default())
+            owed(ClosureEnvDrop::default())
         );
-        assert_eq!(one_teardown([ClosureSource::NoEnvironment]), None);
-        assert_eq!(one_teardown([]), None);
+        assert_eq!(
+            one_teardown([ClosureSource::NoEnvironment]),
+            HandedEnvironment::NothingOwed
+        );
+        assert_eq!(one_teardown([]), HandedEnvironment::NothingOwed);
+    }
+
+    /// An undecided source leaves the answer to the others, and decides nothing alone.
+    #[test]
+    fn test_closure_env_an_undecided_source_leaves_the_answer_to_the_others() {
+        use ClosureSource::{Foreign, NoEnvironment, Owned, Undecided};
+        let scalar = ClosureEnvDrop::default;
+        let cases = [
+            (vec![Undecided], HandedEnvironment::Undecided),
+            (vec![Undecided, NoEnvironment], HandedEnvironment::Undecided),
+            (vec![Undecided, Foreign], HandedEnvironment::NothingOwed),
+            (
+                vec![Undecided, Owned(scalar())],
+                HandedEnvironment::Owed(scalar()),
+            ),
+            (
+                vec![Owned(counting(1)), Undecided],
+                HandedEnvironment::Owed(counting(1)),
+            ),
+            (
+                vec![Owned(counting(1)), Undecided, NoEnvironment],
+                HandedEnvironment::NothingOwed,
+            ),
+        ];
+        for (sources, expected) in cases {
+            assert_eq!(one_teardown(sources.clone()), expected, "{sources:?}");
+        }
     }
 }

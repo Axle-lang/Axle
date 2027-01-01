@@ -975,9 +975,9 @@ src/
     window.rs                                 76
     facts/                                     0  (1 files)
       tests.rs                               707  [test]
-  dataflow/                                 3631  (24 files)
+  dataflow/                                 3673  (24 files)
     conjunctive.rs                           136
-    gfp.rs                                    93
+    gfp.rs                                   128
     handler_entry.rs                         122
     last_inputs.rs                            53
     lattice.rs                               393
@@ -996,10 +996,10 @@ src/
       mod.rs                                 407
       obligations.rs                          98
       tests.rs                               469  [test]
-    worklist/                                885  (6 files)
-      climb.rs                               146
+    worklist/                                892  (6 files)
+      descend.rs                             152
       forward.rs                             248
-      mod.rs                                  74
+      mod.rs                                  75
       sets.rs                                291
       spec.rs                                126
       tests.rs                               817  [test]

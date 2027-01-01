@@ -46,7 +46,7 @@ pub enum ReturnedStorage {
 }
 
 impl ReturnedStorage {
-    /// How many times a function's verdict can climb.
+    /// How many steps lie between the weakest verdict and the strongest.
     pub const HEIGHT: u32 = Self::FreshAlloc as u32 - Self::Unproven as u32;
 
     /// `true` when the caller is the result's only owner and owes its release.

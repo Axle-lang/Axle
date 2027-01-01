@@ -1,7 +1,7 @@
 //! One body, read for what its `return`s hand the caller.
 //!
-//! [`returns_fresh`](super::returns_fresh) climbs to its fixpoint by asking every
-//! body the same question again under stronger callee verdicts. Only the answer to
+//! [`returns_fresh`](super::returns_fresh) comes down to its fixpoint by asking a
+//! body the same question again under weaker callee verdicts. Only the answer to
 //! a call moves between two rounds: what the body writes, parks, transfers in or
 //! takes out of a field is a property of its text. [`ReturnPaths`] is that text
 //! read once, and [`ReturnPaths::verdict`] is one round's question.
@@ -46,15 +46,15 @@ pub(super) struct ReturnPaths<'a> {
 }
 
 impl<'a> ReturnPaths<'a> {
-    /// Read `f`, or `None` when its return type is no single owner's
-    /// ([`returns_single_owner`]): no round can prove anything of it.
+    /// Read `f`, or `None` when no round can prove anything of it: it has no body
+    /// here, or its return type is no single owner's ([`returns_single_owner`]).
     pub(super) fn of(
         f: &'a HirFunction,
         facts: &'a OwnershipFacts,
         strings: &OwnedStringProducers,
         types: &[(TypeId, HirTypeDef)],
     ) -> Option<Self> {
-        if !returns_single_owner(&f.return_type) {
+        if f.is_native || !returns_single_owner(&f.return_type) {
             return None;
         }
         let BindingWrites {
@@ -76,7 +76,8 @@ impl<'a> ReturnPaths<'a> {
     }
 
     /// The bodies whose verdict [`Self::verdict`] may read: every one a call of the text may
-    /// run. A call that names no body answers the same whatever has been proven.
+    /// run. One left out would leave this body proven by a verdict that fell. A call that
+    /// names no body answers the same whatever the others do.
     pub(super) fn bodies_called(&self, callees: CalleeReturns<'_>) -> Vec<usize> {
         struct Called<'c> {
             callees: CalleeReturns<'c>,
@@ -97,8 +98,8 @@ impl<'a> ReturnPaths<'a> {
         called.bodies.into_iter().collect()
     }
 
-    /// The weakest verdict any return path earns under the callee verdicts proven
-    /// so far. A body with no return at all (an `extern "C"` declaration) proves
+    /// The weakest verdict any return path earns under the callee verdicts still
+    /// standing. A body with no return at all (an `extern "C"` declaration) proves
     /// nothing.
     pub(super) fn verdict(
         &self,

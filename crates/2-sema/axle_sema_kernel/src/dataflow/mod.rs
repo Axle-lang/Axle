@@ -4,7 +4,7 @@
 //!
 //! - **Set-growth over node ids** — a set that only ever *grows*,
 //!   where a node joins once a monotone predicate holds of it under the
-//!   set built so far (`returns_owned_string` via [`grow_fixpoint`],
+//!   set built so far (`effects::termination` via [`grow_fixpoint`],
 //!   `may_throw` via [`propagate_joined`], and any future whole-set /
 //!   reachability taint of the same shape). The kernel owns the
 //!   iterate-until-stable loop; the caller supplies the candidate ids and
@@ -86,11 +86,11 @@ pub use forward::{
     back_edge_targets, forward_dataflow_widened, in_state, in_state_from, meet_all, EdgeKind,
     WidenedSolve,
 };
-pub use gfp::{refine_greatest_fixpoint, refine_greatest_fixpoint_batch};
+pub use gfp::{refine_greatest_fixpoint, refine_greatest_fixpoint_batch, shrink_fixpoint};
 pub use loop_invariant::assume_verify_loop_invariants;
 pub use worklist::{
-    arriving_at, climb_worklist, propagate_bounded, propagate_joined, solve_forward, ExpansionCap,
-    FixpointSpec, ForwardPlan, GraphSize, Solved, Unsettled,
+    arriving_at, descend_worklist, propagate_bounded, propagate_joined, solve_forward,
+    ExpansionCap, FixpointSpec, ForwardPlan, GraphSize, Solved, Unsettled,
 };
 
 /// Least fixpoint of a monotone set-membership relation over the caller's node
