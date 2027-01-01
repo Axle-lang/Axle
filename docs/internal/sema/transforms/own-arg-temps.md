@@ -15,7 +15,7 @@ field can be released by the callee that reads it.
 | Walk | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/operands.rs` (ahead of the statement) and `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/in_place.rs` (where the value stands) |
 | Name and value parted | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/filled_in_place.rs` (an owed argument behind a pin) |
 | Block opened | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/opened_block.rs`: an inline `catch` ([below](#the-value-of-an-inline-catch)) |
-| Struct or enum that owns | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/owned_value.rs` ([below](#a-struct-or-an-enum-built-in-the-argument)) |
+| Struct, enum or `T[N]` that owns | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/owned_value.rs` ([below](#a-struct-an-enum-or-a-fixed-array-built-in-the-argument)) |
 | Arguments of `super(…)` | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/super_args.rs` ([below](#the-arguments-of-super)) |
 | Index of an emptied slot | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/emptied_slot.rs` ([below](#the-index-of-an-emptied-slot)) |
 | Handles held | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/held_handles.rs` for an operand, `held_views.rs` beside it for a name; both ask `crates/2-sema/axle_sema_passes/src/hir_passes/memory/caller_reach/` |
@@ -69,14 +69,16 @@ holds outlives the derived object.
 callee keeps it. A closure whose environment is in the frame has nothing to release and stays
 where it is.
 
-## A struct or an enum built in the argument
+## A struct, an enum or a fixed array built in the argument
 
-Such a value has no address of its own to free. Its release runs through its fields, or the
-payload of its variant, and is filed against a name (`own_arg_temps/owned_value.rs`).
+Such a value has no address of its own to free. Its release runs through its fields, the
+payload of its variant or its elements, and is filed against a name
+(`own_arg_temps/owned_value.rs`).
 
 | The argument | Named |
 |---|---|
 | a literal or a call result that owns storage: `read(Slot::Full(new Node(1)))`, `read(full(1))` | yes |
+| a `T[N]` literal of owning elements, whatever they are: `sum([new Node(1), node])` | yes |
 | a choice whose arms are all of those | yes, one name for the choice |
 | a choice with an arm that is a name | no: that arm has an owner |
 | a value whose fields own nothing | no: there is nothing to release |
@@ -311,6 +313,7 @@ would release it beside what the call hands over:
 | declares only the name it yields, which nothing reads before the end (`HirBlock::name_it_only_fills`) | yes |
 | holds another name or a `defer` | no: their end would move |
 | yields a number | no: there is nothing to release |
+| is an arm that yields a name from outside it (`HirBlock::yields_a_name_from_outside`) | no: that name already owns the value |
 | is an arm of `?:` or of `match` whose value goes to a name | yes, with the choice around it (`HirExpr::fills_a_name_in_an_arm`) |
 | runs on one path only anywhere else, or behind an operand that keeps its place | it stays where the value stands |
 

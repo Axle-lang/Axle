@@ -1,0 +1,145 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: plain -1 -desk = 1
+// EXPECTED_STDOUT: conditional -2 -desk = 2
+// EXPECTED_STDOUT: match -3 -desk = 3
+// EXPECTED_STDOUT: chain -5 -4 -desk = 9
+// EXPECTED_STDOUT: text -6 = 2
+// EXPECTED_STDOUT: returned -7 = 0 -desk
+// EXPECTED_STDOUT: raise -8 caught -desk = 8
+// ALLOC_BALANCED
+//
+// `add` always returns its receiver and `first` its text, so the node made for the
+// other argument dies where the arm ends. What the name holds is destroyed once.
+
+class Node {
+    pub data : i64[];
+    pub v    : i32;
+
+    Node(v : i32) {
+        self.v = v;
+        self.data = new i64[40];
+    }
+
+    drop() {
+        print(" -${self.v}");
+    }
+}
+
+exception Refused {}
+
+class Desk {
+    pub total : i32;
+    pub kept  : i64[];
+
+    Desk() {
+        self.total = 0;
+        self.kept = new i64[50];
+    }
+
+    @inline(never)
+    pub fn add(mut self, a : Node) : Desk {
+        self.total = self.total + a.v;
+        return self;
+    }
+
+    @inline(never)
+    pub fn beside(self, a : Node) : Desk {
+        return self;
+    }
+
+    @inline(never)
+    pub fn refusing(mut self, a : Node) : Desk ! Refused {
+        self.total = self.total + a.v;
+        if (a.v == 8) {
+            throw Refused();
+        }
+        return self;
+    }
+
+    drop() {
+        print(" -desk");
+    }
+}
+
+@inline(never)
+fn first(text : string, a : Node) : string {
+    return text;
+}
+
+@inline(never)
+fn plain(k : i32) : i32 {
+    var desk = new Desk();
+    let r = desk.add(new Node(k));
+    return r.total;
+}
+
+@inline(never)
+fn conditional(k : i32) : i32 {
+    var desk = new Desk();
+    let r = k == 0 ? desk : desk.add(new Node(k));
+    return r.total;
+}
+
+@inline(never)
+fn matched(k : i32) : i32 {
+    var desk = new Desk();
+    let r = match (k) {
+        0 => desk,
+        _ => desk.add(new Node(k)),
+    };
+    return r.total;
+}
+
+@inline(never)
+fn chained(k : i32) : i32 {
+    var desk = new Desk();
+    let r = k == 0 ? desk : desk.add(new Node(k)).add(new Node(k + 1));
+    return r.total;
+}
+
+@inline(never)
+fn text(k : i32) : i32 {
+    let s = "a${k}";
+    let r = k == 0 ? s : first(s, new Node(k));
+    return r.byteLength as i32;
+}
+
+@inline(never)
+fn returned(k : i32) : Desk {
+    let desk = new Desk();
+    return k == 0 ? desk : desk.beside(new Node(k));
+}
+
+@inline(never)
+fn raised(k : i32) : i32 {
+    var desk = new Desk();
+    try {
+        let r = k == 0 ? desk : desk.refusing(new Node(k));
+        return r.total;
+    } catch e : Refused {
+        print(" caught");
+        return desk.total;
+    }
+}
+
+fn main() : i32 {
+    print("plain");
+    println(" = ${plain(1)}");
+    print("conditional");
+    println(" = ${conditional(2)}");
+    print("match");
+    println(" = ${matched(3)}");
+    print("chain");
+    println(" = ${chained(4)}");
+    print("text");
+    println(" = ${text(6)}");
+    print("returned");
+    {
+        let desk = returned(7);
+        print(" = ${desk.total}");
+    }
+    println("");
+    print("raise");
+    println(" = ${raised(8)}");
+    return 0;
+}

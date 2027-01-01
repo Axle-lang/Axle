@@ -68,14 +68,16 @@ In `new Foo(new Bar())`, a constructor that only borrows its parameter does not 
 | retained (an `own` parameter stored in a field) | marked frame-escaping |
 | anything else | tied to its container: it escapes when the container does |
 
-A retained argument escapes with **everything it carries**. An enum value or struct literal built at the call stores its operands (`HirExpr::aggregate_flow`, `AggregateFlow::Stores`), and the walk descends into them.
+A retained argument escapes with **everything it carries**. An enum value, a struct, a tuple or an array literal built at the call holds its parts (`HirExpr::literal_contents`), and the walk descends into them, through a call that hands one of them back and through a read of one.
 
 ```axle
 new Other(Slot::Full(new Node(..)))                          // Node stays on the heap
 new Holder(Pair { s: Slot::Full(new Node(..)), k: 2 })       // so does this one
+new Holder(first([new Node(..), new Node(..)]))              // and both of these
+new Holder(own [new Node(..), new Node(..)][0])              // and these
 ```
 
-Tied to the container instead, the `Node` would join the arena beside a stack-promoted object, and the destructor would hand an arena block to `libc::free`. The stack walk (`mark_reaching_allocs`) reads the same door, so both passes take operands along.
+Tied to the container instead, the `Node` would join the arena beside a stack-promoted object, and the destructor would hand an arena block to `libc::free`. The stack walk (`mark_reaching_allocs`) takes the operands of a struct and an enum along too, and puts the elements of a tuple or an array literal on the heap wherever it meets one.
 
 ### A store into a field or an element
 

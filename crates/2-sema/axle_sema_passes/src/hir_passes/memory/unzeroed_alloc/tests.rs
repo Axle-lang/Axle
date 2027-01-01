@@ -1820,3 +1820,13 @@ fn test_bulk_copy_after_the_buffer_was_lent_keeps_zeroed() {
         Some(DataInit::Zeroed)
     );
 }
+
+#[test]
+fn test_bulk_copy_after_a_read_of_the_buffer_keeps_zeroed() {
+    let read = HirStmt::new(HirStmtKind::Expression(index_read_of(0)), sp());
+    let whole = copy_into(0, SOURCE, range_of(0, local_expr(COUNT_LOCAL)));
+    assert_eq!(
+        data_init_after_copy(vec![read], whole),
+        Some(DataInit::Zeroed)
+    );
+}

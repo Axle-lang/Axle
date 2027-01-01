@@ -768,3 +768,7 @@ mod tests {
         assert!(is_read_once(&twice));
     }
 }
+
+#[cfg(test)]
+#[path = "owned_value_source_tests.rs"]
+mod source_tests;

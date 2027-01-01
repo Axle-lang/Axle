@@ -191,6 +191,50 @@ fn test_escape_conditional_assigned_to_a_parameter_then_returned_escapes_every_a
     assert_eq!(tiers, vec![HEAP, HEAP]);
 }
 
+/// An arm that runs statements and then gives a name declared around the choice leaves
+/// that object where a plain arm would: `n` never leaves the frame.
+#[test]
+fn test_escape_conditional_arm_ending_with_an_outer_name_stays_off_the_heap() {
+    let bodies = [
+        "let a = new A(1); let n = match k { 0 => { let s = a.v; a; }, _ => new A(2) }; return n.v;",
+        "let a = new A(1); let n = match k { 0 => new A(2), _ => { let s = a.v; a; } }; return n.v;",
+        "let a = new A(1); let b = new A(2); let n = match k { 0 => { let s = a.v; a; }, _ => { let s = b.v; b; } }; return n.v;",
+        "let a = new A(1); let b = new A(2); let n = match k { 0 => { let s = a.v; s == 1 ? a : b; }, _ => b }; return n.v;",
+    ];
+    for body in bodies {
+        let tiers = tiers_of(&format!("fn f(k : i32) : i32 {{ {body} }}"), "f");
+        assert_eq!(tiers, vec![STACK, STACK], "{body}");
+    }
+}
+
+/// Control: the same arm escapes its object as soon as the choice leaves the frame, by
+/// itself, through its name, into a field, or into an `own` parameter.
+#[test]
+fn test_escape_conditional_arm_ending_with_an_outer_name_escapes_with_the_choice() {
+    const CHOICE: &str = "match k { 0 => { let s = a.v; a; }, _ => new A(2) }";
+    let functions = [
+        format!("fn f(k : i32) : A {{ let a = new A(1); return {CHOICE}; }}"),
+        format!("fn f(k : i32) : A {{ let a = new A(1); let n = {CHOICE}; return n; }}"),
+        format!("fn f(k : i32, mut h : Holder) : void {{ let a = new A(1); h.n = {CHOICE}; }}"),
+        format!("fn f(k : i32, mut h : Holder) : void {{ let a = new A(1); h.take({CHOICE}); }}"),
+    ];
+    for function in functions {
+        assert_eq!(tiers_of(&function, "f"), vec![HEAP, HEAP], "{function}");
+    }
+}
+
+/// Control: a name the block declares ends with it, so what it holds leaves the block.
+#[test]
+fn test_escape_conditional_arm_ending_with_its_own_name_escapes_when_returned() {
+    let tiers = tiers_of(
+        "fn f(k : i32) : A {
+    return match k { 0 => { let a = new A(1); let s = a.v; a; }, _ => new A(2) };
+}",
+        "f",
+    );
+    assert_eq!(tiers, vec![HEAP, HEAP]);
+}
+
 fn owned() -> HirType {
     HirType::HeapOwned(Box::new(HirType::User(TypeId::new(0))))
 }

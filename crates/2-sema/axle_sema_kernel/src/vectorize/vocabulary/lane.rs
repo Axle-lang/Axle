@@ -158,3 +158,94 @@ mod tests {
         assert!(!Lane::NONE.can_hold(0));
     }
 }
+
+#[cfg(test)]
+mod conversion_tests {
+    use super::*;
+
+    const SIGNED_8: Lane = Lane {
+        bits: 8,
+        class: LaneClass::Signed,
+    };
+    const SIGNED_32: Lane = Lane {
+        bits: 32,
+        class: LaneClass::Signed,
+    };
+    const SIGNED_64: Lane = Lane {
+        bits: 64,
+        class: LaneClass::Signed,
+    };
+    const UNSIGNED_8: Lane = Lane {
+        bits: 8,
+        class: LaneClass::Unsigned,
+    };
+    const UNSIGNED_16: Lane = Lane {
+        bits: 16,
+        class: LaneClass::Unsigned,
+    };
+    const UNSIGNED_32: Lane = Lane {
+        bits: 32,
+        class: LaneClass::Unsigned,
+    };
+    const UNSIGNED_64: Lane = Lane {
+        bits: 64,
+        class: LaneClass::Unsigned,
+    };
+    const FLOAT_32: Lane = Lane {
+        bits: 32,
+        class: LaneClass::Float,
+    };
+    const FLOAT_64: Lane = Lane {
+        bits: 64,
+        class: LaneClass::Float,
+    };
+
+    #[test]
+    fn test_lane_width_of_compares_bits_and_ignores_the_class() {
+        assert!(SIGNED_32.has_width_of(FLOAT_32));
+        assert!(UNSIGNED_32.has_width_of(SIGNED_32));
+        assert!(!SIGNED_32.has_width_of(SIGNED_64));
+        assert!(!FLOAT_32.has_width_of(FLOAT_64));
+    }
+
+    #[test]
+    fn test_lane_width_of_a_stand_in_lane_matches_only_another_stand_in() {
+        assert!(Lane::NONE.has_width_of(Lane::NONE));
+        assert!(!Lane::NONE.has_width_of(SIGNED_8));
+        assert!(!SIGNED_8.has_width_of(Lane::NONE));
+    }
+
+    #[test]
+    fn test_lane_packed_conversion_from_an_integer_to_a_float_stops_at_32_bits_signed() {
+        let cases = [
+            (SIGNED_8, FLOAT_32, true),
+            (UNSIGNED_16, FLOAT_32, true),
+            (SIGNED_32, FLOAT_32, true),
+            (UNSIGNED_32, FLOAT_32, false),
+            (SIGNED_64, FLOAT_64, false),
+            (UNSIGNED_64, FLOAT_64, false),
+        ];
+        for (from, to, packed) in cases {
+            assert_eq!(
+                from.has_packed_conversion_to(to),
+                packed,
+                "{from:?} -> {to:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_lane_packed_conversion_from_a_float_to_an_integer_is_never_packed() {
+        for to in [SIGNED_8, UNSIGNED_8, SIGNED_32, UNSIGNED_64] {
+            assert!(!FLOAT_32.has_packed_conversion_to(to), "{to:?}");
+            assert!(!FLOAT_64.has_packed_conversion_to(to), "{to:?}");
+        }
+    }
+
+    #[test]
+    fn test_lane_packed_conversion_between_integers_and_between_floats_is_always_packed() {
+        assert!(SIGNED_64.has_packed_conversion_to(UNSIGNED_8));
+        assert!(UNSIGNED_64.has_packed_conversion_to(SIGNED_64));
+        assert!(FLOAT_64.has_packed_conversion_to(FLOAT_32));
+    }
+}

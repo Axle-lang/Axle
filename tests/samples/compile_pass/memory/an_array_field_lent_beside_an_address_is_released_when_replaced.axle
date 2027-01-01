@@ -1,0 +1,159 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: text 640 number 640 copy 640 counter 640
+// EXPECTED_STDOUT: objects 60
+// ALLOC_BALANCED
+//
+// The array a field lets go of is released even when another function reads the field
+// beside an address. The pointer leads to a text, a number or another object: it
+// cannot put a second name on the array.
+
+extern "C" fn memcpy(to : ptr, from : ptr, count : i64) : ptr;
+
+const ROUNDS : i64 = 10;
+
+fn word(text : string) : i64 {
+    var first : i64 = 0;
+    unsafe {
+        first = *((&text) as ptr<i64>);
+    }
+    return first;
+}
+
+class Counter {
+    pub value : i64;
+
+    Counter() {
+        self.value = 1;
+    }
+}
+
+class Buffer {
+    pub data : u8[];
+
+    Buffer() {
+        self.data = new u8[16];
+    }
+
+    pub fn grow(mut self) : void {
+        var next : u8[] = new u8[self.data.length * 2];
+        for (i of 0..self.data.length) {
+            next[i] = self.data[i];
+        }
+        self.data = next;
+    }
+}
+
+fn besideText(raw : u8[], text : string) : bool {
+    return (raw[0] as i64) == word(text);
+}
+
+fn besideNumber(raw : u8[]) : i64 {
+    var seen : i64 = 3;
+    unsafe {
+        let at = &seen;
+        *at = raw.length;
+    }
+    return seen;
+}
+
+fn besideCopy(raw : u8[]) : i64 {
+    var eight : i64 = 0;
+    unsafe {
+        memcpy((&eight) as ptr, raw as ptr, 8);
+    }
+    return eight;
+}
+
+fn besideCounter(raw : u8[], counter : Counter) : i64 {
+    unsafe {
+        let at = &counter.value;
+        return raw.length + *at;
+    }
+}
+
+fn grown() : Buffer {
+    let buffer = new Buffer();
+    buffer.grow();
+    buffer.grow();
+    return buffer;
+}
+
+fn text() : i64 {
+    let buffer = grown();
+    besideText(buffer.data, "abcdefghij");
+    return buffer.data.length;
+}
+
+fn number() : i64 {
+    let buffer = grown();
+    return besideNumber(buffer.data);
+}
+
+fn copy() : i64 {
+    let buffer = grown();
+    return besideCopy(buffer.data) + buffer.data.length;
+}
+
+fn counter() : i64 {
+    let buffer = grown();
+    return besideCounter(buffer.data, new Counter()) - 1;
+}
+
+class Cell {
+    pub value : i64;
+
+    Cell(value : i64) {
+        self.value = value;
+    }
+}
+
+class Shelf {
+    pub cells : Cell[];
+
+    Shelf(size : i64) {
+        self.cells = new Cell[size];
+    }
+
+    pub fn refill(mut self, size : i64) : void {
+        self.cells = new Cell[size];
+        for (i of 0..size) {
+            self.cells[i] = new Cell(i + 1);
+        }
+    }
+
+    pub fn sum(self) : i64 {
+        var total : i64 = 0;
+        for (cell of self.cells) {
+            total = total + cell.value;
+        }
+        unsafe {
+            let at = &total;
+            return *at;
+        }
+    }
+}
+
+fn objects() : i64 {
+    let shelf = new Shelf(0);
+    shelf.refill(2);
+    shelf.refill(3);
+    return shelf.sum();
+}
+
+fn main() : i32 {
+    var texts : i64 = 0;
+    var numbers : i64 = 0;
+    var copies : i64 = 0;
+    var counters : i64 = 0;
+    var cells : i64 = 0;
+    for (round of 0..ROUNDS) {
+        texts = texts + text();
+        numbers = numbers + number();
+        copies = copies + copy();
+        counters = counters + counter();
+        cells = cells + objects();
+    }
+    println("text ${texts} number ${numbers} copy ${copies} counter ${counters}");
+    println("objects ${cells}");
+    return 0;
+}

@@ -57,7 +57,24 @@ A scope exit must know which locals the returned value may name. The hard case i
 | plain data | pruned | it is a copy of bits |
 | a `string` the callee mints | pruned | the buffer is the callee's own, or rodata |
 | a scalar buffer the callee builds | pruned | it holds no pointer and no other name exists |
+| the same operand on every path of the callee | that one held, the others pruned | the callee's `ResultAlias::Input` |
 | anything else | held | |
+
+The last proof is what releases the node here:
+
+```text
+ pub fn add(mut self, a : Node) : Desk { self.total += a.v; return self; }
+
+ let r = c ? desk : desk.add(new Node(1));
+                     │       └─ released at the end of the arm
+                     └─ what `r` names
+```
+
+An operand the callee keeps past its return stays held, whatever the result is. A strong
+`Shared<T>` result has no such verdict (it answers `NoInput`, for the count it carries), so
+it holds every operand.
+Guards: `walk/handed_back_operand_tests.rs`,
+`compile_pass/memory/an_object_made_for_a_call_that_hands_another_back_is_released.axle`.
 
 `return "x" + words[0];` is no call: the bytes of each part are copied into a new string,
 so the exit releases `words` once the string is built. A part that runs a call is still
@@ -237,7 +254,7 @@ return new Wire(inp.rawHandle(), false);
 
 `getInputStream` mints a fresh stream, so the verdict is `FreshAlloc` and the result is not `sock`. Pruning `sock` on that ground releases the socket at the exit, and the `Wire` built from its handle reads a closed descriptor: an `IOException` from a program that had none. Nothing computes independence, so the receiver is held and the leak stays open.
 
-The rule is applied in `ExitEscapeCollector::result_may_name_an_operand`. Guards:
+The rule is applied in `ExitEscapeCollector::operands_named_by`. Guards:
 
 - `tests/samples/compile_pass/ownership/returned_field_of_a_borrowed_arg_outlives_the_call.axle` (a field of a borrowed argument);
 - `tests/samples/compile_pass/ownership/returned_element_of_a_borrowed_container_outlives_the_call.axle` (an element of a container, via the receiver and an argument).

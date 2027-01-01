@@ -22,5 +22,11 @@
 
 pub mod capture;
 pub mod keep;
+#[cfg(test)]
+mod keep_lattice_tests;
 pub mod receiver;
 pub mod store_away;
+#[cfg(test)]
+mod twin_keep_tests;
+#[cfg(test)]
+mod wrapped_and_address_tests;

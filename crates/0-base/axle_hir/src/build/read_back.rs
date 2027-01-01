@@ -215,3 +215,7 @@ impl HirLValue {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "read_back_tests.rs"]
+mod read_back_tests;

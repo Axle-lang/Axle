@@ -160,13 +160,16 @@ these names from its library-function table. That blocks two optimisations:
   global is the one exception: it stands where a string literal would, and
   stays outside the leaf set with it (`ReadOnly` below).
   A struct parameter passed by address — a `mut` one or a read-only one
-  (`ParamPassing::is_through_pointer`) — is the other exception: a bare use
+  (`ParamPassing::is_through_pointer`), and every `T[N]` parameter, is the
+  other exception (`HirParameter::arrives_as_an_address`): a bare use
   of it is a load through the caller's storage, so a body the walk calls
-  pure is raised from `None` to `ArgMemRead` when it holds one.
-- `ArgMemRead` — reads memory, but **every** access is reached through
-  the function's own pointer parameters (`self` included) —
-  `p.field`, `p[i]`, `*p`, and projections thereof
-  (`HirExpr::is_arg_mem_read_expr`). A body that takes a parameter through a
+  pure is raised from `None` to `ArgMemRead` when it holds one. Comparing two
+  texts is a leaf too, and reads the characters: it is never `None`
+  (`HirExpr::is_arith_reading_no_text`).
+- `ArgMemRead` — reads memory, but **every** access lands in the storage one of
+  the function's own pointer parameters (`self` included) points at
+  (`HirExpr::is_arg_mem_read_expr`); see
+  [below](#argument-memory-ends-at-the-first-pointer). A body that takes a parameter through a
   pointer is `ArgMemRead` even when the walk observed no read, because a bare
   use of that parameter is a leaf the walk cannot tell from a register read; the
   journal words the claim "reads only through its pointer parameters, and takes
@@ -176,7 +179,8 @@ these names from its library-function table. That blocks two optimisations:
   than claim it falsely — a false `argmem` lets LLVM reorder past a
   global read it cannot see (a miscompile).
 - `ReadOnly` — reads memory (`HirExpr::is_read_only_expr`) but at least
-  one access is rooted outside the parameter set; never writes / calls
+  one access is rooted outside the parameter set, or behind a pointer the
+  arguments hold; never writes / calls
   / allocates / throws. A cast is a value conversion and reads through,
   except the one that can abort (`CastKind::is_trapping` —
   `CheckedIntNarrowing` calls `axle_panic_narrow`): read-only over it
@@ -188,6 +192,34 @@ escape walker. `InaccessibleMem`, `InaccessibleMemRead` and
 runtime-registrar shapes stamped codegen-side on runtime FFI declarations
 (`optimization/attrs/runtime_attrs/catalogue.rs`), carried on the same `MemoryEffect`
 enum.
+
+### Argument memory ends at the first pointer
+
+LLVM's `argmem` is the memory reached through a pointer *computed from* an argument. A
+pointer *loaded* from that memory leads out of it:
+
+```text
+  fn f(m : Mid)            m ──► ┌ Mid ───────┐        ┌ Leaf ─┐
+                                 │ t : (1, 2) │        │ v = 3 │
+                                 │ leaf ──────┼──────► └───────┘
+                                 └────────────┘
+                                  argument memory       other memory
+```
+
+| Read | Lands in | Claim |
+|---|---|---|
+| `m.v`, `xs[i]`, `*p` | the argument | `argmem: read` |
+| `m.t.0`, `m.grid[i]`, `grid[i][j]` with a `T[N]` row | a value laid out in the argument | `argmem: read` |
+| `m.leaf.v`, `xs[i].v`, `(*p).v`, `rows[i][j]` with a `T[]` row | behind a pointer the argument holds | `read` |
+| `a == b` on two text parameters | the characters each points at | `argmem: read` |
+| `a.s == b.s` | behind a pointer the argument holds | `read` |
+
+Claiming `argmem` for the third row deletes the store that fills `Leaf.v` ahead of the call:
+nothing else reads it before the object is released, and the callee said it does not.
+
+A step is followed only through a value whose type alone says it is laid out in its holder
+(`HirType::is_inline_aggregate`). A nested `struct` is laid out there too, but its type is
+not told from a class without the program: it takes the weaker claim.
 
 ## Codegen projection
 

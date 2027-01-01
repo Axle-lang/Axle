@@ -95,4 +95,29 @@ class Reader { pub n : i32; Reader(tag : Tag) { self.n = tag.n; } }
         );
         assert_eq!(named, 0);
     }
+
+    /// A name the derived constructor made is already released by the name.
+    #[test]
+    fn test_super_object_taken_from_a_name_is_not_named() {
+        let named = named_arguments(
+            "class Derived extends Reader { Derived() { let t = new Tag(1); super(t); } }",
+        );
+        assert_eq!(named, 0);
+        let twin =
+            named_arguments("class Derived extends Reader { Derived() { super(new Tag(1)); } }");
+        assert_eq!(twin, 1);
+    }
+
+    /// A base that parks what it is handed keeps an object made from the parameter too.
+    #[test]
+    fn test_super_object_made_from_a_parameter_the_base_parks_is_not_named() {
+        let named = named_arguments(
+            "class Derived extends Keeper { Derived(n : i32) { super(new Tag(n)); } }",
+        );
+        assert_eq!(named, 0);
+        let twin = named_arguments(
+            "class Derived extends Reader { Derived(n : i32) { super(new Tag(n)); } }",
+        );
+        assert_eq!(twin, 1);
+    }
 }

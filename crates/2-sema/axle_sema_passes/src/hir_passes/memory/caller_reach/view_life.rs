@@ -9,6 +9,10 @@
 //!                the view is lost: the field is left alone
 //! ```
 //!
+//! A pointer into what the name leads to may be read once the name no longer is, and no
+//! life follows it: `&p.value` loses the view `p` holds. The address of any other name
+//! says nothing of this one.
+//!
 //! The first question reads the call graph and settles most views; the second walks the
 //! body, only for the functions that may lose one.
 //!
@@ -20,7 +24,7 @@ use std::collections::HashMap;
 
 use axle_hir_core::ids::{FunctionId, LocalId};
 
-use axle_hir::expr::HirExpr;
+use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::HirStmt;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
@@ -114,6 +118,7 @@ impl<'a> ViewLife<'a> {
         let mut run = RunUnderAName {
             reach: &mut self.reach,
             facts: self.facts,
+            name: local,
             life: lives.of_name(local),
             loss,
             steps: BodySteps::default(),
@@ -127,6 +132,8 @@ impl<'a> ViewLife<'a> {
 struct RunUnderAName<'w, 'a> {
     reach: &'w mut CallerReach<'a>,
     facts: &'a OwnershipFacts,
+    /// The name holding the view.
+    name: LocalId,
     life: Life,
     loss: Loss,
     steps: BodySteps,
@@ -152,9 +159,18 @@ impl RunUnderAName<'_, '_> {
             }
     }
 
+    /// Whether `expr` is the address of the name, or of something read through it.
+    fn takes_an_address_in_the_name(&self, expr: &HirExpr) -> bool {
+        match &expr.kind {
+            HirExprKind::AddrOf(place) => place.root_binding() == Some(Binding::Local(self.name)),
+            _ => false,
+        }
+    }
+
     /// Whether evaluating `expr` alone, its operands aside, loses the view.
     fn expr_loses(&mut self, expr: &HirExpr) -> bool {
         expr.kind.runs_code_the_walk_cannot_follow()
+            || self.takes_an_address_in_the_name(expr)
             || match self.loss {
                 Loss::Rebound(part) => self.reach.node_rebinds(expr, part, self.facts),
                 Loss::HolderReleased => self.reach.node_releases_a_holder(expr, self.facts),

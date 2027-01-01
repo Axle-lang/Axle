@@ -69,3 +69,7 @@ impl HirVisitMut for InPlace<'_, '_> {
         self.binder.name_inside(expr);
     }
 }
+
+#[cfg(test)]
+#[path = "in_place_tests.rs"]
+mod tests;

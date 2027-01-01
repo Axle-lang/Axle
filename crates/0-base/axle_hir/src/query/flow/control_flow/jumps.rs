@@ -529,3 +529,7 @@ mod tests {
         assert!(branch.leaves_join());
     }
 }
+
+#[cfg(test)]
+#[path = "jumps_tests.rs"]
+mod jumps_tests;

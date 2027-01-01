@@ -321,4 +321,33 @@ fn relay_beside(a : Spot, b : Node) : Node { return make(a.x + b.n); }
     fn test_fill_in_place_declines_a_struct_value() {
         assert_filled("return with_pack(held.view(), pack(2));", 0);
     }
+
+    /// A lent view beside an argument pins nothing that needs a name.
+    #[test]
+    fn test_fill_in_place_a_lent_argument_beside_a_pin_names_nothing() {
+        assert_filled("return both(held.view(), held.view());", 0);
+        assert_filled("return both(held.view(), make(2));", 1);
+    }
+
+    /// Ahead of the pin the argument is built where the call reads it, with a value.
+    #[test]
+    fn test_fill_in_place_argument_ahead_of_a_pinned_lent_view_is_valued() {
+        let named = named_in("return both(make(2), held.view());");
+        assert_eq!(
+            named,
+            Named {
+                with_its_value: 1,
+                filled_in_place: 0
+            }
+        );
+    }
+
+    /// Each call is pinned by its own view, so each one fills its own name.
+    #[test]
+    fn test_fill_in_place_each_call_behind_its_own_pin_fills_one_name() {
+        assert_filled(
+            "return both(held.view(), make(2)) + both(held.view(), make(3));",
+            2,
+        );
+    }
 }

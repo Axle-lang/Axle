@@ -363,3 +363,7 @@ mod tests {
         assert!(matches!(literal.aggregate_flow(), AggregateFlow::Leaf));
     }
 }
+
+#[cfg(test)]
+#[path = "aggregate_flow_tests.rs"]
+mod aggregate_flow_tests;

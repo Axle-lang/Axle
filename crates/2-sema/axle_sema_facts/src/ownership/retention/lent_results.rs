@@ -511,3 +511,6 @@ fn f(s : Spare, n : i32) : Card { if (n > 0) { return g(s, n); } return s.card; 
         assert_eq!(lent_by_f(grounded), [0]);
     }
 }
+
+#[cfg(test)]
+mod twin_tests;

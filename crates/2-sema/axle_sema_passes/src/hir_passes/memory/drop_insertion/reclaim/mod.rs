@@ -25,3 +25,9 @@ pub(super) mod store_rebind;
 pub(super) mod store_transfer;
 pub(super) mod string_reclaim;
 pub(super) mod turns;
+
+#[cfg(test)]
+mod reassign_array_tests;
+
+#[cfg(test)]
+mod exchange_store_tests;

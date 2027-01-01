@@ -493,10 +493,10 @@ src/
       locals.rs                               61
       mod.rs                                  12
       string_literal.rs                      143
-  functions/                                 990  (9 files)
+  functions/                                 984  (9 files)
     arena_scope.rs                            72
     bind_params.rs                           102
-    declare.rs                               372
+    declare.rs                               366
     emit_body.rs                             158
     main_prologue.rs                          93
     mod.rs                                    20
@@ -596,11 +596,11 @@ src/
     cmp/                                     360  (2 files)
       nullable.rs                            174
       strings.rs                             186
-  optimization/                             6008  (39 files)
+  optimization/                             5982  (39 files)
     mod.rs                                    28
-    attrs/                                  4290  (19 files)
+    attrs/                                  4264  (19 files)
       call_conv.rs                            72
-      inline_hint.rs                          92
+      inline_hint.rs                          66
       memory_effect.rs                        66
       mod.rs                                  42
       names.rs                                37
@@ -642,8 +642,8 @@ src/
         mod.rs                                39
         plan.rs                              125
         tree.rs                              389
-  read/                                     2477  (18 files)
-    function.rs                              333
+  read/                                     2471  (18 files)
+    function.rs                              327
     layout.rs                                 52
     local.rs                                  43
     memory.rs                                 30

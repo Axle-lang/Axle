@@ -302,7 +302,7 @@ It has two entry points that matter here:
 The collector reads the HIR. For each `HeapAlloc`, it checks whether the
 allocation sits in an escape position:
 
-- a return, a throw, or a block's tail expression;
+- a return, a throw, or a block's tail expression that is not a name from outside it;
 - an argument of a callee that retains it: an `own` parameter, a `Shared<T>`
   argument, an unresolved target, or any argument of a machine callee;
 - a struct field, or an enum payload (`EnumCtor`), which the enum's teardown then

@@ -709,7 +709,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1244` | An object is never freed when the function returns the plain array copy one of its methods made | [`bugs.md`](bugs.md) |
 | `§1245` | No MCP tool answers « what does the compiler make of this region, and what can go wrong there » with the project around it | [`tooling.md`](tooling.md) |
 | `§1246` | The value a field held is never freed once any function names that field's value | [`bugs.md`](bugs.md) |
-| `§1247` | Splitting into codegen units makes LLVM do several times the work: a server never finishes at the default | [`perf.md`](perf.md) |
 | `§1248` | A generic class and a generic function that name each other are refused as an endless type | [`bugs.md`](bugs.md) |
 | `§1249` | A method with `self` called through its class name compiles, and runs on no object | [`bugs.md`](bugs.md) |
 | `§1250` | A `struct` and a `class` of one name in two modules answer with internal errors before the duplicate | [`bugs.md`](bugs.md) |

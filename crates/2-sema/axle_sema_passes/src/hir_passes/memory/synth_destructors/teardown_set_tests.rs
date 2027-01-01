@@ -403,3 +403,31 @@ fn test_own_fields_from_of_a_struct_and_of_an_unknown_type_is_zero() {
     assert_eq!(set.own_fields_from(holder), 0);
     assert_eq!(set.own_fields_from(TypeId::new(42)), 0);
 }
+
+#[test]
+fn test_nearest_base_with_destructor_is_the_closest_ancestor_that_releases() {
+    let mut program = HirProgram::new();
+    let top = push_class(&mut program, "Top", None, vec![buffer()]);
+    let middle = push_class(&mut program, "Middle", Some(top), vec![scalar()]);
+    let leaf = push_class(&mut program, "Leaf", Some(middle), vec![scalar()]);
+    assert_eq!(
+        teardowns(&program).nearest_base_with_destructor(leaf),
+        Some(middle),
+        "Middle inherits the buffer of Top, so its own teardown releases"
+    );
+    let mut plain = HirProgram::new();
+    let root = push_class(&mut plain, "Root", None, vec![scalar()]);
+    let child = push_class(&mut plain, "Child", Some(root), vec![scalar()]);
+    assert_eq!(teardowns(&plain).nearest_base_with_destructor(child), None);
+}
+
+#[test]
+fn test_nearest_base_with_destructor_is_the_base_that_owns_a_buffer() {
+    let mut program = HirProgram::new();
+    let base = push_class(&mut program, "Base", None, vec![buffer()]);
+    let derived = push_class(&mut program, "Derived", Some(base), vec![scalar()]);
+    assert_eq!(
+        teardowns(&program).nearest_base_with_destructor(derived),
+        Some(base)
+    );
+}

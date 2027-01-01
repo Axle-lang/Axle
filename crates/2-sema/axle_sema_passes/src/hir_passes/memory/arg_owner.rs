@@ -89,3 +89,7 @@ impl ArgsOwner {
         self != ArgsOwner::Constructor || strong
     }
 }
+
+#[cfg(test)]
+#[path = "arg_owner_tests.rs"]
+mod tests;

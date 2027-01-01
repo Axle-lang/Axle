@@ -17,10 +17,14 @@
 //! each of them.
 //!
 //! Which way it errs: a call whose bodies are not all known, a function value, a lambda, a
-//! launch, a suspension, a monitor, an address taken and a constructor the site
-//! does not resolve each make the function a writer of **every** field. The
-//! answer only ever grows, so a doubt keeps the field disqualified — a leak,
-//! never a release under a live view.
+//! launch, a suspension, a monitor and a constructor the site does not resolve
+//! each make the function a writer of **every** field. The answer only ever
+//! grows, so a doubt keeps the field disqualified — a leak, never a release under
+//! a live view.
+//!
+//! An address taken of a field makes the function a writer of **that** field. Any
+//! other address writes none: a store through a pointer releases nothing it
+//! replaces, so no view is lost by it.
 //!
 //! Entry: a lowered program, walked once. Exit: read after the last body,
 //! through the [`CallerReach`](super::reach::CallerReach) that closes it over

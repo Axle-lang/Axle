@@ -130,3 +130,76 @@ fn test_view_life_a_trait_call_after_the_last_read_releases() {
     let body = "let p = h.part; let n = p.value; return n + stepper.step(mut h);";
     assert!(releases_the_replaced_part_beside(REPLACER, body));
 }
+
+/// A pointer into what the name leads to is read after the last read of the name: no life
+/// follows the pointer, so the address alone loses the view.
+#[test]
+fn test_view_life_an_address_in_the_name_keeps_the_part() {
+    let bodies = [
+        "let p = h.part; let at = &p.value; replace(mut h); unsafe { return *at; }",
+        "let p = h.piece(); let at = &p.value; replace(mut h); unsafe { return *at; }",
+        "let p = h.part; let at = &p; replace(mut h); unsafe { return (*at).value; }",
+        // Through a second name.
+        "let p = h.part; let q = p; let at = &q.value; replace(mut h); unsafe { return *at; }",
+        // On one path only.
+        "let p = h.part; if (c) { let at = &p.value; replace(mut h); unsafe { return *at; } } return 0;",
+    ];
+    for body in bodies {
+        assert!(!releases_the_replaced_part(body), "{body}");
+    }
+}
+
+/// The address of another name says nothing of the one that holds the view.
+#[test]
+fn test_view_life_the_address_of_another_name_releases() {
+    let bodies = [
+        "var n : i32 = 1; let p = h.part; let at = &n; let v = p.value; replace(mut h); unsafe { return v + *at; }",
+        "var n : i32 = 1; let at = &n; let p = h.part; let v = p.value; replace(mut h); unsafe { return v + *at; }",
+        "let other = new Part(3); let p = h.part; let at = &other.value; let v = p.value; replace(mut h); unsafe { return v + *at; }",
+        // The loop that takes it is over when the part is replaced.
+        "var n : i32 = 1; let p = h.part; var s = 0;
+         for i of 0..3 { let at = &n; unsafe { s = s + p.value + *at; } } replace(mut h); return s;",
+    ];
+    for body in bodies {
+        assert!(releases_the_replaced_part(body), "{body}");
+    }
+}
+
+/// The address of the name is harmless while nothing the function runs replaces the part.
+#[test]
+fn test_view_life_an_address_in_the_name_nothing_replaces_releases() {
+    let body = "let p = h.part; let at = &p.value; unsafe { h.part.value = 4; return *at; }";
+    assert!(releases_the_replaced_part(body));
+}
+
+/// The address of a field is a store into it: whoever holds a view of that field is
+/// under it, and whoever holds one of another field is not.
+#[test]
+fn test_view_life_the_address_of_a_field_is_a_store_into_that_field_alone() {
+    let pair = "class Pair {
+    pub left : Part;
+    pub right : Part;
+    Pair() { self.left = new Part(1); self.right = new Part(2); }
+}
+fn renew(mut two : Pair) : void { two.left = new Part(3); }
+";
+    let renewed_beside = |taken: &str| {
+        let program = tests::analyze_code_uninlined(&format!(
+            "{HOLDER}{pair}fn job(mut two : Pair) : i32 {{
+                let p = two.left;
+                let at = &two.{taken};
+                return p.value;
+            }}
+            fn main() : i32 {{ return 0; }}"
+        ));
+        let releases = tests::count_stmts(&program, "renew", |kind| {
+            matches!(
+                kind,
+                HirStmtKind::Free(_) | HirStmtKind::DropOwnedObject { .. }
+            )
+        });
+        releases > 0
+    };
+    assert!(renewed_beside("right"));
+    assert!(!renewed_beside("left"));
+}

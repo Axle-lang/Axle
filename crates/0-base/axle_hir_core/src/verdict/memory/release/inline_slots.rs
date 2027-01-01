@@ -41,3 +41,7 @@ impl InlineSlots {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "inline_slots_tests.rs"]
+mod inline_slots_tests;

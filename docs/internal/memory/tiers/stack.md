@@ -45,7 +45,7 @@ Three paths:
 
 Sema produces `HirExprKind::HeapAlloc` by default. The [`escape::promote_stack_allocations`](../ownership/escape-analysis.md) pass rewrites it to `HirExprKind::StackAlloc` for any alloc that doesn't reach an **escape position**:
 
-- Returned from the function (return / throw payload) or a block tail
+- Returned from the function (return / throw payload) or a block tail, unless the tail names a local from outside the block
 - Passed to a callee that could retain it (`own` param, unknown target, or any argument of a machine callee) — a borrow / `mut` param of a known synchronous callee does not retain, unless that callee writes the value past the call
 - Stored in a struct field, or moved into an enum payload (`EnumCtor`)
 - Placed in a collection (`ArrayInit` / `TupleInit` / `ArrayRepeat`)

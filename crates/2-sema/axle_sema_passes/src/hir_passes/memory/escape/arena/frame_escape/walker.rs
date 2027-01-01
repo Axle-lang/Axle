@@ -9,7 +9,7 @@ use std::iter;
 
 use axle_hir_core::ids::{HirNodeId, LocalId};
 
-use axle_hir::expr::{AggregateFlow, HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 use axle_sema_facts::ownership::retention::{ConstructorArgument, OwnershipFacts};
 
@@ -96,11 +96,11 @@ impl<'a> FrameWalker<'a> {
     /// The walk under [`Self::collect_alloc_ids`]: a receiver is peeled to its
     /// container without being asked about its own count.
     ///
-    /// A struct literal or an enum value carries the operands it stores
-    /// ([`AggregateFlow::Stores`]), so whoever keeps the value keeps them: an
-    /// `own` constructor parameter handed `Slot::Full(new Node(..))` leaves the
-    /// payload to the destructor of the object built, which frees it with the
-    /// allocator.
+    /// A literal carries what it holds ([`HirExpr::literal_contents`]), so
+    /// whoever keeps the value keeps its parts: an `own` constructor parameter
+    /// handed `Slot::Full(new Node(..))`, or an element of `[new Node(..)]`,
+    /// leaves the node to the destructor of the object built, which frees it
+    /// with the allocator.
     fn collect_reached_alloc_ids(
         set: &mut HashSet<HirNodeId>,
         expr: &HirExpr,
@@ -109,9 +109,9 @@ impl<'a> FrameWalker<'a> {
         if let Some(container) = origins.facts.container_kept_by(expr) {
             return Self::collect_reached_alloc_ids(set, container, origins);
         }
-        if let AggregateFlow::Stores(operands) = expr.aggregate_flow() {
-            for operand in operands {
-                Self::collect_alloc_ids(set, operand, origins);
+        if let Some(parts) = expr.literal_contents() {
+            for part in parts {
+                Self::collect_alloc_ids(set, part, origins);
             }
             return;
         }
@@ -169,15 +169,15 @@ impl<'a> FrameWalker<'a> {
     }
 
     /// The walk under [`Self::record_escaped_slot`], peeling receivers and the
-    /// operands an aggregate stores, as [`Self::collect_reached_alloc_ids`]
+    /// parts a literal holds, as [`Self::collect_reached_alloc_ids`]
     /// does: a slot named inside a kept literal is kept with it.
     fn record_reached_slot(&mut self, expr: &HirExpr) {
         if let Some(container) = self.facts.container_kept_by(expr) {
             return self.record_reached_slot(container);
         }
-        if let AggregateFlow::Stores(operands) = expr.aggregate_flow() {
-            for operand in operands {
-                self.record_escaped_slot(operand);
+        if let Some(parts) = expr.literal_contents() {
+            for part in parts {
+                self.record_escaped_slot(part);
             }
             return;
         }

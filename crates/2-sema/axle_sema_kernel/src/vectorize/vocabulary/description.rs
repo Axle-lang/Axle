@@ -378,6 +378,16 @@ impl Loop {
 mod tests {
     use super::*;
 
+    const EVERY_FOLD: [ReduceOp; 7] = [
+        ReduceOp::Add,
+        ReduceOp::Mul,
+        ReduceOp::And,
+        ReduceOp::Or,
+        ReduceOp::Xor,
+        ReduceOp::Min,
+        ReduceOp::Max,
+    ];
+
     #[test]
     fn test_guard_owed_joined_owes_what_either_arm_owes() {
         assert_eq!(
@@ -422,5 +432,63 @@ mod tests {
         assert!(described.may_alias(BufferId(0), BufferId(0)));
         assert!(!described.may_alias(BufferId(1), BufferId(0)));
         assert!(described.may_alias(BufferId(0), BufferId(2)));
+    }
+
+    #[test]
+    fn test_reduce_op_idempotent_holds_for_the_folds_that_repeat_harmlessly() {
+        let idempotent: Vec<ReduceOp> = EVERY_FOLD
+            .into_iter()
+            .filter(|op| op.is_idempotent())
+            .collect();
+        assert_eq!(
+            idempotent,
+            [ReduceOp::And, ReduceOp::Or, ReduceOp::Min, ReduceOp::Max]
+        );
+    }
+
+    #[test]
+    fn test_reduce_op_xor_is_bitwise_but_not_idempotent() {
+        assert!(ReduceOp::Xor.is_bitwise());
+        assert!(!ReduceOp::Xor.is_idempotent());
+    }
+
+    #[test]
+    fn test_reduce_op_min_and_max_are_idempotent_but_not_bitwise() {
+        for op in [ReduceOp::Min, ReduceOp::Max] {
+            assert!(op.is_idempotent(), "{op:?}");
+            assert!(!op.is_bitwise(), "{op:?}");
+        }
+    }
+
+    #[test]
+    fn test_reduce_op_bitwise_is_the_three_bit_folds() {
+        let bitwise: Vec<ReduceOp> = EVERY_FOLD
+            .into_iter()
+            .filter(|op| op.is_bitwise())
+            .collect();
+        assert_eq!(bitwise, [ReduceOp::And, ReduceOp::Or, ReduceOp::Xor]);
+    }
+
+    #[test]
+    fn test_guard_owed_joined_takes_the_guard_of_either_arm() {
+        assert_eq!(
+            GuardOwed::Precheck.joined(GuardOwed::Nothing),
+            GuardOwed::Precheck
+        );
+        assert_eq!(
+            GuardOwed::Nothing.joined(GuardOwed::Precheck),
+            GuardOwed::Precheck
+        );
+        assert_eq!(
+            GuardOwed::Precheck.joined(GuardOwed::Proven),
+            GuardOwed::Precheck
+        );
+    }
+
+    #[test]
+    fn test_guard_owed_covers_the_range_for_a_restated_or_proven_guard_only() {
+        assert!(GuardOwed::Precheck.covers_the_range());
+        assert!(GuardOwed::Proven.covers_the_range());
+        assert!(!GuardOwed::Nothing.covers_the_range());
     }
 }

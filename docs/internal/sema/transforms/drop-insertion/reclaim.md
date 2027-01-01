@@ -321,10 +321,11 @@ Two facts decide, both gathered by the field walk:
   functions may store a given field: a direct store, a store reached through a
   callee, or code the walk cannot follow, which counts as a store of every field
   (a call that names no body, a function value or lambda, a launch, a suspension,
-  a `synchronized` body, an address taken, a `super` call, a constructor the site
-  does not resolve). The body of a template is not read: its instances run in its place
-  (`HirProgram::iter_runnable_functions`), except in the standard library, whose templates
-  run in the programs that import them. A method call runs the body its target names, also through a base
+  a `synchronized` body, a `super` call, a constructor the site does not resolve).
+  The address of a field is a store into that field. The address of anything else
+  stores nothing: `*p = v` releases nothing it replaces. The body of a template is not
+  read: its instances run in its place (`HirProgram::iter_runnable_functions`), except in
+  the standard library, whose templates run in the programs that import them. A method call runs the body its target names, also through a base
   class. A trait call runs one body among the declarers of its slot, so it may store what
   any of them stores; a stdlib build does not know them all, and there it stores into
   every field. A callee
@@ -348,8 +349,15 @@ Two facts decide, both gathered by the field walk:
   `return`, counts the statements of its arms like the branches of an `if`, and a name an
   arm binds lives in that arm only. A life is longer than the text suggests in two places: a name read in a loop
   that does not declare it lives until that loop ends, and one a `defer` reads lives
-  until the body ends (`caller_reach/name_lives.rs`). A view a loop iterates, and one a
-  caller lends, have no name to follow: any store the function may reach counts.
+  until the body ends (`caller_reach/name_lives.rs`). A pointer has no life to follow,
+  so the name whose address is taken loses its view, and no other name does:
+
+  | Written while `p` holds a view of `h.part` | `p` |
+  |---|---|
+  | `let at = &p.value; replace(h); *at` | loses the view, when the function may replace `h.part` |
+  | `let at = &n; replace(h); *at` | is judged by its own reads alone |
+
+  A view a loop iterates, and one a caller lends, have no name to follow: any store the function may reach counts.
 
 A held view no store reaches while it is alive leaves the field eligible, so the
 displaced buffer is released. Any doubt keeps the field disqualified and the buffer

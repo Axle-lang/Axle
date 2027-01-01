@@ -84,17 +84,33 @@ pub enum StorageOrigin<'e> {
 }
 
 impl StorageOrigin<'_> {
-    /// Whether a struct or an enum of this origin is made where it is written: a literal, or
-    /// what a call hands back. Any other one is read from a name or a place that holds it.
+    /// Whether a value of this origin, laid out in its own slot, is made where it is written:
+    /// a literal, or what a call hands back. Any other one is read from a name or a place
+    /// that holds it.
     pub fn is_a_new_value(self) -> bool {
         matches!(
             self,
-            Self::Call(_) | Self::StructLiteral(_) | Self::EnumLiteral(_) | Self::TupleLiteral
+            Self::Call(_)
+                | Self::StructLiteral(_)
+                | Self::EnumLiteral(_)
+                | Self::TupleLiteral
+                | Self::ArrayLiteral(_)
         )
     }
 }
 
 impl HirExpr {
+    /// Whether the value is made where it is written, in every arm of a choice
+    /// ([`StorageOrigin::is_a_new_value`]). An array literal is new whatever its elements are.
+    pub fn is_made_where_it_is_written(&self) -> bool {
+        let value = self.peel_casts();
+        if value.storage_origin().is_a_new_value() {
+            return true;
+        }
+        let arms = value.value_children().unwrap_or_default();
+        !arms.is_empty() && arms.into_iter().all(Self::is_made_where_it_is_written)
+    }
+
     /// Where the storage `self` evaluates to comes from. The node is read bare:
     /// a reader that looks through casts or blocks peels first.
     pub fn storage_origin(&self) -> StorageOrigin<'_> {
@@ -186,7 +202,9 @@ mod tests {
 
     use super::StorageOrigin;
     use crate::expr::HirAllocation;
-    use crate::expr::{HirAwait, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
+    use crate::expr::{
+        HirAwait, HirCallExpr, HirCallTarget, HirConditional, HirExpr, HirExprKind, HirSpawn,
+    };
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
@@ -293,6 +311,26 @@ mod tests {
         );
     }
 
+    /// An array literal is made here though it holds a name; a choice is when each arm is.
+    #[test]
+    fn test_is_made_where_it_is_written_asks_the_literal_and_every_arm() {
+        let name = || expr(HirExprKind::Local(LocalId::new(1)));
+        let array = || expr(HirExprKind::ArrayInit(vec![name()]));
+        let between = |then_expr: HirExpr, else_expr: HirExpr| {
+            expr(HirExprKind::Ternary(HirConditional {
+                cond: Box::new(expr(HirExprKind::BoolLiteral(true))),
+                then_expr: Box::new(then_expr),
+                else_expr: Box::new(else_expr),
+            }))
+        };
+
+        assert!(array().is_made_where_it_is_written());
+        assert!(call().is_made_where_it_is_written());
+        assert!(between(array(), call()).is_made_where_it_is_written());
+        assert!(!between(array(), name()).is_made_where_it_is_written());
+        assert!(!name().is_made_where_it_is_written());
+    }
+
     #[test]
     fn test_storage_origin_reads_and_scalars_allocate_nothing() {
         let read = expr(HirExprKind::Local(LocalId::new(3)));
@@ -313,3 +351,7 @@ mod tests {
         assert_eq!(null.allocation_shape(), None);
     }
 }
+
+#[cfg(test)]
+#[path = "storage_origin_tests.rs"]
+mod storage_origin_tests;

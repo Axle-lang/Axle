@@ -19,3 +19,12 @@ pub(super) mod program_tables;
 mod return_paths;
 pub(in crate::hir_passes) mod returns_fresh;
 pub(super) mod unwind_owners;
+
+#[cfg(test)]
+mod fresh_return_call_tests;
+
+#[cfg(test)]
+mod recursive_return_tests;
+
+#[cfg(test)]
+mod tuple_enum_literal_tests;

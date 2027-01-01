@@ -100,3 +100,7 @@ impl HirStmtKind {
             .filter(|_| matches!(self, HirStmtKind::Free(_)))
     }
 }
+
+#[cfg(test)]
+#[path = "released_object_tests.rs"]
+mod released_object_tests;

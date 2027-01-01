@@ -56,27 +56,11 @@ Most were measured while the branch moved: **measure again before working on one
 
 ## 3. Ledger entries and their issues
 
-| Entry | Issue | State on the branch |
+| Entry | Issue | State |
 |---|---|---|
-| §1255 | #644 | settled: find the commit, cite it |
-| §1256 | #622 | settled |
-| §1257 | #651 | probably `7676b54b0f` |
-| §1258 | #599 | settled |
-| §1259, §1260 | #645, #646 | settled |
-| §1261 | #647 | `3eff64e7dc` |
-| §1262, §1271 | #583, #601 | already closed |
 | §1263 | #594 | **open**; cause: `preregister_signatures` resolves in silence |
-| §1264 | #650 | `3eff64e7dc` |
-| §1265 | #649 | settled |
-| §1266, §1267, §1270 | #682, #683, #685 | settled |
 | §1268 | #684 | **open** |
-| §1269 | #558 | settled |
-| §1272 | #686 | settled |
 | §1273–§1280 | #687–#694 | **open**, features and diagnostics |
-| §1281 | #720 | **open**, waits for the owner |
-| §1282, §1283, §1284, §1286, §1290 | #711, #712, #713, #714, #715 | settled |
-| §1285, §1288, §1289 | none | settled, no issue of their own |
-| §1287 | #718 | settled |
 
 ---
 
@@ -107,14 +91,21 @@ stamps what each body keeps, so only the first builds read the bodies. A hand-of
 passes would cost more to read than it saves. The time is in `drop_insertion` and
 `relational`, near half of sema between them, and both grow a little faster than the program.
 
-| What is rebuilt | Where | Issues |
+**The other tables cost less than the plumbing that would share them.** Clocked on a generated
+program of 23 100 lines (700 classes behind a trait, 700 with a destructor), sema 247 ms:
+
+| Table | Builds | All of them |
 |---|---|---|
-| `final_exit::check`, on every build | after the final releases | |
-| The call graph, five times | `may_throw`, `nofree`, `reached` → `shared/call_graph.rs` | #219 |
-| `DtorIndex`, about ten times; `destructor_classes()` at each call | `axle_hir` query/lookup, `escape`, `element_reclaim` | |
-| `TraitRows::of`, 18 production sites | analyses | |
-| Constructor tables: `CtorIndex` and `call_effects_tables` | facts, analyses | #396 |
-| `ReleasedBodies`, two places; `CallerReach`, twice in `own_arg_temps::run` | passes | |
+| `OwnershipFacts` | 19 | 20.8 ms, the trait rows it builds included |
+| `TraitRows` | 31, of which 19 inside the row above | 9.7 ms |
+| `CallGraph` | 4 | 6.3 ms |
+| `DtorIndex`, `destructor_classes()` | 25 | 3.4 ms |
+| `CalleeReturns` | 6 | 1.9 ms |
+| `CtorIndex` | 9 | 1.3 ms |
+| `ResultSources`, `CallerReach`, `CleanMoveIns` | 6 | 0.9 ms |
+
+Each stays where it is asked. What is left to gain is in `drop_insertion` (89 ms), which grows
+with the program: 19.5, 39 and 89 ms for a quarter, a half and the whole of it.
 
 Also matching: #19 #20 #340 #375 #389 #395 #445 #579 #629.
 
@@ -169,11 +160,14 @@ three oldest reviews survive only as the lines of this file.
 
 ## 6. Lot 9 — runtime and optimisations (later merge request)
 
-- Runtime: #10, #493, #2, #524, #630. Optimisations: #236, #175, #322. `own`: #579, #564, #24.
+- #630, what is left: the wait expires and the task may return a part of the object it was lent
+  (`await (spawn child(new Holder(5))).timeout(5)` with `return b.node;`). Nobody releases the
+  object, 2 allocations and 0 frees. The awaiter is gone, and the task cannot release the object
+  under the part it resolves to. The result nobody takes has to carry its owner: the release of
+  `SpawnResult::Handed { unclaimed }` would name the argument, not the value.
+- Optimisations measured and left as they are: #175, #322.
 - A null-checked release at the first store into a buffer just made, or over a null start, is useless.
-- LLVM: the cost of `REVECTORISE_TAIL` (§1247), redundant pass runs.
-- `Synchronized.lock` and `ForOf.iterable`: a block in value position is not cleaned.
-- `HttpClient` overload link bug: `functions/declare.rs::native_declaration`.
+- LLVM: the cost of `REVECTORISE_TAIL`, redundant pass runs.
 
 ---
 
@@ -190,7 +184,7 @@ The programs and the counts are in the evidence folder. Grouped by what would fi
 | A new object in an operand, then a raise | #672 leftovers: choices, a row of an array of arrays (8/6), a literal in a `match` arm (4/2), `arr` 3/2, `arg` 6/5 |
 | An own argument, then a raise | #671 and #674 leftovers: `refilled` 3/2, `arm` 6/4, `arraylit` 10/2, `structlit` 6/2, `elem` 14/6, `field` 10/6, `pinned` 10/6, `pair` 6/2 |
 | An `own` parameter given away on one path only | under a second name (`let d = c; if (k) { return eat(own d); } return d.v;` 1/0); to a `spawn` (`if (k) { return await (spawn g(own c)); } return 0;` 1/0); the caller of a function that eats it or returns it (`if (k) { eat(own c); return new C(9); } return c;`) never releases the result |
-| A `T[N]` literal as an argument, #726 | `look2([made(1), made(2)])` 4/0: it needs a name in `own_arg_temps` |
+| A `T[N]` literal as an argument, #726 | a choice of two literals, one given with `own`, one handed to a task; an element that is a name still read after the call (`sum([a, new Card(2)]) + a.v` 2/0) |
 | A slot overwritten while somebody may read, #727 | an array lent to a function or a task (8/6), an array walked by its own loop, a slot of an array of structs (9/6), a local `string[]` |
 | Fixed arrays in fields, #726 | a replaced slot or array of a `T[N]` field; `T[2]` and `i32[][]` given to a constructor (6/0, 9/3); `i32[][2]` rows; `string[2]` fields (#663) |
 | Texts | a `string` field of a class; `string[]` in an enum (#654); other shapes of #576. **Not counted by `--alloc-stats`**: measure peak memory |

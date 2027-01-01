@@ -677,3 +677,91 @@ mod raise_tests {
         assert!(callee_may_raise(&carried));
     }
 }
+
+#[cfg(test)]
+mod raises_through_tests {
+    use axle_diagnostics::Span;
+    use axle_hir_core::ids::{BuiltinId, FunctionId, HirNodeId};
+    use axle_hir_core::ty::HirType;
+
+    use axle_hir::expr::{
+        CallEffect, HirAllocation, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn,
+    };
+    use axle_hir::program::HirProgram;
+
+    use super::{raises_into_a_handler, raises_through};
+    use crate::ownership::retention::OwnershipFacts;
+
+    fn expr(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(1), Span::new(0, 1), HirType::I32, kind)
+    }
+
+    fn call_to(target: HirCallTarget) -> HirExpr {
+        expr(HirExprKind::Call(HirCallExpr {
+            target,
+            args: Vec::new(),
+            callee_span: Span::new(0, 1),
+            effect: CallEffect::default(),
+        }))
+    }
+
+    fn facts() -> OwnershipFacts {
+        OwnershipFacts::build(&HirProgram::new())
+    }
+
+    #[test]
+    fn test_raises_through_a_node_that_carries_no_edge_never_raises() {
+        let number = expr(HirExprKind::IntLiteral(0));
+        assert!(!raises_through(&facts(), &number, |_| true));
+    }
+
+    #[test]
+    fn test_raises_through_a_call_asks_about_the_function_it_names() {
+        let call = call_to(HirCallTarget::Function(FunctionId::new(3)));
+        let raises_for_three = |callee: FunctionId| callee == FunctionId::new(3);
+        assert!(raises_through(&facts(), &call, raises_for_three));
+        assert!(!raises_through(&facts(), &call, |_| false));
+    }
+
+    #[test]
+    fn test_raises_through_an_unresolved_call_keeps_the_edge_whatever_the_answer() {
+        let indirect = call_to(HirCallTarget::Indirect(Box::new(expr(
+            HirExprKind::NullLiteral,
+        ))));
+        let builtin = call_to(HirCallTarget::Builtin(BuiltinId::new(0)));
+        for call in [indirect, builtin] {
+            assert!(raises_through(&facts(), &call, |_| false));
+        }
+    }
+
+    #[test]
+    fn test_raises_through_a_spawn_raises_without_asking_the_callee() {
+        let spawn = expr(HirExprKind::Spawn(HirSpawn::task(Box::new(expr(
+            HirExprKind::NullLiteral,
+        )))));
+        assert!(raises_through(&facts(), &spawn, |_| false));
+    }
+
+    #[test]
+    fn test_raises_through_an_allocation_without_a_resolved_constructor_keeps_the_edge() {
+        let allocation = HirAllocation {
+            escape: Default::default(),
+            ctor: Default::default(),
+            ty: axle_hir_core::ids::TypeId::new(1),
+            args: Vec::new(),
+            strategy: Default::default(),
+            unwind: Default::default(),
+            ctor_fid: None,
+        };
+        let heap = expr(HirExprKind::HeapAlloc(allocation));
+        assert!(raises_through(&facts(), &heap, |_| false));
+    }
+
+    #[test]
+    fn test_raises_into_a_handler_an_absent_callee_is_taken_to_raise() {
+        let call = call_to(HirCallTarget::Function(FunctionId::new(0)));
+        let program = HirProgram::new();
+        let facts = OwnershipFacts::build(&program);
+        assert!(raises_into_a_handler(&program, &facts, &call));
+    }
+}

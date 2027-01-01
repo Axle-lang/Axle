@@ -232,3 +232,7 @@ impl HirExpr {
         visit(self);
     }
 }
+
+#[cfg(test)]
+#[path = "value_children_tests.rs"]
+mod value_children_tests;

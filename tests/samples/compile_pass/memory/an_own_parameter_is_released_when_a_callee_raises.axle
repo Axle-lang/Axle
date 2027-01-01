@@ -1,0 +1,91 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+//
+// An `own` parameter is released when the exception of a call leaves the function before the
+// parameter is given away, and is not when it was already given.
+
+exception Bad {
+    Bad(message : string) {
+        super(message);
+    }
+}
+
+class Buf {
+    pub data : u8[];
+
+    Buf() {
+        self.data = new u8[8];
+    }
+}
+
+@inline(never)
+fn check(b : Buf, bad : bool) : i64 ! Bad {
+    if (bad) {
+        throw Bad("no");
+    }
+    return b.data.length;
+}
+
+@inline(never)
+fn fail(bad : bool) ! Bad {
+    if (bad) {
+        throw Bad("late");
+    }
+}
+
+@inline(never)
+fn keep(own b : Buf) : i64 {
+    return b.data.length;
+}
+
+@inline(never)
+fn before(own b : Buf, bad : bool) : i64 ! Bad {
+    let seen = check(b, bad);
+    return seen + keep(own b);
+}
+
+@inline(never)
+fn after(own b : Buf, bad : bool) : i64 ! Bad {
+    let seen = keep(own b);
+    fail(bad);
+    return seen;
+}
+
+@inline(never)
+fn rethrown(own b : Buf, bad : bool) : i64 ! Bad {
+    try {
+        fail(bad);
+    } catch e : Bad {
+        throw e;
+    }
+    return keep(own b);
+}
+
+fn main() : i32 {
+    var raised = 0;
+    for (i of 0..30) {
+        let bad = i % 2 == 0;
+        try {
+            before(new Buf(), bad);
+        } catch _ : Bad {
+            raised = raised + 1;
+        }
+        try {
+            after(new Buf(), bad);
+        } catch _ : Bad {
+            raised = raised + 1;
+        }
+        try {
+            rethrown(new Buf(), bad);
+        } catch _ : Bad {
+            raised = raised + 1;
+        }
+        let named = new Buf();
+        try {
+            before(own named, bad);
+        } catch _ : Bad {
+            raised = raised + 1;
+        }
+    }
+    return raised - 60;
+}

@@ -24,6 +24,13 @@ impl HirParameter {
         self.ownership.retains_argument() && self.ty.is_dynamic_array()
     }
 
+    /// Whether the slot of the parameter holds the address of its value, so that a bare use
+    /// of it loads: what [`ParamPassing`](axle_hir_core::verdict::ParamPassing) says of a
+    /// struct, and every `T[N]`.
+    pub fn arrives_as_an_address(&self) -> bool {
+        self.passing.is_through_pointer() || self.ty.peel_nullable().is_static_array()
+    }
+
     /// The name the parameter binds, or `None` for a `_` parameter: it keeps
     /// its slot and binds nothing, so two of them share the spelling and
     /// neither may be named downstream.
@@ -115,3 +122,7 @@ impl HirLocal {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "binding_queries_tests.rs"]
+mod binding_queries_tests;

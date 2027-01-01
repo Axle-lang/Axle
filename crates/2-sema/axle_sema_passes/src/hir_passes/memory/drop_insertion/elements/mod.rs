@@ -41,9 +41,14 @@ mod reclaim_lends;
 pub(super) mod reclaim_proof;
 pub(in crate::hir_passes) mod slot_departures;
 pub(super) mod slot_shapes;
+#[cfg(test)]
+mod slot_store_twin_tests;
 mod slot_values;
 pub(super) mod taken_element;
 #[cfg(test)]
 mod task_slot_tests;
 pub(super) mod unique_array_params;
 mod unrowed_kinds;
+
+#[cfg(test)]
+mod element_twin_tests;

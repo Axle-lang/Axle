@@ -108,7 +108,7 @@ be inlined, and an inliner runs at every level from `-O1`.
 
 | Stamp on the body | Role in a split build | What the unit's inliner sees |
 |---|---|---|
-| `Always` | `Replicated` | a definition: forced at `-O0`, an `inlinehint` the cost model weighs from `-O1`, forced again past the hint tier, and always for a fold the author or the compiler demanded |
+| `Always` | `Replicated` | a definition: forced at `-O0`, an `inlinehint` the cost model weighs from `-O1`, and forced at every level for a fold the author or the compiler demanded |
 | `Hint` | `Replicated` | a definition carrying `inlinehint` |
 | none, expanded size within `limits::CODEGEN_UNIT_REPLICATE_MAX_STMTS` | `Replicated` | a definition with no attribute: the cost model may still fold it at a hot call site |
 | none, past that ceiling | `Owned` by one unit | a `declare` everywhere else: every call from another unit stays a call |
@@ -124,9 +124,18 @@ unit stops being repaid by letting every unit's cost model see it. It sits above
 the hint tier because sema stamps `Hint` only up to `INLINE_HINT_STMT_THRESHOLD`,
 and a body somewhat past that is still one LLVM folds at a hot call site.
 
-A replicated `Always` body past the hint tier carries `alwaysinline` and not
-`inlinehint`. The cost model weighs such a body near its refusal edge, and
-whether a unit holds the definition must not decide whether a call is folded.
+**The unit never changes the attribute.** A replicated body is offered to the cost
+model exactly as in a whole-program build, and is never forced because it is a copy:
+
+```text
+ a ──► b ──► c ──► d        each one small, each calling the next several times
+
+ offered (inlinehint)   a holds b, and the model stops when a has grown enough
+ forced (alwaysinline)  d lands in c, all of it in b, all of it in a: the sizes multiply
+```
+
+A forced chain turns a unit into a few enormous functions. The backend's cost grows
+faster than their size, in time and in memory.
 
 Without replication a split build silently emits out-of-line calls where a
 whole-program build inlines, and no exit-code guard would notice. The guards are

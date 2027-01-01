@@ -1,20 +1,34 @@
 //! `synchronized (lock) { … }` — the lock operand and the body are lowered
 //! independently. The lock is a required expression, so the HIR node always
 //! carries one and codegen needs no missing-lock branch.
+//!
+//! Exit: the lock of the node is a binding or a field read off one. An operand that
+//! computes its object is named ahead of the block, so what it makes on the way is
+//! released as in any `let`:
+//!
+//! ```text
+//!  synchronized (pick(m, new Node())) { … }
+//!       ▼
+//!  { let __lock = pick(m, new Node()); synchronized (__lock) { … } }
+//! ```
 
+use axle_common::lang::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::MonitorExclusion;
 
 use axle_ast::expression::Expression as AstExpression;
 use axle_ast::statement::Block as AstBlock;
-use axle_hir::expr::HirExpr;
-use axle_hir::stmt::{HirStmt, HirStmtKind, HirSynchronizedStmt};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirSynchronizedStmt, HirVariableDecl};
 
 use super::block;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr;
+
+/// The variable that holds a lock the operand computes.
+const LOCK_TMP_NAME: &str = "__lock";
 
 pub(crate) fn synchronized(
     ctx: &mut LowerCtx,
@@ -25,10 +39,39 @@ pub(crate) fn synchronized(
     let lock_hir = expr::convert_expression(ctx, lock);
     check_lock_operand(ctx, &lock_hir, span);
     let body_hir = block::convert_as_statement(ctx, body);
+    if lock_hir.is_binding_place() || lock_hir.is_recovery_placeholder() {
+        return locked(lock_hir, body_hir, span);
+    }
+    let (named, lock) = name_the_lock(ctx, lock_hir);
+    let block = HirBlock::new(vec![named, locked(lock, body_hir, span)], span);
+    HirStmt::new(HirStmtKind::Block(block), span)
+}
+
+/// The declaration that keeps `lock`, and the read that names it.
+fn name_the_lock(ctx: &mut LowerCtx, lock: HirExpr) -> (HirStmt, HirExpr) {
+    let span = lock.span;
+    let ty = lock.ty.clone();
+    let local = ctx.alloc_local_id();
+    ctx.push_local(local, LOCK_TMP_NAME, ty.clone(), span);
+    let declared = HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local,
+            name: LOCK_TMP_NAME.to_string(),
+            ty: ty.clone(),
+            init: Some(lock),
+            mutability: Mutability::Immutable,
+        }),
+        span,
+    );
+    let read = ctx.make_expr(span, ty, HirExprKind::Local(local));
+    (declared, read)
+}
+
+fn locked(lock: HirExpr, body: HirBlock, span: Span) -> HirStmt {
     HirStmt::new(
         HirStmtKind::Synchronized(HirSynchronizedStmt {
-            lock: lock_hir,
-            body: body_hir,
+            lock,
+            body,
             // Absorbed rather than restated: `monitor_exclusion` overwrites it,
             // and a literal here would freeze today's default against a later
             // one.
@@ -98,16 +141,23 @@ mod tests {
     }
 
     #[test]
-    fn synchronized_carries_the_lock_expression() {
+    fn test_synchronized_computed_lock_is_named_ahead_of_the_block() {
         let mut ctx = LowerCtx::new();
         let lock = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
-        let s = synchronized(&mut ctx, &lock, &AstBlock::empty(sp()), sp());
-        let HirStmtKind::Synchronized(HirSynchronizedStmt { lock, .. }) = s.kind else {
-            panic!("a `synchronized` lowering produces HirStmtKind::Synchronized");
+        let lowered = synchronized(&mut ctx, &lock, &AstBlock::empty(sp()), sp());
+
+        let HirStmtKind::Block(block) = lowered.kind else {
+            panic!("a computed lock gives a block");
         };
-        assert!(matches!(
-            lock.kind,
-            axle_hir::expr::HirExprKind::IntLiteral(1)
-        ));
+        let [declared, locked] = block.stmts.as_slice() else {
+            panic!("the block declares the lock, then takes it");
+        };
+        let HirStmtKind::VariableDecl(decl) = &declared.kind else {
+            panic!("the lock is declared first");
+        };
+        let HirStmtKind::Synchronized(HirSynchronizedStmt { lock, .. }) = &locked.kind else {
+            panic!("the lock is taken second");
+        };
+        assert_eq!(lock.reads_local(), Some(decl.local));
     }
 }

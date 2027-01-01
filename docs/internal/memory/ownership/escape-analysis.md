@@ -113,7 +113,7 @@ See [`coroutine-await.md`](../../codegen/lowering/coroutine-await.md#the-frame-r
 
 | Position | Note |
 |---|---|
-| Returned or thrown, or a block tail | |
+| Returned or thrown, or a block tail | a tail that names a local from outside the block is not one: the name goes on past it (`HirBlock::yields_a_name_from_outside`) |
 | Passed to a callee that could keep it | see [below](#an-argument-handed-to-a-call) |
 | Released by a written `drop` | see [below](#a-written-drop) |
 | Stored in a struct field by assignment, or taken over by a `StructInit` | see [below](#a-field-of-a-struct-literal) |
