@@ -3,8 +3,9 @@
 //! It records every field a body stores into, and disqualifies a field whose
 //! value escapes to a binding, an aggregate, a retained argument or a store
 //! that moves in a value nothing proves unique. A bare `return self.f` is not an
-//! escape on its own: it makes the function an accessor, and the field is
-//! disqualified only where a call to it is kept ([`AccessorViews`]).
+//! escape on its own, nor is a `return` of what another accessor gave: it makes the
+//! function an accessor, and the field is disqualified only where a call to it is kept
+//! ([`AccessorViews`]).
 //!
 //! A `let` that holds a view of a field is the one binding that does not disqualify
 //! at once ([`local_views`](super::local_views)): the walk tracks how the local is
@@ -16,21 +17,23 @@
 
 use std::collections::HashSet;
 use std::ptr;
+use std::slice;
 
-use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::verdict::FieldSlot;
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStructInit};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, HirStructInit};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::provenance::{MoveInPremises, Premises};
 
+use crate::hir_passes::memory::caller_reach::{CallSite, SeparateObjects};
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::LiteralSources;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
-use super::accessor_views::{AccessorViews, ViewSource};
+use super::accessor_views::{AccessorViews, Loan, ViewSource};
 use super::whole_values::WholeValues;
 
 /// The whole-program disqualifier: records every field that is stored into,
@@ -45,6 +48,8 @@ pub(super) struct FieldDisqualifier<'a> {
     /// What the body knows of a value stored into a field, and of the fields of a
     /// struct literal.
     pub(super) stored_values: MoveInPremises<'a, LiteralSources<'a>>,
+    /// Which object a call cannot reach.
+    pub(super) separate: &'a SeparateObjects<'a>,
     /// The function being walked: the accessor a bare field return makes it, and the
     /// body whose tail is its result.
     pub(super) walked: &'a HirFunction,
@@ -137,28 +142,52 @@ impl FieldDisqualifier<'_> {
         }
     }
 
-    /// `arg` is lent to the bodies `target` may run. The field it was read from or an
-    /// accessor returned, and those it is read out of, keep what they hold only where
-    /// no such body can store into them.
-    fn lend_to_callee(&mut self, target: &HirCallTarget, arg: &HirExpr) {
+    /// Each of `args` is handed to the constructor `ctor`. One it keeps is named by the
+    /// object from then on; any other is lent to its body, by the call `site`.
+    fn hand_to_constructor(
+        &mut self,
+        ctor: Option<FunctionId>,
+        args: &[HirExpr],
+        site: Option<CallSite<'_>>,
+    ) {
+        for arg in self.callees.facts.constructor_args(ctor, args) {
+            match arg.retains() {
+                true => self.disqualify_escaping(arg.value),
+                false => self.lend_to(ctor.as_ref().map(slice::from_ref), arg.value, site),
+            }
+        }
+    }
+
+    /// `arg` is lent to one of `bodies`, `None` when they are not all known. The field it
+    /// was read from or an accessor returned, and those it is read out of, keep what they
+    /// hold only where no such body can store into them. `site` is `None` when the call
+    /// reaches an object its arguments do not name.
+    fn lend_to(
+        &mut self,
+        bodies: Option<&[FunctionId]>,
+        arg: &HirExpr,
+        site: Option<CallSite<'_>>,
+    ) {
         if arg.ty.is_primitive_or_void() {
             return;
         }
         let mut lent = self.callees.values_named_by(arg);
         lent.extend(self.callees.values_enclosing(arg));
-        let Some(bodies) = self.callees.bodies_run_by(target) else {
+        let Some(bodies) = bodies else {
             for value in lent {
                 self.disqualified.extend(value.whole_field_key());
                 self.views.bind_result(&self.callees, value);
             }
             return;
         };
-        for body in bodies {
-            for value in &lent {
-                if let Some(key) = value.whole_field_key() {
-                    self.views.lend_field_to(body, key);
-                }
-                self.views.lend_result_to(&self.callees, body, value);
+        for value in lent {
+            let out_of_reach = site.and_then(|site| self.separate.class_out_of_reach(site, value));
+            for &callee in bodies {
+                let loan = Loan {
+                    callee,
+                    out_of_reach,
+                };
+                self.views.lend(&self.callees, loan, value);
             }
         }
     }
@@ -197,20 +226,16 @@ impl FieldDisqualifier<'_> {
         self.carried.extend(takeover.carried().map(slot));
     }
 
-    /// `expr` leaves the function as its result. A field it may name makes this
-    /// function an accessor of it, whether the field is returned bare or through
-    /// a call that hands it back, and of every field the result is read out of; a
-    /// view another accessor gave is kept.
+    /// `expr` leaves the function as its result. Every field it may name makes this
+    /// function an accessor of it, whether the field is returned bare, through a call
+    /// that hands it back or by another accessor, and so does every field the result is
+    /// read out of.
     pub(super) fn escape_through_return(&mut self, expr: &HirExpr) {
-        for key in self.callees.fields_named_by(expr) {
-            self.views.record_return(self.walked.id, key);
-        }
-        self.views.bind_result(&self.callees, expr);
-        for holder in self.callees.values_enclosing(expr) {
-            if let Some(key) = holder.whole_field_key() {
-                self.views.record_return(self.walked.id, key);
-            }
-            self.views.bind_result(&self.callees, holder);
+        let mut returned = self.callees.values_named_by(expr);
+        returned.extend(self.callees.values_enclosing(expr));
+        for value in returned {
+            self.views
+                .record_return(&self.callees, self.walked.id, value);
         }
         self.return_literal_parts(expr);
     }
@@ -247,6 +272,10 @@ impl HirVisit for FieldDisqualifier<'_> {
         self.values.enter_stmt(stmt);
         if let HirStmtKind::Return(Some(e)) = &stmt.kind {
             self.escape_through_return(e);
+        }
+        if let HirStmtKind::SuperCall(call) = &stmt.kind {
+            // The body also runs on the object being built, which no argument names.
+            self.hand_to_constructor(call.base_ctor, &call.args, None);
         }
         if let HirStmtKind::ForOf(each) = &stmt.kind {
             self.iterate(&each.iterable);
@@ -291,8 +320,13 @@ impl HirVisit for FieldDisqualifier<'_> {
             self.disqualify_escaping(&c.value);
         }
         if let HirExprKind::Call(call) = &expr.kind {
+            let bodies = self.callees.bodies_run_by(&call.target);
+            let site = CallSite {
+                function: self.walked,
+                args: &call.args,
+            };
             for (i, arg) in call.args.iter().enumerate() {
-                self.lend_to_callee(&call.target, arg);
+                self.lend_to(bodies.as_deref(), arg, Some(site));
                 if self.callees.retains_arg(&call.target, i) {
                     self.disqualify_escaping(arg);
                 }
@@ -302,6 +336,10 @@ impl HirVisit for FieldDisqualifier<'_> {
                     self.views.bind_result(&self.callees, arg);
                 }
             }
+        }
+        // The result waits in a handle, which anything may await.
+        if let HirExprKind::Spawn(launch) = &expr.kind {
+            self.views.bind_result(&self.callees, &launch.call);
         }
         if let HirExprKind::StructInit(init) = &expr.kind {
             for fld in &init.fields {
@@ -324,13 +362,12 @@ impl HirVisit for FieldDisqualifier<'_> {
                 self.disqualify_escaping(p);
             }
         }
-        // A field value moved into a constructor (`h.f = new C(h.f)`) is
-        // retained by the new object — an aliasing position that disqualifies
-        // the field, exactly like an aggregate operand.
         if let Some(args) = expr.allocation_args() {
-            for a in args {
-                self.disqualify_escaping(a);
-            }
+            let site = CallSite {
+                function: self.walked,
+                args,
+            };
+            self.hand_to_constructor(expr.allocation_ctor_fid(), args, Some(site));
         }
         walk_hir_expr(self, expr);
     }

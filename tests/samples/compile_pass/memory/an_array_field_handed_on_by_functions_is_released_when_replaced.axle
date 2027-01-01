@@ -1,0 +1,54 @@
+// An array replaced in a field is released though the class hands the array out, when
+// nobody keeps it: neither a call through a trait the class does not declare, nor
+// functions that pass the array on, hold anything of it.
+// EXPECTED_EXIT: 0
+
+class Ring {
+    cells : i32[];
+    used : i32 = 0;
+
+    Ring() { self.cells = new i32[2]; }
+
+    pub fn push(mut self, v : i32) : void {
+        if (self.used == (self.cells.length as i32)) {
+            let bigger = new i32[self.used * 2];
+            for (i of 0..self.used) { bigger[i] = self.cells[i]; }
+            self.cells = bigger;
+        }
+        self.cells[self.used] = v;
+        self.used += 1;
+    }
+
+    pub fn raw(self) : i32[] { return self.cells; }
+}
+
+trait Named { fn name(self) : string; fn marks(self) : i32[]; }
+
+class Cat : Named {
+    pub fn name(self) : string { return "cat"; }
+    pub fn marks(self) : i32[] { return new i32[3]; }
+}
+
+fn cellsOf(ring : Ring) : i32[] { return ring.raw(); }
+
+fn sameCells(ring : Ring) : i32[] { return cellsOf(ring); }
+
+fn nameOf(who : Named) : string { return who.name(); }
+
+fn marksOf(who : Named) : i32[] { return who.marks(); }
+
+fn lastPushed() : i32 {
+    var ring = new Ring();
+    for (i of 0..40) { ring.push(i); }
+    return sameCells(ring)[39];
+}
+
+fn main() : i32 {
+    let cat = new Cat();
+    if (nameOf(cat).length != 3) { return 1; }
+    if (marksOf(cat).length != 3) { return 2; }
+    for (turn of 0..10) {
+        if (lastPushed() != 39) { return 3; }
+    }
+    return 0;
+}

@@ -25,6 +25,9 @@ under **Breaking**.
 - **Every word of a `use` line can be hovered and followed.** In `use crate::geometry::disc::Disc;`, `geometry` and `disc` lead to their module and `Disc` to its declaration. Paths are shown from the root of the project.
 - **An import that leads nowhere is reported once, where it is written.** The editor said `E0014`, `E0015` or `E0017` on every line that used the name, and never why. It says which module or which package is missing, and does not grey out names used in code it could not read.
 - **Parameter names are shown in front of the right argument.** The ones of a static method were shifted by one. An argument that already has the name of its parameter shows none.
+- **An array replaced in a field is released even when functions pass on what a getter returned.** With `fn cellsOf(r : Ring) : i32[] { return r.raw(); }` anywhere in the program, or one call through a trait that returns text, an array or an object, each `self.cells = bigger;` in a class with a getter for `cells` kept the old array until the program ended. Only a result still read after the replacement keeps it now.
+- **An array replaced in a field is released when a constructor only reads it.** With `Reader(items : i64[]) { self.n = items.length; }` and `new Reader(list.items)` anywhere in the program, each `self.items = bigger;` kept the old array, and everything it held, until the program ended.
+- **Reading one buffer while filling another no longer keeps the arrays they grew out of.** One call such as `pack(from.data, mut out)`, in any function, even one that never runs, was enough to keep every replaced array of that class. They are now released when `from` and `out` cannot be the same object.
 
 ## [0.26.1] - 2027-01-01 — Large programs build fast again, a wrong read at `-O 2` is gone, and six memory fixes
 

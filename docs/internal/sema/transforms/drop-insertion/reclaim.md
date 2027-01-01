@@ -212,10 +212,52 @@ addition for a value that is only lent:
 | Who keeps the value | The field is refused when |
 |---|---|
 | a local, a loop | that function may store into it, or the value leaves the function |
-| an argument, while the call runs | a body the call may run can store into it (`f(s.head.next, mut s)`, `f(s.first(), mut s)`) |
+| an argument, while the call runs | a body the call may run can store into it (`f(s.head.next, mut s)`, `f(s.first(), mut s)`), and the call can reach the object (below) |
 | a store, a `return`, an aggregate, an argument the callee keeps | always |
 
 A refusal keeps the displaced object: a leak, never a read of a released block.
+
+### Two objects of one class
+
+`pack(from.data, mut out)` reads the array of one `Buf` and grows another. The field is the
+same, the objects are not, so nothing is lost. `caller_reach/separate_objects.rs` asks it
+of the call:
+
+```
+   pack(from.data, mut out)
+        │              │
+        ▼              ▼
+   from is alone,   out is alone, is another name than from,
+   and not given    and a Buf holds no Buf
+        │              │
+        └──── either ──┘
+               ▼
+   the call cannot reach `from`: the store in `push` releases
+```
+
+An object is **alone** when one name leads to it (`caller_reach/sole_names.rs`):
+
+| Name | Alone when |
+|---|---|
+| a local | the body built the object and gave it no second name; `let b = from` only renames it |
+| a parameter | every call hands it an object that is alone, and gives it once (`CallerHandovers`) |
+| a parameter of a function nothing calls | always: no run fills it |
+| a parameter of a constructor, a destructor, a trait method, a function used as a value | never: a call of it may be written nowhere |
+| a `Shared<T>` | never: a count is a second name |
+
+| Call | Verdict |
+|---|---|
+| `pack(from.raw(), mut out)`, two locals | released |
+| `pack(b.raw(), mut b)`; `let c = b; pack(c.raw(), mut b)` | kept |
+| the same with a subclass, `let b : Buf = wide; pack(wide.raw(), mut b)` | kept: an inherited field belongs to the same object |
+| `fill(b.buf.raw(), mut b)`, where `b` holds the `Buf` | kept |
+| `new Reader(list.items, mut list)` | kept |
+| a callee that runs a function value | kept |
+| `super(from.data)` | kept: the body also runs on the object being built, which no argument names |
+
+Guards: `fields/separate_objects_tests.rs`, `fields/constructor_view_tests.rs`, and the
+samples `tests/samples/compile_pass/memory/an_array_lent_beside_another_object_is_released_when_replaced.axle`
+and `tests/samples/compile_pass/memory/an_argument_whose_field_is_replaced_before_the_call_stays_readable.axle`.
 
 ### A field a method returns
 
@@ -231,10 +273,14 @@ field is disqualified where a call to an accessor has its result **kept**
 |---|---|
 | inside one expression (`out.raw()[0]`, `h.raw().len`) | stays eligible |
 | `let` initialiser, a `for` iterable | the view lives in this function: disqualifies only when the function can store into the field, or reads the local as anything but an array in place (below) |
-| assignment or compound value, `return`, a non-primitive block tail, an aggregate or constructor operand | disqualifies |
+| `return`, whatever the number of functions that hand it on | the function is an accessor too, and its own callers are asked |
+| assignment or compound value, a non-primitive block tail, an aggregate operand, an argument the constructor keeps | disqualifies |
+| argument a constructor only reads | lent to its body while it runs |
+| `spawn`: the result waits in a handle | disqualifies |
 | argument a callee may retain | disqualifies |
 | argument of a call whose own result names storage (it may hand the view back) | disqualifies |
-| result of a trait-slot call, a function value, or a callee that does not resolve | disqualifies every viewed field |
+| result of a call through a trait | the fields the methods it may run return, as if each were called by name; in a build of the standard library, where a later program adds methods, every viewed field |
+| result of a function value, or of a callee that does not resolve | disqualifies every viewed field |
 
 A call whose result is a primitive or `void` cannot carry a view and keeps nothing.
 

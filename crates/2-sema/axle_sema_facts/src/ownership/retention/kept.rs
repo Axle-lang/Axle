@@ -283,7 +283,7 @@ impl OwnershipFacts {
     }
 
     /// A trait slot whose declarers this program does not hold whole.
-    pub(super) fn is_open_trait_slot(&self, target: &HirCallTarget) -> bool {
+    pub fn is_open_trait_slot(&self, target: &HirCallTarget) -> bool {
         self.declarers == ImplementerSet::Open
             && matches!(target, HirCallTarget::TraitMethod { .. })
     }

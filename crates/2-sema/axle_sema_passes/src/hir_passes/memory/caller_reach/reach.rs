@@ -172,7 +172,8 @@ impl<'a> CallerReach<'a> {
         evaluation.releases
     }
 
-    fn may_do_anything(&self, function: FunctionId) -> bool {
+    /// Whether running `function` may run code nobody can name here.
+    pub(super) fn may_do_anything(&self, function: FunctionId) -> bool {
         self.knows_anything_of(function).unwrap_or(true)
     }
 
