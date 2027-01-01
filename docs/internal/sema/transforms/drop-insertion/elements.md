@@ -409,6 +409,33 @@ Not covered: the object a function displaces itself in a slot of an array it **b
 Guards: `elements/lent_objects_tests.rs`, and
 `compile_pass/memory/the_objects_of_an_array_lent_to_a_function_are_released_when_replaced.axle`.
 
+### One object lent out of its slot
+
+`price(hand.cards[0])` and `hand.cards[0].cost()` lend the object, not the array. The same proof
+clears them when the callee keeps nothing of it (`OwnershipFacts::lends_arg`), and the table
+above judges what the callee does meanwhile.
+
+The object is in hand one step earlier than an array would be: from the moment the slot is read.
+So the arguments **after** it count as well (`elements/operand_runs.rs`).
+
+```text
+ add(hand.cards[0], hand.deal())
+          │               └── stores into `cards[0]` before `add` starts
+          └── read first, still to be used
+```
+
+| A later argument | The displaced objects are |
+|---|---|
+| reads, computes, or calls a function that replaces nothing | released |
+| calls a function that may replace one, or that nobody can name | left: a leak |
+| stores, releases, launches or constructs in place | left: a leak |
+
+An argument before it is over when the slot is read, and owes nothing. A result that may name
+the object (`hand.cards[0].me()`) is no lend, and the objects are left.
+
+Guards: `elements/lent_slot_tests.rs`, and
+`compile_pass/memory/an_object_lent_out_of_its_slot_is_released_when_replaced.axle`.
+
 ## A part of an element
 
 An object read out of an element belongs to that element, whose destructor releases

@@ -1,10 +1,10 @@
 //! The uses of a candidate the reclaim proof clears without following them:
 //! a scalar read or written through a buffer one of its elements holds, and the
-//! whole array lent to a callee that keeps nothing.
+//! whole array, or one of its objects, lent to a callee that keeps nothing.
 //!
 //! Entry: one expression of the body [`OwnershipScan`] is walking. Exit: the
-//! operands still owed a visit. Both uses end inside the expression that makes
-//! them, so no view of a slot outlives it for a later store to dangle.
+//! operands still owed a visit. Each use ends inside the expression that makes
+//! it, so no view of a slot outlives it for a later store to dangle.
 //!
 //! What runs during the lend is another matter. The array of a field can be reached twice:
 //!
@@ -16,7 +16,9 @@
 //! ```
 //!
 //! So a lend of objects is noted with the bodies it runs ([`LentObjects`]), and the caller of
-//! the proof asks whether one of them may replace what it was lent.
+//! the proof asks whether one of them may replace what it was lent. An object taken out of its
+//! slot is in hand while the arguments after it are evaluated, so the bodies those run are
+//! noted with the callee ([`OperandRuns`]).
 
 use std::ptr;
 
@@ -24,16 +26,26 @@ use axle_hir_core::ids::FunctionId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::FieldSlot;
 
-use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
 use super::lent_array_params::CallRuns;
+use super::operand_runs::OperandRuns;
 use super::reclaim_proof::{OwnershipScan, Place};
 
-/// The objects of an array field, in the hands of `callee` for the length of a call.
+/// The objects of an array field, in use while `callee` runs.
 pub(super) struct LentObjects {
     pub(super) field: FieldSlot,
     pub(super) callee: FunctionId,
+}
+
+/// What one argument lends of a candidate.
+#[derive(Clone, Copy)]
+enum Lend<'e> {
+    /// The whole array.
+    Array(Place),
+    /// The object in the slot at `index`, or a part of it.
+    Object { place: Place, index: &'e HirExpr },
 }
 
 impl OwnershipScan<'_> {
@@ -73,49 +85,72 @@ impl OwnershipScan<'_> {
         Some((slot_idx, through.index?))
     }
 
-    /// The positions of `call` that lend a candidate's whole buffer to a callee that keeps
-    /// nothing of it (`LentArrayParams::lends`). A launch is walked as any other read.
+    /// What the argument at `position` of `call` lends of a candidate, `None` when the callee
+    /// may keep some of it. A launch is walked as any other read.
+    fn lend_by<'e>(
+        &self,
+        call: &'e HirCallExpr,
+        position: usize,
+        result_ty: &HirType,
+    ) -> Option<Lend<'e>> {
+        let arg = call.args.get(position)?;
+        if let Some((place, index)) = self.slot_holding(arg) {
+            let facts = self.callees.facts;
+            let is_lent = facts.lends_arg(&call.target, position, result_ty);
+            return is_lent.then_some(Lend::Object { place, index });
+        }
+        let place = self.place(arg)?;
+        let is_lent = self.is_array_lent(call, position, result_ty);
+        is_lent.then_some(Lend::Array(place))
+    }
+
+    /// Whether the callee keeps nothing of the array at `position`
+    /// (`LentArrayParams::lends`).
     ///
     /// A result that may name an object of the buffer (`let n = first(arr)`) ends the
     /// lend: a later store into the slot would release the object `n` still names.
-    fn whole_arrays_lent(&self, call: &HirCallExpr, result_ty: &HirType) -> Vec<usize> {
-        let named = self
-            .callees
-            .facts
-            .arguments_named_by_result(call, result_ty);
-        let may_be_the_result = |arg: &HirExpr| named.iter().any(|named| ptr::eq(*named, arg));
-        let is_lent = |position: usize| {
-            self.lent_arrays
-                .lends(self.callees, call, position, CallRuns::ToItsEnd)
-        };
-
-        let mut lent = Vec::new();
-        for (position, arg) in call.args.iter().enumerate() {
-            if self.place(arg).is_some() && is_lent(position) && !may_be_the_result(arg) {
-                lent.push(position);
-            }
-        }
-        lent
+    fn is_array_lent(&self, call: &HirCallExpr, position: usize, result_ty: &HirType) -> bool {
+        let facts = self.callees.facts;
+        let named = facts.arguments_named_by_result(call, result_ty);
+        let array = &call.args[position];
+        let may_be_the_result = named.iter().any(|named| ptr::eq(*named, array));
+        let runs = CallRuns::ToItsEnd;
+        !may_be_the_result && self.lent_arrays.lends(self.callees, call, position, runs)
     }
 
-    /// Note each body that holds the objects of the field `array` while `call` runs. One that
-    /// no table names may replace them, so it refuses the field. A local array needs no note:
-    /// no other body releases one of its objects.
-    fn note_lent_objects(&mut self, call: &HirCallExpr, array: &HirExpr) {
-        let Some(Place::Field(field)) = self.place(array) else {
+    /// Note each body a call to `target` may run while an object of `place` is in use. One
+    /// that no table names may replace the object, so it refuses a field. A local array needs
+    /// no note: no other body releases one of its objects.
+    fn note_lent_objects(&mut self, place: Place, target: &HirCallTarget) {
+        let Place::Field(field) = place else {
             return;
         };
-        let Some(bodies) = self.callees.every_body_run_by(&call.target) else {
-            return self.reject(Place::Field(field));
-        };
-        let lent = bodies
-            .into_iter()
-            .map(|callee| LentObjects { field, callee });
-        self.lent.extend(lent);
+        match self.callees.every_body_run_by(target) {
+            Some(bodies) => self.note_bodies_in_reach(field, bodies),
+            None => self.reject(place),
+        }
     }
 
-    /// Walk what `expr` holds, stepping over an array lent whole to a call —
-    /// [`Self::whole_arrays_lent`]. Every other operand is walked as it
+    /// Note what `later`, the arguments evaluated after a slot of `place` was read, run
+    /// while its object is in hand. They stand in this body, so a store of theirs refuses a
+    /// local array as well.
+    fn note_later_arguments(&mut self, place: Place, later: &[HirExpr]) {
+        let bodies = OperandRuns::bodies_run_by(later, self.callees);
+        match (bodies, place) {
+            (Some(bodies), Place::Field(field)) => self.note_bodies_in_reach(field, bodies),
+            (Some(_), Place::Local(_)) => {}
+            (None, place) => self.reject(place),
+        }
+    }
+
+    fn note_bodies_in_reach(&mut self, field: FieldSlot, bodies: Vec<FunctionId>) {
+        let bodies = bodies.into_iter();
+        self.lent
+            .extend(bodies.map(|callee| LentObjects { field, callee }));
+    }
+
+    /// Walk what `expr` holds, stepping over what a call is lent —
+    /// [`Self::lend_by`]. Every other operand is walked as it
     /// would be.
     ///
     /// A task reads what it was handed until it is awaited, so a launch lends
@@ -127,15 +162,23 @@ impl OwnershipScan<'_> {
         let HirExprKind::Call(call) = &expr.kind else {
             return walk_hir_expr(self, expr);
         };
-        let lent = self.whole_arrays_lent(call, &expr.ty);
+        let positions = 0..call.args.len();
+        let lends: Vec<Option<Lend<'_>>> = positions
+            .map(|position| self.lend_by(call, position, &expr.ty))
+            .collect();
         // A lend names its callee, so the target holds no expression to walk.
-        if lent.is_empty() {
+        if lends.iter().all(Option::is_none) {
             return walk_hir_expr(self, expr);
         }
-        for (position, arg) in call.args.iter().enumerate() {
-            match lent.contains(&position) {
-                true => self.note_lent_objects(call, arg),
-                false => self.visit_expr(arg),
+        for (position, lend) in lends.into_iter().enumerate() {
+            match lend {
+                None => self.visit_expr(&call.args[position]),
+                Some(Lend::Array(place)) => self.note_lent_objects(place, &call.target),
+                Some(Lend::Object { place, index }) => {
+                    self.visit_expr(index);
+                    self.note_lent_objects(place, &call.target);
+                    self.note_later_arguments(place, &call.args[position + 1..]);
+                }
             }
         }
     }

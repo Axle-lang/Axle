@@ -44,7 +44,10 @@ pub(super) mod lent_array_params;
 #[cfg(test)]
 mod lent_objects_tests;
 #[cfg(test)]
+mod lent_slot_tests;
+#[cfg(test)]
 mod named_slot_tests;
+mod operand_runs;
 pub(super) mod owned_array_producers;
 pub(super) mod param_elements;
 pub(super) mod payload_arrays;

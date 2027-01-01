@@ -17,7 +17,8 @@
 //!   (`arr[i][j]`, `arr[i].buf[j]`, `arr[i].length`, `arr[i].buf[j] = …`);
 //! - a statement-position `arr[i] = <fresh unique owner>`;
 //! - a `drop arr[i]` that empties its slot;
-//! - the whole array lent to a call that keeps none of its objects (`reclaim_lends.rs`);
+//! - the whole array, or one of its objects, lent to a call that keeps nothing of it
+//!   (`reclaim_lends.rs`);
 //! - a wait on the task a slot holds (`await arr[i]`), over before the next store;
 //! - for a field, a whole-field store of a fresh, slot-owning buffer, made here or by a
 //!   function that hands its objects over with it.
@@ -293,7 +294,7 @@ impl HirVisit for OwnershipScan<'_> {
             return;
         }
 
-        // Any other element read — as an argument, an operand, a return value —
+        // Any other element read — as a kept argument, an operand, a return value —
         // hands the object somewhere this walk cannot follow, and may outlive
         // the store that would release it.
         if let Some((place, idx)) = self.element_read(expr) {
