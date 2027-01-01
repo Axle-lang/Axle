@@ -35,9 +35,10 @@ use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
 /// handed out may name storage they own, or because a callee kept one past its return.
 ///
 /// Unlike [`HirExpr::local_reads`], a call prunes its operands. An operand is dropped only where
-/// the result cannot name what it owns: plain data, a `string` of a proven producer, or a scalar
-/// buffer built at the return ([`ExitEscapeCollector::result_may_name_an_operand`]). Operands the
-/// callee keeps past its return are kept on every path.
+/// the result cannot name what it owns: plain data, a `string` of a proven producer, a scalar
+/// buffer built at the return, or a result that is another operand, whole
+/// ([`ExitEscapeCollector::operands_named_by`]). Operands the callee keeps past its return are
+/// kept on every path.
 ///
 /// The three tables are program-level and read-only. The callee conventions come from
 /// [`OwnershipFacts`], and the two producer sets from the passes that prove what a callee mints.
@@ -138,6 +139,16 @@ impl Walker<'_> {
     }
 }
 
+/// The operands of a call whose storage its result may name.
+enum NamedOperands {
+    Nothing,
+    /// The result is this operand on every path of the callee.
+    Whole {
+        position: usize,
+    },
+    Any,
+}
+
 struct ExitEscapeCollector<'a> {
     locals: HashSet<LocalId>,
     retention: ExitRetention<'a>,
@@ -149,19 +160,14 @@ impl HirVisit for ExitEscapeCollector<'_> {
             HirExprKind::Local(id) => {
                 self.locals.insert(*id);
             }
-            HirExprKind::Call(call) => match self.result_may_name_an_operand(call, &expr.ty) {
-                true => walk_hir_expr(self, expr),
-                false => self.visit_retained_args(call),
-            },
+            HirExprKind::Call(call) => self.visit_call_result(expr, call),
 
             // The awaited type decides: the handle itself names no storage.
             HirExprKind::Await(HirAwait { future, .. })
             | HirExprKind::AwaitTimeout(HirAwaitTimeout { future, .. }) => {
                 match future.call_behind_the_future() {
-                    Some(call) if !self.result_may_name_an_operand(call, &expr.ty) => {
-                        self.visit_retained_args(call);
-                    }
-                    _ => walk_hir_expr(self, expr),
+                    Some(call) => self.visit_call_result(expr, call),
+                    None => walk_hir_expr(self, expr),
                 }
             }
 
@@ -267,17 +273,24 @@ impl ExitEscapeCollector<'_> {
         }
     }
 
-    /// Visit the arguments `call`'s callee keeps past the call.
-    fn visit_retained_args(&mut self, call: &HirCallExpr) {
+    /// What `expr`, the result of `call` or the wait for it, hands out: the operands it may name,
+    /// and those the callee keeps past the call.
+    fn visit_call_result(&mut self, expr: &HirExpr, call: &HirCallExpr) {
+        let named = match self.operands_named_by(call, &expr.ty) {
+            NamedOperands::Nothing => None,
+            NamedOperands::Whole { position } => Some(position),
+            NamedOperands::Any => return walk_hir_expr(self, expr),
+        };
         for (position, argument) in call.args.iter().enumerate() {
-            if self.retention.facts.retains_arg(&call.target, position) {
+            let is_kept = self.retention.facts.retains_arg(&call.target, position);
+            if is_kept || named == Some(position) {
                 self.visit_expr(argument);
             }
         }
     }
 
-    /// `true` when this call's result may name storage that one of its operands owns. Only then
-    /// are those operands withheld from the scope-exit release.
+    /// The operands whose storage this call's result may name. Only those are withheld from the
+    /// scope-exit release.
     ///
     /// The result's shape decides. A number, or an enum or struct with no storage
     /// ([`OwnershipFacts::names_no_storage`]), names nothing. A `string` that the callee is proven
@@ -290,32 +303,44 @@ impl ExitEscapeCollector<'_> {
     /// value passed, not where the returned bytes live: `firstOf(l) { return l.get(0) ?? ""; }`
     /// hands back an element `l` still owns.
     ///
+    /// One verdict does tell the operands apart: a callee that returns the same parameter on every
+    /// path. `let l = c ? m : pick(m, new Node(1));` keeps `m`, and releases the node.
+    ///
     /// The result errs towards holding. A fresh scalar buffer and a fresh array of slots the caller
     /// owns are the only producer facts that prune.
-    fn result_may_name_an_operand(&self, call: &HirCallExpr, result: &HirType) -> bool {
-        if self.retention.facts.names_no_storage(result) {
-            return false;
+    fn operands_named_by(&self, call: &HirCallExpr, result: &HirType) -> NamedOperands {
+        if self.builds_its_result(call, result) {
+            return NamedOperands::Nothing;
+        }
+        let alias = self.retention.facts.result_alias(&call.target);
+        match alias.whole_input() {
+            Some(position) => NamedOperands::Whole { position },
+            None => NamedOperands::Any,
+        }
+    }
+
+    /// `true` when nothing of this call's result is storage an operand owns.
+    fn builds_its_result(&self, call: &HirCallExpr, result: &HirType) -> bool {
+        let ExitRetention {
+            facts,
+            strings,
+            fresh_arrays,
+            owned_arrays,
+        } = self.retention;
+        if facts.names_no_storage(result) {
+            return true;
         }
         if matches!(result, HirType::String) {
-            return !self
-                .retention
-                .strings
-                .call_returns_owned(&call.target, self.retention.facts);
+            return strings.call_returns_owned(&call.target, facts);
         }
-        let names_new_buffer = result.is_scalar_buffer()
-            && self
-                .retention
-                .fresh_arrays
-                .call_yields_fresh_array(&call.target, self.retention.facts);
+        let names_new_buffer =
+            result.is_scalar_buffer() && fresh_arrays.call_yields_fresh_array(&call.target, facts);
         // An array of owned slots the callee built is the same answer one level
         // up: every slot is a fresh object the caller now owns, so the result
         // reaches none of its operands.
-        let names_new_owned = result.is_dynamic_array()
-            && self
-                .retention
-                .owned_arrays
-                .call_returns(&call.target, self.retention.facts);
-        !(names_new_buffer || names_new_owned)
+        let names_new_owned =
+            result.is_dynamic_array() && owned_arrays.call_returns(&call.target, facts);
+        names_new_buffer || names_new_owned
     }
 }
 

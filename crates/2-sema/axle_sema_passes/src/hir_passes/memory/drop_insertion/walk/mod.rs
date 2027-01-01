@@ -22,6 +22,8 @@ mod exit_chain_tests;
 pub(super) mod exit_retention;
 pub(super) mod exit_value;
 pub(super) mod for_function;
+#[cfg(test)]
+mod handed_back_operand_tests;
 pub(super) mod inline_elements;
 pub(super) mod loops;
 pub(super) mod nested_blocks;
