@@ -201,6 +201,18 @@ impl CalleeReturns<'_> {
         }
     }
 
+    /// [`Self::bodies_run_by`], for a reader that must count the bodies of a later program
+    /// too: `None` also for a trait slot one can fill.
+    pub(in crate::hir_passes) fn every_body_run_by(
+        &self,
+        target: &HirCallTarget,
+    ) -> Option<Vec<FunctionId>> {
+        match self.facts.is_open_trait_slot(target) {
+            true => None,
+            false => self.bodies_run_by(target),
+        }
+    }
+
     /// `true` when the caller is the call's only owner and owes its release.
     pub(crate) fn hands_over(&self, target: &HirCallTarget) -> bool {
         self.verdict(target).caller_solely_owns()

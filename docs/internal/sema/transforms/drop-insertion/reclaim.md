@@ -231,10 +231,13 @@ field is disqualified where a call to an accessor has its result **kept**
 |---|---|
 | inside one expression (`out.raw()[0]`, `h.raw().len`) | stays eligible |
 | `let` initialiser, a `for` iterable | the view lives in this function: disqualifies only when the function can store into the field, or reads the local as anything but an array in place (below) |
-| assignment or compound value, `return`, a non-primitive block tail, an aggregate or constructor operand | disqualifies |
+| `return`, whatever the number of functions that hand it on | the function is an accessor too, and its own callers are asked |
+| assignment or compound value, a non-primitive block tail, an aggregate or constructor operand | disqualifies |
+| `spawn`: the result waits in a handle | disqualifies |
 | argument a callee may retain | disqualifies |
 | argument of a call whose own result names storage (it may hand the view back) | disqualifies |
-| result of a trait-slot call, a function value, or a callee that does not resolve | disqualifies every viewed field |
+| result of a call through a trait | the fields the methods it may run return, as if each were called by name; in a build of the standard library, where a later program adds methods, every viewed field |
+| result of a function value, or of a callee that does not resolve | disqualifies every viewed field |
 
 A call whose result is a primitive or `void` cannot carry a view and keeps nothing.
 

@@ -1118,13 +1118,11 @@ mod tests {
     }
 
     #[test]
-    fn test_field_plan_returned_accessor_view_disqualifies() {
-        assert_bound_view_disqualifies(
-            vec![HirStmt::new(
-                HirStmtKind::Return(Some(accessor_call())),
-                sp(),
-            )],
-            "a view returned onward reaches a caller this analysis cannot bound",
+    fn test_field_plan_returned_accessor_view_is_left_to_the_callers() {
+        let handed_on = HirStmt::new(HirStmtKind::Return(Some(accessor_call())), sp());
+        assert!(
+            field_survives_user(|_| vec![handed_on]),
+            "the function is an accessor too, and nobody keeps what it returns"
         );
     }
 

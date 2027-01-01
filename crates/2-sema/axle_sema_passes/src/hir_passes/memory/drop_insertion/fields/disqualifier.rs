@@ -3,8 +3,9 @@
 //! It records every field a body stores into, and disqualifies a field whose
 //! value escapes to a binding, an aggregate, a retained argument or a store
 //! that moves in a value nothing proves unique. A bare `return self.f` is not an
-//! escape on its own: it makes the function an accessor, and the field is
-//! disqualified only where a call to it is kept ([`AccessorViews`]).
+//! escape on its own, nor is a `return` of what another accessor gave: it makes the
+//! function an accessor, and the field is disqualified only where a call to it is kept
+//! ([`AccessorViews`]).
 //!
 //! A `let` that holds a view of a field is the one binding that does not disqualify
 //! at once ([`local_views`](super::local_views)): the walk tracks how the local is
@@ -197,20 +198,16 @@ impl FieldDisqualifier<'_> {
         self.carried.extend(takeover.carried().map(slot));
     }
 
-    /// `expr` leaves the function as its result. A field it may name makes this
-    /// function an accessor of it, whether the field is returned bare or through
-    /// a call that hands it back, and of every field the result is read out of; a
-    /// view another accessor gave is kept.
+    /// `expr` leaves the function as its result. Every field it may name makes this
+    /// function an accessor of it, whether the field is returned bare, through a call
+    /// that hands it back or by another accessor, and so does every field the result is
+    /// read out of.
     pub(super) fn escape_through_return(&mut self, expr: &HirExpr) {
-        for key in self.callees.fields_named_by(expr) {
-            self.views.record_return(self.walked.id, key);
-        }
-        self.views.bind_result(&self.callees, expr);
-        for holder in self.callees.values_enclosing(expr) {
-            if let Some(key) = holder.whole_field_key() {
-                self.views.record_return(self.walked.id, key);
-            }
-            self.views.bind_result(&self.callees, holder);
+        let mut returned = self.callees.values_named_by(expr);
+        returned.extend(self.callees.values_enclosing(expr));
+        for value in returned {
+            self.views
+                .record_return(&self.callees, self.walked.id, value);
         }
         self.return_literal_parts(expr);
     }
@@ -302,6 +299,10 @@ impl HirVisit for FieldDisqualifier<'_> {
                     self.views.bind_result(&self.callees, arg);
                 }
             }
+        }
+        // The result waits in a handle, which anything may await.
+        if let HirExprKind::Spawn(launch) = &expr.kind {
+            self.views.bind_result(&self.callees, &launch.call);
         }
         if let HirExprKind::StructInit(init) = &expr.kind {
             for fld in &init.fields {

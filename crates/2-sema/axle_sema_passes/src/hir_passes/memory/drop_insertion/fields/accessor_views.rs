@@ -11,13 +11,22 @@
 //! disqualified where a call to a function that returns it has its result kept
 //! ([`AccessorViews::disqualified_keys`]), in one of two ways:
 //!
-//! - **Kept past the function** — a store, a `return`, a retained argument, a
-//!   value the callee may hand back, or a local the function reads as anything
-//!   but an array in place (`raw[i]`, `raw.length`, `for (x of raw)`). The holder
-//!   outlives anything this analysis follows, so the field is disqualified.
+//! - **Kept past the function** — a store, a retained argument, a value the callee
+//!   may hand back, a launch, or a local the function reads as anything but an array
+//!   in place (`raw[i]`, `raw.length`, `for (x of raw)`). The holder outlives anything
+//!   this analysis follows, so the field is disqualified.
 //! - **Held by a local of the function that made the call** — the view cannot
 //!   outlive that function, so the field is disqualified only when the function
 //!   can store into it while the local is alive ([`ViewLife::may_rebind_under`]).
+//!
+//! A function that returns what another one handed it is an accessor of the same field,
+//! and its own callers are asked in turn. So is the function the compiler writes for
+//! each trait slot:
+//!
+//! ```text
+//!  call through the trait ──► return self.read() ──► Tank.read ──► water
+//!        kept?                 the slot's function ─► Spring.read   (a new array: none)
+//! ```
 //!
 //! A whole field read straight into a local (`let s = h.slot`) is the same
 //! view without the call, and is judged the same way, with one more way to lose
@@ -29,10 +38,10 @@
 //! way to a value is therefore viewed with it, whether a local, a `return` or a
 //! longer-lived place keeps the value.
 //!
-//! Which way it errs: a kept call whose callee is not named (a trait slot, a
-//! function value, a builtin) may return any viewed field, so it disqualifies
-//! every one; a function whose writes cannot be bounded disqualifies every view
-//! it holds — a leak, never a release under a live view.
+//! Which way it errs: a kept call whose bodies are not all known (a function value, a
+//! trait the program does not hold whole) may return any viewed field, so it
+//! disqualifies every one; a function whose writes cannot be bounded disqualifies
+//! every view it holds — a leak, never a release under a live view.
 //!
 //! Entry: filled while each body is walked. Exit: read once, after the last
 //! body, by the solve that decides eligibility.
@@ -42,7 +51,9 @@ use std::collections::{HashMap, HashSet};
 use axle_hir_core::ids::{FunctionId, LocalId};
 use axle_hir_core::verdict::FieldSlot;
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::expr::HirExpr;
+
+use axle_sema_kernel::dataflow;
 
 use crate::hir_passes::memory::caller_reach::{FieldPart, ViewLife};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
@@ -61,30 +72,26 @@ pub(super) enum ViewSource {
 }
 
 impl ViewSource {
-    /// The source `call_expr` is, when it is a call whose result can name
-    /// storage.
-    fn of_call(callees: &CalleeReturns, call_expr: &HirExpr) -> Option<Self> {
-        let HirExprKind::Call(call) = &call_expr.kind else {
-            return None;
+    /// What the result of a call may be a view of: one source per body the call may run.
+    /// Empty for any other value, and for a result that names no storage.
+    fn of_call(callees: &CalleeReturns, value: &HirExpr) -> Vec<Self> {
+        let Some(result) = value.produced_by_call() else {
+            return Vec::new();
         };
-        if call_expr.ty.is_primitive_or_void() {
-            return None;
+        if result.read_at.is_primitive_or_void() {
+            return Vec::new();
         }
-        if let Some(callee) = callees.facts.resolve(&call.target) {
-            return Some(ViewSource::Callee(callee));
+        match callees.every_body_run_by(&result.call.target) {
+            Some(bodies) => bodies.into_iter().map(Self::Callee).collect(),
+            None => vec![Self::Unnamed],
         }
-        match &call.target {
-            // Each may run a user body, one a failed lookup could not name.
-            HirCallTarget::TraitMethod { .. }
-            | HirCallTarget::Indirect(_)
-            | HirCallTarget::Function(_)
-            | HirCallTarget::Method { .. } => Some(ViewSource::Unnamed),
-            // These run no user body, so none can hand back a field. What they
-            // are passed is kept by the argument rule, not here.
-            HirCallTarget::Builtin(_)
-            | HirCallTarget::Constructor(_)
-            | HirCallTarget::VectorBuiltin { .. }
-            | HirCallTarget::Import(_) => None,
+    }
+
+    /// The field this source is, when it is one.
+    fn field(self) -> Option<FieldSlot> {
+        match self {
+            Self::Field(key) | Self::Inside(key) => Some(key),
+            Self::Callee(_) | Self::Unnamed => None,
         }
     }
 }
@@ -128,8 +135,8 @@ impl View {
 /// What the walked bodies say about fields returned as views.
 #[derive(Default)]
 pub(super) struct AccessorViews {
-    /// The fields each function returns bare, by function id.
-    returned_by: HashMap<FunctionId, HashSet<FieldSlot>>,
+    /// What each function hands its caller a view of, by function id.
+    returned_by: HashMap<FunctionId, HashSet<ViewSource>>,
     /// The sources some holder keeps past its function.
     kept: HashSet<ViewSource>,
     /// The locals that hold a view, by `(function, local)`.
@@ -141,9 +148,17 @@ pub(super) struct AccessorViews {
 }
 
 impl AccessorViews {
-    /// `function` returns field `key` as a view of its receiver.
-    pub(super) fn record_return(&mut self, function: FunctionId, key: FieldSlot) {
-        self.returned_by.entry(function).or_default().insert(key);
+    /// `function` returns `value`, or something inside it: the field it reads, and what
+    /// the call it comes from handed back.
+    pub(super) fn record_return(
+        &mut self,
+        callees: &CalleeReturns,
+        function: FunctionId,
+        value: &HirExpr,
+    ) {
+        let returned = self.returned_by.entry(function).or_default();
+        returned.extend(value.whole_field_key().map(ViewSource::Field));
+        returned.extend(ViewSource::of_call(callees, value));
     }
 
     /// `expr` sits where a value outlives its expression: every call whose
@@ -167,7 +182,7 @@ impl AccessorViews {
         let sources: Vec<ViewSource> = init
             .value_leaves_through_casts()
             .into_iter()
-            .filter_map(|leaf| ViewSource::of_call(callees, leaf))
+            .flat_map(|leaf| ViewSource::of_call(callees, leaf))
             .collect();
         if sources.is_empty() {
             return;
@@ -230,7 +245,7 @@ impl AccessorViews {
         iterable: &HirExpr,
     ) {
         for leaf in iterable.value_leaves_through_casts() {
-            if let Some(source) = ViewSource::of_call(callees, leaf) {
+            for source in ViewSource::of_call(callees, leaf) {
                 self.iterate(function, source);
             }
         }
@@ -253,7 +268,7 @@ impl AccessorViews {
         let sources = arg
             .value_leaves_through_casts()
             .into_iter()
-            .filter_map(|leaf| ViewSource::of_call(callees, leaf));
+            .flat_map(|leaf| ViewSource::of_call(callees, leaf));
         self.lent.extend(sources.map(|source| (callee, source)));
     }
 
@@ -265,24 +280,30 @@ impl AccessorViews {
         }
     }
 
-    /// Every field some function returns bare.
+    /// Every field some function returns.
     pub(super) fn viewed(&self) -> HashSet<FieldSlot> {
-        self.returned_by.values().flatten().copied().collect()
+        self.keys_of([ViewSource::Unnamed])
     }
 
-    /// The fields `source` may name: what a named callee returns, or every
-    /// viewed field when the callee is unnamed.
-    fn keys_of(&self, source: ViewSource) -> HashSet<FieldSlot> {
+    /// The fields `sources` may name, through every function that hands on what another
+    /// one returned.
+    fn keys_of(&self, sources: impl IntoIterator<Item = ViewSource>) -> HashSet<FieldSlot> {
+        dataflow::propagate(sources, |source| self.handed_on_by(source))
+            .into_iter()
+            .filter_map(ViewSource::field)
+            .collect()
+    }
+
+    /// What `source` hands on: what its body returns, or for one no table names, what any
+    /// body returns.
+    fn handed_on_by(&self, source: ViewSource) -> Vec<ViewSource> {
         match source {
-            ViewSource::Callee(callee) => self
-                .returned_by
-                .get(&callee)
-                .into_iter()
-                .flatten()
-                .copied()
-                .collect(),
-            ViewSource::Unnamed => self.viewed(),
-            ViewSource::Field(key) | ViewSource::Inside(key) => HashSet::from([key]),
+            ViewSource::Callee(callee) => {
+                let returned = self.returned_by.get(&callee);
+                returned.into_iter().flatten().copied().collect()
+            }
+            ViewSource::Unnamed => self.returned_by.values().flatten().copied().collect(),
+            ViewSource::Field(_) | ViewSource::Inside(_) => Vec::new(),
         }
     }
 
@@ -290,13 +311,9 @@ impl AccessorViews {
     /// name, and what a view held by a function may name when that function can
     /// store into it while the view is alive (or lets the view leave).
     pub(super) fn disqualified_keys(&self, mut life: ViewLife) -> HashSet<FieldSlot> {
-        let mut keys: HashSet<FieldSlot> = self
-            .kept
-            .iter()
-            .flat_map(|source| self.keys_of(*source))
-            .collect();
+        let mut keys = self.keys_of(self.kept.iter().copied());
         for view in self.views_within_a_function() {
-            for key in self.keys_of(view.source) {
+            for key in self.keys_of([view.source]) {
                 if !keys.contains(&key) && view.may_be_lost(key, &mut life) {
                     keys.insert(key);
                 }

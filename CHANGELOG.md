@@ -16,6 +16,7 @@ under **Breaking**.
 ### Fixed
 
 - **What a recursive function returns is released by its caller.** With `fn rows(n : i32) : i32[] { if (n == 0) { return new i32[40]; } return rows(n - 1); }`, every array it returned stayed allocated until the program ended. The same happened with an object, an array of objects, a `string` and a function value, and with two functions that call each other.
+- **An array replaced in a field is released even when functions pass on what a getter returned.** With `fn cellsOf(r : Ring) : i32[] { return r.raw(); }` anywhere in the program, or one call through a trait that returns text, an array or an object, each `self.cells = bigger;` in a class with a getter for `cells` kept the old array until the program ended. Only a result still read after the replacement keeps it now.
 
 ## [0.26.1] - 2027-01-01 — Large programs build fast again, a wrong read at `-O 2` is gone, and six memory fixes
 
