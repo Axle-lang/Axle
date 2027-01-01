@@ -163,10 +163,10 @@ axle/
     hashset.axle                             454
   concurrent/                                676  (1 files)
     concurrent.axle                          676
-  core/                                     1116  (5 files)
+  core/                                     1096  (5 files)
     ascii.axle                               230
     bits.axle                                225
-    bytes.axle                               415
+    bytes.axle                               395
     checks.axle                              131
     util.axle                                115
   ffi/                                      1033  (10 files)
@@ -211,18 +211,18 @@ axle/
     target.axle                               43
   system/                                    117  (1 files)
     log.axle                                 117
-  text/                                     5687  (12 files)
-    boxing.axle                              692
+  text/                                     5697  (12 files)
+    boxing.axle                              698
     checksum.axle                             99
     csv.axle                                 247
     encoding.axle                            362
     escape.axle                              415
     hashing.axle                             305
-    json.axle                                904
+    json.axle                                906
     regex.axle                               169
     text.axle                               1453
     url.axle                                 460
-    uuid.axle                                 93
+    uuid.axle                                 95
     version.axle                             488
   time/                                      679  (2 files)
     datetime.axle                            534

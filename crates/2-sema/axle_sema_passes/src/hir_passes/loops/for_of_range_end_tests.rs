@@ -435,11 +435,13 @@ fn test_run_binds_a_field_end_when_the_body_constructs() {
 /// address and the body stores through that pointer.
 const POINTER_SHRINKS_THE_END: &str = "fn main() : i32 {
     var n : i32 = 5;
-    var p = &n;
     var turns = 0;
-    for (i of 0..n) {
-        unsafe { *p = 1; }
-        turns = turns + 1;
+    unsafe {
+        var p = &n;
+        for (i of 0..n) {
+            *p = 1;
+            turns = turns + 1;
+        }
     }
     return turns;
 }";

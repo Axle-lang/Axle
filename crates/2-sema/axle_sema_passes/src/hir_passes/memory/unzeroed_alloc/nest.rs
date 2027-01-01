@@ -13,11 +13,10 @@
 //! once constant folding has made it a literal, and any other extent keeps the
 //! zero-fill.
 
-use axle_common::Mutability;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::ArithOp;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 use axle_hir::stmt::{HirBlock, HirForPattern, HirStmt, HirStmtKind};
 
 use super::local_uses;
@@ -135,12 +134,13 @@ impl CellLayout {
     }
 
     /// The local `stmt` declares when it is `let alias = outer * stride + inner;`
-    /// over an immutable binding, so every later read of it is that cell index.
-    fn cell_alias_declared_by(&self, stmt: &HirStmt) -> Option<LocalId> {
+    /// and nothing in `body` writes it or takes its address, so every later read of it is
+    /// that cell index.
+    fn cell_alias_declared_by(&self, stmt: &HirStmt, body: &HirBlock) -> Option<LocalId> {
         let HirStmtKind::VariableDecl(decl) = &stmt.kind else {
             return None;
         };
-        if !matches!(decl.mutability, Mutability::Immutable) {
+        if local_uses::block_mutates_binding(body, Binding::Local(decl.local)) {
             return None;
         }
         let init = decl.init.as_ref()?;
@@ -149,10 +149,11 @@ impl CellLayout {
 }
 
 /// The two-level rule: the store writes one cell of the layout, its index
-/// spelled out or read from an immutable alias the body declared before the
-/// store.
+/// spelled out or read from an alias the body declared before the store and never
+/// writes.
 struct CellIndex<'l> {
     layout: &'l CellLayout,
+    body: &'l HirBlock,
     aliases: Vec<LocalId>,
 }
 
@@ -164,7 +165,7 @@ impl StoreIndexRule for CellIndex<'_> {
     }
 
     fn note_unrelated(&mut self, stmt: &HirStmt) {
-        if let Some(alias) = self.layout.cell_alias_declared_by(stmt) {
+        if let Some(alias) = self.layout.cell_alias_declared_by(stmt, self.body) {
             self.aliases.push(alias);
         }
     }
@@ -213,6 +214,7 @@ impl FillTarget {
         };
         let mut rule = CellIndex {
             layout: &layout,
+            body: inner.body,
             aliases: Vec::new(),
         };
         self.is_stored_once_by(&inner.body.stmts, &mut rule, quiet)

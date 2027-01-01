@@ -363,7 +363,7 @@ resolved HIR, and has no edge to the passes that run on it. Its door is on its
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_builder/                             51226  (304 files)
+  hir_builder/                             51247  (304 files)
     declaration_visitor.rs                   120
     mod.rs                                    44
     module_key.rs                             46
@@ -398,18 +398,18 @@ src/
       snapshot.rs                            168
       synthesis_guards.rs                    119
       type_declarations.rs                   144
-    expr/                                  22162  (139 files)
+    expr/                                  22183  (139 files)
       layout_query.rs                        162
       mod.rs                                 394
       tests.rs                               328  [test]
       thin_fn.rs                             185
-      access_grp/                           1108  (8 files)
+      access_grp/                           1129  (8 files)
         access.rs                            417
         builtin_property_lowering.rs          90
-        lvalue.rs                            283
+        lvalue.rs                            274
         mod.rs                                18
-        pointee.rs                            69
-        pointer_ops.rs                       130
+        pointee.rs                           106
+        pointer_ops.rs                       123
         range_access.rs                       52
         value_write.rs                        49
       assignment/                            993  (6 files)
@@ -1339,7 +1339,7 @@ src/
       return_type.rs                         123
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              92762  (602 files)
+  hir_passes/                              92787  (602 files)
     config.rs                                295
     mod.rs                                    68
     temp_local.rs                            164
@@ -1461,9 +1461,9 @@ src/
         shape.rs                             172
         slot_preserving.rs                   321
         tests.rs                            1196  [test]
-    loops/                                  9127  (52 files)
+    loops/                                  9129  (52 files)
       for_of_range_end.rs                    288
-      for_of_range_end_tests.rs              589
+      for_of_range_end_tests.rs              591
       mod.rs                                  10
       auto_vectorize/                       5257  (30 files)
         account.rs                            90
@@ -1521,7 +1521,7 @@ src/
         mod.rs                                73
         rewrite.rs                           282
         transform.rs                         225
-    memory/                                59326  (406 files)
+    memory/                                59328  (406 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                            95
       arg_owner_tests.rs                      99
@@ -1693,7 +1693,7 @@ src/
             tests.rs                         118  [test]
         fields/                             3101  (33 files)
           accessor_views.rs                  353
-          array_view_tests.rs                312  [test]
+          array_view_tests.rs                315  [test]
           buffer_field_store_tests.rs        127  [test]
           carried_view_store_tests.rs        109  [test]
           constructor_view_tests.rs          102  [test]
@@ -1957,17 +1957,17 @@ src/
         teardown_set.rs                      286
         teardown_set_tests.rs                433
         tests.rs                             931  [test]
-      unzeroed_alloc/                        980  (10 files)
+      unzeroed_alloc/                        982  (10 files)
         bulk_copy.rs                          25
         local_uses.rs                         85
         mod.rs                                72
-        nest.rs                              220
+        nest.rs                              222
         quiet_callees.rs                      60
         scan.rs                              126
         single_loop.rs                       140
         store.rs                              94
         target.rs                            158
-        tests.rs                            1832  [test]
+        tests.rs                            1865  [test]
     nullability/                            1107  (9 files)
       body_reading.rs                        191
       local_nullability.rs                   113
@@ -1978,10 +1978,10 @@ src/
       safe_field_narrow.rs                    72
       test_support.rs                         86  [test]
       value_needs.rs                         213
-    numeric/                                4634  (18 files)
+    numeric/                                4655  (18 files)
       abs_idiom.rs                           300
-      const_fold.rs                          411
-      const_fold_tests.rs                   1751
+      const_fold.rs                          407
+      const_fold_tests.rs                   1776
       mod.rs                                  11
       peephole.rs                            383
       return_widening.rs                     133
@@ -2047,13 +2047,13 @@ src/
   assignability/                             505  (2 files)
     mod.rs                                   197
     rules.rs                                 308
-  error/                                    5438  (32 files)
+  error/                                    5445  (32 files)
     code.rs                                  477
     code_wire.rs                              62
     diag.rs                                  207
     known_names.rs                            84
     mod.rs                                    29
-    msg/                                    4579  (27 files)
+    msg/                                    4586  (27 files)
       access.rs                              336
       annotation.rs                          245
       arith.rs                               177
@@ -2068,7 +2068,7 @@ src/
       internal.rs                            351
       launches.rs                             34
       layout.rs                              141
-      memory.rs                               81
+      memory.rs                               88
       mod.rs                                  32
       name.rs                                279
       narrowing.rs                           142

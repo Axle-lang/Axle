@@ -27,8 +27,8 @@ the distinction — `unsafe { … }` lowers to a plain `HirStmtKind::Block`
 
 | Operation | Example | Gate site |
 |---|---|---|
-| Deref **read** of a `ptr<T>` | `(*p) as i32` | `hir_builder::expr::access_grp::pointer_ops::dereference` |
-| Deref **write** through a `ptr<T>` | `*p = v` | `hir_builder::expr::access_grp::lvalue::deref_lvalue` |
+| Address of a value | `&x`, `&obj.f`, `&arr[i]` | `hir_builder::expr::access_grp::pointer_ops::address_of` |
+| Deref **read** or **write** through a `ptr<T>` or an address `&` gave | `(*p) as i32`, `*p = v` | `hir_builder::expr::access_grp::pointee`, `Pointee::behind` |
 | Field access through a `ptr<T>` | `p.field` | `hir_builder::expr::access_grp::lvalue::field_access_lvalue` |
 | Index **read** of a `ptr<T>` | `buf[i]` | `hir_builder::expr::mem::collections::index_access` |
 | Index **write** through a `ptr<T>` | `buf[i] = v` | `hir_builder::expr::access_grp::lvalue::index_access_lvalue` |
@@ -49,6 +49,27 @@ unchecked memory, so each path carries its own check. The reason the check
 cannot be deferred to a single downstream point is
 [above](#what-is-gated-every-raw-pointer-operation): `unsafe` lowers to a plain
 `HirStmtKind::Block`, so nothing after `hir_builder` knows the marker existed.
+
+## What an address does to a `let`
+
+E0004 refuses `a = 6` on a `let`, and nothing refuses `*(&a) = 6`. So "a `let` never
+changes" holds only for a `let` whose address nobody takes.
+
+```text
+  let a = 5;                      HirBlock::binding_writes()
+  unsafe { *(&a) = 6; }   ─────▶  { a }   written, or address taken
+  return a;                          │
+                                     ▼
+                    a pass that replaces a name by its value skips `a`
+```
+
+| Reader | What it asks before trusting a name |
+|---|---|
+| `numeric::const_fold` | the name is not in `binding_writes()`, `let` or `var` |
+| `memory::unzeroed_alloc`, the index alias of a two-level fill | `block_mutates_binding` is false over the loop body |
+
+A pass that reads `Mutability::Immutable` as "never changes" gives one answer at `-O 0`
+and another at `-O 2`.
 
 ## The sibling gate: `getUnchecked` / `setUnchecked` (E0708)
 
@@ -187,19 +208,20 @@ Two consequences the regression samples lock down:
 
 ## What is *not* gated (and why)
 
-- **Managed pointers** — `T*` (`HeapOwned<T>` / `HeapShared<T>` /
-  `Borrow<T>` / `ArenaRef<T>`) and the compiler-inserted refcount
-  wrappers carry no `HirType::Ptr`, so `obj.field`, `*obj`, and class
-  up/downcasts (`dog as Animal*`) are never gated. Only the raw FFI
-  `ptr<T>` is.
+- **Managed pointers** — `obj.field`, `*obj`, `*shared` and class
+  up/downcasts (`dog as Animal*`) are never gated: an object is reached
+  through its name or its handle, and both are checked elsewhere.
+- **The star on a struct built by `new`** — `*new Point()` copies the struct.
+  The address of a struct has the same type (`Point*`), so its star is not
+  gated either. Nothing is lost: the `&` that made the address was.
 - **Numeric casts** — `i32 as i64`, `f64 as i32` (the latter still routed
   through the named conversion methods `x.round()` / `x.truncToInt()` / …,
   E0001 via `as`) never touch the pointer gate.
 - **A `HeapOwned<T> → i64` cast is *not* E0707** — the gate keys on raw
   `HirType::Ptr` only, and a managed pointer (`new Cls()`, an `i8[N](v)`
-  buffer, `&x`) is not one. The surrounding bounds/provenance story for
-  that managed pointer is covered by the array-decay rules below, not by
-  this gate.
+  buffer) is not one. The `&x` in `(&x) as i64` is refused on its own. The
+  surrounding bounds/provenance story for that managed pointer is covered by
+  the array-decay rules below, not by this gate.
 
 ## Adjacent array memory-safety rules (E0001, not E0707)
 

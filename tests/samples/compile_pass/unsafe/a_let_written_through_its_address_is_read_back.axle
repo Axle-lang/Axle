@@ -1,0 +1,69 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: direct 6
+// EXPECTED_STDOUT: by a function 7
+// EXPECTED_STDOUT: read only 5
+// EXPECTED_STDOUT: as a bound 2
+// EXPECTED_STDOUT: handle 9
+//
+// A `let` whose address is taken can change behind its name, so every read of it goes back
+// to memory. Replacing one by the constant it started with gives two answers, one per
+// optimisation level. The star on a `Shared<T>` lends the object and needs no `unsafe`.
+
+class Box {
+    pub value : i32;
+
+    Box(value : i32) {
+        self.value = value;
+    }
+}
+
+fn store(at : ptr<i32>, value : i32) : void {
+    unsafe { *at = value; }
+}
+
+fn direct() : i32 {
+    let a = 5;
+    unsafe {
+        let p = &a;
+        *p = 6;
+    }
+    return a;
+}
+
+fn byAFunction() : i32 {
+    let a = 5;
+    unsafe { store(&a as ptr<i32>, 7); }
+    return a;
+}
+
+fn readOnly() : i32 {
+    let a = 5;
+    unsafe {
+        let p = &a;
+        return *p;
+    }
+}
+
+fn asABound() : i32 {
+    let n = 4;
+    unsafe { *(&n) = 2; }
+    var turns = 0;
+    for (i of 0..n) {
+        turns = turns + 1;
+    }
+    return turns;
+}
+
+fn look(box : Box) : i32 {
+    return box.value;
+}
+
+fn main() : i32 {
+    println("direct ${direct()}");
+    println("by a function ${byAFunction()}");
+    println("read only ${readOnly()}");
+    println("as a bound ${asABound()}");
+    let shared = share new Box(9);
+    println("handle ${look(*shared)}");
+    return 0;
+}

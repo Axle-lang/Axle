@@ -296,7 +296,7 @@ fn test_local_nullability_address_taken_local_is_maybe_null() {
     let f = function(
         "fn addr() : i32 {\n\
              var x : Shared<Cell> = share new Cell(1);\n\
-             var p = &x;\n\
+             unsafe { var p = &x; }\n\
              return 0;\n\
          }\n",
         "addr",

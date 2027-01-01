@@ -367,8 +367,8 @@ Under `@float(fast)` (`FpMode::Fast`, which stamps `nnan` / `ninf`) a division w
 `contract` modes.
 
 A `i64 ↔ ptr<T>` cast, a `ptr<A> → ptr<B>` reinterpret, and a dynamic `array → ptr` decay are
-**raw-pointer** operations: they are rejected outside an `unsafe { … }` block with **E0707** (as is
-dereferencing a `ptr<T>`).
+**raw-pointer** operations: they are rejected outside an `unsafe { … }` block with **E0707** (as are
+`&x` and dereferencing a `ptr<T>`).
 
 Managed handles (`Shared<T>`, `Weak<T>`) and class up/downcasts carry no raw `ptr` and need no `unsafe`.
 See [`interop-and-crates.md`](interop-and-crates.md) and [`../memory/philosophy.md`](../memory/philosophy.md) §"Raw pointers are
@@ -511,6 +511,7 @@ confined".
 | `i32::WIDTH` | a member a primitive type does not have | E0816 | `compile_fail/types/primitive_type_has_no_such_member.axle` |
 | `i32::exact(f)` with `f : f64` | an exact conversion of a float | E0819 | `compile_fail/types/exact_of_a_float.axle` |
 | dereferencing a `ptr<T>` outside `unsafe` | a raw-pointer operation | E0707 | `compile_fail/unsafe/deref_read_outside_unsafe.axle` |
+| `&x` outside `unsafe` | an address nothing checks | E0707 | `compile_fail/unsafe/address_of_outside_unsafe.axle` |
 | `s.depth` on a tuple typed `(w: i32, h: i32)` | a name the type does not carry | E0016 | `compile_fail/tuples/label_not_declared.axle` |
 | `let (a, b) = t;` where `t` has three elements | the name list does not cover the tuple | E0755 | `compile_fail/tuples/destructure_arity_mismatch.axle` |
 | `let (a, b) = 5;` | a non-tuple initialiser | E0754 | `compile_fail/tuples/destructure_of_non_tuple.axle` |

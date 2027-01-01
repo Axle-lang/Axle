@@ -1623,11 +1623,44 @@ fn test_unzeroed_alloc_nest_through_immutable_alias_flips_flag() {
     assert_eq!(flag_after_nest(nest), Some(FillElision::Elided));
 }
 
-/// A mutable alias can be rewritten between its declaration and the store.
+/// An alias rewritten between its declaration and the store names another cell.
 #[test]
-fn test_unzeroed_alloc_nest_through_mutable_alias_keeps_calloc() {
+fn test_unzeroed_alloc_nest_through_rewritten_alias_keeps_calloc() {
     let inner = vec![
         alias_decl(cell_index(COLUMNS), Mutability::Mutable),
+        incr_idx(ALIAS_LOCAL),
+        store_arr_idx(0, ALIAS_LOCAL, lit_int(7)),
+    ];
+    let nest = nest_of(ROWS, COLUMNS, Vec::new(), inner);
+    assert_eq!(flag_after_nest(nest), Some(FillElision::Written));
+}
+
+/// A `var` nobody writes names the same cell a `let` does.
+#[test]
+fn test_unzeroed_alloc_nest_through_unwritten_mutable_alias_flips_flag() {
+    let inner = vec![
+        alias_decl(cell_index(COLUMNS), Mutability::Mutable),
+        store_arr_idx(0, ALIAS_LOCAL, lit_int(7)),
+    ];
+    let nest = nest_of(ROWS, COLUMNS, Vec::new(), inner);
+    assert_eq!(flag_after_nest(nest), Some(FillElision::Elided));
+}
+
+/// `*(&alias) = 0` moves the store to another cell, a `let` as much as a `var`.
+#[test]
+fn test_unzeroed_alloc_nest_through_alias_whose_address_is_taken_keeps_calloc() {
+    let take_address = HirStmt::new(
+        HirStmtKind::Expression(HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::HeapOwned(Box::new(HirType::I32)),
+            HirExprKind::AddrOf(Box::new(local_expr(ALIAS_LOCAL))),
+        )),
+        sp(),
+    );
+    let inner = vec![
+        alias_decl(cell_index(COLUMNS), Mutability::Immutable),
+        take_address,
         store_arr_idx(0, ALIAS_LOCAL, lit_int(7)),
     ];
     let nest = nest_of(ROWS, COLUMNS, Vec::new(), inner);

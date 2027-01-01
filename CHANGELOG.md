@@ -13,6 +13,14 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Breaking
+
+- **`&x` needs an `unsafe` block.** Taking the address of a variable, a field or an array element was accepted anywhere, and so was the `*` that reads or writes through it, though nothing checks that the value is still there. Both are refused outside `unsafe { … }` with `E0707`, as a `ptr<T>` is. To migrate, pass the value itself, since an object or an array passed to a function is lent and not copied, or put the lines in `unsafe { … }` when the address is for a C function. `*handle` on a `Shared<T>` stays allowed everywhere.
+
+### Fixed
+
+- **A `let` written through its address reads the same at every optimisation level.** After `let a = 5; unsafe { *(&a) = 6; }`, `a` was 6 at `-O 0` and 5 from `-O 1`.
+
 ## [0.26.2] - 2027-01-01 — Eight memory fixes for arrays, objects and recursion, and better hovers, colours and import errors in the editors
 
 ### Changed

@@ -13,7 +13,7 @@
  */
 
 use std::ffi::libc::strByteLen; // byte length of a `string`
-use std::core::bytes::{putByte, bytePtrFromAddr};
+use std::core::bytes::{putByte};
 use std::core::ascii::{isHexDigit, toLowerAscii};
 use std::text::stringFromBytesRaw;
 use std::lang::ParseException;
@@ -76,7 +76,9 @@ fn uuidNormalize(s : string) : string ! ParseException {
     // 32 hex digits fit in a 32-byte stack scratch (held as i32 cells —
     // `i8[N]` miscompiles — byte-addressed through `putByte`).
     let scratch : i32[8] = i32[8];
-    let buffer : ptr<i8> = bytePtrFromAddr((&scratch) as i64);
+    var buffer : ptr<i8>;
+    // SAFETY: `scratch` lives as long as this function, and so does the pointer.
+    unsafe { buffer = (&scratch) as ptr<i8>; }
 
     var outLen : i64 = 0;
     for (pos of (0 as i64)..srcLen) {

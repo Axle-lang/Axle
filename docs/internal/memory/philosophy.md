@@ -73,7 +73,8 @@ Removing that leak needs the callee's return proven fresh, the fact `returned_st
 
 `ptr<T>` is the FFI bridge, and it is **unchecked**. Outside an `unsafe { ... }` block, these are compile errors (**E0707**):
 
-- dereferencing a `ptr<T>`;
+- taking the address of a value with `&`;
+- dereferencing that address or a `ptr<T>`;
 - casting `i64` to or from `ptr<T>`;
 - casting between a `ptr` and a thin C function pointer, either way.
 

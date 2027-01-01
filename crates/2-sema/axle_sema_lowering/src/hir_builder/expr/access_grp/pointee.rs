@@ -14,12 +14,18 @@
 //! trait value have no such pair: the name of one is typed `i32[]` and already holds an
 //! address. So `i32[]*` is the address of the *name*, and its `*` loads what it holds.
 //!
-//! Entry: the type of the operand. Exit: a [`Pointee`], or `None` for a type a
-//! `*` cannot be written on. Both sides of an assignment ask here.
+//! Entry: the operand. Exit: a [`Pointee`], or `None` for a type a `*` cannot be written
+//! on. Both sides of an assignment ask [`Pointee::behind`], which also refuses an
+//! unchecked address outside `unsafe`.
 
+use axle_diagnostics::Span;
 use axle_hir_core::ty::HirType;
 
+use axle_hir::expr::HirExpr;
 use axle_hir::program::HirProgram;
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 
 /// What `*x` names.
 #[derive(Debug, Clone, PartialEq)]
@@ -33,7 +39,23 @@ pub(super) enum Pointee {
 }
 
 impl Pointee {
-    pub(super) fn of(program: &HirProgram, operand: &HirType) -> Option<Self> {
+    /// What the `*` of `span` names behind `pointer`. `operation` says what it does there,
+    /// for the refusal of an unchecked address.
+    pub(super) fn behind(
+        ctx: &mut LowerCtx,
+        pointer: &HirExpr,
+        operation: &str,
+        span: Span,
+    ) -> Option<Self> {
+        let pointee = Self::of(&ctx.program, &pointer.ty)?;
+        let is_unchecked = pointee.is_an_unchecked_address(&ctx.program, &pointer.ty);
+        if is_unchecked && !ctx.in_unsafe() {
+            ctx.err(SemanticError::raw_ptr_op_outside_unsafe(operation, span));
+        }
+        Some(pointee)
+    }
+
+    fn of(program: &HirProgram, operand: &HirType) -> Option<Self> {
         // The object of a `Weak<T>` may be gone: only `upgrade` tells.
         if matches!(operand, HirType::HeapWeak(_)) {
             return None;
@@ -50,6 +72,21 @@ impl Pointee {
             return Some(Self::Itself);
         }
         Some(Self::Stored(behind.clone()))
+    }
+
+    /// Whether `*` loads from an address nobody checks: a `ptr<T>`, or what `&x` gives.
+    ///
+    /// The address of a struct is typed `Point*`, as the value of `new Point()` is, so the
+    /// type cannot tell them apart and the `*` is allowed. The `&` was refused before it.
+    fn is_an_unchecked_address(&self, program: &HirProgram, operand: &HirType) -> bool {
+        match self {
+            Self::Itself | Self::Lent => false,
+            Self::Stored(value) => match operand {
+                HirType::Ptr(_) => true,
+                HirType::HeapShared(_) => false,
+                _ => !matches!(value, HirType::User(id) if program.is_value_type(*id)),
+            },
+        }
     }
 
     /// The bytes of a class, which a name reaches through `Box*`.
@@ -69,7 +106,6 @@ impl Pointee {
 
 #[cfg(test)]
 mod tests {
-    use axle_diagnostics::Span;
     use axle_hir_core::ids::TypeId;
     use axle_hir_core::ty::ArraySize;
 
@@ -191,6 +227,40 @@ mod tests {
             let raw = HirType::Ptr(Some(Box::new(held.clone())));
             assert_eq!(Pointee::of(&program, &raw), Some(Pointee::Stored(held)));
         }
+    }
+
+    fn is_unchecked(program: &HirProgram, operand: &HirType) -> bool {
+        let pointee = Pointee::of(program, operand).expect("a pointer names something");
+        pointee.is_an_unchecked_address(program, operand)
+    }
+
+    #[test]
+    fn test_pointee_the_address_of_a_name_and_a_raw_pointer_are_unchecked() {
+        let mut program = HirProgram::new();
+        let object = owned(a_class(&mut program));
+        for held in [HirType::I32, HirType::String, numbers(), object] {
+            assert!(is_unchecked(&program, &owned(held.clone())));
+            assert!(is_unchecked(&program, &HirType::Ptr(Some(Box::new(held)))));
+        }
+    }
+
+    #[test]
+    fn test_pointee_an_object_a_handle_and_a_new_struct_are_checked() {
+        let mut program = HirProgram::new();
+        let object = a_class(&mut program);
+        let point = value_struct(&mut program);
+        assert!(!is_unchecked(&program, &owned(object.clone())));
+        assert!(!is_unchecked(&program, &owned(point)));
+        for held in [object, numbers(), HirType::I32] {
+            assert!(!is_unchecked(&program, &shared(held)));
+        }
+    }
+
+    #[test]
+    fn test_pointee_a_raw_pointer_to_a_struct_is_unchecked() {
+        let mut program = HirProgram::new();
+        let point = value_struct(&mut program);
+        assert!(is_unchecked(&program, &HirType::Ptr(Some(Box::new(point)))));
     }
 
     #[test]

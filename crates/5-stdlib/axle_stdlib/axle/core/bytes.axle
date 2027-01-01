@@ -30,26 +30,6 @@ use std::ffi::libc::{strByteLen, copyFromString}; // O(1) byte length + string-t
 // ─── Scratch byte buffer access ───────────────────────────────
 
 /**
- * View a raw address as the byte pointer the accessors below index.
- *
- * For the handful of routines whose scratch space is a *stack* array
- * (`i32[N]`, byte-addressed) rather than a heap `i8[]`: a static array
- * does not decay to a pointer, so `&scratch` is the only way to name
- * its address and it arrives as a managed pointer. This is the single
- * confined `unsafe` that turns one into the raw form; the heap path
- * (`text::bufferPtr`) never goes through an integer at all.
- *
- * @param addr   address of a buffer that outlives every access made through it
- */
-fn bytePtrFromAddr(addr : i64) : ptr<i8> {
-    // SAFETY: the caller guarantees `addr` names a live buffer that outlives
-    // every access made through the returned pointer.
-    unsafe {
-        return addr as ptr<i8>;
-    }
-}
-
-/**
  * Store the low 8 bits of `value` at `buffer + offset`.
  *
  * @param buffer   base address of the destination scratch buffer

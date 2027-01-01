@@ -2,6 +2,7 @@
 //! substitution rules for locals and globals, the allocation verdict and the
 //! scenarios that stress them together.
 
+use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
 use axle_hir_core::ops::{ArithOp, BitOp, CastKind, CompoundOp, IncDecOp, UnaryOp};
@@ -1548,6 +1549,30 @@ fn test_substitute_stops_at_a_var_whose_address_is_taken() {
     substitute_all(&mut program);
 
     assert!(matches!(returned(&program, 0), HirExprKind::Local(_)));
+}
+
+/// `let a = 5; *(&a) = 6; return a;`: nothing refuses the store, so the `let` is read.
+#[test]
+fn test_substitute_keeps_a_let_whose_address_is_taken() {
+    let address = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::HeapOwned(Box::new(HirType::I32)),
+        HirExprKind::AddrOf(Box::new(local_at(0, HirType::I32))),
+    );
+    let mut program = program_of(vec![function_of(vec![
+        declare(0, HirType::I32, lit(FIVE), Mutability::Immutable),
+        declare(1, HirType::I32, lit(FIVE), Mutability::Immutable),
+        stmt_of(address),
+        ret(add(local_at(0, HirType::I32), local_at(1, HirType::I32))),
+    ])]);
+    substitute_all(&mut program);
+
+    let HirExprKind::ArithBinary(sum) = returned(&program, 0) else {
+        panic!("the sum reads a name, so it cannot fold");
+    };
+    assert!(matches!(sum.lhs.kind, HirExprKind::Local(_)));
+    assert!(matches!(sum.rhs.kind, HirExprKind::IntLiteral(5)));
 }
 
 /// Local ids restart in every body: a constant recorded in one function must

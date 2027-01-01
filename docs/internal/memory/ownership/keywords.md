@@ -149,7 +149,7 @@ limits.
 
 Two prefix keywords plus the default borrow cover read, mutate and consume. `Shared<T>` covers the cross-thread and aliased case as a real type. There are no lifetime annotations.
 
-Raw-pointer work is confined to `unsafe { ... }`: dereferencing a `ptr<T>`, or casting between `i64` and `ptr<T>`, outside it is **E0707** ([`../philosophy.md`](../philosophy.md), "Raw pointers are confined, not blessed").
+Raw-pointer work is confined to `unsafe { ... }`: taking an address with `&`, dereferencing a `ptr<T>`, or casting between `i64` and `ptr<T>`, outside it is **E0707** ([`../philosophy.md`](../philosophy.md), "Raw pointers are confined, not blessed").
 
 ## See also
 
