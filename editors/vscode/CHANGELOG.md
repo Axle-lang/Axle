@@ -12,15 +12,15 @@ language and `axle-lsp`.
 
 ### Added
 
-- **Colouring overhaul, inspired by Rust.** Two curated themes, **Axle
-  Dark** and **Axle Light**, colour both the grammar and the server's
-  semantic tokens. The extension no longer forces a palette on every
+- **Colouring overhaul.** Two themes, **Axle Dark** and **Axle Light**,
+  colour both the grammar and the server's semantic tokens from one table,
+  which the JetBrains plugin shares: one kind of thing has one colour
+  wherever it is written. The extension no longer forces a palette on every
   theme: it maps all 21 token types (new: `struct`, `builtinType`,
   `selfKeyword`, `boolean`, `nullLiteral`, `decorator`) and the useful
-  `type.modifier` pairs to Rust-flavoured TextMate scopes, so any theme
-  paints Axle like Rust. Three new modifiers: `mutable` (underlined in
-  every theme), `controlFlow` (`if`, `match`, `return`, `try`, … in their
-  own colour) and `unsafe`. The TextMate grammar is rewritten for the
+  `type.modifier` pairs to standard TextMate scopes, so any theme paints
+  Axle. Nothing is underlined by default. Three new modifiers: `mutable`,
+  `controlFlow` (`if`, `match`, `return`, `try`, …) and `unsafe`. The TextMate grammar is rewritten for the
   current language: `var`, `impl`, `extends`, `copy` / `share` /
   `unshare`, `u8`..`u64`, bounded integers (`i32<0..28>`), `enum E as i8`,
   `fn Shape::v`, `===`, `?.`, `??`, `..=`, `=>` and string interpolation.

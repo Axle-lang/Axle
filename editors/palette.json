@@ -1,0 +1,147 @@
+{
+  "about": "One role, one colour, in every editor. tools/scripts/editor-colors.mjs writes the themes of VS Code and the schemes of the JetBrains plugin from this table.",
+  "backgrounds": {
+    "dark": ["#1E1F22", "#2B2B2B", "#263238"],
+    "light": ["#FFFFFF"]
+  },
+  "roles": [
+    {
+      "name": "variable",
+      "covers": "a local, a parameter, a captured value",
+      "dark": "#CBD3DC",
+      "light": "#1F2328",
+      "semantic": ["variable", "parameter"],
+      "scopes": ["source.axle", "meta.interpolation", "variable", "variable.other.readwrite", "variable.parameter"]
+    },
+    {
+      "name": "field",
+      "covers": "a field: declared, read, assigned, labelled in a literal",
+      "dark": "#C3A1DC",
+      "light": "#871094",
+      "semantic": ["property"],
+      "scopes": ["variable.other.property"]
+    },
+    {
+      "name": "constant",
+      "covers": "a `const`, a variant of an enum",
+      "dark": "#7DB8EC",
+      "light": "#1257B8",
+      "semantic": ["variable.readonly", "enumMember"],
+      "scopes": ["variable.other.constant", "variable.other.enummember", "constant.other"]
+    },
+    {
+      "name": "number",
+      "covers": "a number literal",
+      "dark": "#7DB8EC",
+      "light": "#1257B8",
+      "semantic": ["number"],
+      "scopes": ["constant.numeric"]
+    },
+    {
+      "name": "function",
+      "covers": "a function or a method, declared or called",
+      "dark": "#FFC66D",
+      "light": "#7A5900",
+      "semantic": ["function", "method"],
+      "scopes": ["entity.name.function", "support.function"]
+    },
+    {
+      "name": "type",
+      "covers": "a class, a struct, an enum, an alias, a type parameter, a primitive, a vector, `void`",
+      "dark": "#62C3BE",
+      "light": "#0B7285",
+      "semantic": ["type", "class", "struct", "enum", "typeParameter", "builtinType"],
+      "scopes": ["entity.name.type", "entity.other.inherited-class", "support.type", "support.class"]
+    },
+    {
+      "name": "trait",
+      "covers": "a trait: the colour of a type, in italics",
+      "dark": "#62C3BE",
+      "light": "#0B7285",
+      "italic": true,
+      "semantic": ["interface"],
+      "scopes": ["entity.name.type.interface"]
+    },
+    {
+      "name": "namespace",
+      "covers": "a module of a path",
+      "dark": "#9DB0C4",
+      "light": "#4A6078",
+      "semantic": ["namespace"],
+      "scopes": ["entity.name.namespace"]
+    },
+    {
+      "name": "keyword",
+      "covers": "a reserved word, `self`, `true`, `false`, `null`",
+      "dark": "#D98E6A",
+      "light": "#A83B08",
+      "semantic": ["keyword", "selfKeyword", "boolean", "nullLiteral"],
+      "scopes": [
+        "keyword",
+        "storage",
+        "variable.language",
+        "constant.language",
+        "keyword.operator.expression",
+        "keyword.operator.new",
+        "keyword.operator.sizeof"
+      ]
+    },
+    {
+      "name": "unsafe",
+      "covers": "the word `unsafe`",
+      "dark": "#F0796F",
+      "light": "#C2182B",
+      "semantic": ["keyword.unsafe"],
+      "scopes": ["keyword.other.unsafe"]
+    },
+    {
+      "name": "annotation",
+      "covers": "an annotation, its `@` included",
+      "dark": "#C6BB4F",
+      "light": "#656A00",
+      "semantic": ["decorator"],
+      "scopes": ["meta.decorator", "entity.name.function.decorator", "punctuation.definition.decorator"]
+    },
+    {
+      "name": "string",
+      "covers": "a string or a character, its escapes included",
+      "dark": "#8FBC79",
+      "light": "#2C7A33",
+      "semantic": ["string"],
+      "scopes": ["string", "constant.character.escape"]
+    },
+    {
+      "name": "punctuation",
+      "covers": "an operator, a bracket, a separator, the `${` and `}` of a string",
+      "dark": "#A9B4C0",
+      "light": "#4F5963",
+      "semantic": [],
+      "scopes": ["keyword.operator", "punctuation", "meta.brace", "punctuation.section.embedded"]
+    },
+    {
+      "name": "comment",
+      "covers": "a comment",
+      "dark": "#8E959E",
+      "light": "#6E7781",
+      "contrast": 4,
+      "semantic": [],
+      "scopes": ["comment", "punctuation.definition.comment"]
+    },
+    {
+      "name": "doc_comment",
+      "covers": "a documentation comment",
+      "dark": "#8DAA8C",
+      "light": "#4F7350",
+      "semantic": [],
+      "scopes": ["comment.line.documentation", "comment.block.documentation"]
+    },
+    {
+      "name": "doc_tag",
+      "covers": "a tag of a documentation comment, `@param`",
+      "dark": "#AFCBAE",
+      "light": "#3A5F3B",
+      "semantic": [],
+      "scopes": ["keyword.other.documentation.tag", "storage.type.class.doc"]
+    }
+  ]
+}

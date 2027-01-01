@@ -30,7 +30,7 @@ IDE
 |---|---|
 | Diagnostics, completion, hover, navigation, rename, code actions, formatting, hierarchies | the server, through LSP4IJ |
 | Colour before the server answers | `lexer/AxleLexer.kt` |
-| Colour of a semantic token | `lsp/AxleSemanticColors.kt`, from the server's legend |
+| Colour of a semantic token | `lsp/AxleSemanticColors.kt`, from the server's legend to the keys of `AxleColors` |
 | Switches the server cannot see (inlay hints, code lens, snippets) | client features in `lsp/AxleLanguageServer.kt` |
 | Which `axle-lsp` / `axle` runs | `lsp/AxleServerLocator.kt`: `axle` is the file beside the server when one exists, else found on `PATH` |
 | Server path, extra arguments, extra environment, the three switches | `settings/AxleSettings.kt` |
@@ -49,24 +49,21 @@ A keyword or subcommand added to the compiler reddens the plugin build until the
 
 ## One palette for both editors
 
-The VS Code themes (`editors/vscode/themes/`) are the palette, modelled on the Rust plugin of the JetBrains IDEs.
+The schemes `colorSchemes/AxleDark.xml` and `colorSchemes/AxleLight.xml` are written from `editors/palette.json`, as the VS Code themes are. Change a colour there, run `node tools/scripts/editor-colors.mjs`, and never edit the XML. The table and what it decides are in [`vscode-extension.md`](vscode-extension.md#the-palette).
 
-The palette assigns one colour per role:
+```text
+ AxleLexer ──► AxleSyntaxHighlighter ──┐
+   before the server answers           ├──► AxleColors ──► scheme (AXLE_TYPE, AXLE_FIELD, …)
+ axle-lsp ──► AxleSemanticColors ──────┘     one key per role
+```
 
-- one colour for everything the language defines (keywords, control flow, `self`, `true`, `false`, `null`, escapes), a soft salmon in the dark scheme;
-- yellow for functions and methods, plain text for variables and parameters;
-- purple for fields, and for constants and enum members (italic, so a constant is told from a field);
-- teal for types, primitive types included (italic for interfaces and type parameters);
-- a second green for structs;
-- pink for the words that say who owns a value or may write it (`own`, `mut`, `var`, `drop`);
-- gold for decorators, red for `unsafe`;
-- the usual green, blue and grey for strings, numbers and comments.
+**Both ways of painting go through the same keys** (`AxleColors` in `lexer/AxleSyntaxHighlighter.kt`), so a word keeps its colour when the server answers.
 
-The dark values follow the Darcula editor scheme, the light values the default scheme. The IDE schemes `colorSchemes/AxleDark.xml` and `colorSchemes/AxleLight.xml` carry the same values for the plugin's colour keys, attached to the Darcula and Default schemes, so a theme that derives from them shows the same colours.
+The fallback lexer reads the role of a name off the characters around it, by the rules of [`semantic-tokens.md`](semantic-tokens.md#the-role-of-a-name) that need nothing else: `a::` is a module, `.a` a field, `a(` a function, `A::B` a variant, `UPPER_CASE` a constant. It opens the code of a `${…}` and the tags of a documentation comment. What it cannot tell is painted as a variable: a field at its declaration, and a label in a struct literal.
 
-As in VS Code, a `mutable` binding is underlined, and an `abstract` class or method and a `static` function are italic.
+The schemes are attached to the Darcula and Default schemes, so a theme that derives from them shows the same colours.
 
-`AxleColorParityTest.kt` binds every IDE key to the VS Code role it must equal and compares colour, italic and underline, so a colour changed on one side reddens the build until the other follows.
+`AxleColorParityTest.kt` holds the schemes, the themes, the keys of the lexer and the ones of the semantic tokens against the palette, and refuses an underline. `AxleLexerTest.kt` restarts the lexer on every token, which is what the IDE does after an edit.
 
 ## Differences from the VS Code extension
 

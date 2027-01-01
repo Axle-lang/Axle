@@ -12,6 +12,7 @@
         { "include": "#declarations" },
         { "include": "#contextual-words" },
         { "include": "#keywords" },
+        { "include": "#enum-members" },
         { "include": "#types" },
         { "include": "#paths-and-calls" },
         { "include": "#operators" },
@@ -258,12 +259,22 @@
                             "match": "\\bas\\b"
                         },
                         {
+                            "comment": "UPPER_CASE is a constant here as anywhere else.",
+                            "name": "variable.other.constant.axle",
+                            "match": "\\b[A-Z][A-Z0-9_]+\\b"
+                        },
+                        {
                             "name": "entity.name.type.axle",
                             "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
                         },
                         {
                             "name": "entity.name.namespace.axle",
-                            "match": "[a-z_][A-Za-z0-9_]*"
+                            "match": "\\b[a-z_][A-Za-z0-9_]*(?=::)"
+                        },
+                        {
+                            "comment": "The last word of a path in lower case: a function far more often than a module.",
+                            "name": "entity.name.function.axle",
+                            "match": "\\b[a-z_][A-Za-z0-9_]*\\b"
                         },
                         {
                             "name": "punctuation.separator.path.axle",
@@ -301,9 +312,24 @@
                     "match": "\\bfor\\b(?=\\s+[A-Za-z_][A-Za-z0-9_]*\\s*(?:<[^>{}]*>)?\\s*\\{)"
                 },
                 {
-                    "comment": "`copy`, `share` and `unshare` are not reserved: they are verbs only in front of an operand, never after a `.` or a `fn`.",
+                    "comment": "The reach of a `pub(file)`.",
+                    "match": "\\b(pub)(\\()([a-z]+)(\\))",
+                    "captures": {
+                        "1": { "name": "storage.modifier.pub.axle" },
+                        "2": { "name": "punctuation.parenthesis.round.axle" },
+                        "3": { "name": "storage.modifier.pub.reach.axle" },
+                        "4": { "name": "punctuation.parenthesis.round.axle" }
+                    }
+                },
+                {
+                    "comment": "Keywords only in front of a name.",
+                    "name": "keyword.other.axle",
+                    "match": "(?<![.\\w])\\b(?:where|when|not)\\b(?=\\s+[A-Za-z_])"
+                },
+                {
+                    "comment": "`copy`, `share`, `unshare`, `downgrade` and `upgrade` are not reserved: they are verbs only in front of an operand, never after a `.` or a `fn`.",
                     "name": "keyword.other.ownership.axle",
-                    "match": "(?<![.\\w])\\b(?:copy|share|unshare)\\b(?=\\s+[A-Za-z_(\\[*])"
+                    "match": "(?<![.\\w])\\b(?:copy|share|unshare|downgrade|upgrade)\\b(?=\\s+[A-Za-z_(\\[*])"
                 }
             ]
         },
@@ -434,7 +460,8 @@
                     "match": "\\bnull\\b"
                 },
                 {
-                    "name": "constant.language.void.axle",
+                    "comment": "A type that holds nothing.",
+                    "name": "support.type.primitive.void.axle",
                     "match": "\\bvoid\\b"
                 },
                 {
@@ -444,6 +471,19 @@
                 {
                     "name": "variable.language.super.axle",
                     "match": "\\bsuper\\b"
+                }
+            ]
+        },
+        "enum-members": {
+            "patterns": [
+                {
+                    "comment": "A variant behind the name of its enum, `Color::Red`. Ahead of the types, which would take both names; a capitalised name behind a module, `shapes::Disc`, is left to them.",
+                    "match": "\\b([A-Z][A-Za-z0-9_]*)(::)([A-Z][A-Za-z0-9_]*)\\b(?!::)",
+                    "captures": {
+                        "1": { "name": "entity.name.type.axle" },
+                        "2": { "name": "punctuation.separator.path.axle" },
+                        "3": { "name": "variable.other.enummember.axle" }
+                    }
                 }
             ]
         },
@@ -480,7 +520,7 @@
                     "match": "\\b[A-Z][A-Z0-9_]+\\b"
                 },
                 {
-                    "comment": "A PascalCase name is a type. The language server refines it into class, struct, interface or enum once it is running.",
+                    "comment": "A PascalCase name is a type. The language server tells a trait apart once it is running.",
                     "name": "entity.name.type.axle",
                     "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
                 }
@@ -524,19 +564,11 @@
                     "match": "\\b[a-z_][A-Za-z0-9_]*(?=::)"
                 },
                 {
-                    "comment": "Constant behind `::`, as in `Math::PI`.",
-                    "match": "(::)([A-Z][A-Z0-9_]+)\\b",
+                    "comment": "The last word of a path, `math::abs`, taken as a value.",
+                    "match": "(::)([a-z_][A-Za-z0-9_]*)\\b(?!::)",
                     "captures": {
                         "1": { "name": "punctuation.separator.path.axle" },
-                        "2": { "name": "variable.other.constant.axle" }
-                    }
-                },
-                {
-                    "comment": "Enum member behind `::`, as in `Color::Red`.",
-                    "match": "(::)([A-Z][A-Za-z0-9_]*)\\b",
-                    "captures": {
-                        "1": { "name": "punctuation.separator.path.axle" },
-                        "2": { "name": "variable.other.enummember.axle" }
+                        "2": { "name": "entity.name.function.axle" }
                     }
                 },
                 {
