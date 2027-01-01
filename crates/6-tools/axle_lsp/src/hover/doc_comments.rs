@@ -10,7 +10,9 @@
 //! Exit invariant: per-declaration Markdown documentation, keyed by the
 //! declaration's start byte (a `HirFunction` / field / type span).
 
-use axle_lexer::{scan_doc_blocks, DocBlock};
+use axle_diagnostics::SourceId;
+
+use axle_lexer::{scan_doc_blocks, tokenize_recovering, DocBlock, Token};
 
 use super::doc_tags::{DocTag, DocTagRole};
 
@@ -48,31 +50,66 @@ impl DocComments {
             .unwrap_or_default()
     }
 
-    /// Lines of the block bound to the declaration at `decl_start`. The
-    /// closest block whose gap to the declaration holds only
-    /// whitespace, annotations, and modifiers wins.
+    /// Lines of the block bound to the declaration at `decl_start`: the last one
+    /// before it, when nothing else is declared in between.
     fn lines_for(&self, source: &str, decl_start: u32) -> Option<&[String]> {
         let decl = decl_start as usize;
-        let mut best: Option<&DocBlock> = None;
-        for block in &self.blocks {
-            if block.end > decl {
-                continue;
-            }
-            // Blocks are in source order, so a later match is closer.
-            if source.get(block.end..decl).is_some_and(gap_attaches) {
-                best = Some(block);
-            }
-        }
-        best.map(|b| b.lines.as_slice())
+        let before = self.blocks.partition_point(|block| block.end <= decl);
+        let block = self.blocks.get(before.checked_sub(1)?)?;
+        let gap = source.get(block.end..decl)?;
+        leads_to_a_declaration(gap).then_some(block.lines.as_slice())
     }
 }
 
-/// A doc block documents the declaration below it unless something that
-/// ends an item sits between them: a `{`, `}`, `;`, or another block
-/// close `*/`. Whitespace, annotations (`@link(…)`) and modifier keywords
-/// are what a gap normally holds, but the test is the negative one.
-fn gap_attaches(gap: &str) -> bool {
-    !gap.contains(['{', '}', ';']) && !gap.contains("*/")
+/// Whether `gap`, the text between a doc block and a declaration, holds only what
+/// belongs to that declaration: annotations, modifiers, its keyword.
+///
+/// Any other word is a declaration of its own, which the block documents instead.
+/// Members are not always separated by a symbol, so a field above a method is told
+/// by its name alone.
+fn leads_to_a_declaration(gap: &str) -> bool {
+    let (tokens, _) = tokenize_recovering(gap, SourceId::ANONYMOUS);
+    let mut depth = 0_usize;
+    let mut follows_at = false;
+    for token in &tokens {
+        let is_annotation_name = follows_at;
+        follows_at = token.token == Token::At;
+        match &token.token {
+            Token::LParen => depth += 1,
+            Token::RParen => depth = depth.saturating_sub(1),
+            _ if depth > 0 || is_annotation_name => {}
+            other if may_open_a_declaration(other) => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn may_open_a_declaration(token: &Token) -> bool {
+    matches!(
+        token,
+        Token::At
+            | Token::Pub
+            | Token::Static
+            | Token::Extern
+            | Token::StringLiteral(_)
+            | Token::Unsafe
+            | Token::Mut
+            | Token::Own
+            | Token::Readonly
+            | Token::Synchronized
+            | Token::Fn
+            | Token::Class
+            | Token::Struct
+            | Token::Trait
+            | Token::Enum
+            | Token::Exception
+            | Token::Const
+            | Token::TypeAlias
+            | Token::Let
+            | Token::Var
+            | Token::Eof
+    )
 }
 
 /// Render raw stored doc text (newline-joined cleaned lines, the form
@@ -239,5 +276,34 @@ mod tests {
         let docs = DocComments::scan(src);
         let decl_start = src.find("fn unrelated").unwrap() as u32;
         assert!(docs.markdown_for(src, decl_start).is_none());
+    }
+
+    /// The doc bound to the declaration that starts at `needle`.
+    fn doc_at(src: &str, needle: &str) -> Option<String> {
+        let start = src.find(needle).expect("the declaration is in the source");
+        DocComments::scan(src).markdown_for(src, start as u32)
+    }
+
+    #[test]
+    fn test_markdown_for_a_member_never_borrows_the_doc_of_its_neighbour() {
+        let src = "\
+/// A board.
+class Board {
+    /// How wide it is.
+    w : i32
+    h : i32,
+    fn at(self) : i32 { return 0; }
+}
+";
+        assert_eq!(doc_at(src, "w :").as_deref(), Some("How wide it is."));
+        assert_eq!(doc_at(src, "h :"), None);
+        assert_eq!(doc_at(src, "at("), None);
+        assert_eq!(doc_at(src, "class").as_deref(), Some("A board."));
+    }
+
+    #[test]
+    fn test_markdown_for_a_name_sees_through_what_introduces_it() {
+        let src = "/// Ticks.\n@link(symbol = \"x\")\n@inline\npub(file) extern \"C\" fn ticks();";
+        assert_eq!(doc_at(src, "ticks();").as_deref(), Some("Ticks."));
     }
 }

@@ -13,7 +13,6 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, ParamId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::positions::FieldIndex;
-use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
@@ -212,11 +211,11 @@ impl RefTarget {
             }
             RefTarget::Function(fid) => {
                 let f = hir.try_function(fid)?;
-                (unit.method_aware_raw(f)?, f.name.as_str())
+                (unit.function_head(f)?, f.name.as_str())
             }
             RefTarget::Method { class, method } => {
                 let f = hir.resolve_method(class, method)?;
-                (unit.method_aware_raw(f)?, f.name.as_str())
+                (unit.function_head(f)?, f.name.as_str())
             }
             RefTarget::Field { origin, index } => {
                 let def = hir.try_type_def(origin)?;
@@ -229,50 +228,11 @@ impl RefTarget {
 }
 
 impl UnitView<'_> {
-    /// The span to anchor a function/method declaration on. An instance or
-    /// static method carries the **class** span as its `HirFunction.span` —
-    /// the AST records no per-method position — so narrowing forward from it
-    /// lands on the class header, and every method of a large class stacks
-    /// there. The method's body span, in contrast, sits at the method itself;
-    /// recover the `fn <name>` head by scanning back from it. Free functions
-    /// already carry their own span and pass straight through. `None` for a
-    /// method whose head cannot be found — never the class span.
-    fn method_aware_raw(&self, f: &HirFunction) -> Option<Span> {
-        match f.kind {
-            HirFunctionKind::Method { .. } | HirFunctionKind::StaticMethod { .. } => {
-                self.method_name_span_before_body(f.body.span, naming::short_method_name(&f.name))
-            }
-            _ => Some(f.span),
-        }
-    }
-
-    /// Find the `fn <name>` head in the bounded source window immediately
-    /// preceding a method's body, returning the name identifier's span. `None`
-    /// when the head isn't in the window (a no-body `abstract`/`extern "C"`
-    /// method, a signature longer than the window).
-    fn method_name_span_before_body(&self, body: Span, short: &str) -> Option<Span> {
-        const WINDOW: usize = 512;
-        let body_start = body.start() as usize;
-        let tokens = self.tokens_in(body.source(), body_start.saturating_sub(WINDOW), body_start);
-        // The head is the LAST `fn <name>` before the body: methods don't nest,
-        // so a closer match is this method's own head, not an enclosing one.
-        tokens
-            .windows(2)
-            .filter_map(|pair| match pair {
-                [head, name] if matches!(head.token, Token::Fn) => match &name.token {
-                    Token::Identifier(n) if n == short => Some(name.span),
-                    _ => None,
-                },
-                _ => None,
-            })
-            .next_back()
-    }
-
     /// Narrow a declaration's raw span to the first identifier token spelled
-    /// `name`, re-lexing a window from the span start. `None` when no such token
-    /// lexes inside the window: the raw span stands for a whole statement (or a
+    /// `name`, in a window from the span start. `None` when the window holds no such
+    /// token: the raw span stands for a whole statement (or a
     /// class), and offering it as the name would make a rename rewrite all of it.
-    fn narrow_to_name(&self, raw: Span, name: &str) -> Option<Span> {
+    pub(crate) fn narrow_to_name(&self, raw: Span, name: &str) -> Option<Span> {
         const WINDOW: usize = 256;
         // A method's HIR name is qualified (`C.inc` / `C::inc`); match the
         // final segment, the bare identifier that appears in the source.

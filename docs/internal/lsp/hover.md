@@ -7,7 +7,7 @@
 | Part | Says | Built by |
 |---|---|---|
 | code | the signature, the type or the declaration head | `hover/value.rs`, `hover/declaration.rs` |
-| documentation | the doc comment of what the cursor names, else of its type | `hover/hover_docs.rs` |
+| documentation | the doc comment of what the cursor names | `hover/declared_doc.rs`, `hover/hover_docs.rs` |
 | waiting | whether a call waits, and what a `spawn` keeps | `hover/waiting.rs` |
 | memory | who holds the value, and when it is released | `hover/memory.rs` |
 | expected parameter | the `name: Type` an argument fills, with its `@param` text | `hover/arguments.rs` |
@@ -62,16 +62,22 @@ The resolved types of hover and signature help go through `hover/render.rs`, whi
 
 ## Documentation block
 
-The declaration the cursor refers to is documented from the first source that has text:
+**A doc belongs to one declaration.** A member that has none shows none: the doc of the class that holds it describes something else.
 
-| Order | Source | Function |
+| The cursor names | Its doc | Function |
 |---|---|---|
-| 1 | Doc comment in the open document, from the cached per-edit scan | `DocCtx::user_doc` (see [`doc-comments.md`](doc-comments.md)) |
-| 2 | Stdlib metadata, including the mangled-name match for stdlib methods | `DocCtx::stdlib_doc` |
-| 3 | The type the value evaluates to, when it is a user type | `DocCtx::user_type_doc` |
-| 4 | The type the value evaluates to, from imported metadata | `DocCtx::type_doc` |
+| a function, a method, a constructor, also from the class name of `new Tank(…)` | the block above its own head | `DocCtx::doc_of_function` |
+| a method reached through a trait | the block of the class's method; of the trait's, when the class leaves the default body | `DocCtx::doc_of_contract` |
+| a field, a variant | the block above it | `doc_of_field`, `doc_of_variant` |
+| a type | the block above its declaration | `doc_of_declared_type` |
+| a value | the doc of its type, under the name of that type, so the reader knows what is described | `DocCtx::doc_of_type` |
+| a name of the stdlib | the metadata, including the mangled-name match for methods | `DocCtx::stdlib_doc` |
 
-`DocCtx` (`hover/hover_docs.rs`) carries the report, its analysis and the cached source scan. Every part of a card is one of its methods, so none repeats the same arguments.
+The doc of the project is in `hover/declared_doc.rs`, the one of the stdlib in `hover/hover_docs.rs`. The stdlib is never asked about a name the project declares, so two methods of the same name cannot exchange their docs.
+
+**The head of a method is found in the text.** A `HirFunction` of a method carries the span of the whole class. `navigation/declaration_heads.rs` reads the tokens back from its body to its name, and answers nothing rather than the class. Hover, go-to-definition and the parameter docs all ask it.
+
+A call shows the doc of what it calls, and never the one of the type it returns.
 
 A call to a runtime builtin such as `Console::println` has no stdlib `FunctionId`. Its doc is recovered by the builtin's bare name, so the hover shows `println` with the Console doc.
 

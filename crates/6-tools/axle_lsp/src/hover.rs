@@ -10,6 +10,7 @@
 mod arguments;
 mod card;
 mod declaration;
+mod declared_doc;
 pub mod doc_comments;
 pub mod doc_tags;
 pub(crate) mod hover_docs;
@@ -67,7 +68,9 @@ pub fn hover_at(doc: &Document, position: Position) -> Option<Hover> {
     let node = analysis
         .span_index
         .smallest_enclosing(report.source_id, offset);
-    let expression = node.and_then(|node| goto::find_expr_with_fn(&analysis.hir, node));
+    let expression = node
+        .and_then(|node| goto::find_expr_with_fn(&analysis.hir, node))
+        .filter(|(expr, _)| !ctx.is_on_the_enum_of(expr, offset));
     if let Some((expr, enclosing)) = expression {
         let expected = ctx.expected_param_block(&doc.rope, offset);
         let card = ctx.expression_card(&expr, enclosing, offset, expected)?;

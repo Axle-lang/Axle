@@ -27,6 +27,11 @@ impl DocCtx<'_> {
         if expr.as_literal().is_some() {
             return expected.map(Card::of_markdown);
         }
+        // What the compiler could not resolve has an error of its own, which says
+        // why; a card of its placeholder type would say nothing.
+        if expr.ty.contains_error() || matches!(expr.kind, HirExprKind::Error) {
+            return None;
+        }
         let card = self
             .operation_card(expr, offset)
             .unwrap_or_else(|| self.value_card(expr));
@@ -57,11 +62,14 @@ impl DocCtx<'_> {
         card.with_section(self.doc_of_expression(expr))
     }
 
-    /// The doc of what `expr` names, else of the type its value has.
+    /// The doc of what `expr` names. A value shows the one of its type when it has
+    /// none; a call does not, for the type it returns is not what was called.
     fn doc_of_expression(&self, expr: &HirExpr) -> Option<String> {
-        self.user_doc(expr)
-            .or_else(|| self.stdlib_doc(expr))
-            .or_else(|| self.doc_of_type(&expr.ty))
+        let own = self.user_doc(expr).or_else(|| self.stdlib_doc(expr));
+        match &expr.kind {
+            HirExprKind::Call(_) => own,
+            _ => own.or_else(|| self.doc_of_type(&expr.ty)),
+        }
     }
 
     fn waiting_section_of(&self, expr: &HirExpr) -> Option<String> {
@@ -87,7 +95,7 @@ impl DocCtx<'_> {
             }
             HirCallTarget::Method { class, method } => {
                 let method = self.hir().resolve_method(*class, *method)?;
-                Some(render::function_signature(self.hir(), method))
+                Some(self.signature_of(method))
             }
             HirCallTarget::TraitMethod {
                 trait_id,
@@ -109,10 +117,10 @@ impl DocCtx<'_> {
     fn free_call_signature(&self, call: &HirCallExpr, function: &HirFunction) -> String {
         let hir = self.hir();
         let Some(name) = self.text_at(call.callee_span) else {
-            return render::function_signature(hir, function);
+            return self.signature_of(function);
         };
         if function.kind != HirFunctionKind::Free || function.receiver_param().is_some() {
-            return render::function_signature(hir, function);
+            return self.signature_of(function);
         }
 
         let labels = render::param_labels(hir, function);

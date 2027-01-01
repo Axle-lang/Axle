@@ -1,18 +1,14 @@
-//! Doc-text resolution for hover — maps the symbol / type under the
-//! cursor to its rendered axle-doc.
+//! What a hover reads, and the docs of the stdlib.
 //!
-//! Three sources, tried in order by [`crate::hover`]: a *user*
-//! declaration in the current document (recovered from its source), a
-//! *stdlib* symbol (doc text carried in the embedded metadata), and the
-//! *type* a value resolves to (user or imported class/trait/struct/enum).
+//! The doc of a declaration of the project is read from its source, by
+//! [`super::declared_doc`]; the one of a stdlib symbol is carried in the embedded
+//! metadata and found here.
 
 use axle_common::abi::stdlib_naming;
 use axle_common::abi::stdlib_symbol::mangle;
 use axle_diagnostics::{SourceId, Span};
 use axle_hir_core::ids::{BuiltinId, FunctionId, TypeId};
-use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::tables::builtins;
-use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
@@ -80,47 +76,6 @@ impl<'a> DocCtx<'a> {
         }
     }
 
-    /// Markdown for the declaration starting at `span`, resolving its doc
-    /// comment from whichever file the declaration lives in. The active
-    /// document's source + pre-scanned comments are reused when `span` is in
-    /// it (the common, cached case); a declaration in any other compilation-
-    /// unit file is read from the [`SourceMap`] and scanned on demand. This is
-    /// the one seam that lets hover surface a symbol's docs across files, not
-    /// only same-file.
-    pub(super) fn doc_for_span(&self, span: Span) -> Option<String> {
-        // An imported declaration points at its `use`; the comment above that line
-        // is about something else.
-        if !span.is_source() {
-            return None;
-        }
-        if span.source() == self.active() {
-            return self.comments.markdown_for(self.src_text, span.start());
-        }
-        let text = &self.report.source_map.file(span.source())?.text;
-        DocComments::scan(text).markdown_for(text, span.start())
-    }
-
-    /// Markdown documentation for a *user* declaration referenced by
-    /// `expr`, recovered from the declaration's own file — same-file via the
-    /// cached scan, cross-file via `source_map`.
-    pub(crate) fn user_doc(&self, expr: &HirExpr) -> Option<String> {
-        let hir = self.hir();
-        let span: Span = match &expr.kind {
-            HirExprKind::Call(call) => match &call.target {
-                HirCallTarget::Function(id) => hir.try_function(*id)?.span,
-                HirCallTarget::Method { class, method } => {
-                    hir.resolve_method(*class, *method)?.span
-                }
-                HirCallTarget::Constructor(ty) => hir.type_def_span(*ty)?,
-                _ => return None,
-            },
-            HirExprKind::StructInit(init) => hir.type_def_span(init.ty)?,
-            HirExprKind::Field(field) => self.field_span(field.origin, field.index)?,
-            _ => return None,
-        };
-        self.doc_for_span(span)
-    }
-
     /// Markdown documentation for a *stdlib* symbol referenced by `expr`,
     /// read from the embedded metadata (doc text recovered at stdlib build
     /// time). Covers calls to stdlib functions / methods, `new` of a
@@ -129,71 +84,59 @@ impl<'a> DocCtx<'a> {
         let hir = self.hir();
         let raw = match &expr.kind {
             HirExprKind::Call(call) => match &call.target {
-                HirCallTarget::Function(id) => stdlib_function_doc(&hir.try_function(*id)?.name)?,
+                HirCallTarget::Function(id) => {
+                    let function = hir.try_function(*id)?;
+                    // A function of the project may share the name of a stdlib one.
+                    if function.span.is_source() {
+                        return None;
+                    }
+                    stdlib_function_doc(&function.name)?
+                }
                 HirCallTarget::Method { class, method } => {
                     // A method's HIR name is qualified (`HashMap.put`); the
                     // metadata keys the doc by the member, so the member is asked
                     // for rather than assumed.
                     let f = hir.resolve_method(*class, *method)?;
+                    if self.is_of_the_project(*class) {
+                        return None;
+                    }
                     stdlib_method_doc(&self.type_name_of(*class)?, f.member_name())?
                 }
-                HirCallTarget::Constructor(ty) => stdlib_class_doc(&self.type_name_of(*ty)?)?,
+                HirCallTarget::Constructor(ty) => return self.stdlib_type_doc(*ty),
                 // `Console::print` / `println` resolve to a codegen builtin, not
                 // a stdlib `FunctionId`, so their doc is recovered by the
                 // builtin's bare name rather than through `hir.functions`.
                 HirCallTarget::Builtin(id) => builtin_doc(*id)?,
                 _ => return None,
             },
-            HirExprKind::StructInit(init) => stdlib_class_doc(&self.type_name_of(init.ty)?)?,
+            HirExprKind::StructInit(init) => return self.stdlib_type_doc(init.ty),
             _ => return None,
         };
         Some(doc_comments::render_doc_text(&raw))
     }
 
-    /// Rendered axle-doc of the user-defined class/trait/struct/enum a
-    /// value's type resolves to, recovered from the type declaration's own
-    /// file — peeling ownership wrappers to the underlying type id. Same-file
-    /// declarations reuse the cached scan; a type declared in a sibling
-    /// compilation-unit file is read through `source_map`. Returns `None`
-    /// when the type is a primitive or imported (see [`Self::type_doc`]).
-    pub(crate) fn user_type_doc(&self, ty: &HirType) -> Option<String> {
-        let id = ty.peel_class_id()?;
-        let span = self.hir().type_def_span(id)?;
-        self.doc_for_span(span)
-    }
-
-    /// Rendered axle-doc of the class a value's type resolves to, when that
-    /// class is an imported (stdlib) one — peeling ownership wrappers
-    /// (`HeapOwned` / `Shared` / `Borrow` / `T?` / …) to the underlying class
-    /// id. A generic instance name (`ArrayList<i32>`) falls back to its base
-    /// (`ArrayList`) so the lookup still hits the export. Returns `None` for
-    /// primitives and for user-defined classes (their docs live in source and
-    /// are surfaced through [`Self::user_type_doc`] / [`Self::user_doc`]).
-    pub(crate) fn type_doc(&self, ty: &HirType) -> Option<String> {
-        let id = ty.peel_class_id()?;
+    /// The doc of the stdlib type `id`. A generic instance (`ArrayList<i32>`) is
+    /// declared under its base name. `None` for a type of the project, whatever the
+    /// stdlib calls the same.
+    pub(super) fn stdlib_type_doc(&self, id: TypeId) -> Option<String> {
+        if self.is_of_the_project(id) {
+            return None;
+        }
         let name = self.type_name_of(id)?;
         let base = name.split('<').next().unwrap_or(&name);
         let raw = stdlib_class_doc(&name).or_else(|| stdlib_class_doc(base))?;
         Some(doc_comments::render_doc_text(&raw))
     }
 
-    /// The docs of the type a value of `ty` has: a user declaration first
-    /// (this file or a sibling), then an imported (stdlib) one.
-    pub(crate) fn doc_of_type(&self, ty: &HirType) -> Option<String> {
-        self.user_type_doc(ty).or_else(|| self.type_doc(ty))
+    fn is_of_the_project(&self, id: TypeId) -> bool {
+        let declared = self.hir().type_def_span(id);
+        declared.is_some_and(|span| span.is_source())
     }
 
     /// Simple name of a user/stdlib type, or `None` when the id is
     /// unregistered (so a stdlib-doc lookup doesn't run on a fallback name).
     fn type_name_of(&self, id: TypeId) -> Option<String> {
         render::type_name(self.hir(), id)
-    }
-
-    /// Declaration span of field `index` on type `origin`.
-    fn field_span(&self, origin: TypeId, index: FieldIndex) -> Option<Span> {
-        let def = self.hir().try_type_def(origin)?;
-        let field = def.declared_fields().get(index.index())?;
-        Some(field.span)
     }
 }
 

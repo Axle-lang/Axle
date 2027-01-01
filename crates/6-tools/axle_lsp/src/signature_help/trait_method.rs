@@ -2,42 +2,45 @@
 //! call, so the popup is read off the contract.
 
 use tower_lsp::lsp_types::{
-    ParameterInformation, ParameterLabel, SignatureHelp, SignatureInformation,
+    Documentation, MarkupContent, MarkupKind, ParameterInformation, ParameterLabel, SignatureHelp,
+    SignatureInformation,
 };
 
-use axle_hir_core::ids::TypeId;
-use axle_hir_core::positions::TraitMethodIndex;
-
-use axle_hir::program::HirProgram;
+use axle_hir::program::{HirProgram, HirTraitMethod};
 
 use crate::hover::render;
 
-/// The popup of the `method_index`-th method of `trait_id`, `None` when the ids
-/// name none. An extra `,` keeps the last parameter highlighted.
+/// The popup of `contract`, whose doc is `doc`. An extra `,` keeps the last
+/// parameter highlighted.
 pub(super) fn trait_method_signature_help(
     hir: &HirProgram,
-    trait_id: TypeId,
-    method_index: TraitMethodIndex,
+    contract: &HirTraitMethod,
     active: u32,
-) -> Option<SignatureHelp> {
-    let method = hir.trait_method_at(trait_id, method_index)?;
-    let last_parameter = method.params.len().saturating_sub(1) as u32;
+    doc: Option<String>,
+) -> SignatureHelp {
+    let last_parameter = contract.params.len().saturating_sub(1) as u32;
     let active = Some(active.min(last_parameter));
-    let parameters = render::contract_labels(hir, method)
+    let parameters = render::contract_labels(hir, contract)
         .into_iter()
         .map(|label| ParameterInformation {
             label: ParameterLabel::Simple(label),
             documentation: None,
         })
         .collect();
-    Some(SignatureHelp {
+    let documentation = doc.map(|value| {
+        Documentation::MarkupContent(MarkupContent {
+            kind: MarkupKind::Markdown,
+            value,
+        })
+    });
+    SignatureHelp {
         signatures: vec![SignatureInformation {
-            label: render::contract_signature(hir, method),
-            documentation: None,
+            label: render::contract_signature(hir, contract),
+            documentation,
             parameters: Some(parameters),
             active_parameter: active,
         }],
         active_signature: Some(0),
         active_parameter: active,
-    })
+    }
 }

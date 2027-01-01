@@ -106,7 +106,7 @@ subdirectories. One block per crate, in the order the registry declares them.
 src/
   code_actions.rs                             45
   diagnostics.rs                             176
-  hover.rs                                    82
+  hover.rs                                    85
   inlay_hints.rs                             313
   lib.rs                                      79
   bin/                                        22  (1 files)
@@ -142,19 +142,20 @@ src/
     mod.rs                                    26
     request.rs                               177
     run.rs                                    48
-  hover/                                    2632  (18 files)
+  hover/                                    2901  (19 files)
     arguments.rs                              63
     card.rs                                   54
-    declaration.rs                           163
-    doc_comments.rs                          207
+    declaration.rs                           315
+    declared_doc.rs                          129
+    doc_comments.rs                          244
     doc_tags.rs                              125
-    hover_docs.rs                            278
+    hover_docs.rs                            221
     hover_import.rs                          258
     hover_keyword.rs                         151
     kinds.rs                                 124
     memory.rs                                118
     render.rs                                181
-    value.rs                                 128
+    value.rs                                 136
     waiting.rs                               198
     operations/                              584  (5 files)
       compiler_call.rs                        96
@@ -164,18 +165,19 @@ src/
       word_access.rs                          62
   inlay_hints/                               115  (1 files)
     anchors.rs                               115
-  navigation/                               2395  (17 files)
+  navigation/                               2480  (18 files)
     call_hierarchy.rs                        179
     call_sites.rs                             71
+    declaration_heads.rs                     124
     declaration_index.rs                      80
     goto.rs                                  162
     highlight.rs                              73
     identifier_at.rs                          71
-    mod.rs                                    19
+    mod.rs                                    20
     name_window.rs                            46
     ref_target_name.rs                       165
     reference_collector.rs                   291
-    references.rs                            286
+    references.rs                            246
     rename.rs                                244
     rename_plan.rs                           205
     type_hierarchy.rs                        140
@@ -222,12 +224,12 @@ src/
     stdlib.rs                                 93
     text_change.rs                            59
     word.rs                                   17
-  signature_help/                           1249  (5 files)
+  signature_help/                           1257  (5 files)
     call_site.rs                             225
     export.rs                                262
     lexical.rs                               344
-    mod.rs                                   375
-    trait_method.rs                           43
+    mod.rs                                   380
+    trait_method.rs                           46
 ```
 
 `axle_project`:
