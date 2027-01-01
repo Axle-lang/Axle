@@ -13,6 +13,8 @@ mod array_view_tests;
 mod buffer_field_store_tests;
 #[cfg(test)]
 mod carried_view_store_tests;
+#[cfg(test)]
+mod constructor_view_tests;
 pub(super) mod decline;
 mod disqualifier;
 #[cfg(test)]
@@ -34,6 +36,8 @@ mod match_view_tests;
 mod named_bodies_tests;
 #[cfg(test)]
 mod object_view_tests;
+#[cfg(test)]
+mod separate_objects_tests;
 mod snapshot;
 #[cfg(test)]
 mod store_order_tests;

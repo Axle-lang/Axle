@@ -60,6 +60,17 @@ impl HirFunctionKind {
         }
     }
 
+    /// Whether the program runs such a function where no call of it is written: `new` runs a
+    /// constructor, and a release runs a destructor.
+    pub fn runs_without_a_call(self) -> bool {
+        match self {
+            HirFunctionKind::Constructor { .. } | HirFunctionKind::Destructor { .. } => true,
+            HirFunctionKind::Free
+            | HirFunctionKind::Method { .. }
+            | HirFunctionKind::StaticMethod { .. } => false,
+        }
+    }
+
     /// `Some(self_param)` for instance methods / ctors / dtors;
     /// `None` for free fns **and** for static methods (no
     /// implicit receiver).

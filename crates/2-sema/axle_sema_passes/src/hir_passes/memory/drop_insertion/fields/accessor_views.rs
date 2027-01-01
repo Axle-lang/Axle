@@ -33,6 +33,10 @@
 //! it: the holder may be released while the local is alive
 //! ([`ViewLife::may_release_a_holder_under`]).
 //!
+//! A view given to a call is read until the call returns, so the function it runs must not
+//! store into the field. A store into the same field of **another** object loses nothing:
+//! `pack(from.data, mut out)` fills `out`, and [`Loan::out_of_reach`] says `from` is not it.
+//!
 //! A value read from **inside** what a field holds (`let n = s.head.next`) is lost
 //! with it: replacing `s.head` releases the object `n` lies in. Every field on the
 //! way to a value is therefore viewed with it, whether a local, a `return` or a
@@ -48,7 +52,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::{FunctionId, LocalId};
+use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::expr::HirExpr;
@@ -109,6 +113,8 @@ struct HeldViews {
 struct View {
     function: FunctionId,
     source: ViewSource,
+    /// [`Loan::out_of_reach`], for a view a caller lends.
+    out_of_reach: Option<TypeId>,
     /// The local that holds it. One a loop iterates or a caller lends has no name
     /// here, and is alive as long as the function runs.
     name: Option<LocalId>,
@@ -123,6 +129,10 @@ impl View {
             return true;
         }
         let field = FieldPart::Whole(key);
+        let is_out_of_reach = |class| life.has_field(class, key);
+        if self.out_of_reach.is_some_and(is_out_of_reach) {
+            return life.may_run_unseen_code(self.function);
+        }
         let Some(name) = self.name else {
             return life.may_rebind(self.function, field);
         };
@@ -144,7 +154,16 @@ pub(super) struct AccessorViews {
     /// The views a loop iterates.
     iterated: Vec<View>,
     /// What a caller lends to each function while it runs.
-    lent: HashSet<(FunctionId, ViewSource)>,
+    lent: HashSet<(Loan, ViewSource)>,
+}
+
+/// A call gives a view to the function it runs, which reads it until it returns.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct Loan {
+    pub(super) callee: FunctionId,
+    /// The class of the object the view is a field of, when nothing the call is given leads
+    /// to that object ([`SeparateObjects`](crate::hir_passes::memory::caller_reach::SeparateObjects)).
+    pub(super) out_of_reach: Option<TypeId>,
 }
 
 impl AccessorViews {
@@ -231,6 +250,7 @@ impl AccessorViews {
         self.iterated.push(View {
             function,
             source,
+            out_of_reach: None,
             name: None,
             escapes: false,
         });
@@ -251,25 +271,13 @@ impl AccessorViews {
         }
     }
 
-    /// `callee` is passed what field `key` holds, or something inside it, and reads
-    /// it until it returns: `callee(s.head, mut s)` may replace `s.head` meanwhile.
-    pub(super) fn lend_field_to(&mut self, callee: FunctionId, key: FieldSlot) {
-        self.lent.insert((callee, ViewSource::Inside(key)));
-    }
-
-    /// `callee` is passed `arg`: every call whose result it can be is a view the callee
-    /// reads until it returns, as in `callee(s.first(), mut s)`.
-    pub(super) fn lend_result_to(
-        &mut self,
-        callees: &CalleeReturns,
-        callee: FunctionId,
-        arg: &HirExpr,
-    ) {
-        let sources = arg
-            .value_leaves_through_casts()
-            .into_iter()
-            .flat_map(|leaf| ViewSource::of_call(callees, leaf));
-        self.lent.extend(sources.map(|source| (callee, source)));
+    /// `value` is given by `loan`, or encloses what is: the field it reads, and what the call
+    /// it comes from returned, may be replaced meanwhile, as in `callee(s.head, mut s)`.
+    pub(super) fn lend(&mut self, callees: &CalleeReturns, loan: Loan, value: &HirExpr) {
+        let field = value.whole_field_key().map(ViewSource::Inside);
+        let returned = ViewSource::of_call(callees, value);
+        let sources = field.into_iter().chain(returned);
+        self.lent.extend(sources.map(|source| (loan, source)));
     }
 
     /// `local` of `function` is read as something other than an array in place,
@@ -328,13 +336,15 @@ impl AccessorViews {
             views.sources.iter().map(move |&source| View {
                 function,
                 source,
+                out_of_reach: None,
                 name: Some(local),
                 escapes: views.escapes,
             })
         });
-        let lent = self.lent.iter().map(|&(callee, source)| View {
-            function: callee,
+        let lent = self.lent.iter().map(|&(loan, source)| View {
+            function: loan.callee,
             source,
+            out_of_reach: loan.out_of_reach,
             name: None,
             escapes: false,
         });

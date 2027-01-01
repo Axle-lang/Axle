@@ -301,11 +301,7 @@ impl HirFunction {
     /// signature without a passing; not a constructor or destructor, whose
     /// callers are the allocation sites.
     pub fn admits_by_address_params(&self) -> bool {
-        let callers_know_the_address = !matches!(
-            self.kind,
-            HirFunctionKind::Constructor { .. } | HirFunctionKind::Destructor { .. }
-        );
-        callers_know_the_address
+        !self.kind.runs_without_a_call()
             && !self.is_native
             && !self.c_export
             && !self.is_machine()

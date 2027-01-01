@@ -20,6 +20,9 @@
 //! itself proven all refuse. A refusal costs a leak; a wrong proof costs a
 //! second release of storage a caller still reaches.
 //!
+//! No call site is evidence only from a consumer that lists them all
+//! ([`CallerHandovers::list_every_site`]): nothing calls the function.
+//!
 //! # Forwarding
 //!
 //! A caller may hand on a parameter it received itself
@@ -94,13 +97,19 @@ impl<S: Copy + Eq + Hash> CallerHandovers<S> {
         self.sites.entry(slot).or_default().push(handed);
     }
 
+    /// Every call site of `slot` is recorded, before or after this: with none, no run
+    /// fills the slot, and nothing it is handed can be shared.
+    pub fn list_every_site(&mut self, slot: S) {
+        self.sites.entry(slot).or_default();
+    }
+
     /// Mark `slot` reachable from a site the consumer cannot see.
     pub fn reach_opaquely(&mut self, slot: S) {
         self.opaque.insert(slot);
     }
 
-    /// Answer every slot: the least fixpoint of "not opaque, at least one site,
-    /// and every site unique or forwarding a proven slot".
+    /// Answer every slot: the least fixpoint of "not opaque, its sites recorded or
+    /// known to be none, and every one unique or forwarding a proven slot".
     #[must_use]
     pub fn solve(self) -> UniqueHandovers<S> {
         let mut proven: HashSet<S> = HashSet::new();
@@ -217,6 +226,49 @@ mod tests {
             h.solve().verdict(CALLEE),
             HandoverVerdict::Refused(HandoverRefusal::NoCallSite)
         );
+    }
+
+    #[test]
+    fn test_handover_listed_slot_nothing_calls_is_proven() {
+        let mut h = CallerHandovers::default();
+        h.list_every_site(CALLEE);
+        assert_eq!(h.solve().verdict(CALLEE), HandoverVerdict::Unique);
+    }
+
+    /// The order of the two calls says nothing, and a listed site still counts.
+    #[test]
+    fn test_handover_listed_slot_is_judged_by_its_sites() {
+        for listed_first in [true, false] {
+            let mut h = CallerHandovers::default();
+            if listed_first {
+                h.list_every_site(CALLEE);
+            }
+            h.record(CALLEE, Handed::Unproven);
+            h.list_every_site(CALLEE);
+            assert_eq!(
+                h.solve().verdict(CALLEE),
+                HandoverVerdict::Refused(HandoverRefusal::SiteUnproven)
+            );
+        }
+    }
+
+    #[test]
+    fn test_handover_opaque_entry_refuses_a_listed_slot() {
+        let mut h = CallerHandovers::default();
+        h.list_every_site(CALLEE);
+        h.reach_opaquely(CALLEE);
+        assert_eq!(
+            h.solve().verdict(CALLEE),
+            HandoverVerdict::Refused(HandoverRefusal::OpaqueEntry)
+        );
+    }
+
+    #[test]
+    fn test_handover_forwarding_a_listed_slot_nothing_calls_is_proven() {
+        let mut h = CallerHandovers::default();
+        h.list_every_site(RELAY);
+        h.record(CALLEE, Handed::Forwarded(RELAY));
+        assert_eq!(h.solve().verdict(CALLEE), HandoverVerdict::Unique);
     }
 
     #[test]

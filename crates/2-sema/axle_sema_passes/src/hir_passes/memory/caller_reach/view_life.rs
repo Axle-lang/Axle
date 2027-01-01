@@ -22,7 +22,8 @@
 
 use std::collections::HashMap;
 
-use axle_hir_core::ids::{FunctionId, LocalId};
+use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
+use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
@@ -66,6 +67,19 @@ impl<'a> ViewLife<'a> {
             reach: CallerReach::of(writers, program),
             lives: HashMap::new(),
         }
+    }
+
+    /// Whether an object of class `class` has the field `field`, its own or inherited.
+    pub(in crate::hir_passes::memory) fn has_field(&self, class: TypeId, field: FieldSlot) -> bool {
+        self.program
+            .base_chain(class)
+            .any(|level| level == field.origin)
+    }
+
+    /// Whether running `function` may run code nobody can name here, which reaches every
+    /// object.
+    pub(in crate::hir_passes::memory) fn may_run_unseen_code(&self, function: FunctionId) -> bool {
+        self.reach.may_do_anything(function)
     }
 
     /// Whether running `function` may store into `part`, whatever it names.

@@ -1339,7 +1339,7 @@ src/
       return_type.rs                         123
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              91509  (584 files)
+  hir_passes/                              92130  (588 files)
     config.rs                                295
     mod.rs                                    68
     temp_local.rs                            164
@@ -1521,7 +1521,7 @@ src/
         mod.rs                                73
         rewrite.rs                           282
         transform.rs                         225
-    memory/                                58073  (388 files)
+    memory/                                58694  (392 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                            95
       arg_owner_tests.rs                      99
@@ -1545,14 +1545,16 @@ src/
       returned_choice.rs                     109
       returned_choice_tests.rs               185
       slot_tables.rs                          93
-      caller_reach/                         1465  (6 files)
+      caller_reach/                         2034  (8 files)
         field_writers.rs                     306
-        mod.rs                                33
+        mod.rs                                46
         name_lives.rs                        426
-        reach.rs                             284
-        view_life.rs                         211
+        reach.rs                             285
+        separate_objects.rs                  189
+        sole_names.rs                        352
+        view_life.rs                         225
         view_life_tests.rs                   205
-      drop_insertion/                      35520  (245 files)
+      drop_insertion/                      35572  (247 files)
         awaited_tests.rs                     375  [test]
         chosen_names_tests.rs                 75  [test]
         driver.rs                            159
@@ -1674,15 +1676,16 @@ src/
             tests.rs                         195  [test]
           unique_array_params/                 0  (1 files)
             tests.rs                         118  [test]
-        fields/                             3044  (31 files)
-          accessor_views.rs                  343
+        fields/                             3096  (33 files)
+          accessor_views.rs                  353
           array_view_tests.rs                312  [test]
           buffer_field_store_tests.rs        127  [test]
           carried_view_store_tests.rs        109  [test]
+          constructor_view_tests.rs          102  [test]
           decline.rs                          41
-          disqualifier.rs                    338
+          disqualifier.rs                    374
           enum_view_tests.rs                 142  [test]
-          field_plan.rs                      392
+          field_plan.rs                      394
           field_release.rs                   149
           field_store.rs                     413
           inside_view_tests.rs               150  [test]
@@ -1691,10 +1694,11 @@ src/
           literal_views.rs                    71
           local_views.rs                     175
           match_view_tests.rs                112  [test]
-          mod.rs                              56
+          mod.rs                              60
           named_bodies_tests.rs              220  [test]
           nullable_slot_tests.rs              40  [test]
           object_view_tests.rs               194  [test]
+          separate_objects_tests.rs          259  [test]
           snapshot.rs                         68
           store_order_tests.rs               123  [test]
           store_rule.rs                      221
