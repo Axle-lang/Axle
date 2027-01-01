@@ -107,7 +107,7 @@ src/
   code_actions.rs                             45
   diagnostics.rs                             191
   hover.rs                                    84
-  inlay_hints.rs                             313
+  inlay_hints.rs                             364
   lib.rs                                      78
   bin/                                        22  (1 files)
     axle-lsp.rs                               22
@@ -231,11 +231,11 @@ src/
     unresolved_import.rs                     140
     use_path.rs                              134
     word.rs                                   17
-  signature_help/                           1257  (5 files)
-    call_site.rs                             225
+  signature_help/                           1276  (5 files)
+    call_site.rs                             243
     export.rs                                262
     lexical.rs                               344
-    mod.rs                                   380
+    mod.rs                                   381
     trait_method.rs                           46
 ```
 

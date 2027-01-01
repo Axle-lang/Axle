@@ -93,3 +93,79 @@ fn test_inlay_hints_respect_narrow_viewport() {
     // narrow result above is a real filter, not an empty-analysis fluke.
     assert!(!hints_in_range(&doc, full_range()).is_empty());
 }
+
+/// The parameter hints of `src`, each as the text it stands before and its label.
+fn parameter_hints(src: &str) -> Vec<(String, String)> {
+    let doc = doc_with(src);
+    hints_in_range(&doc, full_range())
+        .iter()
+        .filter(|hint| hint.kind == Some(InlayHintKind::PARAMETER))
+        .map(|hint| {
+            let line = src
+                .lines()
+                .nth(hint.position.line as usize)
+                .expect("the line");
+            let rest = &line[hint.position.character as usize..];
+            let word = rest.split([',', ')', ' ']).next().expect("a word");
+            let label = label_str(hint).expect("a plain label");
+            (word.to_string(), label.to_string())
+        })
+        .collect()
+}
+
+const TANK: &str = "\
+struct Tank { level : i32 }
+class Pump {
+    v : i32;
+    Pump() { self.v = 0; }
+    pub static fn run(tank : Tank, mut port : Tank, speed : i32) : i32 { return speed; }
+}
+";
+
+/// A static method has no receiver, so its first argument fills its first parameter.
+#[test]
+fn test_parameter_hints_a_static_method_names_each_argument_by_its_own_slot() {
+    let src = format!(
+        "{TANK}fn main() : i32 {{ let a = Tank {{ level: 1 }}; var b = Tank {{ level: 2 }}; return Pump::run(a, mut b, 3); }}\n"
+    );
+    assert_eq!(
+        parameter_hints(&src),
+        [
+            ("a".to_string(), "tank:".to_string()),
+            ("mut".to_string(), "port:".to_string()),
+            ("3".to_string(), "speed:".to_string()),
+        ]
+    );
+}
+
+/// A label that repeats the argument says nothing; a longer expression that only
+/// ends on the same word still gets one.
+#[test]
+fn test_parameter_hints_an_argument_spelled_like_its_parameter_gets_none() {
+    let src = "\
+struct Gauge { level : i32 }
+fn show(level : i32, port : i32) : i32 { return level + port; }
+fn main() : i32 {
+    let level = 1;
+    let g = Gauge { level: 2 };
+    return show(level, 8) + show(g.level, 9) + show(1 + level, 7);
+}
+";
+    assert_eq!(
+        parameter_hints(src),
+        [
+            ("8".to_string(), "port:".to_string()),
+            ("9".to_string(), "port:".to_string()),
+            ("1".to_string(), "level:".to_string()),
+            ("7".to_string(), "port:".to_string()),
+        ]
+    );
+}
+
+/// The error at the name says what is wrong; a label of its placeholder type would
+/// not.
+#[test]
+fn test_type_hints_a_type_the_compiler_could_not_resolve_gets_none() {
+    let doc = doc_with("fn main() : void { let x = absent(); }");
+    assert!(hints_in_range(&doc, full_range()).is_empty());
+}

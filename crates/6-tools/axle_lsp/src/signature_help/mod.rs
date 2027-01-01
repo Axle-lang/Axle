@@ -67,6 +67,7 @@ impl SignatureRequest<'_> {
         let call = find_enclosing_call(&analysis.hir, report.source_id, self.offset)?;
         let active = UserArgIndex::at_cursor(
             &self.doc.rope,
+            &analysis.hir,
             &call.call,
             call.end,
             report.source_id,
@@ -326,7 +327,7 @@ pub(crate) fn enclosing_argument(
     offset: u32,
 ) -> Option<(HirCallExpr, UserArgIndex)> {
     let hit = find_enclosing_call(hir, source, offset)?;
-    let index = UserArgIndex::at_cursor(rope, &hit.call, hit.end, source, offset);
+    let index = UserArgIndex::at_cursor(rope, hir, &hit.call, hit.end, source, offset);
     Some((hit.call, index))
 }
 

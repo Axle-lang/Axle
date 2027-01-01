@@ -29,7 +29,7 @@ impl DocCtx<'_> {
         let hir = self.hir();
         let source = self.active();
         let (call, index) = signature_help::enclosing_argument(hir, rope, source, offset)?;
-        let arg = CallArguments::of(&call).get(index)?;
+        let arg = CallArguments::of(&call, hir).get(index)?;
         if !arg.span.contains(source, offset) {
             return None;
         }

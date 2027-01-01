@@ -193,6 +193,8 @@ A type-argument list such as `g<A, B>(x)` is skipped whole:
 ### `textDocument/inlayHint` notes
 
 - Inferred type annotations on `let` and on lambda parameters, and parameter-name hints at call sites (the callee's parameter names labelled against each argument, receiver-offset aware for method calls, a trait-method call labelled from the trait contract; constructor / builtin / vector / lambda / import targets are left alone since they carry ambiguous indices or no single resolvable callee).
+- No parameter name in front of an argument that already ends on it (`draw(level)`, `draw(self.level)`), and no type for a name whose type did not resolve.
+- The receiver is counted once, in `CallArguments` (`signature_help/call_site.rs`): a static method has none, so its labels start at its first parameter.
 - Gated client-side behind `axle.inlayHints.*`. Lambda return-type hints are planned.
 
 ## Hierarchy
