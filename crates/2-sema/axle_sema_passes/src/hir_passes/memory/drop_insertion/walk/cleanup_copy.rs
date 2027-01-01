@@ -90,8 +90,10 @@ impl Walker<'_> {
                 self.report_drift();
             }
         }
+        let doors = self.drop_flags.door_marks_mut().enter_copy();
         let mut copy = source;
         self.rewrite_block(&mut copy);
+        self.drop_flags.door_marks_mut().leave_copy(doors);
         if self.exits.close().is_err() {
             self.report_drift();
         }

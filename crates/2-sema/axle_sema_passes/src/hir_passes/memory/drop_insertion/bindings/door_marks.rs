@@ -10,11 +10,22 @@
 //! stand for one never reached; a body where they differ is refused with an
 //! internal error rather than emitted.
 //!
+//! A `finally` is planned once and walked several times: where it stands, and in a copy at
+//! each exit that crosses it. Each copy answers for itself:
+//!
+//! ```text
+//!  try { return a; } finally { let t = make(); eat(own t); }      `t`: one door planned
+//!
+//!  copy at the `return`     declares `t`, passes its door      compared, then set aside
+//!  the `finally` itself     declares `t`, passes its door      compared with the body
+//! ```
+//!
 //! Entry: the planned sets and the door counts of the untouched body
 //! (`bindings::door_tally`). Exit: after the walk, the flagged names whose
 //! doors differ, each reported once.
 
 use std::collections::{HashMap, HashSet};
+use std::mem;
 
 use axle_hir_core::ids::LocalId;
 
@@ -36,6 +47,16 @@ pub(in super::super) struct DoorMarks {
     /// The members whose declaration gave them a flag: only those are held to
     /// their doors, since a member withheld at its declaration has no flag to
     /// set and its doors are answered by the withholding.
+    enrolled: HashSet<LocalId>,
+    /// What the copies of a cleanup missed, over all of them.
+    missed_in_copies: Vec<DoorShortfall>,
+}
+
+/// What the walk had reached around a copy of a cleanup, put back after it.
+#[derive(Debug)]
+#[must_use]
+pub(in super::super) struct DoorsAroundACopy {
+    reached: HashMap<LocalId, NameDoors>,
     enrolled: HashSet<LocalId>,
 }
 
@@ -102,11 +123,35 @@ impl DoorMarks {
         self.enrolled.insert(local);
     }
 
-    /// Each enrolled name whose doors the walk did not reach exactly as
-    /// planned, door by door, in id order.
+    /// Start a copy of a cleanup, which reaches the doors of its own names again.
+    pub(in super::super) fn enter_copy(&mut self) -> DoorsAroundACopy {
+        DoorsAroundACopy {
+            reached: mem::take(&mut self.reached),
+            enrolled: mem::take(&mut self.enrolled),
+        }
+    }
+
+    /// End the copy: the names it declared are held to their doors here, and the walk goes
+    /// on with what it had reached `around` it.
+    pub(in super::super) fn leave_copy(&mut self, around: DoorsAroundACopy) {
+        let missed = self.missed_by_this_walk();
+        self.missed_in_copies.extend(missed);
+        self.reached = around.reached;
+        self.enrolled = around.enrolled;
+    }
+
+    /// Each enrolled name whose doors the walk, or a copy, did not reach exactly as
+    /// planned, door by door, in id order, once however many copies missed it.
     pub(in super::super) fn shortfalls(&self) -> Vec<DoorShortfall> {
-        let mut shortfalls: Vec<DoorShortfall> = self
-            .enrolled
+        let mut shortfalls = self.missed_by_this_walk();
+        shortfalls.extend(&self.missed_in_copies);
+        shortfalls.sort_by_key(|shortfall| shortfall.local);
+        shortfalls.dedup_by_key(|shortfall| shortfall.local);
+        shortfalls
+    }
+
+    fn missed_by_this_walk(&self) -> Vec<DoorShortfall> {
+        self.enrolled
             .iter()
             .filter(|local| self.planned.get(local) != self.reached.get(local))
             .map(|local| DoorShortfall {
@@ -114,9 +159,7 @@ impl DoorMarks {
                 planned: self.planned.get(local).map_or(0, NameDoors::total),
                 reached: self.reached.get(local).map_or(0, NameDoors::total),
             })
-            .collect();
-        shortfalls.sort_by_key(|shortfall| shortfall.local);
-        shortfalls
+            .collect()
     }
 }
 
@@ -214,6 +257,87 @@ mod tests {
                 reached: 2,
             }]
         );
+    }
+
+    /// The one door of `ALIAS`, reached where a copy of the cleanup declares it.
+    fn walk_a_copy(marks: &mut DoorMarks, doors: &[Door]) {
+        let around = marks.enter_copy();
+        marks.enrol(ALIAS);
+        for door in doors {
+            marks.note_reached(*door);
+        }
+        marks.leave_copy(around);
+    }
+
+    #[test]
+    fn test_door_marks_each_copy_of_a_cleanup_reaches_the_planned_doors_once() {
+        let stored = door(ALIAS, DoorSlot::StoredValue);
+        let mut marks = marks();
+        walk_a_copy(&mut marks, &[stored]);
+        walk_a_copy(&mut marks, &[stored]);
+        marks.enrol(ALIAS);
+        marks.note_reached(stored);
+        assert!(marks.shortfalls().is_empty());
+    }
+
+    /// The `finally` itself reaches the door, which must not hide the copy that did not.
+    #[test]
+    fn test_door_marks_a_copy_that_misses_a_door_is_a_shortfall() {
+        let stored = door(ALIAS, DoorSlot::StoredValue);
+        let mut marks = marks();
+        walk_a_copy(&mut marks, &[]);
+        walk_a_copy(&mut marks, &[stored]);
+        marks.enrol(ALIAS);
+        marks.note_reached(stored);
+        assert_eq!(
+            marks.shortfalls(),
+            vec![DoorShortfall {
+                local: ALIAS,
+                planned: 1,
+                reached: 0,
+            }]
+        );
+    }
+
+    #[test]
+    fn test_door_marks_a_door_missed_by_every_copy_is_reported_once() {
+        let mut marks = marks();
+        walk_a_copy(&mut marks, &[]);
+        walk_a_copy(&mut marks, &[]);
+        marks.enrol(ALIAS);
+        assert_eq!(marks.shortfalls().len(), 1);
+    }
+
+    /// `OWNER` is declared around the copy: what the copy reaches of it is no door of the
+    /// walk that goes on.
+    #[test]
+    fn test_door_marks_a_copy_leaves_the_names_around_it_as_they_were() {
+        let mut marks = marks();
+        marks.enrol(OWNER);
+        marks.note_reached(door(OWNER, DoorSlot::CallArg(0)));
+        walk_a_copy(
+            &mut marks,
+            &[
+                door(OWNER, DoorSlot::StoredValue),
+                door(ALIAS, DoorSlot::StoredValue),
+            ],
+        );
+        assert_eq!(marks.shortfalls().len(), 1);
+        marks.note_reached(door(OWNER, DoorSlot::StoredValue));
+        assert!(marks.shortfalls().is_empty());
+    }
+
+    /// A `finally` inside the `finally`: its copy is set aside from the copy around it.
+    #[test]
+    fn test_door_marks_a_copy_inside_a_copy_is_set_aside_too() {
+        let mut marks = marks();
+        let around = marks.enter_copy();
+        marks.enrol(OWNER);
+        marks.note_reached(door(OWNER, DoorSlot::CallArg(0)));
+        walk_a_copy(&mut marks, &[door(ALIAS, DoorSlot::StoredValue)]);
+        marks.note_reached(door(OWNER, DoorSlot::StoredValue));
+        marks.leave_copy(around);
+        assert!(marks.shortfalls().is_empty());
     }
 
     #[test]

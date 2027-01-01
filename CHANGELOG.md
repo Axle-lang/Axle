@@ -30,6 +30,7 @@ under **Breaking**.
 - **Reading one buffer while filling another no longer keeps the arrays they grew out of.** One call such as `pack(from.data, mut out)`, in any function, even one that never runs, was enough to keep every replaced array of that class. They are now released when `from` and `out` cannot be the same object.
 - **An object given away on one path and returned on another is released by the caller.** With `fn pick(own c : Card, n : i32) : Card { if (n == 0) { return same(own c); } return c; }`, every object it returned stayed allocated until the program ended, whichever path ran. The same happened when the other path stored the object in a field, and with a name declared in the function.
 - **An object made for a call inside `? :` or `match` is released when the call returns a `Shared<T>`.** In `let held = c ? lock : pick(lock, new Item());`, the item stayed allocated until the program ended, and its `drop()` never ran.
+- **A `finally` can give away an object it makes when the `try` returns.** `try { return a; } finally { eat(new Card(1)); }` stopped the build with an internal error, and so did a `break` or a `continue` that leaves the `try`.
 
 ## [0.26.1] - 2027-01-01 — Large programs build fast again, a wrong read at `-O 2` is gone, and six memory fixes
 

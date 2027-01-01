@@ -209,7 +209,9 @@ The planner and the walk both read this table, which is the point of it:
   and records it by its name and operand slot (`bindings::door_marks`). At the end of the body,
   a flagged name whose doors the walk did not reach exactly as planned, door by door, is an
   internal error (`E0001`, `drop_flag_door_unreached`): an unmarked door is a value its new
-  holder and the exit both release, and a door marked twice must not stand for it.
+  holder and the exit both release, and a door marked twice must not stand for it. A `finally`
+  is planned once and walked again in a copy at each exit that crosses it, so each copy is
+  compared alone, for the names it declares, then set aside (`DoorMarks::enter_copy`).
 
 ```
 let a = new T();        let __moved$a = false;     // right after the declaration
