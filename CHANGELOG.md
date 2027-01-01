@@ -13,9 +13,18 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Changed
+
+- **The editors colour a program by what each thing is.** VS Code and the JetBrains IDEs share one set of colours, in a dark and a light version: a type, a function, a field, a variable and a constant each have one colour wherever they are written. The colours are there before the first analysis, and nothing is underlined until you follow a name.
+- **The language server keeps less in memory.** Files that the entry of the project does not import each kept a copy of the whole project while they were open. At most two programs are kept now, and a file is analysed again when you go back to it.
+
 ### Fixed
 
 - **What a recursive function returns is released by its caller.** With `fn rows(n : i32) : i32[] { if (n == 0) { return new i32[40]; } return rows(n - 1); }`, every array it returned stayed allocated until the program ended. The same happened with an object, an array of objects, a `string` and a function value, and with two functions that call each other.
+- **Hovering a method shows its own documentation.** It showed the one of the class around it, and a field or an enum variant did the same.
+- **Every word of a `use` line can be hovered and followed.** In `use crate::geometry::disc::Disc;`, `geometry` and `disc` lead to their module and `Disc` to its declaration. Paths are shown from the root of the project.
+- **An import that leads nowhere is reported once, where it is written.** The editor said `E0014`, `E0015` or `E0017` on every line that used the name, and never why. It says which module or which package is missing, and does not grey out names used in code it could not read.
+- **Parameter names are shown in front of the right argument.** The ones of a static method were shifted by one. An argument that already has the name of its parameter shows none.
 
 ## [0.26.1] - 2027-01-01 — Large programs build fast again, a wrong read at `-O 2` is gone, and six memory fixes
 
