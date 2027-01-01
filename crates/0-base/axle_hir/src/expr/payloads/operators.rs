@@ -159,6 +159,12 @@ pub struct HirCmpBinary {
 }
 
 impl HirCmpBinary {
+    /// Whether the comparison reads the characters behind its operands, and not only the
+    /// operands.
+    pub fn compares_texts(&self) -> bool {
+        self.unified_ty.peel_nullable().is_string()
+    }
+
     /// Stamp [`Self::signedness`], under the rule of
     /// [`HirArithBinary::set_signedness`]. A transform that rebuilds a
     /// comparison states the answer for its own operand type, so the node stays

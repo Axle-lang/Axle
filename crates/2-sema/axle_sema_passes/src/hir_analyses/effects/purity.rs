@@ -301,10 +301,10 @@ impl<'a> PurityWalker<'a> {
         }
 
         // Both predicates are themselves recursive, so a single
-        // top-level test settles the whole sub-tree: a pure-arith leaf
-        // touches no memory; a read-only tree reads but never writes;
+        // top-level test settles the whole sub-tree: arithmetic that reads no
+        // text touches no memory; a read-only tree reads but never writes;
         // anything else taints the function as side-effecting.
-        if expr.is_pure_arith_leaf() {
+        if expr.is_arith_reading_no_text() {
             return;
         }
 

@@ -12,7 +12,7 @@ use axle_hir_core::stamp::Reason;
 use axle_hir_core::verdict::{MemoryEffect, PurityInfo};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::HirFunction;
+use axle_hir::program::{HirFunction, HirParameter};
 
 use super::PurityWalker;
 
@@ -158,8 +158,8 @@ impl Classification {
 impl PurityWalker<'_> {
     /// The finding for the body the walk has visited.
     ///
-    /// A body that takes a parameter through a pointer (a struct's address, or
-    /// a `mut` one) never claims `memory(none)`, whether or not the walk
+    /// A body that takes a parameter through a pointer (a struct's address, a
+    /// `T[N]`, or a `mut` one) never claims `memory(none)`, whether or not the walk
     /// observed a read: a bare use of that parameter is a leaf the walk cannot
     /// tell from a register read, so claiming no memory effect would let the
     /// optimiser drop the store that fills the storage or the copy. The claim
@@ -169,7 +169,7 @@ impl PurityWalker<'_> {
             return Finding::Refused(taint);
         }
         let takes_a_parameter_through_a_pointer =
-            f.params.iter().any(|p| p.passing.is_through_pointer());
+            f.params.iter().any(HirParameter::arrives_as_an_address);
         let proof = match (
             self.observed_memory_read,
             self.observed_non_argmem_read,
