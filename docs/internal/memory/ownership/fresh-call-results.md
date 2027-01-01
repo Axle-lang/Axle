@@ -75,6 +75,7 @@ A scope exit must know which locals the returned value may name. The hard case i
 | Result | Operands | Proof |
 |---|---|---|
 | plain data | pruned | it is a copy of bits |
+| a strong `Shared<T>`, nullable or not | pruned | the callee raised a count for its caller, so the object outlives the handle it was read from |
 | a `string` the callee mints | pruned | the buffer is the callee's own, or rodata |
 | a scalar buffer the callee builds | pruned | it holds no pointer and no other name exists |
 | the same operand on every path of the callee | that one held, the others pruned | the callee's `ResultAlias::Input` |
@@ -90,11 +91,10 @@ The last proof is what releases the node here:
                      └─ what `r` names
 ```
 
-An operand the callee keeps past its return stays held, whatever the result is. A strong
-`Shared<T>` result has no such verdict (it answers `NoInput`, for the count it carries), so
-it holds every operand.
+An operand the callee keeps past its return stays held, whatever the result is.
 Guards: `walk/handed_back_operand_tests.rs`,
-`compile_pass/memory/an_object_made_for_a_call_that_hands_another_back_is_released.axle`.
+`compile_pass/memory/an_object_made_for_a_call_that_hands_another_back_is_released.axle`,
+`compile_pass/memory/an_object_made_for_a_call_that_returns_a_handle_is_released.axle`.
 
 `return "x" + words[0];` is no call: the bytes of each part are copied into a new string,
 so the exit releases `words` once the string is built. A part that runs a call is still
@@ -125,7 +125,7 @@ walked, for what that call may have kept.
   `return x` passes. `hir_passes::drop_insertion::elements::fresh_arrays`
   collects the set. A local re-bound, stored, captured, read into a second
   name or passed to a call that may keep it stays outside it.
-- **Everything else holds.** A `string` nothing proved to mint, a `Shared<U>`, a raw pointer, an array not built as above, a struct holding one of those, an owned object. The error direction is **holding**, so leaking.
+- **Everything else holds.** A `string` nothing proved to mint, a `Weak<U>`, a raw pointer, an array not built as above, a struct holding one of those, an owned object. The error direction is **holding**, so leaking.
 
 ### Neither callee verdict answers the question
 

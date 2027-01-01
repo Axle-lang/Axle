@@ -1,0 +1,156 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: conditional -2 = 1
+// EXPECTED_STDOUT: match -3 = 1
+// EXPECTED_STDOUT: chain -5 -4 = 1
+// EXPECTED_STDOUT: field -6 = 1
+// EXPECTED_STDOUT: last handle -7 = 1 -lock
+// EXPECTED_STDOUT: null -8 = 1
+// EXPECTED_STDOUT: raise -9 caught = 1
+// EXPECTED_STDOUT: end -lock
+// ALLOC_BALANCED
+//
+// A call that returns a `Shared` handle gives its caller a count of its own. The node made
+// for the other argument dies where the arm ends, and the lock with its last handle.
+
+class Node {
+    pub data : i64[];
+    pub v    : i32;
+
+    Node(v : i32) {
+        self.v = v;
+        self.data = new i64[40];
+    }
+
+    drop() {
+        print(" -${self.v}");
+    }
+}
+
+class Lock {
+    pub n : i32;
+
+    Lock() {
+        self.n = 1;
+    }
+
+    drop() {
+        print(" -lock");
+    }
+}
+
+class Safe {
+    pub lock : Shared<Lock>;
+
+    Safe(lock : Shared<Lock>) {
+        self.lock = lock;
+    }
+
+    @inline(never)
+    pub fn lockOf(self, a : Node) : Shared<Lock> {
+        return self.lock;
+    }
+}
+
+exception Refused {}
+
+@inline(never)
+fn back(lock : Shared<Lock>, a : Node) : Shared<Lock> {
+    return lock;
+}
+
+@inline(never)
+fn perhaps(lock : Shared<Lock>, a : Node) : Shared<Lock> | null {
+    if (a.v == 8) {
+        return null;
+    }
+    return lock;
+}
+
+@inline(never)
+fn refusing(lock : Shared<Lock>, a : Node) : Shared<Lock> ! Refused {
+    if (a.v == 9) {
+        throw Refused();
+    }
+    return lock;
+}
+
+@inline(never)
+fn conditional(lock : Shared<Lock>, k : i32) : i32 {
+    let held = k == 0 ? lock : back(lock, new Node(k));
+    return held.n;
+}
+
+@inline(never)
+fn matched(lock : Shared<Lock>, k : i32) : i32 {
+    let held = match (k) {
+        0 => lock,
+        _ => back(lock, new Node(k)),
+    };
+    return held.n;
+}
+
+@inline(never)
+fn chained(lock : Shared<Lock>, k : i32) : i32 {
+    let held = k == 0 ? lock : back(back(lock, new Node(k)), new Node(k + 1));
+    return held.n;
+}
+
+@inline(never)
+fn field(lock : Shared<Lock>, k : i32) : i32 {
+    let safe = new Safe(lock);
+    let held = k == 0 ? lock : safe.lockOf(new Node(k));
+    return held.n;
+}
+
+// The safe dies with the function: the returned handle is the only one left.
+@inline(never)
+fn lastHandle(k : i32) : Shared<Lock> {
+    let safe = new Safe(share new Lock());
+    return k == 0 ? safe.lock : safe.lockOf(new Node(k));
+}
+
+@inline(never)
+fn absent(lock : Shared<Lock>, k : i32) : i32 {
+    let held = perhaps(lock, new Node(k)) ?? lock;
+    return held.n;
+}
+
+@inline(never)
+fn raised(lock : Shared<Lock>, k : i32) : i32 {
+    try {
+        let held = k == 0 ? lock : refusing(lock, new Node(k));
+        return held.n + 1;
+    } catch e : Refused {
+        print(" caught");
+        return lock.n;
+    }
+}
+
+fn run() : void {
+    let lock = share new Lock();
+    print("conditional");
+    println(" = ${conditional(lock, 2)}");
+    print("match");
+    println(" = ${matched(lock, 3)}");
+    print("chain");
+    println(" = ${chained(lock, 4)}");
+    print("field");
+    println(" = ${field(lock, 6)}");
+    print("last handle");
+    {
+        let last = lastHandle(7);
+        print(" = ${last.n}");
+    }
+    println("");
+    print("null");
+    println(" = ${absent(lock, 8)}");
+    print("raise");
+    println(" = ${raised(lock, 9)}");
+    print("end");
+}
+
+fn main() : i32 {
+    run();
+    println("");
+    return 0;
+}
