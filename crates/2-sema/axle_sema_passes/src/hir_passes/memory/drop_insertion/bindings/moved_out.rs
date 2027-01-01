@@ -25,6 +25,7 @@ use axle_hir::visitor::HirVisit;
 use super::call_moves::CallMoves;
 use super::departure_doors::{DepartureDoors, Door};
 use super::door_tally::{DoorReach, DoorTally, ObjectTeardown};
+use super::result_names::TakenAlong;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 mod held_by_literals;
@@ -48,6 +49,15 @@ pub(in super::super) struct MovedLocals {
     pub(in super::super) flaggable: HashSet<LocalId>,
     /// How many times each door is passed. The walk must reach each departure for a flagged name.
     pub(in super::super) doors: HashMap<Door, usize>,
+}
+
+impl MovedLocals {
+    /// Count the locals the moved ones may still name as moved too. A flag serves those it
+    /// can be joined to.
+    pub(in super::super) fn take_along(&mut self, taken: TakenAlong) {
+        self.all.extend(taken.withheld);
+        self.flaggable.extend(taken.joinable);
+    }
 }
 
 /// Collects every local that is moved out of its scope: passed to an `own` parameter, stored into

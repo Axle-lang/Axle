@@ -10,7 +10,9 @@
 //! the per-callee verdict that lets a buffer a call hands back enter the same
 //! proof. `element_reclaim` and its `reclaim_proof` answer the stricter one an
 //! overwrite asks, where a release runs mid-scope and a second name would
-//! dangle. Both ask `slot_values` whether a slot may take a value over.
+//! dangle: `candidate_fields` says which fields are asked about, `scanned_body` walks one
+//! body, and `element_losses` says what that body may lose meanwhile. Both questions read
+//! `slot_values`, which says whether a slot may take a value over.
 //!
 //! `placed_names` is the other half of the teardown answer: the names a proven array
 //! took the objects of, which leave through its slots (`bindings::departure_doors`).
@@ -26,9 +28,11 @@
 pub(super) mod appearance_modes;
 pub(super) mod array_aliases;
 pub(super) mod body_values;
+mod candidate_fields;
 pub(super) mod deferred_buffer;
 pub(super) mod elem_disqualifier;
 pub(super) mod elem_ownership;
+mod element_losses;
 pub(super) mod element_reclaim;
 pub(super) mod fresh_arrays;
 pub(super) mod lent_array_params;
@@ -41,6 +45,9 @@ pub(super) mod param_elements;
 pub(super) mod placed_names;
 mod reclaim_lends;
 pub(super) mod reclaim_proof;
+#[cfg(test)]
+mod reclaim_tests;
+mod scanned_body;
 pub(in crate::hir_passes) mod slot_departures;
 pub(super) mod slot_shapes;
 #[cfg(test)]

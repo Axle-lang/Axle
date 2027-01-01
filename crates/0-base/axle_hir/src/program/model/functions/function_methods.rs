@@ -11,8 +11,8 @@ use axle_hir_core::naming;
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
-    FunctionAddress, HirFunctionKind, LaunchJoins, LocalRole, ParamPassing, Reach, SelfAbiKind,
-    Wait,
+    CallerElements, FunctionAddress, HirFunctionKind, LaunchJoins, LocalRole, ParamPassing, Reach,
+    SelfAbiKind, Wait,
 };
 
 use crate::program::model::binding::{self, HirLocal, HirParameter};
@@ -130,6 +130,13 @@ impl HirFunction {
         self.params
             .iter()
             .filter(|param| param.ownership == OwnershipKind::Owned)
+    }
+
+    /// The array parameters every caller hands over with the objects in their slots.
+    pub fn params_owning_their_elements(&self) -> impl Iterator<Item = &HirParameter> {
+        self.params
+            .iter()
+            .filter(|param| param.caller_elements == CallerElements::SolelyOwned)
     }
 
     /// The name as its declaration writes it: a method is registered under its

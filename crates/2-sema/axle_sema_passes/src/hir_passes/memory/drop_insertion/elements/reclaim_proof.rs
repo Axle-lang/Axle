@@ -55,7 +55,7 @@ mod named_slots;
 pub(super) enum Place {
     /// A binding of one body.
     Local(LocalId),
-    /// A field of a standalone class or struct.
+    /// A field, under the class or struct that declares it.
     Field(FieldSlot),
 }
 
@@ -82,7 +82,7 @@ pub(super) struct OwnershipScan<'a> {
     pub(super) lent_arrays: &'a LentArrayParams,
     /// Which stored values a slot becomes the only holder of.
     pub(super) slot_values: SlotValues<'a>,
-    pub(super) rejected: &'a mut HashSet<Place>,
+    pub(super) rejected: HashSet<Place>,
     /// The function returns `Unit`, so its body tail is discarded: a store the
     /// builder parked in `result` is a statement, not a producer.
     pub(super) body_returns_unit: bool,
@@ -165,15 +165,6 @@ impl OwnershipScan<'_> {
             self.owned_arrays
                 .call_returns(&result.call.target, self.callees.facts)
         })
-    }
-
-    /// Refuse a place this body both names an object of and stores into: the name may
-    /// still be read when the store releases the object. The slots of a local array are
-    /// stored into by its own body alone, so nothing else can release one.
-    pub(super) fn reject_named_then_stored(&mut self) {
-        let named = self.named.iter().map(|slot| slot.place);
-        self.rejected
-            .extend(named.filter(|place| self.stored_here.contains(place)));
     }
 
     /// `let k = arr[i]` is a second name for one object. The teardown walk tolerates it; a

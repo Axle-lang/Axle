@@ -16,6 +16,7 @@ Paths are under `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_inser
 | May a slot take a value over? | `elements/slot_values.rs` | `SlotValues::moves_in` |
 | Which appearance disqualifies a buffer? | `elements/elem_disqualifier.rs` | the appearance walk |
 | May a store release the displaced object? | `elements/element_reclaim.rs`, `elements/reclaim_proof.rs` | the two candidate sets |
+| May a body lose an object it still reads? | `elements/element_losses.rs` | `OwnershipScan::places_refused_by` |
 | Does a call keep nothing of an array? | `elements/lent_array_params.rs` | `LentArrayParams::lends` |
 | Where is the release emitted? | `walk/element_store.rs` | `Walker::reclaim_element_store` |
 | Does a callee hand back owned slots? | `elements/owned_array_producers.rs` | `OwnedArrayProducers` |

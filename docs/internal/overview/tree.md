@@ -720,7 +720,7 @@ src/
       mod.rs                                 291
       ops.rs                                  45
       stmt.rs                                434
-  program/                                  8061  (67 files)
+  program/                                  8068  (67 files)
     analyses_run.rs                          150
     doors.rs                                 197
     fact_doors.rs                            295
@@ -738,7 +738,7 @@ src/
     mint/                                    121  (2 files)
       mod.rs                                   7
       node_id_alloc.rs                       114
-    model/                                  3740  (25 files)
+    model/                                  3747  (25 files)
       declared_types.rs                       87
       mod.rs                                  17
       bindings/                              420  (4 files)
@@ -746,13 +746,13 @@ src/
         binding_doors.rs                     144
         mod.rs                                 6
         param_rights.rs                       81
-      functions/                            1711  (8 files)
+      functions/                            1718  (8 files)
         analysis_doors.rs                    424
         annotation_value.rs                   92
         function.rs                          466
         function_doors.rs                    181
         function_inline_gate.rs               69
-        function_methods.rs                  422
+        function_methods.rs                  429
         function_windows.rs                   45
         mod.rs                                12
       type_defs/                             772  (6 files)

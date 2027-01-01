@@ -2327,7 +2327,7 @@ Found on re-reading the branch, without changing any proof.
 | two analyses are empty without any `await` or launch, three others without a local array or string | `HandleStores::of`, `abandoned_future_handles`, `sole_object_owners`, `LocalElementOwners::of`, `StringAccumulators::of` | a shape survey of the body, and each analysis skipped when it reports it empty |
 | `OwnedStringProducers` is built three times in the pass | `program_facts.rs`, `returns_fresh.rs`, `OwnedStringFacts` | an accessor on `OwnedStringFacts` |
 | the literal `CalleeReturns { facts, proven, dispatch }` is written in seven places, and two `impl FreshTemps` are identical | `ledger/acquisition.rs`, `returns_fresh.rs`, `walker_ops.rs`, `elements/` | one constructor, and a single carrier of `FreshTemps` |
-| the `own_params` set and the `FrameFacts` are built twice | `elements/element_reclaim.rs` | one builder both element proofs read |
+| the element proof of a local array looks into no type, the one of a field does | `FrameFacts` in `elements/element_reclaim.rs` | the same facts for both, then the arrays it admits measured |
 | `Withheld::ReleasedByHand` also covers a release in a deferred body | `ledger/withheld.rs` | a name that says both |
 
 **Guard** : raw IR identical on the benchmarks and `compile_pass`, and the binary

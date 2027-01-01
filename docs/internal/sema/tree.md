@@ -1339,7 +1339,7 @@ src/
       return_type.rs                         123
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              92621  (596 files)
+  hir_passes/                              92762  (602 files)
     config.rs                                295
     mod.rs                                    68
     temp_local.rs                            164
@@ -1521,7 +1521,7 @@ src/
         mod.rs                                73
         rewrite.rs                           282
         transform.rs                         225
-    memory/                                59185  (400 files)
+    memory/                                59326  (406 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                            95
       arg_owner_tests.rs                      99
@@ -1554,7 +1554,7 @@ src/
         sole_names.rs                        352
         view_life.rs                         225
         view_life_tests.rs                   205
-      drop_insertion/                      36063  (255 files)
+      drop_insertion/                      36204  (261 files)
         awaited_tests.rs                     375  [test]
         chosen_names_tests.rs                 75  [test]
         driver.rs                            159
@@ -1564,7 +1564,7 @@ src/
         outlived_names_tests.rs              409  [test]
         test_support.rs                      230  [test]
         tests.rs                            2030  [test]
-        bindings/                          10422  (61 files)
+        bindings/                          10432  (61 files)
           beyond_use.rs                      226
           borrow_alias.rs                     97
           call_moves.rs                      278
@@ -1584,7 +1584,7 @@ src/
           flagged_stores.rs                  212
           hand_release.rs                    332
           mod.rs                              49
-          moved_out.rs                       348
+          moved_out.rs                       358
           net_zero_alias.rs                   73
           null_start.rs                      153
           own_param_binding.rs               321
@@ -1638,27 +1638,30 @@ src/
           sites.rs                           224
           store_sites.rs                      80
           table.rs                           166
-        elements/                           4797  (40 files)
+        elements/                           4925  (46 files)
           appearance_modes.rs                 50
           array_aliases.rs                   162
           array_aliases_tests.rs              74
           body_values.rs                      29
+          candidate_fields.rs                 58
           deferred_buffer.rs                  93
           elem_disqualifier.rs               394
           elem_ownership.rs                  336
-          element_reclaim.rs                 344
+          element_losses.rs                  108
+          element_reclaim.rs                 241
           element_twin_tests.rs               66  [test]
           fresh_arrays.rs                     98
           lent_array_params.rs               141
           lent_objects_tests.rs              188  [test]
-          mod.rs                              56
+          mod.rs                              63
           named_slot_tests.rs                221  [test]
           owned_array_producers.rs           152
           param_elements.rs                   83
           placed_names.rs                    111
           placed_names_tests.rs              107
           reclaim_lends.rs                   136
-          reclaim_proof.rs                   358
+          reclaim_proof.rs                   349
+          scanned_body.rs                     67
           slot_shapes.rs                     132
           slot_store_twin_tests.rs            84  [test]
           slot_values.rs                     102
@@ -1677,6 +1680,10 @@ src/
             tests.rs                         164  [test]
           reclaim_proof/                     142  (1 files)
             named_slots.rs                   142
+          reclaim_tests/                     486  (3 files)  [test]
+            field_owners_tests.rs            203
+            local_owners_tests.rs            175
+            mod.rs                           108
           slot_departures/                   510  (4 files)
             flow.rs                          118
             mod.rs                           115
@@ -1798,9 +1805,9 @@ src/
           unwind_reach.rs                    181
           unwind_stamp.rs                     51
           unwind_withheld.rs                  98
-        walk/                               5669  (34 files)
+        walk/                               5672  (34 files)
           block_tail.rs                      169
-          body_facts.rs                      314
+          body_facts.rs                      317
           bound_storage.rs                   124
           branch_owner.rs                    183
           callee_results.rs                   71
