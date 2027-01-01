@@ -7,14 +7,16 @@
 //
 // exit codes: the number of the first check of `main` whose count was wrong.
 
+use std::concurrent::AtomicI32;
 use std::lang::IllegalStateException;
 use std::lang::TimeoutException;
 
+// Several tasks may end at once on several threads, so the count is atomic.
 class Tally {
-    pub(file) gone : i32;
+    pub(file) gone : AtomicI32;
 
     Tally() {
-        self.gone = 0;
+        self.gone = new AtomicI32(0);
     }
 }
 
@@ -27,7 +29,7 @@ class Card {
         self.tally = tally;
     }
     drop() {
-        self.tally.gone = self.tally.gone + 1;
+        self.tally.gone.incrementAndGet();
     }
 }
 
@@ -106,20 +108,20 @@ fn failed(t : Shared<Tally>, fails : bool) {
 // an object destroyed twice would show in the count.
 fn settled(t : Shared<Tally>, made : i32) : bool {
     for (turn of 0..1000) {
-        if (t.gone >= made) { break; }
+        if (t.gone.get() >= made) { break; }
         sleep(5);
     }
     sleep(20);
-    return t.gone == made;
+    return t.gone.get() == made;
 }
 
 fn main() : i32 {
     let a = share new Tally();
-    if (awaited(a, true) != 1 || a.gone != 4) {
+    if (awaited(a, true) != 1 || a.gone.get() != 4) {
         return 1;
     }
     let b = share new Tally();
-    if (awaited(b, false) != 2 || b.gone != 4) {
+    if (awaited(b, false) != 2 || b.gone.get() != 4) {
         return 2;
     }
 
@@ -137,6 +139,6 @@ fn main() : i32 {
     let e = share new Tally();
     failed(e, true);
     failed(e, false);
-    if (e.gone != 2) { return 5; }
+    if (e.gone.get() != 2) { return 5; }
     return 0;
 }
