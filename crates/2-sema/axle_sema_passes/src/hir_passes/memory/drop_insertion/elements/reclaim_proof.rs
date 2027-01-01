@@ -10,11 +10,11 @@
 //! # The rows it clears
 //!
 //! - `arr.length` — a header read, never a slot;
-//! - a scalar field of a slot's object (`arr[i].v`) — a copied value re-read
-//!   from the slot the next time;
+//! - a scalar field of a slot's object (`arr[i].v`, `arr[i].part.v`) — a copied value
+//!   re-read from the slot the next time;
 //! - a write of one of its fields through the slot (`arr[i].v = …`);
-//! - a scalar read or written through the buffer a `T[][]` slot holds
-//!   (`arr[i][j]`, `arr[i].length`, `arr[i][j] = …`);
+//! - a scalar read or written through a buffer, the slot's own or one its object holds
+//!   (`arr[i][j]`, `arr[i].buf[j]`, `arr[i].length`, `arr[i].buf[j] = …`);
 //! - a statement-position `arr[i] = <fresh unique owner>`;
 //! - a `drop arr[i]` that empties its slot;
 //! - the whole array lent to a call that keeps none of its objects (`reclaim_lends.rs`);

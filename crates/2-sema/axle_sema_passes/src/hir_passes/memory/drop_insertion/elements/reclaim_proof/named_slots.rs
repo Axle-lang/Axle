@@ -11,7 +11,7 @@ use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 
 use super::{OwnershipScan, Place};
 
-/// `arr[i].f`: one field read through a slot of a candidate.
+/// `arr[i].f`, `arr[i].f.g`: a field read through a slot of a candidate.
 pub(in super::super) struct ProjectedElement<'e> {
     /// The candidate.
     pub(in super::super) place: Place,
@@ -117,7 +117,8 @@ impl OwnershipScan<'_> {
         self.element_read(receiver).map(|(_, idx)| idx)
     }
 
-    /// The read `expr` makes of one field of a candidate's slot object.
+    /// The read `expr` makes of a field of a candidate's slot object, at any depth: what
+    /// the fields on the way name is used and dropped inside the expression.
     pub(in super::super) fn projected_element<'e>(
         &self,
         expr: &'e HirExpr,
@@ -125,7 +126,10 @@ impl OwnershipScan<'_> {
         let (HirExprKind::Field(field) | HirExprKind::SafeField(field)) = &expr.kind else {
             return None;
         };
-        let (place, idx) = self.element_read(&field.receiver)?;
+        let (place, idx) = match self.projected_element(&field.receiver) {
+            Some(outer) => (outer.place, outer.index),
+            None => self.element_read(&field.receiver)?,
+        };
         // `can_carry_storage` already includes `names_heap_storage`, and adds a
         // struct value, which can carry the pointers its own fields hold: the
         // same reading a fresh struct literal is judged by.

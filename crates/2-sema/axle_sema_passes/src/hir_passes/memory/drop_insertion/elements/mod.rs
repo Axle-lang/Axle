@@ -53,6 +53,8 @@ pub(super) mod slot_shapes;
 #[cfg(test)]
 mod slot_store_twin_tests;
 mod slot_values;
+#[cfg(test)]
+mod struct_slot_tests;
 pub(super) mod taken_element;
 #[cfg(test)]
 mod task_slot_tests;

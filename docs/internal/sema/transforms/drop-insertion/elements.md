@@ -34,7 +34,9 @@ the slot itself (`ArrayElementCleanup::ValueDtor`): the buffer's teardown runs t
 struct's destructor on each slot's address, and an overwriting store runs it on the
 slot it is about to write. A value stored into such a slot is a unique owner when
 it is a call proven to hand its result over, or a literal whose fields hold only
-storage obtained at that literal, on every path that yields it.
+storage obtained at that literal, on every path that yields it. A field asks it as a local
+does: `shelf.rows[0] = Row { numbers: new i32[4] };` frees the numbers of the row it replaces.
+Guard: `elements/struct_slot_tests.rs`.
 
 A slot of a local **`T[][]`** holds a buffer, and owes the same release once the
 binding is proven the one route to it (`ArrayElementCleanup::FreeBuffer`, under
@@ -57,8 +59,8 @@ a statement-position store of a unique owner, `arr.length`, a field read or writ
 `arr[i].length`, `arr[i][j] = v`), an element lent to a parameter proven to keep nothing, and the whole
 buffer [lent to one](#an-array-lent-to-a-function). The stricter reclaim proof clears that last lend
 unless [the callee may replace the objects](#a-store-after-the-lend). It also clears a scalar read or written
-through a buffer an element holds (`arr[i].buf[k]`, `arr[i].buf.length`, or the slot's own buffer `arr[i][k]`,
-`arr[i][k] = v`), and a store at an index that is arithmetic over names and literals.
+through a buffer an element holds (`arr[i].buf[k]`, `arr[i].buf.length`, `arr[i].buf[k] = v`, or the slot's own
+buffer `arr[i][k]`, `arr[i][k] = v`), and a store at an index that is arithmetic over names and literals.
 
 The lend of a whole buffer is decided in one place, `LentArrayParams::lends`: the callee keeps neither
 the buffer nor one of its objects. Each walk only asks whether the argument is one of *its*
@@ -166,11 +168,11 @@ so `elements/element_reclaim.rs` admits a buffer only when its slots are
 **written, never read**:
 
 - `arr.length`;
-- a scalar field of a slot's object (`arr[i].v`);
+- a scalar field of a slot's object, at any depth (`arr[i].v`, `arr[i].part.v`);
 - a write of one of its fields through the slot (`arr[i].v = …`);
-- a scalar read through a buffer a slot's value holds (`arr[i].buf[k]`,
-  `arr[i].buf.length`): the buffer's address is used and dropped inside the
-  expression;
+- a scalar read or written through a buffer a slot's value holds (`arr[i].buf[k]`,
+  `arr[i].buf.length`, `arr[i].buf[k] = …`): the buffer's address is used and dropped
+  inside the expression;
 - the whole array lent to a parameter proven to keep nothing, when its slots
   hold values (`OwnershipFacts::slots_hold_values`) or objects the callee leaves in
   place (`LentArrayParams`), and the call's result cannot name

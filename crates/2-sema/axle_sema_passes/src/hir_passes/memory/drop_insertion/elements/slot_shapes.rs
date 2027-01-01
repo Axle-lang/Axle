@@ -44,8 +44,9 @@ impl SlotTables<'_> {
         }
     }
 
-    /// Whether the slots of a `T[]` of type `ty` each give an object back at its teardown.
-    pub(super) fn release_an_object_each(&self, ty: &HirType) -> bool {
+    /// Whether the slots of a `T[]` of type `ty` each release an object, or what a struct
+    /// holds, at its teardown.
+    pub(super) fn release_what_each_holds(&self, ty: &HirType) -> bool {
         let HirType::Array {
             size: ArraySize::Dynamic,
             elem,
@@ -55,7 +56,9 @@ impl SlotTables<'_> {
         };
         matches!(
             self.cleanup_of(elem, ElementOwnership::owns_objects()),
-            ArrayElementCleanup::DtorThenFree(_) | ArrayElementCleanup::TraitObject(_)
+            ArrayElementCleanup::DtorThenFree(_)
+                | ArrayElementCleanup::TraitObject(_)
+                | ArrayElementCleanup::ValueDtor(_)
         )
     }
 

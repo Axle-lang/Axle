@@ -1339,7 +1339,7 @@ src/
       return_type.rs                         123
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              92787  (602 files)
+  hir_passes/                              92802  (603 files)
     config.rs                                295
     mod.rs                                    68
     temp_local.rs                            164
@@ -1521,7 +1521,7 @@ src/
         mod.rs                                73
         rewrite.rs                           282
         transform.rs                         225
-    memory/                                59328  (406 files)
+    memory/                                59343  (407 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                            95
       arg_owner_tests.rs                      99
@@ -1554,7 +1554,7 @@ src/
         sole_names.rs                        352
         view_life.rs                         225
         view_life_tests.rs                   205
-      drop_insertion/                      36204  (261 files)
+      drop_insertion/                      36219  (262 files)
         awaited_tests.rs                     375  [test]
         chosen_names_tests.rs                 75  [test]
         driver.rs                            159
@@ -1638,7 +1638,7 @@ src/
           sites.rs                           224
           store_sites.rs                      80
           table.rs                           166
-        elements/                           4925  (46 files)
+        elements/                           4940  (47 files)
           appearance_modes.rs                 50
           array_aliases.rs                   162
           array_aliases_tests.rs              74
@@ -1653,19 +1653,20 @@ src/
           fresh_arrays.rs                     98
           lent_array_params.rs               141
           lent_objects_tests.rs              188  [test]
-          mod.rs                              63
+          mod.rs                              65
           named_slot_tests.rs                221  [test]
           owned_array_producers.rs           152
           param_elements.rs                   83
           placed_names.rs                    111
           placed_names_tests.rs              107
-          reclaim_lends.rs                   136
+          reclaim_lends.rs                   142
           reclaim_proof.rs                   349
           scanned_body.rs                     67
-          slot_shapes.rs                     132
+          slot_shapes.rs                     135
           slot_store_twin_tests.rs            84  [test]
           slot_values.rs                     102
           slot_values_tests.rs               140
+          struct_slot_tests.rs               109  [test]
           taken_element.rs                   112
           task_slot_tests.rs                 203  [test]
           unique_array_params.rs             322
@@ -1678,8 +1679,8 @@ src/
           lent_array_params/                  99  (2 files)
             borrower.rs                       99
             tests.rs                         164  [test]
-          reclaim_proof/                     142  (1 files)
-            named_slots.rs                   142
+          reclaim_proof/                     146  (1 files)
+            named_slots.rs                   146
           reclaim_tests/                     486  (3 files)  [test]
             field_owners_tests.rs            203
             local_owners_tests.rs            175

@@ -1,0 +1,60 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+//
+// A slot of an array held by a field holds the struct itself. Writing another struct
+// there, or another array in the field, releases what the old struct held: its numbers,
+// its object.
+
+class Tally { pub dropped : i32; Tally() { self.dropped = 0; } }
+
+class Tag {
+    pub code : i32;
+    tally : Shared<Tally>;
+    Tag(code : i32, tally : Shared<Tally>) { self.code = code; self.tally = tally; }
+    drop() { self.tally.dropped = self.tally.dropped + 1; }
+}
+
+struct Row { numbers : i32[]; tag : Tag; }
+
+@inline(never)
+fn row(code : i32, tally : Shared<Tally>) : Row {
+    return Row { numbers: new i32[4], tag: new Tag(code, tally) };
+}
+
+class Shelf {
+    pub rows : Row[];
+    Shelf(tally : Shared<Tally>) { self.rows = [row(0, tally), row(0, tally)]; }
+
+    @inline(never)
+    pub fn replaceRow(mut self, code : i32, tally : Shared<Tally>) : void {
+        self.rows[code % 2] = Row { numbers: new i32[4], tag: new Tag(code, tally) };
+        self.rows[code % 2].numbers[1] = code;
+    }
+
+    @inline(never)
+    pub fn replaceAll(mut self, code : i32, tally : Shared<Tally>) : void {
+        self.rows = [row(code, tally), row(code, tally)];
+    }
+
+    @inline(never)
+    pub fn sum(self, at : i32) : i32 { return self.rows[at].numbers[1] + self.rows[at].tag.code; }
+}
+
+@inline(never)
+fn work(tally : Shared<Tally>) : i32 {
+    var shelf = new Shelf(tally);
+    var total = 0;
+    for (code of 0..10) {
+        shelf.replaceRow(code, tally);
+        total = total + shelf.sum(code % 2);
+    }
+    shelf.replaceAll(5, tally);
+    return total + shelf.sum(0);
+}
+
+fn main() : i32 {
+    let tally = share new Tally();
+    // Twice 0 + 1 + … + 9, then 5: the new numbers start at zero.
+    if (work(tally) != 95) { return 1; }
+    return tally.dropped == 14 ? 0 : 2;
+}

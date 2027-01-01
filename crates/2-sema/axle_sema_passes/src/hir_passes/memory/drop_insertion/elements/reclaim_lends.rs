@@ -47,23 +47,29 @@ impl OwnershipScan<'_> {
         expr: &'e HirExpr,
     ) -> Option<(Place, &'e HirExpr, Option<&'e HirExpr>)> {
         let through = expr.scalar_read_through_buffer()?;
-        let (place, idx) = match self.projected_element(through.buffer) {
-            Some(read) => (read.place, read.index),
-            None => self.element_read(through.buffer)?,
-        };
+        let (place, idx) = self.slot_holding(through.buffer)?;
         Some((place, idx, through.index))
     }
 
-    /// `Some((slot index, inner index))` when `lvalue` writes a scalar into the
-    /// buffer a `T[][]` candidate's slot holds — `arr[i][k] = …`. The buffer
-    /// stays in its slot; one of its scalars changes, and nothing names it
-    /// past the store.
+    /// The slot `buffer` is read out of: its own in a `T[][]`, or the one of the element
+    /// whose field it is.
+    fn slot_holding<'e>(&self, buffer: &'e HirExpr) -> Option<(Place, &'e HirExpr)> {
+        match self.projected_element(buffer) {
+            Some(read) => Some((read.place, read.index)),
+            None => self.element_read(buffer),
+        }
+    }
+
+    /// `Some((slot index, inner index))` when `lvalue` writes a scalar into a buffer one
+    /// of a candidate's elements holds — `arr[i].buf[k] = …`, or `arr[i][k] = …` in a
+    /// `T[][]`. The buffer stays where it is; one of its scalars changes, and nothing
+    /// names it past the store.
     pub(super) fn scalar_write_through_element_buffer<'e>(
         &self,
         lvalue: &'e HirLValue,
     ) -> Option<(&'e HirExpr, &'e HirExpr)> {
         let through = lvalue.scalar_write_into_buffer()?;
-        let (_, slot_idx) = self.element_read(through.buffer)?;
+        let (_, slot_idx) = self.slot_holding(through.buffer)?;
         Some((slot_idx, through.index?))
     }
 
