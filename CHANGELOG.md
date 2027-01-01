@@ -13,6 +13,8 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.26.1] - 2027-01-01 — Large programs build fast again, a wrong read at `-O 2` is gone, and six memory fixes
+
 ### Fixed
 
 - **Building a large program no longer takes minutes and gigabytes at `-O 1` and above.** Split into several codegen units, a program where many small functions call each other grew out of proportion: one went from 190 s and 5.2 GB to 6.5 s and 0.55 GB. Version 0.26.0 is the only one concerned; `--codegen-units 1` avoided it.
