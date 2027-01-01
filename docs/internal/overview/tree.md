@@ -720,20 +720,20 @@ src/
       mod.rs                                 291
       ops.rs                                  45
       stmt.rs                                434
-  program/                                  8068  (67 files)
+  program/                                  8108  (67 files)
     analyses_run.rs                          150
     doors.rs                                 197
-    fact_doors.rs                            295
+    fact_doors.rs                            303
     hir_program.rs                           444
     mod.rs                                    56
-    table_fingerprint.rs                     255
-    facts/                                   427  (7 files)
+    table_fingerprint.rs                     257
+    facts/                                   457  (7 files)
       class_facts.rs                         132
       class_invariant.rs                      56
-      enum_teardown.rs                        89
+      enum_teardown.rs                       109
       loop_guard.rs                           56
       mod.rs                                  13
-      ownership_proofs.rs                     59
+      ownership_proofs.rs                     69
       return_bound.rs                         22
     mint/                                    121  (2 files)
       mod.rs                                   7
@@ -801,7 +801,7 @@ src/
       zeroed_value/                          177  (2 files)
         mod.rs                               177
         tests.rs                             188  [test]
-  query/                                    5222  (54 files)
+  query/                                    5248  (54 files)
     mod.rs                                    40
     classes/                                 291  (3 files)
       exception_coverage.rs                  121
@@ -841,12 +841,12 @@ src/
       mod.rs                                   9
       span_index.rs                          123
       written_declarations.rs                 40
-    memory/                                  530  (7 files)
+    memory/                                  556  (7 files)
       array_fill.rs                           89
       borrowed_return.rs                      68
       memory_effects.rs                      129
       mod.rs                                  11
-      owned_releases.rs                       52
+      owned_releases.rs                       78
       recomputable.rs                        121
       window_checks.rs                        60
     places/                                  409  (6 files)

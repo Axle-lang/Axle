@@ -27,6 +27,7 @@
 //! `param_elements` asks the same proof of an array parameter. `unique_array_params` is the
 //! program verdict that every caller gave an `own` one a buffer whose objects it alone
 //! held; `lent_array_params`, that a borrowed one leaves every object to its caller.
+//! `payload_arrays` asks as much of every array an enum is built with.
 
 pub(super) mod appearance_modes;
 pub(super) mod array_aliases;
@@ -46,6 +47,7 @@ mod lent_objects_tests;
 mod named_slot_tests;
 pub(super) mod owned_array_producers;
 pub(super) mod param_elements;
+pub(super) mod payload_arrays;
 pub(super) mod placed_names;
 mod reclaim_lends;
 pub(super) mod reclaim_proof;

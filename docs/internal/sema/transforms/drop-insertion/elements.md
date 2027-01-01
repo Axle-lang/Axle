@@ -466,9 +466,9 @@ slots.
    hands `Forwarded` for the caller's own parameter cleared the same way. A call
    under a `spawn`, from a body the pass does not read, or through any other
    spelling is unproven, and so is a slot `EnumeratedCalls` does not list
-   completely. The kernel's `ownership::handover` solves the least fixpoint: one
-   unproven site refuses the slot for all callers, and a relay cycle with no
-   proven entry stays refused. The verdict is stamped on
+   completely. A function nothing calls is handed nothing: its slot is proven. The
+   kernel's `ownership::handover` solves the least fixpoint: one unproven site refuses
+   the slot for all callers, and a relay cycle with no proven entry stays refused. The verdict is stamped on
    `HirParameter::caller_elements` by `set_caller_elements`.
 2. **The callee.** `ElementFacts::sole_owners_with_params` runs the same proof
    over a copy of the body where the stamped parameter's readings are retargeted
@@ -478,6 +478,37 @@ slots.
 
 A refusal anywhere leaves the slots unwalked: a leak, never a release of an object
 a caller still reaches.
+
+## An array inside an enum
+
+The teardown of an enum belongs to its type: every value of it releases the same way. So one
+array that shares an object refuses the payload for all of them.
+
+```text
+ let k = new Card[1];                 enum Deal { Full(Card[]), Empty }
+ k[0] = h.cards[0];                                     ▲
+ let d = Deal::Full(k);  ── the card is `h`'s ──────────┘  refused:
+                                                           the array is freed, its cards stay
+```
+
+`elements/payload_arrays.rs` reads every body once:
+
+| In the body | Must show |
+|---|---|
+| `Deal::Full(value)` | each array `value` may be (a name, a literal, a call, an arm of a choice) is the only holder of its objects |
+| `Deal::Full(a) => …` | `a`, the array read back, still is when the arm ends: `a[0] = h.card` and `h.card = a[0]` refuse |
+| `Deal::Full(a) => Other::Held(a)` | a refusal of `Full` refuses `Held` too |
+
+It is the proof of a local array, asked of a copy of the body where an array that leaves whole
+is gone ([An array given away on some paths](#an-array-given-away-on-some-paths)). An `own`
+parameter stands for what its callers gave, once `caller_elements` says they proved it.
+
+The refused payloads are kept on `OwnershipProofs::shared_payload_arrays`, and
+`HirProgram::derive_enum_teardown` reads them. A library refuses every payload: it does not see
+what its users build. So does a body the stdlib build already decided.
+
+Guards: `elements/payload_arrays_tests.rs`, and the sample
+`compile_pass/memory/enum_array_shares_an_object.axle`.
 
 ## A returned element
 

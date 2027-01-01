@@ -306,6 +306,7 @@ Facts with a setter on the HIR that the tables above do not carry.
 | `launch_joins` | `escape::handover::joined_tasks` | `machine_lowering`, drop insertion |
 | `unwind_withheld` | drop insertion (`unwind::unwind_stamp`) | the unwind replay; `machine_lowering` walks it |
 | `field_payloads` | `synth_destructors` | drop insertion's field plan |
+| `shared_payload_arrays` | drop insertion's program prelude | `enum_teardown`, through `derive_enum_teardown` |
 | `enum_teardowns` | `hir_analyses::enum_teardown` | `termination`, codegen `stmt::drop_enum` |
 | `uses_arena_finalizers` | `hir_analyses::arena_usage` | codegen `read::function` |
 | `uses_hash_key` | `hir_analyses::hash_key_usage` | codegen `read::program` |

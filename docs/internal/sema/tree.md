@@ -1339,7 +1339,7 @@ src/
       return_type.rs                         123
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              93042  (606 files)
+  hir_passes/                              93568  (608 files)
     config.rs                                295
     mod.rs                                    68
     temp_local.rs                            164
@@ -1521,7 +1521,7 @@ src/
         mod.rs                                73
         rewrite.rs                           282
         transform.rs                         225
-    memory/                                59583  (410 files)
+    memory/                                60109  (412 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                            95
       arg_owner_tests.rs                      99
@@ -1554,10 +1554,10 @@ src/
         sole_names.rs                        352
         view_life.rs                         225
         view_life_tests.rs                   205
-      drop_insertion/                      36459  (265 files)
+      drop_insertion/                      36985  (267 files)
         awaited_tests.rs                     375  [test]
         chosen_names_tests.rs                 75  [test]
-        driver.rs                            159
+        driver.rs                            160
         exit_paths_tests.rs                  926  [test]
         exit_scene.rs                        295  [test]
         mod.rs                               113
@@ -1639,7 +1639,7 @@ src/
           sites.rs                           224
           store_sites.rs                      80
           table.rs                           166
-        elements/                           5111  (49 files)
+        elements/                           5627  (51 files)
           appearance_modes.rs                 50
           array_aliases.rs                   162
           array_aliases_tests.rs              74
@@ -1652,14 +1652,16 @@ src/
           element_reclaim.rs                 241
           element_twin_tests.rs               66  [test]
           fresh_arrays.rs                     98
-          kept_arrays.rs                      81
+          kept_arrays.rs                      93
           kept_arrays_tests.rs                86
           lent_array_params.rs               141
           lent_objects_tests.rs              188  [test]
-          mod.rs                              69
+          mod.rs                              71
           named_slot_tests.rs                221  [test]
           owned_array_producers.rs           152
           param_elements.rs                   83
+          payload_arrays.rs                  305
+          payload_arrays_tests.rs            195
           placed_names.rs                    111
           placed_names_tests.rs              107
           reclaim_lends.rs                   142
@@ -1672,7 +1674,7 @@ src/
           struct_slot_tests.rs               109  [test]
           taken_element.rs                   112
           task_slot_tests.rs                 203  [test]
-          unique_array_params.rs             322
+          unique_array_params.rs             324
           unrowed_kinds.rs                   125
           elem_disqualifier/                 389  (4 files)
             looks.rs                         177
@@ -1694,7 +1696,7 @@ src/
             scan.rs                          277
             tests.rs                         195  [test]
           unique_array_params/                 0  (1 files)
-            tests.rs                         118  [test]
+            tests.rs                         122  [test]
         fields/                             3101  (33 files)
           accessor_views.rs                  353
           array_view_tests.rs                315  [test]
@@ -1754,7 +1756,7 @@ src/
           discarded_value.rs                  98
           mod.rs                              12
           store_site.rs                       11
-        program/                            3195  (18 files)
+        program/                            3204  (18 files)
           callee_returns.rs                  412
           closure_env.rs                     374
           collectors.rs                      217
@@ -1765,7 +1767,7 @@ src/
           mod.rs                              30
           owned_object.rs                    126
           path_verdict.rs                    317
-          program_facts.rs                   390
+          program_facts.rs                   399
           program_facts_tests.rs             282
           program_tables.rs                  280
           recursive_return_tests.rs          177  [test]

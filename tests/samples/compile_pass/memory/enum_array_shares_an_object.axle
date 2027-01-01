@@ -1,0 +1,76 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+//
+// An enum that carries an array releases the objects in its slots only when every array it
+// is built with was their one holder. `Lent` is given an array that borrows a card, so the
+// card stays with its hand. `Pile` is only given arrays of its own, and releases them.
+
+class Tally { pub dropped : i32; Tally() { self.dropped = 0; } }
+
+class Card {
+    pub v : i32;
+    tally : Shared<Tally>;
+    Card(v : i32, tally : Shared<Tally>) { self.v = v; self.tally = tally; }
+    drop() { self.tally.dropped = self.tally.dropped + 1; }
+}
+
+class Hand {
+    pub cards : Card[];
+    Hand(own cards : Card[]) { self.cards = cards; }
+}
+
+enum Lent { Some(Card[]), None }
+enum Pile { One(Card[]), Two(Card[], i32, Card[]), Empty }
+
+fn single(v : i32, tally : Shared<Tally>) : Card[] {
+    let a = new Card[1];
+    a[0] = new Card(v, tally);
+    return a;
+}
+
+@inline(never)
+fn showBorrowed(h : Hand) : i32 {
+    let k = new Card[1];
+    k[0] = h.cards[0];
+    let shown = Lent::Some(k);
+    return match (shown) { Lent::Some(cards) => cards[0].v, Lent::None => 0 };
+}
+
+@inline(never)
+fn sum(pile : Pile) : i32 {
+    return match (pile) {
+        Pile::One(a) => a[0].v,
+        Pile::Two(a, n, b) => a[0].v + n + b[0].v,
+        Pile::Empty => 0
+    };
+}
+
+@inline(never)
+fn wrap(own cards : Card[]) : Pile { return Pile::One(cards); }
+
+@inline(never)
+fn stack(c : bool, tally : Shared<Tally>) : i32 {
+    let k = single(1, tally);
+    let first = Pile::One(c ? k : single(2, tally));
+    let both = Pile::Two(single(3, tally), 4, [new Card(5, tally)]);
+    let wrapped = wrap(single(6, tally));
+    return sum(first) + sum(both) + sum(wrapped);
+}
+
+@inline(never)
+fn play(tally : Shared<Tally>) : i32 {
+    var h = new Hand(single(7, tally));
+    for (i of 0..3) {
+        if (showBorrowed(h) != 7) { return 1; }
+    }
+    // The card is still there, and is released here, once.
+    if (tally.dropped != 0 || h.cards[0].v != 7) { return 2; }
+    drop h.cards[0];
+    if (tally.dropped != 1) { return 3; }
+
+    if (stack(true, tally) != 19 || tally.dropped != 5) { return 4; }
+    if (stack(false, tally) != 20 || tally.dropped != 10) { return 5; }
+    return 0;
+}
+
+fn main() : i32 { return play(share new Tally()); }

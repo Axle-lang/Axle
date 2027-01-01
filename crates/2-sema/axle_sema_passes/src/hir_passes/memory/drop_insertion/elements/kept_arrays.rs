@@ -34,6 +34,7 @@ use crate::hir_passes::memory::drop_insertion::program::program_tables::ProgramT
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 use super::body_values::BodyValues;
+use super::elem_ownership::ElementFacts;
 use super::placed_names::names_placed_in_slots;
 
 /// The arrays of `f` that own what their slots hold wherever their flag is clear.
@@ -54,26 +55,46 @@ pub(in super::super) fn arrays_owning_while_kept(
         return flagged;
     }
 
-    let mut kept = f.clone();
-    let mut doors = DoorsTakenOut {
-        doors: tables.departure_doors(None),
-        names: &flagged,
-    };
-    doors.visit_block(&mut kept.body);
-
-    let callees = tables.callee_returns();
-    let values = BodyValues::of(&kept, tables.results);
-    let clean_temps = clean_move_in_locals(&kept, callees.facts, &callees);
-    let mut owners = tables
-        .teardown_proof(&values, &clean_temps)
-        .sole_object_owners(&kept);
+    let mut owners = owners_without_doors(f, tables, &flagged, |proof, kept| {
+        proof.sole_object_owners(kept)
+    });
     // A name in a literal of the array was told to keep its own release when `placed_names`
     // was asked: releasing the slots too would free its object twice.
+    let callees = tables.callee_returns();
     owners.retain(|array| {
         let only_this = HashSet::from([*array]);
         flagged.contains(array) && names_placed_in_slots(f, &only_this, callees).is_empty()
     });
     owners
+}
+
+/// What `proof` answers for `f` once `names` leave it by no door.
+pub(super) fn owners_without_doors(
+    f: &HirFunction,
+    tables: &ProgramTables<'_>,
+    names: &HashSet<LocalId>,
+    proof: impl FnOnce(ElementFacts<'_, '_>, &HirFunction) -> HashSet<LocalId>,
+) -> HashSet<LocalId> {
+    let mut kept = f.clone();
+    let mut doors = DoorsTakenOut {
+        doors: tables.departure_doors(None),
+        names,
+    };
+    doors.visit_block(&mut kept.body);
+
+    with_teardown_proof(&kept, tables, |facts| proof(facts, &kept))
+}
+
+/// What `ask` learns from the teardown proof of `f`, read as it is written.
+pub(super) fn with_teardown_proof<Answer>(
+    f: &HirFunction,
+    tables: &ProgramTables<'_>,
+    ask: impl FnOnce(ElementFacts<'_, '_>) -> Answer,
+) -> Answer {
+    let callees = tables.callee_returns();
+    let values = BodyValues::of(f, tables.results);
+    let clean_temps = clean_move_in_locals(f, callees.facts, &callees);
+    ask(tables.teardown_proof(&values, &clean_temps))
 }
 
 #[cfg(test)]
