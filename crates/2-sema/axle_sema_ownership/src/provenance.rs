@@ -51,12 +51,17 @@ pub enum StorageProvenance {
 pub enum MadeShape {
     /// One heap object.
     Object,
-    /// An array or a `string`, made at one site.
-    Buffer,
-    /// A buffer one of several branches provides. A buffer's tier is routed per
-    /// site, so no single release plan is right for every branch; a release that
-    /// reads the buffer's own header is.
-    ChosenBuffer,
+    /// An array, made at one site.
+    Array,
+    /// An array one of several branches provides. An array's tier is routed per
+    /// site, so no plan filed ahead of time is right for every branch; the release
+    /// of a slot is, which reads the header of the array it finds.
+    ChosenArray,
+    /// A `string`, joined at one site.
+    Text,
+    /// A `string` one of several branches provides, and one of them may be text of
+    /// the program image, which no release may touch.
+    ChosenText,
     /// A value lying in the slot that receives it, every part of which was
     /// obtained with it.
     Value,
@@ -110,11 +115,17 @@ impl StorageProvenance {
             .fold(Self::Nothing, Self::or)
     }
 
-    /// A buffer loses its one release plan as soon as it is one of several.
+    /// An array or a text loses its one release plan as soon as it is one of several.
     fn as_a_choice(self) -> Self {
         match self {
-            Self::Made(MadeShape::Buffer) => Self::Made(MadeShape::ChosenBuffer),
-            Self::Made(MadeShape::Object | MadeShape::ChosenBuffer | MadeShape::Value)
+            Self::Made(MadeShape::Array) => Self::Made(MadeShape::ChosenArray),
+            Self::Made(MadeShape::Text) => Self::Made(MadeShape::ChosenText),
+            Self::Made(
+                MadeShape::Object
+                | MadeShape::Value
+                | MadeShape::ChosenArray
+                | MadeShape::ChosenText,
+            )
             | Self::HandedOver
             | Self::Counted
             | Self::FrameResident
@@ -132,7 +143,8 @@ impl StorageProvenance {
             StorageProvenance::Unproven(UnprovenStorage::SomeBranchesBorrow);
         const MIXED: StorageProvenance =
             StorageProvenance::Unproven(UnprovenStorage::MixedReleases);
-        const CHOSEN: StorageProvenance = StorageProvenance::Made(MadeShape::ChosenBuffer);
+        const ARRAY: StorageProvenance = StorageProvenance::Made(MadeShape::ChosenArray);
+        const TEXT: StorageProvenance = StorageProvenance::Made(MadeShape::ChosenText);
 
         match (self, other) {
             (same, twin) if same == twin => same,
@@ -145,7 +157,8 @@ impl StorageProvenance {
             (Self::Counted | Self::FrameResident, _) | (_, Self::Counted | Self::FrameResident) => {
                 MIXED
             }
-            (CHOSEN | Self::Static, _) | (_, CHOSEN | Self::Static) => CHOSEN,
+            (TEXT | Self::Static, _) | (_, TEXT | Self::Static) => TEXT,
+            (ARRAY, _) | (_, ARRAY) => ARRAY,
             (Self::Made(_) | Self::HandedOver, Self::Made(_) | Self::HandedOver) => {
                 Self::HandedOver
             }
@@ -163,7 +176,7 @@ impl StorageProvenance {
     pub fn made_here(self) -> bool {
         matches!(
             self,
-            Self::Made(MadeShape::Object | MadeShape::Buffer | MadeShape::Value)
+            Self::Made(MadeShape::Object | MadeShape::Array | MadeShape::Text | MadeShape::Value)
         )
     }
 
@@ -193,15 +206,17 @@ impl StorageProvenance {
     }
 
     /// `true` when a slot that receives the value becomes its only holder, or
-    /// is left empty by it.
+    /// is left empty by it. An array chosen among several qualifies: the slot is
+    /// released by the header of what it holds, not by the site that made it.
     #[must_use]
     pub fn moves_in(self) -> bool {
-        self.owes_a_release() || matches!(self, Self::Nothing)
+        let is_released_by_its_header = matches!(self, Self::Made(MadeShape::ChosenArray));
+        self.owes_a_release() || is_released_by_its_header || matches!(self, Self::Nothing)
     }
 
     /// `true` when a literal that receives the value as a part becomes its only
-    /// holder. A buffer chosen among several qualifies: a part is released by
-    /// the header it carries, not by the site that made it.
+    /// holder. Text of the image qualifies here and in no slot: what a literal
+    /// carries is released by the analysis of its field.
     #[must_use]
     pub fn becomes_a_part(self) -> bool {
         self.is_given_up() || matches!(self, Self::Static | Self::Nothing)
@@ -213,15 +228,19 @@ mod tests {
     use super::*;
 
     const OBJECT: StorageProvenance = StorageProvenance::Made(MadeShape::Object);
-    const BUFFER: StorageProvenance = StorageProvenance::Made(MadeShape::Buffer);
-    const CHOSEN: StorageProvenance = StorageProvenance::Made(MadeShape::ChosenBuffer);
+    const ARRAY: StorageProvenance = StorageProvenance::Made(MadeShape::Array);
+    const CHOSEN_ARRAY: StorageProvenance = StorageProvenance::Made(MadeShape::ChosenArray);
+    const TEXT: StorageProvenance = StorageProvenance::Made(MadeShape::Text);
+    const CHOSEN_TEXT: StorageProvenance = StorageProvenance::Made(MadeShape::ChosenText);
     const VALUE: StorageProvenance = StorageProvenance::Made(MadeShape::Value);
 
     /// Every answer, one of each reason included.
-    const ALL: [StorageProvenance; 15] = [
+    const ALL: [StorageProvenance; 17] = [
         OBJECT,
-        BUFFER,
-        CHOSEN,
+        ARRAY,
+        CHOSEN_ARRAY,
+        TEXT,
+        CHOSEN_TEXT,
         VALUE,
         StorageProvenance::HandedOver,
         StorageProvenance::Counted,
@@ -301,7 +320,7 @@ mod tests {
     #[test]
     fn test_one_part_that_is_not_given_up_refuses_the_whole() {
         for part in ALL.into_iter().filter(|p| !p.becomes_a_part()) {
-            let whole = StorageProvenance::of_parts([OBJECT, part, BUFFER]);
+            let whole = StorageProvenance::of_parts([OBJECT, part, ARRAY]);
             assert_eq!(
                 whole,
                 StorageProvenance::Unproven(UnprovenStorage::BorrowedPart),
@@ -329,11 +348,48 @@ mod tests {
     }
 
     #[test]
-    fn test_a_buffer_chosen_against_nothing_has_no_single_release_plan() {
-        let choice = StorageProvenance::of_choices([StorageProvenance::Nothing, BUFFER]);
-        assert_eq!(choice, CHOSEN);
-        assert!(!choice.moves_in());
-        assert!(choice.becomes_a_part());
+    fn test_an_array_chosen_among_several_is_released_by_a_slot_and_by_no_name() {
+        let others = [
+            ARRAY,
+            CHOSEN_ARRAY,
+            StorageProvenance::HandedOver,
+            StorageProvenance::Nothing,
+        ];
+        for other in others {
+            let choice = StorageProvenance::of_choices([other, ARRAY]);
+            assert_eq!(choice, CHOSEN_ARRAY, "{other:?}");
+            assert!(choice.moves_in(), "{other:?}");
+            assert!(choice.becomes_a_part(), "{other:?}");
+            assert!(!choice.owes_a_release(), "{other:?}");
+        }
+    }
+
+    /// Releasing a slot that holds text of the image would free the image.
+    #[test]
+    fn test_a_text_chosen_among_several_is_released_by_no_slot() {
+        let others = [
+            TEXT,
+            CHOSEN_TEXT,
+            StorageProvenance::HandedOver,
+            StorageProvenance::Static,
+            StorageProvenance::Nothing,
+        ];
+        for other in others {
+            let choice = StorageProvenance::of_choices([other, TEXT]);
+            assert_eq!(choice, CHOSEN_TEXT, "{other:?}");
+            assert!(!choice.moves_in(), "{other:?}");
+            assert!(choice.becomes_a_part(), "{other:?}");
+            assert!(!choice.owes_a_release(), "{other:?}");
+        }
+    }
+
+    #[test]
+    fn test_a_choice_that_may_be_text_of_the_image_is_released_by_no_slot() {
+        for other in ALL {
+            let choice = StorageProvenance::of_choices([StorageProvenance::Static, other]);
+            let holds_nothing_to_release = choice == StorageProvenance::Nothing;
+            assert!(!choice.moves_in() || holds_nothing_to_release, "{other:?}");
+        }
     }
 
     #[test]
@@ -356,7 +412,7 @@ mod tests {
 
     #[test]
     fn test_a_choice_between_an_owned_and_a_borrowed_branch_says_so() {
-        for owned in [OBJECT, VALUE, BUFFER, StorageProvenance::HandedOver] {
+        for owned in [OBJECT, VALUE, ARRAY, TEXT, StorageProvenance::HandedOver] {
             assert_eq!(
                 StorageProvenance::of_choices([owned, StorageProvenance::EXISTING]),
                 StorageProvenance::Unproven(UnprovenStorage::SomeBranchesBorrow),

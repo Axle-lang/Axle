@@ -367,7 +367,8 @@ release.
 
 The facts-side rule is [`Premises::provenance_of`](../../ownership-engine.md#whose-a-value-is).
 It also covers a returned branch and a branch stored into a slot. A buffer among the
-branches is `Made(ChosenBuffer)`, which no slot takes over: its tier is routed per site.
+branches is `Made(ChosenArray)`: a slot takes it over, since it frees by the header of
+what it holds, and a name does not, its tier being routed per site.
 
 ### An owned-object binding
 

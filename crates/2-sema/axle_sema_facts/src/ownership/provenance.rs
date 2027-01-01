@@ -80,8 +80,8 @@ pub trait Premises {
             StorageOrigin::ZeroedBuffer
             | StorageOrigin::ArrayLiteral(_)
             | StorageOrigin::ArrayRepeat
-            | StorageOrigin::ArrayConcat
-            | StorageOrigin::StringConcat => StorageProvenance::Made(MadeShape::Buffer),
+            | StorageOrigin::ArrayConcat => StorageProvenance::Made(MadeShape::Array),
+            StorageOrigin::StringConcat => StorageProvenance::Made(MadeShape::Text),
 
             StorageOrigin::StructLiteral(literal) => {
                 let takeover = self.takeover_of(literal);
@@ -145,7 +145,7 @@ pub trait Premises {
     /// value past the block's releases is what its binding was made from.
     fn of_block(&self, value: &HirExpr, block: &HirBlock) -> StorageProvenance {
         match (value.fills_a_buffer_it_allocated(), &block.result) {
-            (true, _) => StorageProvenance::Made(MadeShape::Buffer),
+            (true, _) => StorageProvenance::Made(MadeShape::Array),
             (false, Some(tail)) => {
                 self.provenance_of(block.value_only_its_tail_reads().unwrap_or(tail))
             }

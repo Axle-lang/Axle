@@ -1339,7 +1339,7 @@ src/
       return_type.rs                         123
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              92617  (596 files)
+  hir_passes/                              92621  (596 files)
     config.rs                                295
     mod.rs                                    68
     temp_local.rs                            164
@@ -1521,7 +1521,7 @@ src/
         mod.rs                                73
         rewrite.rs                           282
         transform.rs                         225
-    memory/                                59181  (400 files)
+    memory/                                59185  (400 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                            95
       arg_owner_tests.rs                      99
@@ -1554,7 +1554,7 @@ src/
         sole_names.rs                        352
         view_life.rs                         225
         view_life_tests.rs                   205
-      drop_insertion/                      36059  (255 files)
+      drop_insertion/                      36063  (255 files)
         awaited_tests.rs                     375  [test]
         chosen_names_tests.rs                 75  [test]
         driver.rs                            159
@@ -1798,7 +1798,7 @@ src/
           unwind_reach.rs                    181
           unwind_stamp.rs                     51
           unwind_withheld.rs                  98
-        walk/                               5665  (34 files)
+        walk/                               5669  (34 files)
           block_tail.rs                      169
           body_facts.rs                      314
           bound_storage.rs                   124
@@ -1813,7 +1813,7 @@ src/
           exit_chain.rs                      327
           exit_chain_tests.rs                488  [test]
           exit_retention.rs                  356
-          exit_value.rs                      245
+          exit_value.rs                      249
           finally_moves_tests.rs             123  [test]
           for_function.rs                    185
           handed_back_operand_tests.rs       144  [test]
@@ -2132,11 +2132,11 @@ src/
     cursor.rs                                252
     mod.rs                                    31
     tests.rs                                 403  [test]
-  ownership/                                7244  (44 files)
+  ownership/                                7277  (44 files)
     huge_tier.rs                              67
     mod.rs                                    59
     provenance.rs                            285
-    provenance_tests.rs                      861
+    provenance_tests.rs                      894
     retention.rs                             403
     locals/                                 1744  (8 files)
       clean_move_ins.rs                      357

@@ -117,8 +117,12 @@ Two rules combine them, and both are total:
                          else not one release ─► Unproven(MixedReleases)
 ```
 
-A choice of several buffers is `Made(ChosenBuffer)`: each branch's buffer has its
-own tier, so only a release that reads the buffer's header serves it.
+An array and a text lose their one release plan as soon as they are one of several:
+
+| Choice | Provenance | Released by |
+|---|---|---|
+| two arrays | `Made(ChosenArray)` | the slot that receives it, which reads the header of what it holds; no name, since each branch has its own tier |
+| two texts, or a text and a literal | `Made(ChosenText)` | the analysis of `string` fields alone: one branch may be text of the image |
 
 A reader does not match on the variants; it asks the view its position needs:
 
@@ -126,7 +130,7 @@ A reader does not match on the variants; it asks the view its position needs:
 |---|---|
 | `made_here` | a reader that adds the premises of its own position |
 | `owes_a_release` | a binding, a caller, a task |
-| `moves_in` | a slot about to become the only holder, which `null` may leave empty |
+| `moves_in` | a slot about to become the only holder: a chosen array counts, a chosen text does not, `null` leaves it empty |
 | `becomes_a_part` | a literal's field, where text of the image is as good as owned |
 
 **One walk reads the HIR.** `axle_sema_facts::ownership::provenance` holds the only

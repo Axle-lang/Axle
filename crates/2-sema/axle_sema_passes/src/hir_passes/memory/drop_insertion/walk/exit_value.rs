@@ -213,7 +213,11 @@ impl Walker<'_> {
                 UnprovenStorage::CalleeMayAlias | UnprovenStorage::BorrowedPart,
             ) => OwedIfAbandoned::AsDeclared,
             StorageProvenance::Made(
-                MadeShape::Object | MadeShape::Buffer | MadeShape::ChosenBuffer,
+                MadeShape::Object
+                | MadeShape::Array
+                | MadeShape::ChosenArray
+                | MadeShape::Text
+                | MadeShape::ChosenText,
             )
             | StorageProvenance::FrameResident
             | StorageProvenance::Static

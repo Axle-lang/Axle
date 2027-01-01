@@ -83,10 +83,10 @@ impl<'a> SoleUseTemps<'a> {
 }
 
 impl Premises for SoleUseTemps<'_> {
-    /// The buffer such a temp holds was made by its initialiser.
+    /// The text such a temp holds was joined by its initialiser.
     fn of_local(&self, local: LocalId) -> StorageProvenance {
         match self.ids.contains(&local) {
-            true => StorageProvenance::Made(MadeShape::Buffer),
+            true => StorageProvenance::Made(MadeShape::Text),
             false => StorageProvenance::EXISTING,
         }
     }
