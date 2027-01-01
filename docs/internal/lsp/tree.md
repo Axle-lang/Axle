@@ -142,13 +142,13 @@ src/
     mod.rs                                    26
     request.rs                               177
     run.rs                                    48
-  hover/                                    2635  (18 files)
+  hover/                                    2632  (18 files)
     arguments.rs                              63
     card.rs                                   54
     declaration.rs                           163
     doc_comments.rs                          207
     doc_tags.rs                              125
-    hover_docs.rs                            281
+    hover_docs.rs                            278
     hover_import.rs                          258
     hover_keyword.rs                         151
     kinds.rs                                 124
@@ -164,25 +164,26 @@ src/
       word_access.rs                          62
   inlay_hints/                               115  (1 files)
     anchors.rs                               115
-  navigation/                               2325  (16 files)
+  navigation/                               2395  (17 files)
     call_hierarchy.rs                        179
     call_sites.rs                             71
+    declaration_index.rs                      80
     goto.rs                                  162
     highlight.rs                              73
     identifier_at.rs                          71
-    mod.rs                                    18
-    name_window.rs                            73
+    mod.rs                                    19
+    name_window.rs                            46
     ref_target_name.rs                       165
-    reference_collector.rs                   296
+    reference_collector.rs                   291
     references.rs                            286
     rename.rs                                244
     rename_plan.rs                           205
     type_hierarchy.rs                        140
-    type_nav.rs                               87
+    type_nav.rs                               93
     type_refs.rs                             203
-    unit_view.rs                              52
-  outline/                                   786  (8 files)
-    code_lens.rs                             185
+    unit_view.rs                              67
+  outline/                                   776  (8 files)
+    code_lens.rs                             175
     document_link.rs                         114
     document_symbols.rs                      144
     folding.rs                                73
@@ -210,12 +211,13 @@ src/
     requests.rs                              361
     requests_nav.rs                           80
     server.rs                                411
-  session/                                   956  (8 files)
-    analysis.rs                              313
+  session/                                  1086  (9 files)
+    analysis.rs                              331
+    code_tokens.rs                            96
     conversions.rs                           134
-    document.rs                              252
+    document.rs                              267
     imports.rs                                78
-    mod.rs                                    10
+    mod.rs                                    11
     stdlib.rs                                 93
     text_change.rs                            59
     word.rs                                   17

@@ -37,6 +37,7 @@ Paths are under `crates/6-tools/axle_lsp/src/`.
 | Which analysis runs next | `server/backlog.rs`, `server/reanalysis.rs` | `Backlog`, `Reanalysis` |
 | Running an analysis | `session/analysis.rs` | `analyze_once`, `analyze_project`, `options_for` |
 | Per-file state | `session/document.rs` | `Document` |
+| The tokens of a file, strings opened | `session/code_tokens.rs` | `code_tokens` |
 
 ## Public surface
 

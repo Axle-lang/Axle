@@ -31,33 +31,50 @@ use axle_sema::{AnalyzeOptions, SemanticError};
 
 use tower_lsp::lsp_types::Url;
 
+use super::code_tokens::LexedFiles;
 use super::stdlib;
 use crate::hover::waiting::WaitFacts;
 use crate::navigation::call_sites::CallSites;
+use crate::navigation::declaration_index::DeclarationIndex;
 
 /// Successful analysis: HIR + span index ready for hover / goto-def.
 #[derive(Debug)]
 pub struct Analysis {
     pub hir: HirProgram,
     pub span_index: SpanIndex,
+    lexed: LexedFiles,
     call_sites: OnceLock<CallSites>,
+    declarations: OnceLock<DeclarationIndex>,
     wait_facts: OnceLock<Option<WaitFacts>>,
 }
 
 impl Analysis {
-    fn of(hir: HirProgram) -> Self {
+    fn of(hir: HirProgram, source_map: &SourceMap) -> Self {
         Self {
+            lexed: LexedFiles::of(source_map),
             span_index: SpanIndex::build(&hir),
             hir,
             call_sites: OnceLock::new(),
+            declarations: OnceLock::new(),
             wait_facts: OnceLock::new(),
         }
+    }
+
+    /// The tokens of each file of the program.
+    pub(crate) fn lexed(&self) -> &LexedFiles {
+        &self.lexed
     }
 
     /// Every use of every function and method, walked at the first question and
     /// kept: a client asks once per declaration on screen.
     pub(crate) fn call_sites(&self) -> &CallSites {
         self.call_sites.get_or_init(|| CallSites::of(&self.hir))
+    }
+
+    /// What each declaration of the program stands for, filed at the first question.
+    pub(crate) fn declarations(&self) -> &DeclarationIndex {
+        self.declarations
+            .get_or_init(|| DeclarationIndex::of(&self.hir))
     }
 
     /// Which functions wait, derived at the first hover that asks.
@@ -138,13 +155,14 @@ impl FrontEnd {
         let program = Program::new(self.declarations, Span::new(0, 0));
         let (hir, semantic_errors) =
             axle_sema::analyze_recovering(&program, options_for(Some(path)));
+        let analysis = Analysis::of(hir, &self.source_map);
         AnalysisReport {
             source_map: Arc::new(self.source_map),
             source_id,
             lex_errors: self.lex_errors,
             parse_errors: self.parse_errors,
             semantic_errors,
-            analysis: Some(Arc::new(Analysis::of(hir))),
+            analysis: Some(Arc::new(analysis)),
         }
     }
 }

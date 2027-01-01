@@ -4,16 +4,10 @@
 //! references` by mapping a cursor position (line, character) onto
 //! the smallest HIR node whose span contains it. Doing that walk
 //! for every request would cost O(n) per keystroke; instead we
-//! precompute a BTreeMap at build time: key is
-//! `(SourceId, byte_offset)`, value is the [`HirNodeId`] that owns
-//! the smallest span starting at that offset.
+//! list the spans once, sorted by where they start, and search the list.
 //!
-//! The BTreeMap's ordering lets the LSP resolver use
-//! `range(..=cursor).last()` to find the innermost enclosing node
-//! in O(log n). Pair it with the node's stored span to check
-//! `end > cursor` and the lookup is complete.
-
-use std::collections::BTreeMap;
+//! The list is flat because a server keeps one per program it holds: a tree of
+//! buckets would pay an allocation for nearly every expression of the program.
 
 use axle_diagnostics::{SourceId, Span};
 use axle_hir_core::ids::HirNodeId;
@@ -26,8 +20,10 @@ use crate::visitor::{walk_hir_expr, walk_hir_program, walk_hir_stmt, HirVisit};
 /// One entry in the index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SpanEntry {
-    pub node: HirNodeId,
+    pub source: SourceId,
+    pub start: u32,
     pub end: u32,
+    pub node: HirNodeId,
 }
 
 /// Byte-offset → node index into a [`HirProgram`].
@@ -36,11 +32,9 @@ pub struct SpanEntry {
 /// [`SpanIndex::smallest_enclosing`].
 #[derive(Debug, Default, Clone)]
 pub struct SpanIndex {
-    /// Sorted by `(SourceId, start)`. Multiple nodes can share the
-    /// same start (e.g. a binary and its left operand); we keep
-    /// each of them — `smallest_enclosing` filters by end on the
-    /// way out.
-    entries: BTreeMap<(SourceId, u32), Vec<SpanEntry>>,
+    /// Sorted by `(source, start)`; nodes that share a start (a binary and its left
+    /// operand) stand in walk order.
+    entries: Vec<SpanEntry>,
 }
 
 impl SpanIndex {
@@ -49,54 +43,46 @@ impl SpanIndex {
     /// (their enclosing function / block span is derivable from
     /// their first expression child).
     pub fn build(program: &HirProgram) -> Self {
-        let mut v = Collector {
-            entries: BTreeMap::new(),
+        let mut collector = Collector {
+            entries: Vec::new(),
         };
-        walk_hir_program(&mut v, program);
-        Self { entries: v.entries }
+        walk_hir_program(&mut collector, program);
+        let mut entries = collector.entries;
+        entries.sort_by_key(|entry| (entry.source, entry.start));
+        entries.shrink_to_fit();
+        Self { entries }
     }
 
     /// Return the innermost HIR node whose span contains the
     /// `(source, byte_offset)` cursor position.
     ///
-    /// Walks the reverse range from the cursor back to the
-    /// beginning and returns the first entry whose span encloses
-    /// the offset. The BTreeMap is keyed by `(source, start)`, so
-    /// reverse iteration visits decreasing `start` — the first hit
-    /// is the one with the start closest to the cursor, which by
-    /// construction has the tightest span. Output-sensitive:
-    /// typically O(1) entries, O(depth) for deeply nested scrutinees.
+    /// Spans nest, so the enclosing one that starts closest to the cursor is the
+    /// innermost, and among those that share that start the one that ends first
+    /// is.
     pub fn smallest_enclosing(&self, source: SourceId, offset: u32) -> Option<HirNodeId> {
-        for (&(src, start), bucket) in self.entries.range(..=(source, offset)).rev() {
-            if src != source {
-                // Hit a different source — no further entries match.
+        let started = self
+            .entries
+            .partition_point(|entry| (entry.source, entry.start) <= (source, offset));
+        let mut best: Option<&SpanEntry> = None;
+        for entry in self.entries.iter().take(started).rev() {
+            let is_past_the_answer = best.is_some_and(|found| found.start != entry.start);
+            if entry.source != source || is_past_the_answer {
                 break;
             }
-            // Nodes can share a start (a binary and its left operand begin at the
-            // same byte); pick the tightest of the bucket. HIR spans nest
-            // properly, so within one bucket "smallest end" is "innermost".
-            if start > offset {
+            if entry.end <= offset {
                 continue;
             }
-            let mut best: Option<(u32, HirNodeId)> = None;
-            for entry in bucket {
-                if entry.end > offset {
-                    match best {
-                        Some((best_end, _)) if best_end <= entry.end => {}
-                        _ => best = Some((entry.end, entry.node)),
-                    }
-                }
-            }
-            if let Some((_, node)) = best {
-                return Some(node);
+            // Going backwards, `<=` leaves the first recorded of two equal spans.
+            if best.is_none_or(|found| entry.end <= found.end) {
+                best = Some(entry);
             }
         }
-        None
+        best.map(|entry| entry.node)
     }
 
     /// Number of recorded entries — useful for tests and metrics.
     pub fn len(&self) -> usize {
-        self.entries.values().map(|b| b.len()).sum()
+        self.entries.len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -105,7 +91,7 @@ impl SpanIndex {
 }
 
 struct Collector {
-    entries: BTreeMap<(SourceId, u32), Vec<SpanEntry>>,
+    entries: Vec<SpanEntry>,
 }
 
 impl Collector {
@@ -113,13 +99,12 @@ impl Collector {
         if span.source().is_anonymous() {
             return;
         }
-        self.entries
-            .entry((span.source(), span.start()))
-            .or_default()
-            .push(SpanEntry {
-                node,
-                end: span.end(),
-            });
+        self.entries.push(SpanEntry {
+            source: span.source(),
+            start: span.start(),
+            end: span.end(),
+            node,
+        });
     }
 }
 
@@ -191,6 +176,36 @@ mod tests {
         assert_eq!(idx.smallest_enclosing(src, 6), Some(HirNodeId::new(1)));
         // Offset outside the literal → None.
         assert!(idx.smallest_enclosing(src, 100).is_none());
+    }
+
+    fn entry(source: u32, start: u32, end: u32, node: u32) -> SpanEntry {
+        SpanEntry {
+            source: SourceId::new(source),
+            start,
+            end,
+            node: HirNodeId::new(node),
+        }
+    }
+
+    /// `a + b` beside `c`, in a second file that also holds something: the operand
+    /// wins over the operation it starts, the gap belongs to the operation, and a
+    /// place after every span belongs to nothing.
+    #[test]
+    fn smallest_enclosing_tells_apart_spans_that_share_a_start() {
+        let index = SpanIndex {
+            entries: vec![
+                entry(0, 0, 90, 9),
+                entry(1, 0, 5, 1),
+                entry(1, 0, 1, 2),
+                entry(1, 0, 1, 3),
+                entry(1, 4, 5, 4),
+            ],
+        };
+        let here = SourceId::new(1);
+        assert_eq!(index.smallest_enclosing(here, 0), Some(HirNodeId::new(2)));
+        assert_eq!(index.smallest_enclosing(here, 2), Some(HirNodeId::new(1)));
+        assert_eq!(index.smallest_enclosing(here, 4), Some(HirNodeId::new(4)));
+        assert_eq!(index.smallest_enclosing(here, 7), None);
     }
 
     #[test]

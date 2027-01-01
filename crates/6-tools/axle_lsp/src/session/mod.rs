@@ -2,6 +2,7 @@
 //! position conversions, import resolution and the stdlib surface.
 
 pub mod analysis;
+pub(crate) mod code_tokens;
 pub(crate) mod conversions;
 pub mod document;
 pub(crate) mod imports;

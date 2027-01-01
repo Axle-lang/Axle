@@ -3,6 +3,7 @@
 
 pub mod call_hierarchy;
 pub(crate) mod call_sites;
+pub(crate) mod declaration_index;
 pub mod goto;
 pub mod highlight;
 pub mod identifier_at;

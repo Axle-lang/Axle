@@ -46,10 +46,7 @@ impl<'a> DocCtx<'a> {
     }
 
     pub(super) fn unit(&self) -> UnitView<'a> {
-        UnitView {
-            hir: self.hir(),
-            source_map: &self.report.source_map,
-        }
+        UnitView::of_analysis(self.analysis, self.report)
     }
 
     /// The text `span` covers, in whichever file it was written.

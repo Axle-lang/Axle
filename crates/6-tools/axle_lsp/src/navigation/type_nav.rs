@@ -66,22 +66,28 @@ pub fn implementation_at(doc: &Document, uri: &Url, position: Position) -> Optio
 pub fn declarers(hir: &HirProgram, target: TypeId) -> Vec<TypeId> {
     hir.types
         .iter()
-        .filter(|(_, def)| def.instantiated_from().is_none() && lists(def, target))
+        .filter(|(_, def)| def.instantiated_from().is_none())
+        .filter(|(_, def)| named_in_header(def).contains(&target))
         .map(|(tid, _)| *tid)
         .collect()
 }
 
-/// Whether `def` names `target` as a base, a trait it declares, or a trait it
-/// extends.
-fn lists(def: &HirTypeDef, target: TypeId) -> bool {
-    match def {
+/// The types `def` names as its base, a trait it declares, or a trait it extends,
+/// each once.
+pub(super) fn named_in_header(def: &HirTypeDef) -> Vec<TypeId> {
+    let (base, traits): (Option<TypeId>, &[TypeId]) = match def {
         HirTypeDef::Class { base, traits, .. } | HirTypeDef::Exception { base, traits, .. } => {
-            *base == Some(target) || traits.contains(&target)
+            (*base, traits)
         }
-        HirTypeDef::Trait { extends, .. } => extends.contains(&target),
-        HirTypeDef::Struct { traits, .. } | HirTypeDef::Enum { traits, .. } => {
-            traits.contains(&target)
+        HirTypeDef::Trait { extends, .. } => (None, extends),
+        HirTypeDef::Struct { traits, .. } | HirTypeDef::Enum { traits, .. } => (None, traits),
+        HirTypeDef::Alias { .. } => (None, &[]),
+    };
+    let mut named: Vec<TypeId> = base.into_iter().collect();
+    for id in traits {
+        if !named.contains(id) {
+            named.push(*id);
         }
-        HirTypeDef::Alias { .. } => false,
     }
+    named
 }

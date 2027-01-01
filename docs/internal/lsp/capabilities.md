@@ -243,7 +243,7 @@ A type-argument list such as `g<A, B>(x)` is skipped whole:
 - An "N references" lens above every user function and an "N declarers" lens above every user class / trait.
 - A generic declaration carries one lens, which counts the uses of every instance. An imported name gets none on its `use` line.
 - The initial pass emits only ranges + a `data` tag; the count is given by `codeLens/resolve` (`resolve_provider: true`).
-- The first count walks the program once and keeps every call site (`navigation/call_sites.rs`), so the others are a lookup.
+- The first count walks the program once and keeps every call site (`navigation/call_sites.rs`), so the others are a lookup. The records of a generic declaration and the declarers of a type are filed once too (`navigation/declaration_index.rs`): the lenses of a file cost what the file holds, and not its size times the size of the program.
 
 ## See also
 

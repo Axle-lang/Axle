@@ -801,7 +801,7 @@ src/
       zeroed_value/                          177  (2 files)
         mod.rs                               177
         tests.rs                             188  [test]
-  query/                                    5237  (54 files)
+  query/                                    5222  (54 files)
     mod.rs                                    40
     classes/                                 291  (3 files)
       exception_coverage.rs                  121
@@ -834,12 +834,12 @@ src/
       local_mentions.rs                      109
       mod.rs                                   7
       param_copies.rs                        125
-    lookup/                                  520  (6 files)
+    lookup/                                  505  (6 files)
       destructors.rs                          99
       function_extent.rs                      87
       indices.rs                             147
       mod.rs                                   9
-      span_index.rs                          138
+      span_index.rs                          123
       written_declarations.rs                 40
     memory/                                  530  (7 files)
       array_fill.rs                           89

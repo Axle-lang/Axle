@@ -13,6 +13,7 @@
 //! offset-sensitivity of a query is named once here, so a handler reads the
 //! policy rather than folding `report` and `last_good_analysis` itself.
 
+use std::borrow::Cow;
 use std::mem;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -20,9 +21,12 @@ use std::sync::Arc;
 use ropey::Rope;
 use tower_lsp::lsp_types::Position;
 
-use axle_diagnostics::Span;
+use axle_diagnostics::{SourceId, Span};
+
+use axle_lexer::SpannedToken;
 
 use super::analysis::{Analysis, AnalysisReport};
+use super::code_tokens::code_tokens;
 use super::conversions::{position_to_offset, to_tower_range};
 use super::text_change::TextChange;
 use crate::hover::doc_comments::DocComments;
@@ -240,6 +244,17 @@ impl Document {
     /// only need a slice of lines should query the rope directly.
     pub fn text(&self) -> String {
         self.rope.to_string()
+    }
+
+    /// The tokens of the text, taken from its analysis when there is one.
+    pub(crate) fn code_tokens(&self) -> Cow<'_, [SpannedToken]> {
+        match self.current_analysis() {
+            Some((report, analysis)) => {
+                let lexed = analysis.lexed();
+                Cow::Borrowed(lexed.tokens_of(&report.source_map, report.source_id))
+            }
+            None => Cow::Owned(code_tokens(&self.doc_cache.source, SourceId::ANONYMOUS)),
+        }
     }
 
     /// The cached document source and its doc-comment scan (refreshed on
