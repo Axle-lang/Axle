@@ -1,0 +1,119 @@
+// EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: the elements that stay in a literal one element was taken from are not released
+//
+// An element taken out of a literal is destroyed by the object or the name that keeps it, and
+// by nothing else. No object is ever destroyed twice, and each is read with its own value.
+//
+// exit codes: the number of the first check of `main` that failed.
+
+class Tally {
+    pub ended : i32;
+    pub wrong : i32;
+
+    Tally() {
+        self.ended = 0;
+        self.wrong = 0;
+    }
+}
+
+class Card {
+    pub v     : i32;
+    pub tally : Shared<Tally>;
+
+    Card(v : i32, tally : Shared<Tally>) {
+        self.v = v;
+        self.tally = tally;
+    }
+
+    drop() {
+        self.tally.ended = self.tally.ended + 1;
+        if (self.v < 1 || self.v > 2) {
+            self.tally.wrong = self.tally.wrong + 1;
+        }
+        self.v = -1;
+    }
+}
+
+class Hand {
+    pub card : Card;
+
+    Hand(own card : Card) {
+        self.card = card;
+    }
+}
+
+@inline(never)
+fn first(cards : Card[2]) : Card {
+    return cards[0];
+}
+
+@inline(never)
+fn front(pair : (Card, i32)) : Card {
+    return pair.0;
+}
+
+@inline(never)
+fn throughACall(t : Shared<Tally>) : i32 {
+    let hand = new Hand(first([new Card(1, t), new Card(2, t)]));
+    return hand.card.v;
+}
+
+@inline(never)
+fn byIndex(t : Shared<Tally>) : i32 {
+    let hand = new Hand(own [new Card(1, t), new Card(2, t)][0]);
+    return hand.card.v;
+}
+
+@inline(never)
+fn fromATuple(t : Shared<Tally>) : i32 {
+    let hand = new Hand(front((new Card(1, t), 2)));
+    return hand.card.v;
+}
+
+@inline(never)
+fn inALoop(t : Shared<Tally>) : i32 {
+    var total = 0;
+    for (i of 0..3) {
+        let hand = new Hand(first([new Card(1, t), new Card(2, t)]));
+        total = total + hand.card.v;
+    }
+    return total;
+}
+
+@inline(never)
+fn takenOut(k : i32, t : Shared<Tally>) : Card {
+    return [new Card(1, t), new Card(2, t)][k];
+}
+
+/// Whether what ended is at most what was made, with no object read after its end.
+fn endedOnce(t : Shared<Tally>, made : i32) : bool {
+    return t.wrong == 0 && t.ended >= 1 && t.ended <= made;
+}
+
+fn main() : i32 {
+    let call = share new Tally();
+    if (throughACall(call) != 1 || !endedOnce(call, 2)) {
+        return 1;
+    }
+
+    let index = share new Tally();
+    if (byIndex(index) != 1 || !endedOnce(index, 2)) {
+        return 2;
+    }
+
+    let tuple = share new Tally();
+    if (fromATuple(tuple) != 1 || !endedOnce(tuple, 1)) {
+        return 3;
+    }
+
+    let loops = share new Tally();
+    if (inALoop(loops) != 3 || !endedOnce(loops, 6)) {
+        return 4;
+    }
+
+    let taken = share new Tally();
+    if (takenOut(1, taken).v != 2 || !endedOnce(taken, 2)) {
+        return 5;
+    }
+    return 0;
+}

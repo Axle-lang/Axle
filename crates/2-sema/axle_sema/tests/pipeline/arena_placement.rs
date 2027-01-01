@@ -16,6 +16,7 @@ use axle_hir_core::verdict::CtorDisposition;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
+use axle_hir::query::Probe;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
@@ -289,4 +290,42 @@ fn test_closure_capturing_a_scalar_leaves_its_source_objects_on_the_arena() {
     let arena = ArenaLocals::of(&program, "make");
     assert!(!arena.bound.is_empty());
     assert_eq!(arena.released, Vec::<LocalId>::new());
+}
+
+/// An element an object keeps is freed by that object's destructor, so it may not live in
+/// the arena, whichever way it is taken out of the literal. One a constructor only reads may.
+#[test]
+fn test_element_of_a_literal_kept_by_a_constructor_stays_off_the_arena() {
+    const HOLDER: &str =
+        "class Hand { pub card : Wrap; Hand(own card : Wrap) { self.card = card; } }
+class Peek { pub value : i64; Peek(cards : Wrap[2]) { self.value = cards[0].value; } }
+@inline(never) fn first(cards : Wrap[2]) : Wrap { return cards[0]; }
+@inline(never) fn front(pair : (Wrap, i32)) : Wrap { return pair.0; }
+";
+    let kept = [
+        "new Hand(first([new Wrap(1), new Wrap(2)]))",
+        "new Hand(own [new Wrap(1), new Wrap(2)][0])",
+        "new Hand(front((new Wrap(1), 2)))",
+    ];
+    for made in kept {
+        let once =
+            format!("{HOLDER}fn once() : i64 {{ let hand = {made}; return hand.card.value; }}");
+        assert_eq!(arena_allocations(&once), 0, "{made}");
+    }
+    let lent =
+        format!("{HOLDER}fn once() : i64 {{ let peek = new Peek([new Wrap(1), new Wrap(2)]); return peek.value; }}");
+    assert!(arena_allocations(&lent) > 0);
+}
+
+/// How many objects `once` makes in the arena.
+fn arena_allocations(functions: &str) -> usize {
+    let program = analyze_code_uninlined(&format!(
+        "{CLASSES}{functions}\nfn main() : i32 {{ return 0; }}"
+    ));
+    let mut found = 0;
+    user_fn(&program, "once").body.any_expr(|expr| {
+        found += usize::from(matches!(expr.kind, HirExprKind::ArenaAlloc(_)));
+        Probe::Descend
+    });
+    found
 }

@@ -101,6 +101,19 @@ impl HirExpr {
         }
     }
 
+    /// Everything a literal holds: [`Self::aggregate_literal_parts`], and the elements of an
+    /// array literal. `None` for anything else.
+    // Any other kind is left to the door of the aggregates.
+    #[allow(clippy::wildcard_enum_match_arm)]
+    pub fn literal_contents(&self) -> Option<Vec<&HirExpr>> {
+        match &self.kind {
+            HirExprKind::ArrayInit(elements) | HirExprKind::HeapArrayInit { elements, .. } => {
+                Some(elements.iter().collect())
+            }
+            _ => self.aggregate_literal_parts(),
+        }
+    }
+
     /// The slot of every leaf of `self`'s value that is a whole-field read.
     pub fn field_leaf_keys(&self) -> Vec<FieldSlot> {
         self.value_leaves_through_casts()
