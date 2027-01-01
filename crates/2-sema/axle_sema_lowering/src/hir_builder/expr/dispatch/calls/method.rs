@@ -130,11 +130,12 @@ fn member_of_a_type(
 /// Whether no method of `receiver` may be looked up: its own lowering failed, or it may
 /// be null, which is reported here.
 ///
-/// A receiver that failed is not reported again: "method not found on `<type error>`"
-/// would bury the diagnostic that explains the program. Null is asked once, ahead of
+/// A receiver that failed, or whose type holds a part that did, is not reported
+/// again: "method not found on `<type error>`" would bury the diagnostic that
+/// explains the program. Null is asked once, ahead of
 /// every kind of receiver, and `?.` needs no exemption: it hands over a proven payload.
 fn refuses_receiver(ctx: &mut LowerCtx, receiver: &HirExpr, call: CalledMethod<'_>) -> bool {
-    if matches!(receiver.ty, HirType::Error) {
+    if receiver.ty.contains_error() {
         return true;
     }
     let may_be_null = matches!(receiver.ty, HirType::Nullable(_))

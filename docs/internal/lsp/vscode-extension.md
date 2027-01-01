@@ -36,9 +36,9 @@ VS Code
 | *(snippets, served by the server)* | Snippets come from `textDocument/completion`, in bare-identifier position only (`axle_lsp::completion::snippets`). They never appear after `.`, `::` or `:`. The extension ships no `contributes.snippets` file. |
 | `contributes.semanticTokenTypes` | Registers the four custom token types the server's legend carries: `builtinType` (superType `type`), `selfKeyword`, `boolean` and `nullLiteral` (superType `keyword`). A theme that styles only `type` or `keyword` still colours them. |
 | `contributes.semanticTokenModifiers` | Registers the four custom modifiers: `mutable`, `controlFlow`, `unsafe` and `ownership`. |
-| `contributes.semanticTokenScopes` | Maps all 21 semantic-token types, and the useful `type.modifier` pairs, onto Rust-flavoured TextMate scopes, so any theme colours Axle without per-theme rules. See [Colouring](#colouring). |
-| `contributes.themes` | Two curated themes, `Axle Dark` (`vs-dark`) and `Axle Light` (`vs`), in `themes/`. |
-| `contributes.configurationDefaults` | The `[axle]` editor defaults (semantic highlighting on, parameter hints, inlay hints, snippets sorted last) and four theme-neutral `fontStyle` rules. It forces no colour. |
+| `contributes.semanticTokenScopes` | Maps all 21 semantic-token types, and the useful `type.modifier` pairs, onto standard TextMate scopes, so any theme colours Axle without per-theme rules. See [Colouring](#colouring). |
+| `contributes.themes` | Two themes, `Axle Dark` (`vs-dark`) and `Axle Light` (`vs`), in `themes/`, written from [the palette](#the-palette). |
+| `contributes.configurationDefaults` | The `[axle]` editor defaults (semantic highlighting on, parameter hints, inlay hints, snippets sorted last). It forces no colour and no style. |
 | `contributes.taskDefinitions` | Declares the `axle` task type, with `command` (required), `args` and `file`. |
 | `contributes.configuration` | 12 settings, listed below. |
 | `contributes.commands` | `axle.restartServer`, `axle.showServerLog`, `axle.rename`, `axle.findReferences`, `axle.formatDocument`, `axle.toggleCodeLens`. |
@@ -136,7 +136,7 @@ The same case raises a warning once per server version (kept in workspace state)
 
 Colour is two layers over one set of names. The TextMate grammar paints the file before the server answers, and is the only layer without a client. The server's semantic tokens then repaint each identifier by what sema decided it is.
 
-Both layers name their tokens with Rust-style TextMate scopes, because those are the scopes existing themes already colour. Any theme paints Axle close to Rust.
+Both layers name their tokens with the TextMate scopes existing themes already colour, so any theme paints Axle.
 
 ```text
  axle.tmLanguage.json ──► scopes (keyword.control.axle, entity.name.type.struct.axle, …)
@@ -145,32 +145,51 @@ Both layers name their tokens with Rust-style TextMate scopes, because those are
                                     └─► semanticTokenColors of Axle Dark / Axle Light
 ```
 
-`configurationDefaults` forces no palette. A colour set there wins over the user's theme on every theme, which is what made Axle look the same, and wrong, everywhere. It keeps only what no theme decides: semantic highlighting on for `[axle]`, and four `fontStyle` rules.
+`configurationDefaults` holds no colour and no font style. One set there wins over the user's theme on every theme. It keeps only what no theme decides: semantic highlighting on for `[axle]`.
 
-| Rule | Effect |
-|---|---|
-| `*.mutable:axle` | underline, on every token carrying the `mutable` modifier |
-| `*.abstract:axle` | italic |
-| `interface:axle`, `typeParameter:axle` | italic |
+### The palette
 
-The two themes in `themes/` colour both layers: `tokenColors` for the grammar and `semanticTokenColors` for the server. They set no `colors` block, so the base `uiTheme` supplies the editor chrome.
+**One role, one colour, in every editor.** `editors/palette.json` is the only place a colour is chosen. A script writes the four files that carry it:
 
-| Group | Dark | Light |
-|---|---|---|
-| keywords and storage (`fn let var class struct impl pub mut own …`) | `#569CD6` | `#0000FF` |
-| control flow (`if match for return try throw await …`) | `#C586C0` | `#AF00DB` |
-| `unsafe` | `#D19A66` | `#A0521A` |
-| `self`, `true`, `false`, `null`, `void` | `#569CD6` | `#0000FF` |
-| namespace, struct, class, enum, builtin type, type parameter | `#4EC9B0` | `#267F99` |
-| function, method | `#DCDCAA` | `#795E26` |
-| variable, parameter, property | `#9CDCFE` | `#001080` |
-| constant (a `readonly` variable, a global `const`) and enum member | `#4FC1FF` | `#0070C1` |
-| decorator | `#D7BA7D` | `#9A6700` |
-| string | `#CE9178` | `#A31515` |
-| escape sequence, interpolation delimiters | `#D7BA7D` | `#EE0000` |
-| number | `#B5CEA8` | `#098658` |
-| comment (doc comment slightly lighter, doc tags) | `#6A9955` (`#7CA668`, `#78AD63`) | `#008000` (`#287A28`, `#006400`) |
-| operator, punctuation | `#D4D4D4` | `#000000` |
+```text
+ editors/palette.json
+   │   role ─► dark, light, semantic tokens, scopes
+   ▼
+ node tools/scripts/editor-colors.mjs        (--check: write nothing, fail on a difference)
+   ├─► editors/vscode/themes/axle-{dark,light}-color-theme.json
+   └─► editors/jetbrains/src/main/resources/colorSchemes/Axle{Dark,Light}.xml
+```
+
+| Role | Paints | Dark | Light |
+|---|---|---|---|
+| `variable` | a local, a parameter, a captured value | `#CBD3DC` | `#1F2328` |
+| `field` | a field: declared, read, assigned, labelled in a literal | `#C3A1DC` | `#871094` |
+| `constant` | a `const`, a variant of an enum | `#7DB8EC` | `#1257B8` |
+| `number` | a number literal | `#7DB8EC` | `#1257B8` |
+| `function` | a function or a method, declared or called | `#FFC66D` | `#7A5900` |
+| `type` | a class, a struct, an enum, an alias, a type parameter, a primitive, a vector, `void` | `#62C3BE` | `#0B7285` |
+| `trait` | a trait: the colour of a type, in italics | `#62C3BE` | `#0B7285` |
+| `namespace` | a module of a path | `#9DB0C4` | `#4A6078` |
+| `keyword` | a reserved word, `self`, `true`, `false`, `null` | `#D98E6A` | `#A83B08` |
+| `unsafe` | the word `unsafe` | `#F0796F` | `#C2182B` |
+| `annotation` | an annotation, its `@` included | `#C6BB4F` | `#656A00` |
+| `string` | a string or a character, its escapes included | `#8FBC79` | `#2C7A33` |
+| `punctuation` | an operator, a bracket, a separator, the `${` and `}` of a string | `#A9B4C0` | `#4F5963` |
+| `comment` | a comment | `#8E959E` | `#6E7781` |
+| `doc_comment` | a documentation comment | `#8DAA8C` | `#4F7350` |
+| `doc_tag` | a tag of a documentation comment, `@param` | `#AFCBAE` | `#3A5F3B` |
+
+What the table decides:
+
+- **A role is what a thing is**, never what is done to it. A `var`, a `static` function or a declaration has the colour of its kind, and nothing is underlined: the underline belongs to the link under the pointer.
+- **Every type has one colour**, a struct as a class and a primitive as both. A trait has it in italics, the only italics of the palette.
+- **What is fixed when the program is compiled has one colour**: a number, a constant, a variant.
+- **Every reserved word has one colour**, except `unsafe`, which must be seen.
+- **The grammar and the server give a word the same role** wherever the text settles it, so a file does not change colour when the server answers. The grammar cannot tell a field from a parameter at its declaration, nor a label in a struct literal; the server paints those.
+
+The script refuses a colour whose contrast is under 4.5:1 on a background it is meant for (`backgrounds` in the palette), and a semantic token or a scope claimed by two roles. A comment is held to 4:1.
+
+### Other themes
 
 The server's token types map to scopes as follows. A modifier pair is listed only where it changes the scope.
 
@@ -205,7 +224,7 @@ The server's token types map to scopes as follows. A modifier pair is listed onl
 | `string` | `string.quoted.double` |
 | `number` | `constant.numeric` |
 
-`mutable` has no scope: a TextMate scope cannot express "written after declaration", so only the client-side underline rule carries it.
+`mutable` has no scope: a name written after its declaration is the same name.
 
 The legend itself is defined in [`semantic-tokens.md`](semantic-tokens.md). The custom ids are registered in `package.json` and must stay in step with it.
 
@@ -213,7 +232,7 @@ The legend itself is defined in [`semantic-tokens.md`](semantic-tokens.md). The 
 
 The grammar describes the current language, and its reserved words come from the token table of `crates/1-frontend/axle_lexer/src/token.rs`.
 
-Words that are not reserved (`extends`, `copy`, `share`, `unshare`) are patterns that fire only in their context:
+Words that are not reserved (`extends`, `where`, `when`, `not`, `copy`, `share`, `unshare`, `downgrade`, `upgrade`) are patterns that fire only in their context:
 
 - `extends` before a base type;
 - the verbs before an operand, and never after a `.` or a `fn`;
@@ -226,6 +245,8 @@ Words that are not reserved (`extends`, `copy`, `share`, `unshare`) are patterns
 | `i32<0..28>` | `support.type.primitive`, `punctuation.brackets.angle`, `constant.numeric`, `keyword.operator.range` |
 | `fn Shape::v` | `storage.type.function`, `entity.name.type`, `punctuation.separator.path`, `entity.name.function` |
 | `Color::Red`, `Math::PI` | `variable.other.enummember`, `variable.other.constant` |
+| `shapes::Disc` | `entity.name.namespace`, `entity.name.type`: a capitalised name behind a module is a type |
+| `void` | `support.type.primitive` |
 | `"a ${x} \n"`, `` `a ${x}` `` | `string.quoted.double`, `string.quoted.other.template`, `punctuation.section.embedded`, `constant.character.escape` |
 | `@derive` | `meta.decorator`, `entity.name.function.decorator` |
 

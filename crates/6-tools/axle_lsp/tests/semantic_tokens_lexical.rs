@@ -197,10 +197,10 @@ fn primitive_type_names_are_builtin_types() {
 }
 
 #[test]
-fn void_is_a_keyword_not_a_builtin_type() {
+fn void_is_written_where_a_type_is_and_painted_as_one() {
     let scene = Scene::of("fn main() : void { }");
     let token = scene.expect_token("void", 0);
-    assert_eq!(token.ty, type_index(&SemanticTokenType::KEYWORD));
+    assert_eq!(token.ty, custom_type("builtinType"));
 }
 
 #[test]

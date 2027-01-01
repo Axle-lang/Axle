@@ -1,7 +1,6 @@
-//! Document structure: symbols, folding, selection ranges, links and lenses.
+//! Document structure: symbols, folding, selection ranges and lenses.
 
 pub mod code_lens;
-pub mod document_link;
 pub mod document_symbols;
 pub mod folding;
 pub mod selection;

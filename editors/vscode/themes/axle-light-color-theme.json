@@ -4,273 +4,283 @@
     "type": "light",
     "semanticHighlighting": true,
     "semanticTokenColors": {
-        "namespace": "#1B7F8C",
-        "type": "#1B7F8C",
-        "class": "#1B7F8C",
-        "struct": "#17806A",
-        "enum": "#1B7F8C",
-        "builtinType": "#1B7F8C",
-        "interface": {
-            "foreground": "#1B7F8C",
-            "fontStyle": "italic"
+        "variable": {
+            "foreground": "#1F2328",
+            "fontStyle": ""
         },
-        "typeParameter": {
-            "foreground": "#1B7F8C",
-            "fontStyle": "italic"
+        "parameter": {
+            "foreground": "#1F2328",
+            "fontStyle": ""
         },
-        "function": "#00627A",
-        "method": "#00627A",
-        "variable": "#080808",
-        "parameter": "#080808",
-        "property": "#871094",
+        "property": {
+            "foreground": "#871094",
+            "fontStyle": ""
+        },
         "variable.readonly": {
-            "foreground": "#871094",
-            "fontStyle": "italic"
-        },
-        "property.readonly": {
-            "foreground": "#871094",
-            "fontStyle": "italic"
+            "foreground": "#1257B8",
+            "fontStyle": ""
         },
         "enumMember": {
-            "foreground": "#871094",
+            "foreground": "#1257B8",
+            "fontStyle": ""
+        },
+        "number": {
+            "foreground": "#1257B8",
+            "fontStyle": ""
+        },
+        "function": {
+            "foreground": "#7A5900",
+            "fontStyle": ""
+        },
+        "method": {
+            "foreground": "#7A5900",
+            "fontStyle": ""
+        },
+        "type": {
+            "foreground": "#0B7285",
+            "fontStyle": ""
+        },
+        "class": {
+            "foreground": "#0B7285",
+            "fontStyle": ""
+        },
+        "struct": {
+            "foreground": "#0B7285",
+            "fontStyle": ""
+        },
+        "enum": {
+            "foreground": "#0B7285",
+            "fontStyle": ""
+        },
+        "typeParameter": {
+            "foreground": "#0B7285",
+            "fontStyle": ""
+        },
+        "builtinType": {
+            "foreground": "#0B7285",
+            "fontStyle": ""
+        },
+        "interface": {
+            "foreground": "#0B7285",
             "fontStyle": "italic"
         },
-        "keyword": "#0033B3",
-        "keyword.controlFlow": "#0033B3",
-        "keyword.unsafe": "#C7402E",
-        "keyword.ownership": "#A02C6D",
-        "selfKeyword": "#0033B3",
-        "boolean": "#0033B3",
-        "nullLiteral": "#0033B3",
-        "decorator": "#9E880D",
-        "string": "#067D17",
-        "number": "#1750EB",
-        "function.static": {
-            "fontStyle": "italic"
+        "namespace": {
+            "foreground": "#4A6078",
+            "fontStyle": ""
         },
-        "method.static": {
-            "fontStyle": "italic"
+        "keyword": {
+            "foreground": "#A83B08",
+            "fontStyle": ""
         },
-        "*.mutable": {
-            "fontStyle": "underline"
+        "selfKeyword": {
+            "foreground": "#A83B08",
+            "fontStyle": ""
         },
-        "*.abstract": {
-            "fontStyle": "italic"
+        "boolean": {
+            "foreground": "#A83B08",
+            "fontStyle": ""
+        },
+        "nullLiteral": {
+            "foreground": "#A83B08",
+            "fontStyle": ""
+        },
+        "keyword.unsafe": {
+            "foreground": "#C2182B",
+            "fontStyle": ""
+        },
+        "decorator": {
+            "foreground": "#656A00",
+            "fontStyle": ""
+        },
+        "string": {
+            "foreground": "#2C7A33",
+            "fontStyle": ""
         }
     },
     "tokenColors": [
         {
-            "name": "Comment",
+            "name": "a local, a parameter, a captured value",
             "scope": [
-                "comment",
-                "punctuation.definition.comment"
-            ],
-            "settings": {
-                "foreground": "#8C8C8C"
-            }
-        },
-        {
-            "name": "Documentation comment",
-            "scope": [
-                "comment.line.documentation",
-                "comment.block.documentation"
-            ],
-            "settings": {
-                "foreground": "#4A8A2F"
-            }
-        },
-        {
-            "name": "Documentation tag",
-            "scope": [
-                "keyword.other.documentation.tag",
-                "storage.type.class.doc"
-            ],
-            "settings": {
-                "foreground": "#3D7A1C"
-            }
-        },
-        {
-            "name": "Keyword and storage",
-            "scope": [
-                "keyword",
-                "keyword.other",
-                "storage",
-                "storage.type",
-                "storage.modifier",
-                "keyword.operator.expression",
-                "keyword.operator.new",
-                "keyword.operator.sizeof"
-            ],
-            "settings": {
-                "foreground": "#0033B3"
-            }
-        },
-        {
-            "name": "Control flow",
-            "scope": [
-                "keyword.control"
-            ],
-            "settings": {
-                "foreground": "#0033B3"
-            }
-        },
-        {
-            "name": "Unsafe",
-            "scope": [
-                "keyword.other.unsafe"
-            ],
-            "settings": {
-                "foreground": "#C7402E"
-            }
-        },
-        {
-            "name": "Language constants and self",
-            "scope": [
-                "variable.language",
-                "constant.language",
-                "constant.language.boolean",
-                "constant.language.null",
-                "constant.language.void"
-            ],
-            "settings": {
-                "foreground": "#0033B3"
-            }
-        },
-        {
-            "name": "Namespace, type, struct, class, enum, builtin type, type parameter",
-            "scope": [
-                "entity.name.namespace",
-                "entity.name.type",
-                "entity.name.type.class",
-                "entity.name.type.enum",
-                "entity.name.type.alias",
-                "entity.other.inherited-class",
-                "support.type",
-                "support.class"
-            ],
-            "settings": {
-                "foreground": "#1B7F8C"
-            }
-        },
-        {
-            "name": "Interface and type parameter",
-            "scope": [
-                "entity.name.type.interface",
-                "entity.name.type.parameter"
-            ],
-            "settings": {
-                "foreground": "#1B7F8C",
-                "fontStyle": "italic"
-            }
-        },
-        {
-            "name": "Function and method",
-            "scope": [
-                "entity.name.function",
-                "support.function"
-            ],
-            "settings": {
-                "foreground": "#00627A"
-            }
-        },
-        {
-            "name": "Decorator and annotation",
-            "scope": [
-                "meta.decorator",
-                "entity.name.function.decorator",
-                "punctuation.definition.decorator"
-            ],
-            "settings": {
-                "foreground": "#9E880D"
-            }
-        },
-        {
-            "name": "Variable, parameter, property",
-            "scope": [
+                "source.axle",
+                "meta.interpolation",
                 "variable",
                 "variable.other.readwrite",
-                "variable.parameter",
+                "variable.parameter"
+            ],
+            "settings": {
+                "foreground": "#1F2328",
+                "fontStyle": ""
+            }
+        },
+        {
+            "name": "a field: declared, read, assigned, labelled in a literal",
+            "scope": [
                 "variable.other.property"
             ],
             "settings": {
-                "foreground": "#080808"
+                "foreground": "#871094",
+                "fontStyle": ""
             }
         },
         {
-            "name": "Constant and enum member",
+            "name": "a `const`, a variant of an enum",
             "scope": [
                 "variable.other.constant",
                 "variable.other.enummember",
                 "constant.other"
             ],
             "settings": {
-                "foreground": "#871094",
-                "fontStyle": "italic"
+                "foreground": "#1257B8",
+                "fontStyle": ""
             }
         },
         {
-            "name": "String and character",
-            "scope": [
-                "string",
-                "string.quoted"
-            ],
-            "settings": {
-                "foreground": "#067D17"
-            }
-        },
-        {
-            "name": "Escape sequence and interpolation delimiters",
-            "scope": [
-                "constant.character.escape",
-                "punctuation.section.embedded"
-            ],
-            "settings": {
-                "foreground": "#0037A6"
-            }
-        },
-        {
-            "name": "Number",
+            "name": "a number literal",
             "scope": [
                 "constant.numeric"
             ],
             "settings": {
-                "foreground": "#1750EB"
+                "foreground": "#1257B8",
+                "fontStyle": ""
             }
         },
         {
-            "name": "Operator and punctuation",
+            "name": "a function or a method, declared or called",
+            "scope": [
+                "entity.name.function",
+                "support.function"
+            ],
+            "settings": {
+                "foreground": "#7A5900",
+                "fontStyle": ""
+            }
+        },
+        {
+            "name": "a class, a struct, an enum, an alias, a type parameter, a primitive, a vector, `void`",
+            "scope": [
+                "entity.name.type",
+                "entity.other.inherited-class",
+                "support.type",
+                "support.class"
+            ],
+            "settings": {
+                "foreground": "#0B7285",
+                "fontStyle": ""
+            }
+        },
+        {
+            "name": "a trait: the colour of a type, in italics",
+            "scope": [
+                "entity.name.type.interface"
+            ],
+            "settings": {
+                "foreground": "#0B7285",
+                "fontStyle": "italic"
+            }
+        },
+        {
+            "name": "a module of a path",
+            "scope": [
+                "entity.name.namespace"
+            ],
+            "settings": {
+                "foreground": "#4A6078",
+                "fontStyle": ""
+            }
+        },
+        {
+            "name": "a reserved word, `self`, `true`, `false`, `null`",
+            "scope": [
+                "keyword",
+                "storage",
+                "variable.language",
+                "constant.language",
+                "keyword.operator.expression",
+                "keyword.operator.new",
+                "keyword.operator.sizeof"
+            ],
+            "settings": {
+                "foreground": "#A83B08",
+                "fontStyle": ""
+            }
+        },
+        {
+            "name": "the word `unsafe`",
+            "scope": [
+                "keyword.other.unsafe"
+            ],
+            "settings": {
+                "foreground": "#C2182B",
+                "fontStyle": ""
+            }
+        },
+        {
+            "name": "an annotation, its `@` included",
+            "scope": [
+                "meta.decorator",
+                "entity.name.function.decorator",
+                "punctuation.definition.decorator"
+            ],
+            "settings": {
+                "foreground": "#656A00",
+                "fontStyle": ""
+            }
+        },
+        {
+            "name": "a string or a character, its escapes included",
+            "scope": [
+                "string",
+                "constant.character.escape"
+            ],
+            "settings": {
+                "foreground": "#2C7A33",
+                "fontStyle": ""
+            }
+        },
+        {
+            "name": "an operator, a bracket, a separator, the `${` and `}` of a string",
             "scope": [
                 "keyword.operator",
                 "punctuation",
-                "meta.brace"
+                "meta.brace",
+                "punctuation.section.embedded"
             ],
             "settings": {
-                "foreground": "#080808"
+                "foreground": "#4F5963",
+                "fontStyle": ""
             }
         },
         {
+            "name": "a comment",
             "scope": [
-                "support.type.primitive",
-                "storage.type.primitive"
+                "comment",
+                "punctuation.definition.comment"
             ],
             "settings": {
-                "foreground": "#1B7F8C"
+                "foreground": "#6E7781",
+                "fontStyle": ""
             }
         },
         {
+            "name": "a documentation comment",
             "scope": [
-                "keyword.other.ownership"
+                "comment.line.documentation",
+                "comment.block.documentation"
             ],
             "settings": {
-                "foreground": "#A02C6D"
+                "foreground": "#4F7350",
+                "fontStyle": ""
             }
         },
         {
+            "name": "a tag of a documentation comment, `@param`",
             "scope": [
-                "entity.name.type.struct"
+                "keyword.other.documentation.tag",
+                "storage.type.class.doc"
             ],
             "settings": {
-                "foreground": "#17806A"
+                "foreground": "#3A5F3B",
+                "fontStyle": ""
             }
         }
     ]

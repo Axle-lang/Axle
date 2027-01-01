@@ -31,27 +31,42 @@ use axle_sema::{AnalyzeOptions, SemanticError};
 
 use tower_lsp::lsp_types::Url;
 
+use super::code_tokens::LexedFiles;
 use super::stdlib;
+use super::unresolved_import::UnresolvedImport;
 use crate::hover::waiting::WaitFacts;
 use crate::navigation::call_sites::CallSites;
+use crate::navigation::declaration_index::DeclarationIndex;
+use crate::semantic_tokens::names::KnownNames;
 
 /// Successful analysis: HIR + span index ready for hover / goto-def.
 #[derive(Debug)]
 pub struct Analysis {
     pub hir: HirProgram,
     pub span_index: SpanIndex,
+    lexed: LexedFiles,
     call_sites: OnceLock<CallSites>,
+    declarations: OnceLock<DeclarationIndex>,
     wait_facts: OnceLock<Option<WaitFacts>>,
+    known_names: OnceLock<KnownNames>,
 }
 
 impl Analysis {
-    fn of(hir: HirProgram) -> Self {
+    fn of(hir: HirProgram, source_map: &SourceMap) -> Self {
         Self {
+            lexed: LexedFiles::of(source_map),
             span_index: SpanIndex::build(&hir),
             hir,
             call_sites: OnceLock::new(),
+            declarations: OnceLock::new(),
             wait_facts: OnceLock::new(),
+            known_names: OnceLock::new(),
         }
+    }
+
+    /// The tokens of each file of the program.
+    pub(crate) fn lexed(&self) -> &LexedFiles {
+        &self.lexed
     }
 
     /// Every use of every function and method, walked at the first question and
@@ -60,11 +75,23 @@ impl Analysis {
         self.call_sites.get_or_init(|| CallSites::of(&self.hir))
     }
 
+    /// What each declaration of the program stands for, filed at the first question.
+    pub(crate) fn declarations(&self) -> &DeclarationIndex {
+        self.declarations
+            .get_or_init(|| DeclarationIndex::of(&self.hir))
+    }
+
     /// Which functions wait, derived at the first hover that asks.
     pub(crate) fn wait_facts(&self) -> Option<&WaitFacts> {
         self.wait_facts
             .get_or_init(|| WaitFacts::of(&self.hir))
             .as_ref()
+    }
+
+    /// What the names declared at the top level stand for, read at the first colour
+    /// asked.
+    pub(crate) fn known_names(&self) -> &KnownNames {
+        self.known_names.get_or_init(|| KnownNames::of(&self.hir))
     }
 }
 
@@ -78,6 +105,9 @@ pub struct AnalysisReport {
     pub lex_errors: Vec<LexError>,
     pub parse_errors: Vec<ParseError>,
     pub semantic_errors: Vec<SemanticError>,
+    /// The imports of this file that lead nowhere, which explain the errors about
+    /// the names they should have brought.
+    pub unresolved_imports: Vec<UnresolvedImport>,
     /// Partial HIR + span index for IDE queries: the recovered HIR even when
     /// the file has lex / parse / semantic errors, which travel in the vectors
     /// above independently of this field. Both producers (`analyze_once`,
@@ -89,6 +119,15 @@ pub struct AnalysisReport {
 }
 
 impl AnalysisReport {
+    /// The report with the imports of the file `path` of `project` followed.
+    fn following_imports(mut self, path: &Path, project: &ProjectModel) -> Self {
+        let text = self.source_map.file(self.source_id).map(|file| &file.text);
+        self.unresolved_imports = text
+            .map(|text| UnresolvedImport::all(text, self.source_id, path, project))
+            .unwrap_or_default();
+        self
+    }
+
     /// `true` if the report contains no errors at any stage.
     pub fn is_clean(&self) -> bool {
         self.lex_errors.is_empty()
@@ -138,13 +177,15 @@ impl FrontEnd {
         let program = Program::new(self.declarations, Span::new(0, 0));
         let (hir, semantic_errors) =
             axle_sema::analyze_recovering(&program, options_for(Some(path)));
+        let analysis = Analysis::of(hir, &self.source_map);
         AnalysisReport {
             source_map: Arc::new(self.source_map),
             source_id,
             lex_errors: self.lex_errors,
             parse_errors: self.parse_errors,
             semantic_errors,
-            analysis: Some(Arc::new(Analysis::of(hir))),
+            unresolved_imports: Vec::new(),
+            analysis: Some(Arc::new(analysis)),
         }
     }
 }
@@ -260,10 +301,13 @@ impl AnalyzedUnit {
             .iter()
             .find(|source| canon(&source.path) == file)?
             .id;
-        let same_project = axle_project::model::discover(&file).entry == *entry;
-        same_project.then(|| AnalysisReport {
-            source_id,
-            ..self.report.clone()
+        let project = axle_project::model::discover(&file);
+        (project.entry == *entry).then(|| {
+            let report = AnalysisReport {
+                source_id,
+                ..self.report.clone()
+            };
+            report.following_imports(&file, &project)
         })
     }
 
@@ -302,12 +346,16 @@ pub fn analyze_unit(model: &ProjectModel, active: &Path, buffers: &OpenBuffers) 
             active_id = Some(source_id);
         }
     }
-    match active_id {
+    let unit = match active_id {
         Some(source_id) => AnalyzedUnit {
             report: front.into_report(source_id, active),
             extent: UnitExtent::of(model, &files),
         },
         None => AnalyzedUnit::alone(active, &buffers.read(active).unwrap_or_default()),
+    };
+    AnalyzedUnit {
+        report: unit.report.following_imports(active, model),
+        extent: unit.extent,
     }
 }
 

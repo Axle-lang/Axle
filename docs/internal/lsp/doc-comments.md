@@ -68,7 +68,7 @@ Three consumers apply the rule, and they differ:
 
 | Consumer | Gap test |
 |---|---|
-| LSP user docs, `gap_attaches` | The negative test above. |
+| LSP user docs, `leads_to_a_declaration` | Stricter: the gap holds only annotations, modifiers and the keyword of a declaration. Any other word is a declaration of its own, and the block is its doc. |
 | Stdlib build, `doc_before` | The same negative test. |
 | API generator, `seed_block_doc` | Whitespace only: the gap must be blank. Annotations are handled separately by its walker. |
 
@@ -131,7 +131,7 @@ A function export name is bare (`println`) for a free function, but mangled `Cla
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Gap test is negative only | The code accepts any gap that holds no `{`, `}`, `;` or `*/`. The "whitespace, annotations and modifiers" wording in the code comment is not enforced: a gap holding a keyword such as `let` is accepted. The API generator uses a stricter whitespace-only test. | `gap_attaches` in `crates/6-tools/axle_lsp/src/hover/doc_comments.rs`, `doc_before` in `build_modules/doc_index.rs`. |
+| Gap test of the stdlib build is negative only | It accepts any gap that holds no `{`, `}`, `;` or `*/`. The editor and the API generator are stricter. | `doc_before` in `build_modules/doc_index.rs`. |
 | User symbols in completion carry no doc | `append_user_symbols` sets no `documentation`. Only stdlib items get docs. | `completion/scope.rs`, through `Document::doc_comments`. |
 | Parser attachment of `///` | Not wired: the parser skips a leading `///` run (`skip_doc_comments`) and stores it on no declaration; the LSP re-reads the source instead. | `axle_parser`, if the AST ever needs to carry a doc. |
 

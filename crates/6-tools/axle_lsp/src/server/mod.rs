@@ -9,6 +9,7 @@ pub mod logging;
 pub(crate) mod reanalysis;
 pub(crate) mod requests;
 pub(crate) mod requests_nav;
+pub(crate) mod retention;
 #[allow(
     clippy::module_inception,
     reason = "the file holds the server type of the same name; the folder groups its satellites"

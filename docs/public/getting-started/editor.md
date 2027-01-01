@@ -99,12 +99,14 @@ Toggled at extension start:
 ### Customising colours
 
 The extension forces no colour on your theme: every token is mapped to
-the scopes Rust themes already colour, so any theme paints Axle the way
-it paints Rust. Two themes inspired by Rust ship with it. Pick
-**Axle Dark** or **Axle Light** from `Preferences: Color Theme`.
+the scopes themes already colour, so any theme paints Axle. Two themes
+made for the language ship with it. Pick **Axle Dark** or **Axle Light**
+from `Preferences: Color Theme`. The JetBrains plugin has the same colours.
 
-Mutable bindings (`var`, `mut` parameters) are underlined, abstract
-members and interfaces are italic, in every theme. To override a colour
+In both, one kind of thing has one colour wherever it is written: types,
+functions, fields, variables, and what is fixed at compile time (constants,
+enum variants, numbers). Traits are in italics. Nothing is underlined until
+you hold `Ctrl` over a name to follow it. To override a colour
 or a style, add to your `settings.json`:
 
 ```jsonc
@@ -114,7 +116,7 @@ or a style, add to your `settings.json`:
         "interface:axle":      { "foreground": "#C9A0DC", "italic": true },
         "enumMember:axle":     { "foreground": "#FFB6C1" },
         "keyword.unsafe:axle": { "foreground": "#FF5555" },
-        "*.mutable:axle":      { "fontStyle": "" }
+        "*.mutable:axle":      { "fontStyle": "underline" }
     }
 }
 ```
@@ -124,7 +126,7 @@ Every token type you can target, scoped to Axle with `:axle` :
 | Token type | What it paints |
 |---|---|
 | `type`, `class`, `struct`, `interface`, `enum`, `typeParameter` | type names |
-| `builtinType` | `i32`, `u8`, `f64`, `bool`, `string`, SIMD names |
+| `builtinType` | `i32`, `u8`, `f64`, `bool`, `string`, `void`, SIMD names |
 | `enumMember` | `Color::Red` |
 | `function`, `method` | callees and declarations |
 | `parameter`, `variable`, `property` | bindings and fields |

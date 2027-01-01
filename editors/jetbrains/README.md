@@ -8,4 +8,7 @@ Language support for [Axle](../../README.md) in every IDE of the IntelliJ platfo
 ./gradlew runIde               # a sandbox IDE with the plugin loaded
 ```
 
+The colours are written from `editors/palette.json` by `node tools/scripts/editor-colors.mjs`, never by
+hand.
+
 Needs JDK 21. The design page is `docs/internal/lsp/jetbrains-extension.md`.

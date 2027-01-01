@@ -15,7 +15,8 @@
 //!   the embedded metadata), with `@param` / `@return` / `@throws`
 //!   rendered,
 //! - `textDocument/definition` — navigate to the source of locals,
-//!   params, functions, methods, fields, types,
+//!   params, functions, methods, fields, types, and of every word of a
+//!   `use` path,
 //! - `textDocument/documentSymbol` — outline (classes, structs,
 //!   enums, traits, top-level functions),
 //! - `textDocument/completion` — context-aware (member / scoped-path /
@@ -34,9 +35,9 @@
 //!   the project unit,
 //! - `textDocument/inlayHint` — `: T` labels on `let` declarations,
 //!   filtered to the visible range,
-//! - `textDocument/semanticTokens/full` — one token per classified
-//!   HIR expression (VARIABLE, PARAMETER, FUNCTION, METHOD, PROPERTY,
-//!   TYPE, STRING, NUMBER) in LSP delta-compressed form,
+//! - `textDocument/semanticTokens/full` — the role of every word, literal
+//!   and annotation of the text in LSP delta-compressed form, one role per
+//!   meaning whatever the place it is written in,
 //! - `textDocument/codeAction` — quick fixes for `E0002`: auto-import
 //!   (`use std::…::Name;`) when the name is a stdlib export, plus the
 //!   Levenshtein-closest user-declared symbol for typos,
@@ -72,8 +73,6 @@ pub use navigation::{
     call_hierarchy, goto, highlight, identifier_at, references, rename, rename_plan,
     type_hierarchy, type_nav,
 };
-pub use outline::{
-    code_lens, document_link, document_symbols, folding, selection, workspace_symbols,
-};
+pub use outline::{code_lens, document_symbols, folding, selection, workspace_symbols};
 pub use server::{logging, AxleLanguageServer};
 pub use session::{analysis, document, stdlib};

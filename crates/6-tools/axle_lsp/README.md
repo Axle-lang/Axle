@@ -39,7 +39,7 @@ machinery:
 | `server/` | `server.rs` the dispatch, `requests.rs` / `requests_nav.rs` the handler bodies, `dispatch.rs` the re-analysis machinery, `capabilities.rs`, `logging.rs` (tracing to stderr) |
 | `session/` | `document.rs` per-file state — a rope, the current analysis, and the last one that succeeded; `analysis.rs` drives sema and caches the result; `conversions.rs` the one place a `Span` becomes an LSP `Range`; `imports.rs`, `memory.rs`; `stdlib.rs` loads the metadata blob once |
 | `navigation/` | goto, references, rename (and its edit plan), document highlight, type navigation, the call and type hierarchies |
-| `outline/` | document and workspace symbols, folding and selection ranges, document links, code lenses |
+| `outline/` | document and workspace symbols, folding and selection ranges, code lenses |
 
 The remaining request families keep their own folder or module root: `hover`
 (with its doc-comment recovery, keyword docs and type rendering), `completion`,

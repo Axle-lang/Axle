@@ -29,7 +29,7 @@ impl DocCtx<'_> {
         let hir = self.hir();
         let source = self.active();
         let (call, index) = signature_help::enclosing_argument(hir, rope, source, offset)?;
-        let arg = CallArguments::of(&call).get(index)?;
+        let arg = CallArguments::of(&call, hir).get(index)?;
         if !arg.span.contains(source, offset) {
             return None;
         }
@@ -54,7 +54,7 @@ impl DocCtx<'_> {
         let name = render::param_names(callee).into_iter().nth(index.slot)?;
         let (_, desc) = self
             .comments
-            .params_for(self.src_text, callee.span.start())
+            .params_for(self.src_text, self.unit().documented_from(callee)?.start())
             .into_iter()
             .find(|(n, _)| *n == name)?;
         let desc = desc.trim();

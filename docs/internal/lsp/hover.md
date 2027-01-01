@@ -7,7 +7,7 @@
 | Part | Says | Built by |
 |---|---|---|
 | code | the signature, the type or the declaration head | `hover/value.rs`, `hover/declaration.rs` |
-| documentation | the doc comment of what the cursor names, else of its type | `hover/hover_docs.rs` |
+| documentation | the doc comment of what the cursor names | `hover/declared_doc.rs`, `hover/hover_docs.rs` |
 | waiting | whether a call waits, and what a `spawn` keeps | `hover/waiting.rs` |
 | memory | who holds the value, and when it is released | `hover/memory.rs` |
 | expected parameter | the `name: Type` an argument fills, with its `@param` text | `hover/arguments.rs` |
@@ -46,6 +46,21 @@ The first step with an answer gives it.
 2. **Expression.** The offset maps to a `HirNodeId` through `SpanIndex::smallest_enclosing`, then to the expression and its function through `goto::find_expr_with_fn`. Statements carry no node id (see [`identifier-spans.md`](identifier-spans.md)).
 3. **Declared name.** A binding, a function, a type or a member has no expression node. It is matched against the spans sema stamped on the declarations of the file. A name imported from the stdlib points at its `use` line without being written there, so it never answers for that line.
 
+## On a `use` line
+
+Each word is a place of its own (`session/import_word.rs`), for hover and for go-to-definition alike:
+
+| Word of `use crate::geometry::disc::Disc;` | Hover | Go to |
+|---|---|---|
+| `geometry`, `disc` | the module the path reaches there, what it offers, and its place from the root of the project | the file, or nothing for a folder |
+| `Disc` | its signature and its doc | its declaration, through any `pub use` that hands it on |
+
+Lowering drops `use` declarations, so the statement is read from the text. A path is shown from the root of the project, never as the system spells it (`ModulePlace::shown`).
+
+## An expression whose type is unknown
+
+It has no card. The error is already on screen, and a card that says so teaches nothing.
+
 ## While the author types
 
 A re-analysis takes longer than moving the mouse. Until it lands, hover answers from the text that was analysed, through `Document::before_the_edit`: `session/text_change.rs` finds the part the edit replaced, and maps the cursor back. A word the edit touches has no answer, since it may be another name now.
@@ -62,16 +77,22 @@ The resolved types of hover and signature help go through `hover/render.rs`, whi
 
 ## Documentation block
 
-The declaration the cursor refers to is documented from the first source that has text:
+**A doc belongs to one declaration.** A member that has none shows none: the doc of the class that holds it describes something else.
 
-| Order | Source | Function |
+| The cursor names | Its doc | Function |
 |---|---|---|
-| 1 | Doc comment in the open document, from the cached per-edit scan | `DocCtx::user_doc` (see [`doc-comments.md`](doc-comments.md)) |
-| 2 | Stdlib metadata, including the mangled-name match for stdlib methods | `DocCtx::stdlib_doc` |
-| 3 | The type the value evaluates to, when it is a user type | `DocCtx::user_type_doc` |
-| 4 | The type the value evaluates to, from imported metadata | `DocCtx::type_doc` |
+| a function, a method, a constructor, also from the class name of `new Tank(…)` | the block above its own head | `DocCtx::doc_of_function` |
+| a method reached through a trait | the block of the class's method; of the trait's, when the class leaves the default body | `DocCtx::doc_of_contract` |
+| a field, a variant | the block above it | `doc_of_field`, `doc_of_variant` |
+| a type | the block above its declaration | `doc_of_declared_type` |
+| a value | the doc of its type, under the name of that type, so the reader knows what is described | `DocCtx::doc_of_type` |
+| a name of the stdlib | the metadata, including the mangled-name match for methods | `DocCtx::stdlib_doc` |
 
-`DocCtx` (`hover/hover_docs.rs`) carries the report, its analysis and the cached source scan. Every part of a card is one of its methods, so none repeats the same arguments.
+The doc of the project is in `hover/declared_doc.rs`, the one of the stdlib in `hover/hover_docs.rs`. The stdlib is never asked about a name the project declares, so two methods of the same name cannot exchange their docs.
+
+**The head of a method is found in the text.** A `HirFunction` of a method carries the span of the whole class. `navigation/declaration_heads.rs` reads the tokens back from its body to its name, and answers nothing rather than the class. Hover, go-to-definition and the parameter docs all ask it.
+
+A call shows the doc of what it calls, and never the one of the type it returns.
 
 A call to a runtime builtin such as `Console::println` has no stdlib `FunctionId`. Its doc is recovered by the builtin's bare name, so the hover shows `println` with the Console doc.
 

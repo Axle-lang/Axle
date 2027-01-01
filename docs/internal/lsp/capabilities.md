@@ -45,6 +45,7 @@ State of every protocol method `axle_lsp` advertises (or could). The advertised 
 ### `textDocument/publishDiagnostics` (push) notes
 
 - Lex / parse / sema errors converted via `diagnostics::collect_for_source`.
+- An import that leads nowhere is reported once, on its line, with the module or the package that is missing. The errors on the name it should have brought are left out, see [`project-model.md`](project-model.md#an-import-that-leads-nowhere).
 - Each sema error keeps its `ErrorCode` (encoded via `ErrorCode::stable_id()`), `Span`, message, optional hint, and a machine-readable `SemanticErrorData` payload in `Diagnostic.data` (consumed by `codeAction`).
 - The LSP-computed lints (`axle.unused`, `axle.unused-var` — see [`lints.md`](lints.md)) are appended to the published set.
 
@@ -179,19 +180,21 @@ A type-argument list such as `g<A, B>(x)` is skipped whole:
 |---|---|---|
 | `textDocument/semanticTokens/full` | Implemented | See [below](#textdocumentsemantictokensfull-notes) |
 | `textDocument/semanticTokens/full/delta` | Planned | Always sends the full token vector. |
-| `textDocument/semanticTokens/range` | Implemented | `range: Some(true)`; `semantic_tokens::tokens_in_range` shares the full walk + UTF-16 encoding, filtering to the requested line window. |
+| `textDocument/semanticTokens/range` | Implemented | `range: Some(true)`; `semantic_tokens::tokens_in_range` paints as the full request does, and keeps the requested lines. |
 | `textDocument/inlayHint` | Implemented | See [below](#textdocumentinlayhint-notes) |
 | `inlayHint/resolve` | Not planned | Hints ship fully populated. |
 
 ### `textDocument/semanticTokens/full` notes
 
-- 21 token types + 11 modifiers (see [`semantic-tokens.md`](semantic-tokens.md)), from the HIR plus a lexical layer for keywords, primitive types, annotations and type names in type position.
-- Per-identifier scoping via `HirCallExpr.callee_span` / `HirStructInit.name_span`.
-- Token columns + lengths go through `SourceMap::span_to_lsp_range` (UTF-16 code units), so a multi-byte character before a token doesn't shift it.
+- 21 token types + 11 modifiers (see [`semantic-tokens.md`](semantic-tokens.md)), one per word, from the place the word stands in.
+- Answered before the first analysis: the program only refines the kind of a name declared elsewhere.
+- Columns and lengths count UTF-16 code units, so a multi-byte character before a token does not shift it.
 
 ### `textDocument/inlayHint` notes
 
 - Inferred type annotations on `let` and on lambda parameters, and parameter-name hints at call sites (the callee's parameter names labelled against each argument, receiver-offset aware for method calls, a trait-method call labelled from the trait contract; constructor / builtin / vector / lambda / import targets are left alone since they carry ambiguous indices or no single resolvable callee).
+- No parameter name in front of an argument that already ends on it (`draw(level)`, `draw(self.level)`), and no type for a name whose type did not resolve.
+- The receiver is counted once, in `CallArguments` (`signature_help/call_site.rs`): a static method has none, so its labels start at its first parameter.
 - Gated client-side behind `axle.inlayHints.*`. Lambda return-type hints are planned.
 
 ## Hierarchy
@@ -233,7 +236,7 @@ A type-argument list such as `g<A, B>(x)` is skipped whole:
 | Method | Status | Notes |
 |---|---|---|
 | `textDocument/linkedEditingRange` | Not planned | Low priority. |
-| `textDocument/documentLink` | Implemented (`outline/document_link.rs`) | Advertised with `resolve_provider: false` (links ship fully resolved). |
+| `textDocument/documentLink` | Not planned | An editor underlines a link at all times. Each word of a `use` path answers `definition` instead, which underlines the word under the pointer alone. |
 | `textDocument/codeLens` | Implemented (`outline/code_lens.rs`) | See [below](#textdocumentcodelens-notes) |
 | `textDocument/moniker` | Not planned | Out of scope. |
 | `textDocument/inlineValue` | Not planned | Debugger scope. |
@@ -243,7 +246,7 @@ A type-argument list such as `g<A, B>(x)` is skipped whole:
 - An "N references" lens above every user function and an "N declarers" lens above every user class / trait.
 - A generic declaration carries one lens, which counts the uses of every instance. An imported name gets none on its `use` line.
 - The initial pass emits only ranges + a `data` tag; the count is given by `codeLens/resolve` (`resolve_provider: true`).
-- The first count walks the program once and keeps every call site (`navigation/call_sites.rs`), so the others are a lookup.
+- The first count walks the program once and keeps every call site (`navigation/call_sites.rs`), so the others are a lookup. The records of a generic declaration and the declarers of a type are filed once too (`navigation/declaration_index.rs`): the lenses of a file cost what the file holds, and not its size times the size of the program.
 
 ## See also
 

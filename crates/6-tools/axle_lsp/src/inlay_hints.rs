@@ -21,11 +21,13 @@
 //!   the span begins with `(` keeps a bare named-function value
 //!   (`let g = foo;`), which shares the `FnValue` kind, off this path.
 //! - **Parameter-name hints** at call sites, one `name:` per positional
-//!   argument, placed immediately before the argument. Emitted for both
-//!   free-function and instance-method calls: an instance method's
-//!   receiver sits at `args[0]` (sema prepends it, mirroring the
-//!   synthetic `self` at `params[0]`), so it is skipped and argument i
-//!   lines up with user parameter i. Names and arguments are zipped, so
+//!   argument, placed immediately before the argument and the `mut` or
+//!   `own` that hands it over. Emitted for free-function and method calls;
+//!   [`CallArguments`] leaves out the receiver sema puts first, which a
+//!   static method does not have, so argument i lines up with user
+//!   parameter i. An argument that already spells the name of its
+//!   parameter (`draw(level)`, `draw(self.level)`) gets none, because the
+//!   label would repeat what is on screen. Names and arguments are zipped, so
 //!   only the overlapping prefix is labelled: a partially typed call
 //!   (`add(1` against `fn add(a, b)`) still labels `a:` while an
 //!   unresolved callee never mislabels a slot — name i always maps to the
@@ -44,9 +46,12 @@ use axle_hir::program::{HirFunction, HirParameter};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_program, HirVisit};
 
+use axle_lexer::{SpannedToken, Token};
+
 use crate::hover::render;
 use crate::session::conversions;
 use crate::session::document::Document;
+use crate::signature_help::call_site::CallArguments;
 
 mod anchors;
 use anchors::{lambda_param_region, name_end_anchor, position_at, rope_slice, starts_with_paren};
@@ -59,6 +64,7 @@ pub fn hints_in_range(doc: &Document, range: Range) -> Vec<InlayHint> {
         return Vec::new();
     };
 
+    let tokens = doc.code_tokens();
     let mut collector = Collector {
         hints: Vec::new(),
         rope: &doc.rope,
@@ -67,6 +73,7 @@ pub fn hints_in_range(doc: &Document, range: Range) -> Vec<InlayHint> {
         source_map: &report.source_map,
         hir: &analysis.hir,
         source: report.source_id,
+        tokens: &tokens,
     };
     walk_hir_program(&mut collector, &analysis.hir);
     // A given anchor (`=` of a declaration) must carry at most one hint.
@@ -103,11 +110,17 @@ struct Collector<'a> {
     /// compared raw against this document's viewport — would otherwise leak
     /// a `: T` hint mis-anchored into the open file.
     source: SourceId,
+    /// The tokens of the document.
+    tokens: &'a [SpannedToken],
 }
 
 impl<'a> HirVisit for Collector<'a> {
     fn visit_function(&mut self, f: &HirFunction) {
-        axle_hir::visitor::walk_hir_function(self, f);
+        // A body of another file holds no hint of this one, and a project holds
+        // many of them for the few on screen.
+        if f.body.span.source() == self.source {
+            axle_hir::visitor::walk_hir_function(self, f);
+        }
     }
 
     fn visit_block(&mut self, b: &HirBlock) {
@@ -160,22 +173,21 @@ impl<'a> HirVisit for Collector<'a> {
 }
 
 impl<'a> Collector<'a> {
-    /// The `name:` hints of a call. A method call holds its receiver as its first
-    /// argument, which the author wrote before the dot. A target with no named
-    /// parameters, or several candidates, gets no hint.
+    /// The `name:` hints of a call. A target with no named parameters, or several
+    /// candidates, gets no hint.
     fn collect_param_hints(&mut self, call: &HirCallExpr) {
-        let (names, receivers) = match &call.target {
-            HirCallTarget::Function(id) => (self.hir.try_function(*id).map(render::param_names), 0),
+        let names = match &call.target {
+            HirCallTarget::Function(id) => self.hir.try_function(*id).map(render::param_names),
             HirCallTarget::Method { class, method } => {
                 let callee = self.hir.resolve_method(*class, *method);
-                (callee.map(render::param_names), 1)
+                callee.map(render::param_names)
             }
             HirCallTarget::TraitMethod {
                 trait_id,
                 method_index,
             } => {
                 let contract = self.hir.trait_method_at(*trait_id, *method_index);
-                (contract.map(|m| render::names_of(&m.params)), 1)
+                contract.map(|m| render::names_of(&m.params))
             }
             HirCallTarget::Builtin(_)
             | HirCallTarget::Constructor(_)
@@ -183,8 +195,8 @@ impl<'a> Collector<'a> {
             | HirCallTarget::Indirect(_)
             | HirCallTarget::Import(_) => return,
         };
-        if let (Some(names), Some(arguments)) = (names, call.args.get(receivers..)) {
-            self.label_arguments(&names, arguments);
+        if let Some(names) = names {
+            self.label_arguments(&names, CallArguments::of(call, self.hir).written());
         }
     }
 
@@ -192,11 +204,43 @@ impl<'a> Collector<'a> {
     /// side bounds the pairs, so `add(1` against `fn add(a, b)` still shows `a:`.
     fn label_arguments(&mut self, names: &[String], arguments: &[HirExpr]) {
         for (name, argument) in names.iter().zip(arguments) {
-            if name.is_empty() || argument.span.source() != self.source {
+            let is_written_here = argument.span.source() == self.source;
+            if name.is_empty() || !is_written_here || self.spells(argument.span, name) {
                 continue;
             }
             self.hints.extend(self.param_hint(name, argument.span));
         }
+    }
+
+    /// Whether the code at `span` is the word `name`, or a path that ends on it.
+    fn spells(&self, span: Span, name: &str) -> bool {
+        let first = self.first_token_at(span.start());
+        let written = self.tokens.iter().skip(first);
+        let words = written.take_while(|token| token.span.start() < span.end());
+        let mut last = None;
+        for token in words {
+            match &token.token {
+                Token::Identifier(word) => last = Some(word.as_str()),
+                Token::SelfKw | Token::Dot | Token::ColonColon | Token::Mut | Token::Own => {}
+                _ => return false,
+            }
+        }
+        last == Some(name)
+    }
+
+    /// Where the argument whose value starts at `value` starts, the `mut` or `own`
+    /// before it included.
+    fn argument_start(&self, value: u32) -> u32 {
+        let before = self.first_token_at(value).checked_sub(1);
+        match before.and_then(|at| self.tokens.get(at)) {
+            Some(word) if matches!(word.token, Token::Mut | Token::Own) => word.span.start(),
+            Some(_) | None => value,
+        }
+    }
+
+    fn first_token_at(&self, byte: u32) -> usize {
+        self.tokens
+            .partition_point(|token| token.span.start() < byte)
     }
 
     /// Emit `: T` type hints for a lambda hoisted to the top-level function
@@ -240,6 +284,9 @@ impl<'a> Collector<'a> {
     /// name. `None` when the anchor byte can't be mapped to an LSP
     /// position.
     fn lambda_type_hint(&self, param: &HirParameter, anchor_byte: u32) -> Option<InlayHint> {
+        if param.ty.contains_error() {
+            return None;
+        }
         let position = position_at(self.source_map, self.source, anchor_byte)?;
         let ty_str = render::render_type(self.hir, &param.ty);
         Some(InlayHint {
@@ -254,11 +301,12 @@ impl<'a> Collector<'a> {
         })
     }
 
-    /// A zero-width `name:` hint anchored at the argument's start, padded
+    /// A zero-width `name:` hint anchored where the argument starts, padded
     /// on the right so it reads `name: value`. `None` when the argument
     /// span can't be mapped to an LSP position.
     fn param_hint(&self, name: &str, arg_span: Span) -> Option<InlayHint> {
-        let position = position_at(self.source_map, arg_span.source(), arg_span.start())?;
+        let start = self.argument_start(arg_span.start());
+        let position = position_at(self.source_map, arg_span.source(), start)?;
         Some(InlayHint {
             position,
             label: InlayHintLabel::String(format!("{}:", name)),
@@ -275,9 +323,12 @@ impl<'a> Collector<'a> {
 impl Collector<'_> {
     /// A `: T` type hint on an inferred `let` / `const` declaration, anchored
     /// just before the assignment `=`. `None` when the declaration has no
-    /// initializer, already spells its type, or the anchor can't be mapped to
-    /// an LSP position.
+    /// initializer, already spells its type, has one the compiler could not
+    /// resolve, or the anchor can't be mapped to an LSP position.
     fn declaration_hint(&self, stmt_span: Span, decl: &HirVariableDecl) -> Option<InlayHint> {
+        if decl.ty.contains_error() {
+            return None;
+        }
         // Anchor the hint just before the assignment `=`, bounding the search to the
         // declaration's left-hand side (statement start to initializer start), so a
         // `=` inside an RHS string literal past `lhs_end` is never mistaken for it.

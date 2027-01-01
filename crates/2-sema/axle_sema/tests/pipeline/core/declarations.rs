@@ -404,6 +404,24 @@ fn test_a_poisoned_receiver_reports_no_second_diagnostic() {
     );
 }
 
+/// The same through a type argument: the unknown name is the defect, and a method or
+/// a field read off what it is an argument of says nothing more.
+#[test]
+fn test_a_receiver_over_an_unknown_type_reports_the_type_alone() {
+    use crate::error::ErrorCode;
+    for body in ["x.bump();", "let n = x.count;", "x.count = 1;"] {
+        let src =
+            format!("fn use_it(mut x : Shared<Ghost>) : void {{ {body} }} fn main() : void {{ }}");
+        let errs = analyze_code(&src).expect_err("`Ghost` is declared nowhere");
+        let codes: Vec<ErrorCode> = errs.iter().map(|e| e.code).collect();
+        assert!(codes.contains(&ErrorCode::E0014), "{body}: {errs:#?}");
+        assert!(
+            codes.iter().all(|code| *code == ErrorCode::E0014),
+            "one defect, one diagnostic for `{body}`; got {errs:#?}"
+        );
+    }
+}
+
 /// Pass 1 reserves a function slot for every impl-block method and pass 3
 /// writes it. A target that does not resolve is not dispatchable, but its
 /// slot is still written — once, with an explicit error body.

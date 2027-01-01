@@ -3,7 +3,8 @@
 //!
 //! The walk reads each shape that can *spell* the target's name: a local, a
 //! parameter, a field access, a struct-literal field label, and a binding captured
-//! by a lambda. A function and a method are read from [`CallSites`] instead, the
+//! by a lambda. A function and a method are read from
+//! [`CallSites`](super::call_sites::CallSites) instead, the
 //! index every callee shares. A capture is rewritten by sema into an `EnvCapture(index)` read
 //! inside the hoisted lambda function, so [`ClosureEnvs`] maps it back to the
 //! enclosing binding through the closure expression's capture list.
@@ -22,7 +23,6 @@ use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::positions::FieldIndex;
 use axle_lexer::Token;
 
-use super::call_sites::CallSites;
 use super::references::RefTarget;
 use super::unit_view::UnitView;
 
@@ -103,11 +103,11 @@ impl RefTarget {
     pub(crate) fn uses_in(&self, unit: &UnitView<'_>, name: Option<&str>) -> Vec<Span> {
         let envs = match *self {
             RefTarget::Function(function) => {
-                return CallSites::of(unit.hir).naming(function).to_vec();
+                return unit.call_sites().naming(function).to_vec();
             }
             RefTarget::Method { class, method } => {
                 return match unit.hir.resolve_method(class, method) {
-                    Some(function) => CallSites::of(unit.hir).naming(function.id).to_vec(),
+                    Some(function) => unit.call_sites().naming(function.id).to_vec(),
                     None => Vec::new(),
                 };
             }
@@ -167,16 +167,11 @@ impl ShorthandScan<'_> {
             .get(ty.index())
             .and_then(|(_, def)| def.declared_fields().get(field.index.index()))
             .map(|declared| declared.name.as_str());
-        let tokens: Vec<_> = self
-            .unit
-            .tokens_in(
-                field.span.source(),
-                field.span.start() as usize,
-                field.span.end() as usize,
-            )
-            .into_iter()
-            .filter(|t| !matches!(t.token, Token::Eof))
-            .collect();
+        let tokens = self.unit.tokens_in(
+            field.span.source(),
+            field.span.start() as usize,
+            field.span.end() as usize,
+        );
         match (tokens.as_slice(), declared) {
             ([only], Some(declared)) => {
                 !reads_a_field && matches!(&only.token, Token::Identifier(n) if n == declared)

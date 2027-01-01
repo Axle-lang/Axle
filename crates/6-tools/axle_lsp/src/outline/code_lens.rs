@@ -16,10 +16,9 @@ use tower_lsp::lsp_types::{CodeLens, Command, Location, Url};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, TypeId};
 
-use axle_hir::program::{HirFunction, HirTypeDef};
+use axle_hir::program::HirTypeDef;
 
 use crate::navigation::references::RefTarget;
-use crate::navigation::type_nav;
 use crate::navigation::unit_view::UnitView;
 use crate::session::analysis::Analysis;
 use crate::session::conversions::to_tower_range;
@@ -102,7 +101,7 @@ fn counted_command(doc: &Document, uri: &Url, lens: &CodeLens) -> Option<Command
     let unit = UnitView::of_report(report)?;
     let (noun, spans) = match LensData::of(lens)?.counted {
         Counted::Refs { id } => ("reference", analysis.uses_of_declaration(id)?),
-        Counted::Impls { id } => ("declarer", unit.declarer_spans(id)),
+        Counted::Impls { id } => ("declarer", analysis.declarer_spans(id)),
     };
     let locations: Vec<Location> = spans
         .into_iter()
@@ -143,24 +142,22 @@ impl Analysis {
     fn uses_of_declaration(&self, function: FunctionId) -> Option<Vec<Span>> {
         let declared = self.hir.try_function(function)?;
         let mut places = HashSet::new();
-        let uses = self
-            .hir
-            .functions
+        let records = self.declarations().records_of(declared);
+        let uses = records
             .iter()
-            .filter(|f| is_same_declaration(f, declared))
-            .flat_map(|f| self.call_sites().naming(f.id))
+            .flat_map(|id| self.call_sites().naming(*id))
             .copied()
             .filter(|site| places.insert(*site))
             .collect();
         Some(uses)
     }
-}
 
-/// Whether two records come from one `fn` of the text. A method carries the span
-/// of its class, so its body tells it from its siblings, and its name tells two
-/// that have none.
-fn is_same_declaration(a: &HirFunction, b: &HirFunction) -> bool {
-    a.span == b.span && a.body.span == b.body.span && a.member_name() == b.member_name()
+    fn declarer_spans(&self, target: TypeId) -> Vec<Span> {
+        let declarers = self.declarations().declarers_of(target).iter();
+        declarers
+            .filter_map(|declarer| self.hir.type_def_span(*declarer))
+            .collect()
+    }
 }
 
 impl UnitView<'_> {
@@ -174,12 +171,5 @@ impl UnitView<'_> {
             command: None,
             data: Some(serde_json::to_value(data).ok()?),
         })
-    }
-
-    fn declarer_spans(&self, target: TypeId) -> Vec<Span> {
-        type_nav::declarers(self.hir, target)
-            .into_iter()
-            .filter_map(|declarer| self.hir.type_def_span(declarer))
-            .collect()
     }
 }

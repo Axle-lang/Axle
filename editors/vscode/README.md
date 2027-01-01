@@ -10,8 +10,8 @@ isn't running.
 
 - **Precise semantic highlighting** — distinct colours for classes,
   structs, traits, enums, enum members, namespaces, functions, methods,
-  properties, parameters, locals, keywords, with mutable bindings
-  underlined, and two Rust-inspired themes (Axle Dark, Axle Light). Highlighting is token-
+  properties, parameters, locals, keywords, and two themes made for the
+  language (Axle Dark, Axle Light). Highlighting is token-
   scoped: `print("hi")` colours only `print`, not the parens or the
   string argument.
 - **Context-aware completion** — after `.`, `::`, `use std::`, `:`
@@ -214,15 +214,16 @@ max_blank_lines   = 1      # cap on consecutive blank lines kept between items
 
 ## Color customization
 
-The extension forces no colour on your theme. Every token is mapped to the
-TextMate scopes Rust themes already colour, so whatever theme you use paints
-Axle the way it paints Rust. Two curated themes ship with it, inspired by
-Rust: pick **Axle Dark** or **Axle Light** with
-`Preferences: Color Theme`.
+The extension forces no colour on your theme: every token is mapped to
+the scopes themes already colour, so any theme paints Axle. Two themes
+made for the language ship with it. Pick **Axle Dark** or **Axle Light**
+from `Preferences: Color Theme`. The JetBrains plugin has the same colours.
 
-Mutable bindings (`var`, `mut` parameters) are underlined, abstract members
-and interfaces are italic, in every theme. To turn that off, or to override
-any colour, add to your `settings.json`:
+In both, one kind of thing has one colour wherever it is written: types,
+functions, fields, variables, and what is fixed at compile time (constants,
+enum variants, numbers). Traits are in italics. Nothing is underlined until
+you hold `Ctrl` over a name to follow it. To override a colour
+or a style, add to your `settings.json`:
 
 ```jsonc
 "editor.semanticTokenColorCustomizations": {
@@ -232,7 +233,7 @@ any colour, add to your `settings.json`:
     "interface:axle":     { "foreground": "#C9A0DC", "italic": true },
     "enumMember:axle":    { "foreground": "#FFB6C1" },
     // by modifier, on every token type
-    "*.mutable:axle":     { "fontStyle": "" },
+    "*.mutable:axle":     { "fontStyle": "underline" },
     "keyword.unsafe:axle": { "foreground": "#FF5555" },
     // by type and modifier together
     "variable.readonly:axle": { "foreground": "#4FC1FF" }
@@ -253,14 +254,13 @@ Modifiers: `declaration`, `definition`, `readonly`, `static`,
 `throw`, `await`, …, so `keyword.controlFlow:axle` targets them) and `unsafe`.
 
 The same colours reach the file before the server answers, through the
-TextMate grammar, which uses Rust-style scopes (`keyword.control`,
+TextMate grammar, which uses standard scopes (`keyword.control`,
 `storage.type.struct`, `variable.language.self`, `support.type.primitive`,
 `meta.decorator`, …) and so follows your theme too.
 
 Document **outline** and **completion** icons show a trait with the
 interface glyph: the LSP `SymbolKind` / `CompletionItemKind` enums are fixed
-by the protocol and have no `trait` member (rust-analyzer maps traits the
-same way).
+by the protocol and have no `trait` member.
 
 ## Status bar
 

@@ -23,12 +23,12 @@ use tower_lsp::lsp_types::{
     CompletionParams, CompletionResponse, DidChangeTextDocumentParams, DidChangeWatchedFilesParams,
     DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams,
     DocumentDiagnosticParams, DocumentDiagnosticReportResult, DocumentFormattingParams,
-    DocumentHighlight, DocumentHighlightParams, DocumentLink, DocumentLinkParams,
-    DocumentRangeFormattingParams, DocumentSymbolParams, DocumentSymbolResponse, FoldingRange,
-    FoldingRangeParams, GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams,
-    InitializeParams, InitializeResult, InitializedParams, InlayHint, InlayHintParams, Location,
-    MessageType, PrepareRenameResponse, ReferenceParams, Registration, RenameParams,
-    SelectionRange, SelectionRangeParams, SemanticTokensParams, SemanticTokensRangeParams,
+    DocumentHighlight, DocumentHighlightParams, DocumentRangeFormattingParams,
+    DocumentSymbolParams, DocumentSymbolResponse, FoldingRange, FoldingRangeParams,
+    GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams, InitializeParams,
+    InitializeResult, InitializedParams, InlayHint, InlayHintParams, Location, MessageType,
+    PrepareRenameResponse, ReferenceParams, Registration, RenameParams, SelectionRange,
+    SelectionRangeParams, SemanticTokensParams, SemanticTokensRangeParams,
     SemanticTokensRangeResult, SemanticTokensResult, ServerInfo, SignatureHelp,
     SignatureHelpParams, SymbolInformation, TextDocumentPositionParams, TextEdit,
     TypeHierarchyItem, TypeHierarchyPrepareParams, TypeHierarchySubtypesParams,
@@ -47,7 +47,7 @@ pub struct AxleLanguageServer {
     pub client: Client,
     pub documents: Arc<DashMap<Url, Document>>,
     /// Keeps the analyses of `documents` current.
-    reanalysis: Arc<Reanalysis>,
+    pub(super) reanalysis: Arc<Reanalysis>,
     /// The workers of `reanalysis` start with the session, once.
     workers_started: Once,
     /// Whether the client advertised `completionItem.snippetSupport` at
@@ -285,13 +285,6 @@ impl LanguageServer for AxleLanguageServer {
 
     async fn code_lens(&self, params: CodeLensParams) -> LspResult<Option<Vec<CodeLens>>> {
         self.on_code_lens(params)
-    }
-
-    async fn document_link(
-        &self,
-        params: DocumentLinkParams,
-    ) -> LspResult<Option<Vec<DocumentLink>>> {
-        self.on_document_link(params)
     }
 
     async fn code_lens_resolve(&self, lens: CodeLens) -> LspResult<CodeLens> {

@@ -84,12 +84,11 @@ A third helper, `axle_hir_core::naming::is_synthetic_function`, answers "is this
 ## Consumption status
 
 `callee_span` and `name_span` are read by the navigation handlers (goto, references, rename,
-highlight, call hierarchy), hover, signature help, code actions and the semantic-tokens collector. The collector paints calls,
-constructors and struct literals on the identifier only. A static-path callee such as
+highlight, call hierarchy), hover, signature help and code actions. A static-path callee such as
 `Console::print` has a `callee_span` covering the whole `Type::method` run.
 
-`push_callee` splits it at the last `::`, so the type head and the method leaf take their own token
-kinds. See [`semantic-tokens.md`](semantic-tokens.md), section "Static-path call split".
+Semantic tokens read no span of the program: they are painted from the text, see
+[`semantic-tokens.md`](semantic-tokens.md).
 
 `HirTypeDef.span` is read through `type_def_span`:
 
@@ -98,7 +97,7 @@ kinds. See [`semantic-tokens.md`](semantic-tokens.md), section "Static-path call
 | Navigation | `navigation/goto.rs`, `rename.rs`, `type_nav.rs`, `type_hierarchy.rs`, `type_refs.rs` |
 | Outline | `outline/document_symbols.rs`, `workspace_symbols.rs`, `code_lens.rs` |
 | Hover | `hover/declaration.rs`, `hover/hover_docs.rs` |
-| Other | `code_actions/generate.rs`, `semantic_tokens/lexical.rs` |
+| Other | `code_actions/generate.rs` |
 
 Member-less types are therefore reachable and appear in the outline. Type aliases are left out of the outline and of workspace symbols, by design.
 
@@ -115,7 +114,7 @@ Sema already sees these spans at lowering time, so recording them there costs a 
 
 ## See also
 
-- [`semantic-tokens.md`](semantic-tokens.md): the primary consumer of the identifier spans.
+- [`semantic-tokens.md`](semantic-tokens.md): the colours, which need none of these spans.
 - [`hover.md`](hover.md): the expression step of hover resolves through `SpanIndex`.
 - [`../sema/lowering/ast-to-hir-contract.md`](../sema/lowering/ast-to-hir-contract.md): sema's full set of HIR guarantees.
 - `crates/0-base/axle_hir/src/expr/payloads/`: field definitions, one file per payload family.
@@ -127,5 +126,5 @@ Sema already sees these spans at lowering time, so recording them there costs a 
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Vector builtins (`f32x4::splat(0.0)`) | `callee_span` is the whole call span, so the type and the operation are not coloured apart. | `hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/mod.rs`, when the identifier boundary is recorded at lowering. |
+| Vector builtins (`f32x4::splat(0.0)`) | `callee_span` is the whole call span, so the type and the operation are not told apart by a question on the call. | `hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/mod.rs`, when the identifier boundary is recorded at lowering. |
 | Type aliases in the outline and workspace symbols | Omitted by design, not a gap. | Not planned. |

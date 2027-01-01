@@ -14,7 +14,9 @@ use axle_diagnostics::{SourceMap, Span};
 
 use axle_hir::program::HirProgram;
 
-use crate::session::analysis::AnalysisReport;
+use super::call_sites::CallSites;
+use crate::session::analysis::{Analysis, AnalysisReport};
+use crate::session::code_tokens::LexedFiles;
 use crate::session::conversions::{to_tower_range, uri_for_source};
 use crate::session::document::Document;
 
@@ -23,21 +25,34 @@ use crate::session::document::Document;
 pub(crate) struct UnitView<'a> {
     pub(crate) hir: &'a HirProgram,
     pub(crate) source_map: &'a SourceMap,
+    pub(super) lexed: &'a LexedFiles,
+    analysis: &'a Analysis,
 }
 
 impl<'a> UnitView<'a> {
     /// The view over `report`'s analysis, `None` when the report carries none.
     pub(crate) fn of_report(report: &'a AnalysisReport) -> Option<Self> {
-        let analysis = report.analysis.as_ref()?;
-        Some(Self {
+        Some(Self::of_analysis(report.analysis.as_deref()?, report))
+    }
+
+    /// The view over `analysis`, which `report` carries.
+    pub(crate) fn of_analysis(analysis: &'a Analysis, report: &'a AnalysisReport) -> Self {
+        Self {
             hir: &analysis.hir,
             source_map: &report.source_map,
-        })
+            lexed: analysis.lexed(),
+            analysis,
+        }
     }
 
     /// The view over `doc`'s current report, `None` while no analysis landed.
     pub(crate) fn of_document(doc: &'a Document) -> Option<Self> {
         Self::of_report(doc.report.as_ref()?)
+    }
+
+    /// Every use of every function of the program.
+    pub(super) fn call_sites(&self) -> &'a CallSites {
+        self.analysis.call_sites()
     }
 
     /// The editor location of `span`. The span may sit in another project file,

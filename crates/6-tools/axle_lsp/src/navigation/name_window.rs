@@ -1,86 +1,81 @@
-//! Bounded re-lex of a source window — the one text-recovery primitive the
-//! navigation handlers share while declaration names carry no span of their own.
+//! The tokens of a source window: the one text-recovery primitive the navigation
+//! handlers share while declaration names carry no span of their own.
 //!
-//! A window is cut by byte offsets that come from heuristics, so its ends can
-//! land inside a multi-byte character; each end is moved to the nearest
-//! character boundary instead of dropping the whole window. The window is lexed
-//! with the recovering lexer, so a literal the cut leaves unterminated costs only
-//! its own tokens, never the identifiers before it.
+//! A file is lexed once per analysis and a window is a cut in that list, so asking
+//! once per declaration costs the window and never the file. A token the window
+//! cuts in two is left out; the code inside a string's `${…}` is part of the list.
 //!
-//! Entry: a [`UnitView`], a source id and a byte range. Exit: the window's tokens
-//! with spans addressing the whole file (never the window).
+//! Entry: a [`UnitView`], a source id and a byte range. Exit: the window's tokens,
+//! with spans addressing the whole file.
 
-use axle_diagnostics::{SourceId, Span};
-use axle_lexer::{tokenize_recovering, SpannedToken};
+use axle_diagnostics::SourceId;
+use axle_lexer::SpannedToken;
 
 use super::unit_view::UnitView;
 
-impl UnitView<'_> {
-    /// The tokens lexed from `[start, end)` of `source`, with file-absolute spans.
-    ///
-    /// Empty when the file is unknown to the source map or the window starts
-    /// past its end; a window reaching past the end is clipped to it.
+impl<'a> UnitView<'a> {
+    /// Every token of `source`; none for a file the source map does not hold.
+    pub(crate) fn tokens_of(&self, source: SourceId) -> &'a [SpannedToken] {
+        self.lexed.tokens_of(self.source_map, source)
+    }
+
+    /// The tokens written entirely inside `[start, end)` of `source`.
     pub(crate) fn tokens_in(
         &self,
         source: SourceId,
         start: usize,
         end: usize,
-    ) -> Vec<SpannedToken> {
-        let Some(file) = self.source_map.file(source) else {
-            return Vec::new();
-        };
-        let text: &str = &file.text;
-        let from = ceil_char_boundary(text, start);
-        let to = floor_char_boundary(text, end);
-        let Some(window) = text.get(from..to) else {
-            return Vec::new();
-        };
-        let Ok(base) = u32::try_from(from) else {
-            return Vec::new();
-        };
-        let (tokens, _lex_errors) = tokenize_recovering(window, source);
+    ) -> Vec<&'a SpannedToken> {
+        let tokens = self.tokens_of(source);
+        let first = tokens.partition_point(|t| (t.span.start() as usize) < start);
         tokens
-            .into_iter()
-            .map(|token| SpannedToken {
-                span: Span::with_source(
-                    source,
-                    base.saturating_add(token.span.start()),
-                    base.saturating_add(token.span.end()),
-                ),
-                token: token.token,
-            })
+            .iter()
+            .skip(first)
+            .take_while(|t| (t.span.start() as usize) < end)
+            .filter(|t| t.span.end() as usize <= end)
             .collect()
     }
-}
 
-/// The largest character boundary at or below `index`, clipped to the text.
-fn floor_char_boundary(text: &str, index: usize) -> usize {
-    let mut at = index.min(text.len());
-    while !text.is_char_boundary(at) {
-        at -= 1;
+    /// The tokens of `source` that start before byte `end`.
+    pub(crate) fn tokens_before(&self, source: SourceId, end: u32) -> &'a [SpannedToken] {
+        let tokens = self.tokens_of(source);
+        let count = tokens.partition_point(|t| t.span.start() < end);
+        tokens.get(..count).unwrap_or_default()
     }
-    at
-}
-
-/// The smallest character boundary at or above `index`, clipped to the text.
-fn ceil_char_boundary(text: &str, index: usize) -> usize {
-    let mut at = index.min(text.len());
-    while !text.is_char_boundary(at) {
-        at += 1;
-    }
-    at
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::session::analysis::analyze_once;
+
+    /// The texts of the tokens of `source` inside the bytes `start..end`.
+    fn texts(source: &str, start: usize, end: usize) -> Vec<String> {
+        let report = analyze_once(source, "window.axle");
+        let unit = UnitView::of_report(&report).expect("an analysis");
+        unit.tokens_in(report.source_id, start, end)
+            .into_iter()
+            .map(|t| source[t.span.start() as usize..t.span.end() as usize].to_string())
+            .collect()
+    }
 
     #[test]
-    fn test_boundaries_move_off_the_middle_of_a_multibyte_character() {
-        let text = "aéb";
-        assert_eq!(floor_char_boundary(text, 2), 1);
-        assert_eq!(ceil_char_boundary(text, 2), 3);
-        assert_eq!(floor_char_boundary(text, 99), text.len());
-        assert_eq!(ceil_char_boundary(text, 99), text.len());
+    fn test_tokens_in_leaves_out_the_tokens_the_window_cuts() {
+        let source = "fn alpha() : void { }";
+        assert_eq!(texts(source, 1, 8), ["alpha"]);
+        assert_eq!(texts(source, 3, 10), ["alpha", "(", ")"]);
+        assert!(texts(source, 4, 8).is_empty());
+    }
+
+    #[test]
+    fn test_tokens_in_a_window_past_the_end_is_empty() {
+        assert!(texts("fn a() : void { }", 400, 900).is_empty());
+    }
+
+    #[test]
+    fn test_tokens_in_reads_the_code_of_a_hole() {
+        let source = "fn a(n : i32) : string { return \"é ${n}\"; }";
+        let hole = source.find("n}").expect("the hole");
+        assert_eq!(texts(source, hole, hole + 1), ["n"]);
     }
 }

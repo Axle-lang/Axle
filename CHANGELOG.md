@@ -13,9 +13,18 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Changed
+
+- **The editors colour a program by what each thing is.** VS Code and the JetBrains IDEs share one set of colours, in a dark and a light version: a type, a function, a field, a variable and a constant each have one colour wherever they are written. The colours are there before the first analysis, and nothing is underlined until you follow a name.
+- **The language server keeps less in memory.** Files that the entry of the project does not import each kept a copy of the whole project while they were open. At most two programs are kept now, and a file is analysed again when you go back to it.
+
 ### Fixed
 
 - **What a recursive function returns is released by its caller.** With `fn rows(n : i32) : i32[] { if (n == 0) { return new i32[40]; } return rows(n - 1); }`, every array it returned stayed allocated until the program ended. The same happened with an object, an array of objects, a `string` and a function value, and with two functions that call each other.
+- **Hovering a method shows its own documentation.** It showed the one of the class around it, and a field or an enum variant did the same.
+- **Every word of a `use` line can be hovered and followed.** In `use crate::geometry::disc::Disc;`, `geometry` and `disc` lead to their module and `Disc` to its declaration. Paths are shown from the root of the project.
+- **An import that leads nowhere is reported once, where it is written.** The editor said `E0014`, `E0015` or `E0017` on every line that used the name, and never why. It says which module or which package is missing, and does not grey out names used in code it could not read.
+- **Parameter names are shown in front of the right argument.** The ones of a static method were shifted by one. An argument that already has the name of its parameter shows none.
 - **An array replaced in a field is released even when functions pass on what a getter returned.** With `fn cellsOf(r : Ring) : i32[] { return r.raw(); }` anywhere in the program, or one call through a trait that returns text, an array or an object, each `self.cells = bigger;` in a class with a getter for `cells` kept the old array until the program ended. Only a result still read after the replacement keeps it now.
 - **An array replaced in a field is released when a constructor only reads it.** With `Reader(items : i64[]) { self.n = items.length; }` and `new Reader(list.items)` anywhere in the program, each `self.items = bigger;` kept the old array, and everything it held, until the program ended.
 - **Reading one buffer while filling another no longer keeps the arrays they grew out of.** One call such as `pack(from.data, mut out)`, in any function, even one that never runs, was enough to keep every replaced array of that class. They are now released when `from` and `out` cannot be the same object.

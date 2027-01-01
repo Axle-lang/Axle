@@ -236,22 +236,6 @@
         "editor.suggestOnTriggerCharacters": true,
         "editor.inlayHints.enabled": "on",
         "editor.suggest.snippetSortOrder": "bottom"
-      },
-      "editor.semanticTokenColorCustomizations": {
-        "rules": {
-          "*.mutable:axle": {
-            "fontStyle": "underline"
-          },
-          "*.abstract:axle": {
-            "fontStyle": "italic"
-          },
-          "interface:axle": {
-            "fontStyle": "italic"
-          },
-          "typeParameter:axle": {
-            "fontStyle": "italic"
-          }
-        }
       }
     },
     "taskDefinitions": [

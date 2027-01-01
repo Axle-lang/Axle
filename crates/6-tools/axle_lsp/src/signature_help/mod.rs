@@ -28,7 +28,7 @@ use tower_lsp::lsp_types::{
     SignatureHelp, SignatureInformation,
 };
 
-use axle_diagnostics::SourceId;
+use axle_diagnostics::{SourceId, Span};
 use axle_hir_core::naming;
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
@@ -37,6 +37,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_program, HirVisit};
 
 use crate::completion::{ExtentTrust, ReceiverSite};
 use crate::hover::render::param_labels;
+use crate::navigation::unit_view::UnitView;
 use crate::session::conversions::position_to_offset;
 use crate::session::document::{AnalysisOrigin, Document};
 use call_site::UserArgIndex;
@@ -66,6 +67,7 @@ impl SignatureRequest<'_> {
         let call = find_enclosing_call(&analysis.hir, report.source_id, self.offset)?;
         let active = UserArgIndex::at_cursor(
             &self.doc.rope,
+            &analysis.hir,
             &call.call,
             call.end,
             report.source_id,
@@ -76,7 +78,7 @@ impl SignatureRequest<'_> {
             // The callee's doc comment, when it lives in this document — shown as
             // the signature's documentation block, with each `@param` body bound
             // to its parameter slot.
-            let (doc_md, param_docs) = self.callee_docs(report.source_id, callee);
+            let (doc_md, param_docs) = self.callee_docs(callee);
             return Some(help_for_callee(
                 callee,
                 &analysis.hir,
@@ -93,14 +95,14 @@ impl SignatureRequest<'_> {
             method_index,
         } = call.call.target
         {
-            if let Some(h) = trait_method::trait_method_signature_help(
+            let contract = analysis.hir.trait_method_at(trait_id, method_index)?;
+            let doc = self.docs_above(Some(contract.span)).0;
+            return Some(trait_method::trait_method_signature_help(
                 &analysis.hir,
-                trait_id,
-                method_index,
+                contract,
                 active,
-            ) {
-                return Some(h);
-            }
+                doc,
+            ));
         }
         // A complete call that resolved to a codegen builtin (`Console::println("x")`)
         // has no `HirFunction` body — its signature is recovered from the stdlib
@@ -166,9 +168,7 @@ impl SignatureRequest<'_> {
             // *current* analysis has valid offsets and its `@param` docs are
             // recovered; one from a stale last-good snapshot leaves them off.
             let (doc_md, param_docs) = if is_method && origin == AnalysisOrigin::Current {
-                doc.current_analysis()
-                    .map(|(report, _)| self.callee_docs(report.source_id, callee))
-                    .unwrap_or((None, Vec::new()))
+                self.callee_docs(callee)
             } else {
                 (None, Vec::new())
             };
@@ -209,21 +209,27 @@ impl SignatureRequest<'_> {
     }
 
     /// The callee's documentation and `@param` bodies, recovered from this
-    /// document's source when the callee is declared in it (`source_id`).
-    /// Empty for a callee declared elsewhere — its byte offsets don't address
-    /// this rope, so no doc block can be bound from here.
-    fn callee_docs(
-        &self,
-        source_id: SourceId,
-        callee: &HirFunction,
-    ) -> (Option<String>, Vec<(String, String)>) {
-        if callee.span.source() != source_id {
+    /// document's source when the callee is declared in it. Empty for a callee
+    /// declared elsewhere — its byte offsets don't address this rope, so no doc
+    /// block can be bound from here — and for one whose head is not written.
+    fn callee_docs(&self, callee: &HirFunction) -> (Option<String>, Vec<(String, String)>) {
+        let analysed = self.doc.current_analysis();
+        self.docs_above(analysed.and_then(|(report, analysis)| {
+            UnitView::of_analysis(analysis, report).documented_from(callee)
+        }))
+    }
+
+    /// The documentation and `@param` bodies above the declaration at `head`.
+    fn docs_above(&self, head: Option<Span>) -> (Option<String>, Vec<(String, String)>) {
+        let active = self.doc.report.as_ref().map(|report| report.source_id);
+        let here = head.zip(active);
+        let Some((head, _)) = here.filter(|(head, active)| head.is_written_in(*active)) else {
             return (None, Vec::new());
-        }
+        };
         let (src, comments) = self.doc.doc_comments();
         (
-            comments.markdown_for(src, callee.span.start()),
-            comments.params_for(src, callee.span.start()),
+            comments.markdown_for(src, head.start()),
+            comments.params_for(src, head.start()),
         )
     }
 }
@@ -321,7 +327,7 @@ pub(crate) fn enclosing_argument(
     offset: u32,
 ) -> Option<(HirCallExpr, UserArgIndex)> {
     let hit = find_enclosing_call(hir, source, offset)?;
-    let index = UserArgIndex::at_cursor(rope, &hit.call, hit.end, source, offset);
+    let index = UserArgIndex::at_cursor(rope, hir, &hit.call, hit.end, source, offset);
     Some((hit.call, index))
 }
 

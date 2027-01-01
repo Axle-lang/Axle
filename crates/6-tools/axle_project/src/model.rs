@@ -86,18 +86,18 @@ pub struct ManifestFault {
 /// working; a tool that rewrites files under those defaults (the formatter)
 /// asks this first and refuses instead.
 pub fn manifest_fault(file: &Path) -> Option<ManifestFault> {
-    let start = canon(file);
-    let mut dir = start.parent();
-    while let Some(d) = dir {
-        if d.join(manifest::MANIFEST_FILE).is_file() {
-            return Manifest::load(d).err().map(|message| ManifestFault {
-                manifest: d.join(manifest::MANIFEST_FILE),
-                message,
-            });
-        }
-        dir = d.parent();
-    }
-    None
+    let manifest = manifest_above(file)?;
+    let message = Manifest::load(manifest.parent()?).err()?;
+    Some(ManifestFault { manifest, message })
+}
+
+/// The nearest `axle.toml` above `file`, which is the one that owns it.
+pub fn manifest_above(file: &Path) -> Option<PathBuf> {
+    canon(file)
+        .ancestors()
+        .skip(1)
+        .map(|folder| folder.join(manifest::MANIFEST_FILE))
+        .find(|manifest| manifest.is_file())
 }
 
 /// The port a manifest's crate resolves through for `facts`.

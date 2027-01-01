@@ -335,6 +335,20 @@ fn main() : void { helper(); }";
     assert_eq!(loc.range.end, Position::new(0, 9));
 }
 
+/// One expression, two names: each word leads to its own declaration.
+#[test]
+fn test_goto_each_word_of_a_variant_path_leads_to_what_it_names() {
+    let src = "enum State { Open, Shut }
+fn main() : void { let s = State::Shut; }";
+    let doc = doc_with(src);
+    let column_of = |word: u32| {
+        let found = goto::definition_at(&doc, &uri(), Position::new(1, word));
+        found.expect("a declaration").range.start
+    };
+    assert_eq!(column_of(27), Position::new(0, 5), "State");
+    assert_eq!(column_of(34), Position::new(0, 19), "Shut");
+}
+
 #[test]
 fn document_symbols_lists_top_level_function() {
     let doc = doc_with("fn helper() : void { } fn main() : void { helper(); }");

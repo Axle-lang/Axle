@@ -14,7 +14,7 @@ const PATH: &str = "/tmp/scratch.axle";
 fn lints_of(src: &str) -> Vec<lints::Lint> {
     let report = analyze_once(src, PATH);
     let hir = &report.analysis.as_ref().expect("program compiles").hir;
-    lints::collect(hir, report.source_id)
+    lints::collect(hir, report.source_id, &report.semantic_errors)
 }
 
 fn has(ls: &[lints::Lint], code: &str, needle: &str) -> bool {
@@ -26,6 +26,18 @@ fn has(ls: &[lints::Lint], code: &str, needle: &str) -> bool {
 fn flags_unused_local() {
     let ls = lints_of("fn main() : i32 { let x = 1; return 0; }");
     assert!(has(&ls, lints::UNUSED, "`x`"), "x should be unused");
+}
+
+/// What the compiler refused is not in the program, and may be where the binding is
+/// used: greying it out would send the author to the wrong line.
+#[test]
+fn test_lints_a_body_with_an_error_says_nothing_of_its_bindings() {
+    let refused = "fn f() : i32 { let x = 1; absent(x).go(); return 0; }";
+    let ls = lints_of(&format!(
+        "{refused}\nfn main() : i32 {{ let y = 1; return f(); }}"
+    ));
+    assert!(!has(&ls, lints::UNUSED, "`x`"), "its body is refused");
+    assert!(has(&ls, lints::UNUSED, "`y`"), "the next body is whole");
 }
 
 #[test]

@@ -25,6 +25,7 @@ own**: every type, scope, overload, ownership and exception decision comes from
 | How are multi-file projects analysed? | [`project-model.md`](project-model.md), [Analysis is project-aware](#analysis-is-project-aware) |
 | What do the VS Code (`editors/vscode/`) and JetBrains (`editors/jetbrains/`, on LSP4IJ) clients add? | [`vscode-extension.md`](vscode-extension.md), [`jetbrains-extension.md`](jetbrains-extension.md) |
 | Why did an analysis not run, or run late? | [When an analysis runs](#when-an-analysis-runs) |
+| What does the server keep in memory? | [What an open file keeps](#what-an-open-file-keeps) |
 
 ## In the code
 
@@ -37,6 +38,10 @@ Paths are under `crates/6-tools/axle_lsp/src/`.
 | Which analysis runs next | `server/backlog.rs`, `server/reanalysis.rs` | `Backlog`, `Reanalysis` |
 | Running an analysis | `session/analysis.rs` | `analyze_once`, `analyze_project`, `options_for` |
 | Per-file state | `session/document.rs` | `Document` |
+| Which open files keep their program | `server/retention.rs` | `to_release` |
+| The tokens of a file, strings opened | `session/code_tokens.rs` | `code_tokens` |
+| What a word of a `use` line names | `session/import_word.rs`, `session/use_path.rs` | |
+| Where a function is declared | `navigation/declaration_heads.rs` | |
 
 ## Public surface
 
@@ -193,6 +198,38 @@ from the URI would resolve against the server's working directory.
 Formatting (`formatting/`) follows the same discipline: the handler copies a
 snapshot out of the document store, formats on a blocking thread with no lock
 held, and fails the request with `ContentModified` if the document moved on.
+
+### What an open file keeps
+
+A program is by far the largest thing the server holds. The files the entry of a
+project reaches share one. A file it does not reach is a unit of its own, and that
+unit holds the whole project again.
+
+`server/retention.rs` therefore bounds how many programs the open files keep between
+them (`KEPT_PROGRAMS`):
+
+```text
+ after each analysis
+        │
+        ▼
+ open files, the one asked about last first
+        │
+        ├─ its programs fit in the bound ──► it keeps them
+        └─ they do not ────────────────────► it gives them up
+                                                 │
+                     its errors and its colours stay; the next question
+                     asked inside it files an analysis
+```
+
+Two programs that hold the same address are one. The first file keeps what it holds
+whatever that is, since it is the one on screen.
+
+What is derived from a program (call sites, known names, declaration index) is built
+at the first question and freed with it.
+
+**To measure**: `node tools/scripts/measure-lsp.mjs <axle-lsp> unreached` writes a
+project, opens files its entry does not reach, edits one, and prints the memory and
+the delays. Run it on two servers to compare them.
 
 ## What's planned (not implemented)
 

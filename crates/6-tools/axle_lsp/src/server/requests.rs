@@ -189,13 +189,7 @@ impl AxleLanguageServer {
         params: SemanticTokensParams,
     ) -> LspResult<Option<SemanticTokensResult>> {
         let uri = params.text_document.uri.clone();
-        // Return `None`, not an empty token set, when the document has no
-        // current analysis: an empty set tells the client "zero tokens", wiping
-        // every colour back to the TextMate grammar mid-edit. `None` keeps the
-        // last good tokens until analysis recovers.
-        let toks = self.with_doc(&uri, None, |doc| {
-            doc.current_analysis().map(|_| semantic_tokens::tokens(doc))
-        });
+        let toks = self.with_doc(&uri, None, |doc| Some(semantic_tokens::tokens(doc)));
         Ok(toks.map(SemanticTokensResult::Tokens))
     }
 
@@ -206,12 +200,8 @@ impl AxleLanguageServer {
     ) -> LspResult<Option<SemanticTokensRangeResult>> {
         let uri = params.text_document.uri.clone();
         let range = params.range;
-        // Same contract as the full request: `None` (keep the client's last
-        // good tokens) rather than an empty set (wipe to the grammar) when
-        // the current analysis is absent mid-edit.
         let toks = self.with_doc(&uri, None, |doc| {
-            doc.current_analysis()
-                .map(|_| semantic_tokens::tokens_in_range(doc, range))
+            Some(semantic_tokens::tokens_in_range(doc, range))
         });
         Ok(toks.map(SemanticTokensRangeResult::Tokens))
     }
@@ -298,6 +288,7 @@ impl AxleLanguageServer {
         params: CodeActionParams,
     ) -> LspResult<Option<Vec<CodeActionOrCommand>>> {
         let uri = params.text_document.uri.clone();
+        self.reanalysis.asked_about(&uri);
         let actions = self.with_doc(&uri, Vec::new(), |doc| code_actions::actions(doc, &params));
         Ok(non_empty(actions))
     }
@@ -347,6 +338,7 @@ impl AxleLanguageServer {
         f: impl FnOnce(&Document, &Url, Position) -> Option<R>,
     ) -> Option<R> {
         let uri = &cursor.text_document.uri;
+        self.reanalysis.asked_about(uri);
         self.with_doc(uri, None, |doc| f(doc, uri, cursor.position))
     }
 }

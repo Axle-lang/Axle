@@ -1,5 +1,5 @@
-//! In a real multi-file project, identifiers must be coloured. Two root
-//! causes, both handled in `semantic_tokens::decls`:
+//! In a real multi-file project, identifiers must be coloured. Two
+//! rules:
 //!   * a local binding's `VARIABLE` token must cover the name identifier,
 //!     not its *entire* `let` statement — overlapping semantic tokens render
 //!     as the outermost, so a statement-wide token whitens every identifier

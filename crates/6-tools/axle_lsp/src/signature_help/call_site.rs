@@ -16,7 +16,11 @@
 use ropey::Rope;
 
 use axle_diagnostics::SourceId;
+use axle_hir_core::verdict::HirFunctionKind;
+
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr};
+use axle_hir::program::HirProgram;
+
 use axle_lexer::{tokenize_recovering, SpannedToken, Token};
 
 /// Position of an argument among the arguments the user wrote — the receiver
@@ -41,12 +45,13 @@ impl UserArgIndex {
     /// are counted on tokens.
     pub(crate) fn at_cursor(
         rope: &Rope,
+        hir: &HirProgram,
         call: &HirCallExpr,
         call_end: u32,
         source: SourceId,
         cursor: u32,
     ) -> Self {
-        if let Some(index) = CallArguments::of(call).index_containing(source, cursor) {
+        if let Some(index) = CallArguments::of(call, hir).index_containing(source, cursor) {
             return index;
         }
         let list_start = call.callee_span.end();
@@ -63,11 +68,16 @@ pub(crate) struct CallArguments<'a> {
 
 impl<'a> CallArguments<'a> {
     /// The arguments of `call` with any leading receiver entry dropped.
-    pub(crate) fn of(call: &'a HirCallExpr) -> Self {
-        let skipped = receiver_slots(&call.target);
+    pub(crate) fn of(call: &'a HirCallExpr, hir: &HirProgram) -> Self {
+        let skipped = receiver_slots(&call.target, hir);
         Self {
             user_args: call.args.get(skipped..).unwrap_or_default(),
         }
+    }
+
+    /// The arguments the user wrote, in order.
+    pub(crate) fn written(&self) -> &'a [HirExpr] {
+        self.user_args
     }
 
     /// The argument at `index`, `None` past the last one written.
@@ -85,10 +95,18 @@ impl<'a> CallArguments<'a> {
 }
 
 /// How many leading `args` entries the target puts in front of the user's
-/// arguments. Exhaustive: a new call shape must say where its receiver is.
-fn receiver_slots(target: &HirCallTarget) -> usize {
+/// arguments. Exhaustive: a new call shape must say where its receiver is. A static
+/// method is reached through its class like any other, and has no receiver.
+fn receiver_slots(target: &HirCallTarget, hir: &HirProgram) -> usize {
     match target {
-        HirCallTarget::Method { .. } | HirCallTarget::TraitMethod { .. } => 1,
+        HirCallTarget::Method { class, method } => {
+            let callee = hir.resolve_method(*class, *method);
+            match callee.map(|function| function.kind) {
+                Some(HirFunctionKind::StaticMethod { .. }) => 0,
+                Some(_) | None => 1,
+            }
+        }
+        HirCallTarget::TraitMethod { .. } => 1,
         HirCallTarget::Function(_)
         | HirCallTarget::Constructor(_)
         | HirCallTarget::Builtin(_)

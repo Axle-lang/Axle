@@ -115,6 +115,25 @@ A save, and a watched-file change on disk, ask for a new analysis of every open
 document (`Reanalysis::disk_changed`), so a sibling edited outside the editor
 reaches the open files. The documents of one project share one analysis.
 
+## An import that leads nowhere
+
+The compiler goes on after a `use` it cannot follow, and refuses every place that says the name. In a file outside its package, or one whose manifest lacks a dependency, each line then shows an error and none shows the cause.
+
+```text
+ session/unresolved_import.rs        diagnostics/explained.rs
+ the `use` lines that reach no  ──►  an error that quotes the name of one
+ module, and why                     is left out; the import is shown instead
+```
+
+| The path starts with | The message says |
+|---|---|
+| `crate` | which module is missing, and under which root it was looked for |
+| another name | that no package of this name is declared, and in which `axle.toml` to declare it |
+
+`model::manifest_above` finds that manifest. An unresolved import that explains no error is not shown: the compiler accepts the program, and the editor refuses nothing the compiler accepts.
+
+Tests: `crates/6-tools/axle_lsp/tests/unresolved_imports.rs`.
+
 ## `unit` — the compilation unit, one file at a time
 
 A `UnitFile` carries two texts for one file:
