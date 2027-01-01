@@ -35,8 +35,8 @@ use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
 /// handed out may name storage they own, or because a callee kept one past its return.
 ///
 /// Unlike [`HirExpr::local_reads`], a call prunes its operands. An operand is dropped only where
-/// the result cannot name what it owns: plain data, a `string` of a proven producer, a scalar
-/// buffer built at the return, or a result that is another operand, whole
+/// the result cannot name what it owns: plain data, a strong `Shared<T>`, a `string` of a proven
+/// producer, a scalar buffer built at the return, or a result that is another operand, whole
 /// ([`ExitEscapeCollector::operands_named_by`]). Operands the callee keeps past its return are
 /// kept on every path.
 ///
@@ -293,10 +293,12 @@ impl ExitEscapeCollector<'_> {
     /// scope-exit release.
     ///
     /// The result's shape decides. A number, or an enum or struct with no storage
-    /// ([`OwnershipFacts::names_no_storage`]), names nothing. A `string` that the callee is proven
-    /// to mint ([`OwnedStringProducers::call_returns_owned`]) names none of its operands. A callee
-    /// that always returns a new scalar buffer ([`FreshArrayProducers`]) names none either. Every
-    /// other result holds its operands.
+    /// ([`OwnershipFacts::names_no_storage`]), names nothing. A strong `Shared<T>` names nothing
+    /// either: the callee raised a count for its caller, so the object outlives the handle it was
+    /// read from. A `string` that the callee is proven to mint
+    /// ([`OwnedStringProducers::call_returns_owned`]) names none of its operands. A callee that
+    /// always returns a new scalar buffer ([`FreshArrayProducers`]) names none either. Every other
+    /// result holds its operands.
     ///
     /// The callee's verdicts say what the result *is*, never what it was built from. A minted
     /// `Wrapper` may still hold its argument's buffer. The argument's convention says who owns the
@@ -327,7 +329,7 @@ impl ExitEscapeCollector<'_> {
             fresh_arrays,
             owned_arrays,
         } = self.retention;
-        if facts.names_no_storage(result) {
+        if facts.names_no_storage(result) || result.is_strong_refcounted() {
             return true;
         }
         if matches!(result, HirType::String) {
@@ -793,17 +795,39 @@ fn make() : Holder {
         assert!(scene.keeps(&call, ARGUMENT));
     }
 
-    /// A shared result keeps a borrowed argument too. The counted object is off
-    /// the single-owner ledger, so the verdict has no identity claim to make
-    /// about it, and a factory handing back something built over the operand's
-    /// storage is not something this pass can rule out. Held, therefore — the
-    /// leak side, as everywhere in this rule.
+    /// A strong handle carries a count its callee raised, nullable or not, so it
+    /// outlives the argument it may have been read from.
     #[test]
-    fn test_exit_retention_a_shared_result_keeps_a_borrowed_argument() {
-        let scene = ExitScene::new().with_callee(&[Borrowed]);
+    fn test_exit_retention_a_counted_result_prunes_its_borrowed_argument() {
+        let handle = HirType::HeapShared(Box::new(HirType::I8));
+        let perhaps = HirType::Nullable(Box::new(handle.clone()));
+        for result in [handle, perhaps] {
+            let scene = ExitScene::new().with_callee(&[Borrowed]);
+            let call = CallSketch::function(CALLEE)
+                .on(local_operand(ARGUMENT))
+                .returning(result);
+            assert!(scene.releases(&call, ARGUMENT));
+        }
+    }
+
+    /// The object behind the handle may have been built around an argument given
+    /// with `own`: the callee owns it, and the count of the result says nothing of it.
+    #[test]
+    fn test_exit_retention_an_own_argument_of_a_counted_callee_is_kept() {
+        let scene = ExitScene::new().with_callee(&[Owned]);
         let call = CallSketch::function(CALLEE)
             .on(local_operand(ARGUMENT))
             .returning(HirType::HeapShared(Box::new(HirType::I8)));
+        assert!(scene.keeps(&call, ARGUMENT));
+    }
+
+    /// A `Weak<T>` has no such proof, and holds its operands.
+    #[test]
+    fn test_exit_retention_a_weak_result_keeps_its_borrowed_argument() {
+        let scene = ExitScene::new().with_callee(&[Borrowed]);
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning(HirType::HeapWeak(Box::new(HirType::I8)));
         assert!(scene.keeps(&call, ARGUMENT));
     }
 

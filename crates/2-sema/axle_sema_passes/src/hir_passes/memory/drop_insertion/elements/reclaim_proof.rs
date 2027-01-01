@@ -17,6 +17,7 @@
 //!   (`arr[i][j]`, `arr[i].length`, `arr[i][j] = …`);
 //! - a statement-position `arr[i] = <fresh unique owner>`;
 //! - a `drop arr[i]` that empties its slot;
+//! - the whole array lent to a call that keeps none of its objects (`reclaim_lends.rs`);
 //! - a wait on the task a slot holds (`await arr[i]`), over before the next store;
 //! - for a field, a whole-field store of a fresh, slot-owning buffer, made here or by a
 //!   function that hands its objects over with it.
@@ -41,7 +42,9 @@ use axle_sema_facts::place::escape::FrameEscapes;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 use self::named_slots::HandedOut;
+use super::lent_array_params::LentArrayParams;
 use super::owned_array_producers::OwnedArrayProducers;
+use super::reclaim_lends::LentObjects;
 use super::slot_values::SlotValues;
 use super::unrowed_kinds::stmt_kinds_without_row;
 
@@ -52,7 +55,7 @@ mod named_slots;
 pub(super) enum Place {
     /// A binding of one body.
     Local(LocalId),
-    /// A field of a standalone class or struct.
+    /// A field, under the class or struct that declares it.
     Field(FieldSlot),
 }
 
@@ -75,9 +78,11 @@ pub(super) struct OwnershipScan<'a> {
     pub(super) callees: CalleeReturns<'a>,
     /// The callees that hand back an array with its objects.
     pub(super) owned_arrays: &'a OwnedArrayProducers,
+    /// The callees that keep no object of an array they borrow.
+    pub(super) lent_arrays: &'a LentArrayParams,
     /// Which stored values a slot becomes the only holder of.
     pub(super) slot_values: SlotValues<'a>,
-    pub(super) rejected: &'a mut HashSet<Place>,
+    pub(super) rejected: HashSet<Place>,
     /// The function returns `Unit`, so its body tail is discarded: a store the
     /// builder parked in `result` is a statement, not a producer.
     pub(super) body_returns_unit: bool,
@@ -88,6 +93,8 @@ pub(super) struct OwnershipScan<'a> {
     pub(super) escapes: &'a FrameEscapes,
     /// The names this body gives to objects of a candidate.
     pub(super) named: Vec<NamedSlot>,
+    /// The lends of a candidate to the bodies this one calls.
+    pub(super) lent: Vec<LentObjects>,
     /// Places this body stores into.
     pub(super) stored_here: HashSet<Place>,
     /// The names a `for` loop walks an array under ([`LocalRole::WalkedArray`]).
@@ -97,7 +104,7 @@ pub(super) struct OwnershipScan<'a> {
 }
 
 impl OwnershipScan<'_> {
-    fn reject(&mut self, place: Place) {
+    pub(super) fn reject(&mut self, place: Place) {
         self.rejected.insert(place);
     }
 
@@ -158,15 +165,6 @@ impl OwnershipScan<'_> {
             self.owned_arrays
                 .call_returns(&result.call.target, self.callees.facts)
         })
-    }
-
-    /// Refuse a place this body both names an object of and stores into: the name may
-    /// still be read when the store releases the object. The slots of a local array are
-    /// stored into by its own body alone, so nothing else can release one.
-    pub(super) fn reject_named_then_stored(&mut self) {
-        let named = self.named.iter().map(|slot| slot.place);
-        self.rejected
-            .extend(named.filter(|place| self.stored_here.contains(place)));
     }
 
     /// `let k = arr[i]` is a second name for one object. The teardown walk tolerates it; a

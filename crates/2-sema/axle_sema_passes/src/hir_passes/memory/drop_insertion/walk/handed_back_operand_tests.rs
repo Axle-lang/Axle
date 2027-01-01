@@ -16,15 +16,32 @@ class Desk {
         return self;
     }
 }
+class Lock { pub n : i32; Lock() { self.n = 1; } }
+class Safe {
+    pub lock : Shared<Lock>;
+    Safe(l : Shared<Lock>) { self.lock = l; }
+    pub fn lockOf(self, a : Node) : Shared<Lock> { return self.lock; }
+}
 fn note(v : i32) : void { }
 fn first(t : string, a : Node) : string { return t; }
 fn last(a : Node, t : string) : string { return t; }
+fn back(l : Shared<Lock>, a : Node) : Shared<Lock> { return l; }
+fn again(l : Shared<Lock>, a : Node) : Shared<Lock> { return back(l, a); }
+fn perhaps(l : Shared<Lock>, a : Node) : Shared<Lock> | null {
+    if (a.v > 3) { return null; }
+    return l;
+}
+fn eitherLock(l : Shared<Lock>, m : Shared<Lock>, a : Node) : Shared<Lock> {
+    if (a.v > 3) { return m; }
+    return l;
+}
+fn minted(a : Node) : Shared<Lock> { return share new Lock(); }
 ";
 
 /// The nodes `job` releases when it binds `value` to a name it reads through `read`.
 fn nodes_released_around(value: &str, read: &str) -> usize {
     let source = format!(
-        "{TYPES}fn job(d : Desk, o : Desk, t : string, k : i32) : i64 {{
+        "{TYPES}fn job(d : Desk, o : Desk, t : string, s : Shared<Lock>, safe : Safe, k : i32) : i64 {{
     let l = {value};
     return l.{read} as i64;
 }}
@@ -79,6 +96,35 @@ fn test_handed_back_operand_a_text_releases_the_object_beside_it() {
         "match (k) { 0 => t, _ => first(t, new Node(1)) }",
     ] {
         assert_eq!(beside_a_text(value), 1, "`{value}`");
+    }
+}
+
+/// The result holds a count of its own, whichever handle it was read from, so nothing the
+/// call was given has to outlive the arm.
+#[test]
+fn test_handed_back_operand_beside_a_counted_handle_is_released_in_an_arm() {
+    for value in [
+        "k == 0 ? s : back(s, new Node(1))",
+        "k == 0 ? back(s, new Node(1)) : s",
+        "match (k) { 0 => s, _ => back(s, new Node(1)) }",
+        "k == 0 ? s : again(s, new Node(1))",
+        "k == 0 ? s : safe.lockOf(new Node(1))",
+        "k == 0 ? s : eitherLock(s, safe.lock, new Node(1))",
+        "k == 0 ? s : minted(new Node(1))",
+        "perhaps(s, new Node(1)) ?? s",
+        "back(s, new Node(1))",
+    ] {
+        assert_eq!(beside_a_desk(value), 1, "`{value}`");
+    }
+}
+
+#[test]
+fn test_handed_back_operand_of_two_counted_calls_releases_both() {
+    for value in [
+        "k == 0 ? s : back(back(s, new Node(1)), new Node(2))",
+        "k == 0 ? back(s, new Node(1)) : safe.lockOf(new Node(2))",
+    ] {
+        assert_eq!(beside_a_desk(value), 2, "`{value}`");
     }
 }
 

@@ -24,7 +24,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{CallerElements, LaunchJoins};
+use axle_hir_core::verdict::LaunchJoins;
 
 use axle_hir::expr::HirExpr;
 use axle_hir::program::HirFunction;
@@ -51,7 +51,9 @@ use crate::hir_passes::memory::drop_insertion::elements::appearance_modes::OwnAr
 use crate::hir_passes::memory::drop_insertion::elements::array_aliases::ArrayAliases;
 use crate::hir_passes::memory::drop_insertion::elements::body_values::BodyValues;
 use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::ElementFacts;
-use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::LocalElementOwners;
+use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
+    LocalElementOwners, LocalProofInputs,
+};
 use crate::hir_passes::memory::drop_insertion::elements::placed_names::names_placed_in_slots;
 use crate::hir_passes::memory::drop_insertion::elements::slot_shapes::AskedOf;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan, Withheld};
@@ -94,17 +96,20 @@ impl<'a> ElementOwners<'a> {
 
         let locals = element.sole_object_owners(f);
         let handed_by_callers: Vec<ParamId> = f
-            .params
-            .iter()
-            .filter(|p| p.caller_elements == CallerElements::SolelyOwned)
-            .map(|p| p.id)
+            .params_owning_their_elements()
+            .map(|param| param.id)
             .collect();
         let params = element
             .sole_owners_with_params(f, &handed_by_callers, OwnArgs::Keep)
             .params;
 
         let seeds = Self::reached_by_one_name(f, &locals);
-        let reclaimed_at_overwrite = LocalElementOwners::of(f, &seeds, callees, &clean_temps);
+        let proof = LocalProofInputs {
+            callees,
+            lent_arrays: tables.lent_arrays,
+            clean_temps: &clean_temps,
+        };
+        let reclaimed_at_overwrite = LocalElementOwners::of(f, &seeds, proof);
         Self {
             awaited: values.awaited,
             locals,
@@ -150,8 +155,7 @@ impl LeavingNames {
         let doors = tables.departure_doors(Some(&placed_in_slots));
         let mut moved = tables.moved_locals(f, index_only.rebound(), doors);
         let taken_along = withheld_through_results(&f.body, results, &moved.all);
-        moved.all.extend(taken_along.withheld);
-        moved.flaggable.extend(taken_along.joinable);
+        moved.take_along(taken_along);
 
         Self {
             index_only,

@@ -11,16 +11,8 @@ use axle_hir::expr::{
 };
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
+use super::super::lent_array_params::CallRuns;
 use super::Disqualifier;
-
-/// Whether a call is over when the next expression runs.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum CallRuns {
-    /// `look(arr)`.
-    ToItsEnd,
-    /// `spawn look(arr)`: the task runs beside its launcher.
-    InATask,
-}
 
 impl Disqualifier<'_> {
     /// `Some((candidate, assign))` when `e` stores into one of this array's
@@ -43,13 +35,8 @@ impl Disqualifier<'_> {
             && self.own_args.hands_over(&call.target, position)
     }
 
-    /// `true` when argument `position` of `call` lends a candidate whole to a callee that
-    /// keeps nothing of it: not the buffer, and no object of its slots.
-    ///
-    /// The slots of an array of structs hold no pointer to park
-    /// (`CalleeReturns::lends_buffer_of`). The body of the callee answers for the others
-    /// ([`LentArrayParams`](super::super::lent_array_params::LentArrayParams)), over the
-    /// call alone: a task may still read the array when its launcher releases it.
+    /// `true` when argument `position` of `call` lends a candidate whole
+    /// ([`LentArrayParams::lends`](super::super::lent_array_params::LentArrayParams::lends)).
     pub(super) fn lends_the_whole_array(
         &self,
         call: &HirCallExpr,
@@ -57,18 +44,8 @@ impl Disqualifier<'_> {
         runs: CallRuns,
     ) -> bool {
         let given = call.args.get(position);
-        let Some(array) = given.filter(|arg| self.bare_candidate(arg).is_some()) else {
-            return false;
-        };
-        let (callees, target) = (self.callees, &call.target);
-        let leaves_every_object = || {
-            !callees.retains_arg(target, position)
-                && self
-                    .lent_arrays
-                    .leaves_every_object(callees.facts, target, position)
-        };
-        callees.lends_buffer_of(&array.ty, target, position)
-            || (runs == CallRuns::ToItsEnd && leaves_every_object())
+        given.is_some_and(|arg| self.bare_candidate(arg).is_some())
+            && self.lent_arrays.lends(self.callees, call, position, runs)
     }
 
     /// `expr`, the store `store`, in value position: a block tail, a `return`, an

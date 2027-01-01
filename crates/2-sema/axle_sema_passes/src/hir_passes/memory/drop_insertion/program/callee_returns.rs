@@ -393,15 +393,14 @@ impl CalleeReturns<'_> {
     /// `true` when a buffer of type `buffer`, passed at `position` of a call to
     /// `target`, is lent: its slots hold values
     /// ([`OwnershipFacts::slots_hold_values`]) and the parameter is proven not
-    /// to keep it. The one lend row both element proofs read
-    /// (`elements::elem_disqualifier`, `elements::reclaim_proof`), so the two
-    /// cannot conclude differently about the same buffer.
+    /// to keep it. Both element proofs read it through
+    /// `elements::lent_array_params`, which answers for the other buffers.
     ///
     /// A struct leaves a slot only as a copy the callee wrote out, or as a value
     /// nothing proves fresh and which its receiver therefore does not release:
     /// the slots are still the buffer's alone when the call returns. An object
     /// slot is a pointer the callee can park, which its type does not tell: the
-    /// body does (`elements::lent_array_params`).
+    /// body does.
     pub(in crate::hir_passes) fn lends_buffer_of(
         &self,
         buffer: &HirType,

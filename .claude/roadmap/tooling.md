@@ -616,7 +616,7 @@ releases is missing.
 `alloc_balanced::tally_of`) and run
 `cargo test -p axle_cli --test integration alloc_balanced`.
 
-**Where.** `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/bindings/parked_locals.rs`,
+**Where.** `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/bindings/parked_locals/`,
 `drop_insertion/program/returns_fresh.rs`.
 
 **Guard.** The sweep builds at `-O1` and is green.

@@ -1,0 +1,137 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 0
+// ALLOC_BALANCED
+//
+// An object given away on one path and returned on another belongs to the caller on the path
+// that returns it. Each form runs both of its paths, and every object is destroyed once.
+
+use std::concurrent::AtomicI32;
+
+class Ledger {
+    pub alive : AtomicI32;
+
+    Ledger() {
+        self.alive = new AtomicI32(0);
+    }
+}
+
+class Card {
+    pub v : i32;
+    ledger : Shared<Ledger>;
+
+    Card(v : i32, ledger : Shared<Ledger>) {
+        self.v = v;
+        self.ledger = ledger;
+        self.ledger.alive.incrementAndGet();
+    }
+
+    drop() {
+        self.ledger.alive.decrementAndGet();
+    }
+}
+
+class Box {
+    pub card : Card | null;
+
+    Box() {
+        self.card = null;
+    }
+}
+
+@inline(never)
+fn same(own c : Card) : Card {
+    return c;
+}
+
+@inline(never)
+fn eat(own c : Card) : i32 {
+    return c.v;
+}
+
+@inline(never)
+fn given(own c : Card, n : i32) : Card {
+    if (n == 0) {
+        return same(own c);
+    }
+    return c;
+}
+
+@inline(never)
+fn chosen(own c : Card, n : i32) : Card {
+    return n == 0 ? c : same(own c);
+}
+
+@inline(never)
+fn matched(own c : Card, n : i32) : Card {
+    return match (n) {
+        0 => c,
+        _ => same(own c)
+    };
+}
+
+@inline(never)
+fn traded(own c : Card, n : i32, ledger : Shared<Ledger>) : Card {
+    let other = new Card(5, ledger);
+    if (n == 0) {
+        eat(own c);
+        return other;
+    }
+    eat(own other);
+    return c;
+}
+
+@inline(never)
+fn stored(own c : Card, n : i32, ledger : Shared<Ledger>) : Card {
+    let box = new Box();
+    if (n == 0) {
+        box.card = c;
+        return new Card(2, ledger);
+    }
+    return c;
+}
+
+@inline(never)
+fn raised(own c : Card, n : i32, ledger : Shared<Ledger>) : Card {
+    try {
+        if (n == 0) {
+            eat(own c);
+            throw Exception("given");
+        }
+    } catch e : Exception {
+        return new Card(3, ledger);
+    }
+    return c;
+}
+
+@inline(never)
+fn searched(own c : Card, n : i32, ledger : Shared<Ledger>) : Card {
+    for (i of 0..3) {
+        if (n == 0 && i == 1) {
+            eat(own c);
+            return new Card(i, ledger);
+        }
+    }
+    return c;
+}
+
+@inline(never)
+fn run(n : i32, ledger : Shared<Ledger>) : i32 {
+    let a = given(new Card(1, ledger), n);
+    let b = chosen(new Card(1, ledger), n);
+    let c = matched(new Card(1, ledger), n);
+    let d = traded(new Card(1, ledger), n, ledger);
+    let e = stored(new Card(1, ledger), n, ledger);
+    let f = raised(new Card(1, ledger), n, ledger);
+    let g = searched(new Card(1, ledger), n, ledger);
+    return a.v + b.v + c.v + d.v + e.v + f.v + g.v;
+}
+
+fn main() : i32 {
+    let ledger : Shared<Ledger> = share new Ledger();
+    var total = 0;
+    for (k of 0..20) {
+        total += run(k % 2, ledger);
+    }
+    println("${ledger.alive.get()}");
+    return total == 210 ? 0 : 1;
+}

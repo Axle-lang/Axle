@@ -1,0 +1,150 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: return -1 = 10
+// EXPECTED_STDOUT: after -1 = 20
+// EXPECTED_STDOUT: loop -0 -1 -2 = 2
+// EXPECTED_STDOUT: raise -4 caught = 30
+// EXPECTED_STDOUT: nested -5 -6 = 10
+// EXPECTED_STDOUT: one path -7 -8 = 10
+// EXPECTED_STDOUT: outer -9 = 10
+// ALLOC_BALANCED
+//
+// A `finally` runs at every exit of its `try`. What it gives away is destroyed once by the
+// exit that ran, whichever one it was.
+
+class Card {
+    pub v : i32;
+
+    Card(v : i32) {
+        self.v = v;
+    }
+
+    drop() {
+        print(" -${self.v}");
+    }
+}
+
+exception Refused {}
+
+@inline(never)
+fn eat(own c : Card) : void { }
+
+@inline(never)
+fn risky(k : i32) : void ! Refused {
+    if (k == 4) {
+        throw Refused();
+    }
+}
+
+@inline(never)
+fn returned(n : i32) : i32 {
+    try {
+        if (n == 0) {
+            return 10;
+        }
+    } finally {
+        eat(new Card(1));
+    }
+    return 20;
+}
+
+@inline(never)
+fn looped() : i32 {
+    var seen = 0;
+    for (i of 0..9) {
+        try {
+            if (i == 0) {
+                continue;
+            }
+            if (i == 2) {
+                break;
+            }
+            seen += 1;
+        } finally {
+            eat(new Card(i));
+        }
+        seen += 1;
+    }
+    return seen;
+}
+
+@inline(never)
+fn raised(k : i32) : i32 ! Refused {
+    try {
+        risky(k);
+        return 10;
+    } finally {
+        let card = new Card(k);
+        eat(own card);
+    }
+}
+
+@inline(never)
+fn nested(n : i32) : i32 {
+    try {
+        try {
+            if (n == 0) {
+                return 10;
+            }
+        } finally {
+            eat(new Card(5));
+        }
+    } finally {
+        eat(new Card(6));
+    }
+    return 20;
+}
+
+// The object leaves on one path of the `finally` and stays on the other.
+@inline(never)
+fn onOnePath(n : i32) : i32 {
+    try {
+        if (n >= 0) {
+            return 10;
+        }
+    } finally {
+        let card = new Card(n);
+        if (n == 7) {
+            eat(own card);
+        }
+    }
+    return 20;
+}
+
+@inline(never)
+fn outer(n : i32) : i32 {
+    let card = new Card(9);
+    try {
+        if (n == 0) {
+            return 10;
+        }
+    } finally {
+        eat(own card);
+    }
+    return 20;
+}
+
+fn main() : i32 {
+    print("return");
+    println(" = ${returned(0)}");
+    print("after");
+    println(" = ${returned(1)}");
+    print("loop");
+    println(" = ${looped()}");
+    print("raise");
+    var got = 0;
+    try {
+        got = raised(4);
+    } catch e : Refused {
+        print(" caught");
+        got = 30;
+    }
+    println(" = ${got}");
+    print("nested");
+    println(" = ${nested(0)}");
+    print("one path");
+    let first = onOnePath(7);
+    println(" = ${onOnePath(8)}");
+    print("outer");
+    println(" = ${outer(0)}");
+    return first - 10;
+}

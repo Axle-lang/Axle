@@ -733,10 +733,43 @@ fn test_a_block_arm_is_judged_by_its_tail() {
 }
 
 #[test]
-fn test_a_branch_of_array_literals_stays_unproven() {
-    // An array's tier is routed per site, so no single release fits arms
-    // that may differ in it.
-    assert!(!is_made_here(&ternary_of(fresh_array(), fresh_array())));
+fn test_a_branch_of_array_literals_is_released_by_a_slot_and_by_no_name() {
+    // An array's tier is routed per site, so no release filed ahead of time fits
+    // arms that may differ in it.
+    let nested = ternary_of(fresh_array(), ternary_of(null_object(), fresh_array()));
+    for choice in [ternary_of(fresh_array(), fresh_array()), nested] {
+        assert!(!is_made_here(&choice));
+        assert!(NoPremises.provenance_of(&choice).moves_in());
+    }
+}
+
+#[test]
+fn test_a_branch_between_a_new_array_and_a_read_one_moves_nowhere() {
+    let read = || read_local(dyn_array_ty());
+    let choices = [
+        ternary_of(fresh_array(), read()),
+        ternary_of(read(), fresh_array()),
+        match_of(vec![fresh_array(), fresh_array(), read()]),
+        coalesce_of(read(), fresh_array()),
+    ];
+    for choice in choices {
+        assert!(!NoPremises.provenance_of(&choice).moves_in());
+    }
+}
+
+#[test]
+fn test_a_branch_of_texts_moves_nowhere() {
+    let joined = || typed(HirExprKind::StringConcat { parts: vec![] }, HirType::String);
+    let literal = typed(
+        HirExprKind::StringLiteral(StringId::new(0)),
+        HirType::String,
+    );
+    for choice in [
+        ternary_of(joined(), joined()),
+        ternary_of(joined(), literal),
+    ] {
+        assert!(!NoPremises.provenance_of(&choice).moves_in());
+    }
 }
 
 // -- What a premise adds --------------------------------------------

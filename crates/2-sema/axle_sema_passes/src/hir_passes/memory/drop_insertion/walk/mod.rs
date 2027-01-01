@@ -21,6 +21,8 @@ pub(super) mod exit_chain;
 mod exit_chain_tests;
 pub(super) mod exit_retention;
 pub(super) mod exit_value;
+#[cfg(test)]
+mod finally_moves_tests;
 pub(super) mod for_function;
 #[cfg(test)]
 mod handed_back_operand_tests;

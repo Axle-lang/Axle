@@ -25,149 +25,117 @@
 //! Towards refusing: a body this build did not read, a trait slot a later program can
 //! fill, a function value. The caller then leaves the objects, a leak.
 //!
+//! # Two files
+//!
+//! `borrower.rs` reads one body. This one settles them together, and answers for a call.
+//!
 //! Entry: the program as the author wrote it. Exit: the lent parameters.
+
+mod borrower;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::{FunctionId, ParamId};
+use axle_hir_core::ids::FunctionId;
 
-use axle_hir::expr::HirCallTarget;
-use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::expr::{HirCallExpr, HirCallTarget};
+use axle_hir::program::HirProgram;
 
-use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
-use super::appearance_modes::OwnArgs;
-use super::body_values::BodyValues;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
+
 use super::elem_ownership::ElementTables;
-use super::owned_array_producers::OwnedArrayProducers;
 use super::param_elements::ArrayParamSlot;
-use super::slot_shapes::AskedOf;
+use borrower::Borrower;
+
+/// Whether a call is over when the next expression runs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum CallRuns {
+    /// `look(arr)`.
+    ToItsEnd,
+    /// `spawn look(arr)`: the task runs beside its launcher.
+    InATask,
+}
 
 /// The array parameters whose body keeps no object of the array.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in super::super) struct LentArrayParams {
-    slots: HashSet<ArrayParamSlot>,
+    params: HashSet<ArrayParamSlot>,
 }
 
 impl LentArrayParams {
     /// The lent parameters of `program`. `tables` holds the call verdicts proven so far.
     pub(in super::super) fn compute(program: &HirProgram, tables: ElementTables<'_>) -> Self {
-        let borrowers: Vec<Borrower<'_>> = program
-            .functions
-            .iter()
-            .filter(|function| function.reads_as_written())
-            .filter_map(|function| Borrower::of(function, &tables))
-            .collect();
-        let every_slot: HashSet<ArrayParamSlot> =
-            borrowers.iter().flat_map(Borrower::slots).collect();
-        // Each round but the last strikes one out.
-        let rounds = u32::try_from(every_slot.len()).unwrap_or(u32::MAX);
-        iterate_to_fixpoint(
-            Self { slots: every_slot },
-            rounds.saturating_add(1),
-            |assumed| Self {
-                slots: borrowers
-                    .iter()
-                    .flat_map(|borrower| borrower.still_lent(tables, assumed))
-                    .collect(),
-            },
-        )
+        let borrowers = Borrower::all_of(program, &tables);
+        let every_param = Self {
+            params: borrowers.iter().flat_map(Borrower::params).collect(),
+        };
+        let rounds = every_param.rounds_to_settle();
+        iterate_to_fixpoint(every_param, rounds, |assumed| {
+            assumed.confirmed_by(&borrowers, tables)
+        })
         .trusted()
         .unwrap_or_default()
     }
 
-    /// Whether a call to `target` keeps no object of the array at `position`, whichever body
-    /// it runs.
-    pub(in super::super) fn leaves_every_object(
+    /// Each round but the last strikes a parameter out.
+    fn rounds_to_settle(&self) -> u32 {
+        let strikes = u32::try_from(self.params.len()).unwrap_or(u32::MAX);
+        strikes.saturating_add(1)
+    }
+
+    /// The parameters their own body still proves lent when all of `self` are.
+    fn confirmed_by(&self, borrowers: &[Borrower<'_>], tables: ElementTables<'_>) -> Self {
+        let mut params = HashSet::new();
+        for borrower in borrowers {
+            params.extend(borrower.still_lent(tables, self));
+        }
+        Self { params }
+    }
+
+    fn contains(&self, function: FunctionId, position: usize) -> bool {
+        self.params.contains(&ArrayParamSlot { function, position })
+    }
+
+    /// Whether the array at `position` of `call` is lent: the callee keeps nothing of it,
+    /// neither the buffer nor an object of its slots. Both element proofs ask here.
+    pub(super) fn lends(
         &self,
-        facts: &OwnershipFacts,
+        callees: CalleeReturns<'_>,
+        call: &HirCallExpr,
+        position: usize,
+        runs: CallRuns,
+    ) -> bool {
+        let Some(array) = call.args.get(position) else {
+            return false;
+        };
+        // The slots of an array of structs hold no pointer to park.
+        if callees.lends_buffer_of(&array.ty, &call.target, position) {
+            return true;
+        }
+        match runs {
+            CallRuns::ToItsEnd => self.leaves_every_object(callees, &call.target, position),
+            // The task may still read the objects when its launcher releases them.
+            CallRuns::InATask => false,
+        }
+    }
+
+    /// Whether every body a call to `target` may run leaves the array at `position` and its
+    /// objects alone. A target whose bodies were not read, or cannot be named, does not.
+    fn leaves_every_object(
+        &self,
+        callees: CalleeReturns<'_>,
         target: &HirCallTarget,
         position: usize,
     ) -> bool {
-        let is_lent =
-            |function: FunctionId| self.slots.contains(&ArrayParamSlot { function, position });
-        match facts.bodies_of_a_trait_call(target) {
-            Some(bodies) => !bodies.is_empty() && bodies.into_iter().all(is_lent),
-            None => facts.resolve(target).is_some_and(is_lent),
-        }
-    }
-}
-
-/// A function that borrows arrays whose slots owe a release.
-struct Borrower<'a> {
-    function: &'a HirFunction,
-    values: BodyValues<'a>,
-    arrays: Vec<BorrowedArray>,
-}
-
-/// One such parameter: its place in the call, and its name in the body.
-#[derive(Clone, Copy)]
-struct BorrowedArray {
-    slot: ArrayParamSlot,
-    param: ParamId,
-}
-
-impl<'a> Borrower<'a> {
-    fn of(function: &'a HirFunction, tables: &ElementTables<'a>) -> Option<Self> {
-        let params = function.params.iter().enumerate();
-        let arrays: Vec<BorrowedArray> = params
-            .filter(|(_, param)| !param.ownership.retains_argument())
-            .filter(|(_, param)| tables.slots.covers(AskedOf::TeardownArrays, &param.ty))
-            .map(|(position, param)| BorrowedArray {
-                slot: ArrayParamSlot {
-                    function: function.id,
-                    position,
-                },
-                param: param.id,
-            })
-            .collect();
-        (!arrays.is_empty()).then(|| Self {
-            function,
-            values: BodyValues::of(function, tables.results),
-            arrays,
-        })
-    }
-
-    fn slots(&self) -> impl Iterator<Item = ArrayParamSlot> + '_ {
-        self.arrays.iter().map(|array| array.slot)
-    }
-
-    /// The arrays of `assumed` this body parks no object of, when the parameters it lends
-    /// them on to are lent as `assumed` says.
-    fn still_lent(
-        &self,
-        tables: ElementTables<'_>,
-        assumed: &LentArrayParams,
-    ) -> Vec<ArrayParamSlot> {
-        let arrays = self.arrays.iter().copied();
-        let asked: Vec<BorrowedArray> = arrays
-            .filter(|array| assumed.slots.contains(&array.slot))
-            .collect();
-        let params: Vec<ParamId> = asked.iter().map(|array| array.param).collect();
-
-        let tables = ElementTables {
-            lent_arrays: assumed,
-            ..tables
+        let Some(bodies) = callees.every_body_run_by(target) else {
+            return false;
         };
-        // Which arrays a call hands back is proven after this, and leans on it.
-        let producers = OwnedArrayProducers::default();
-        let element = tables.element_facts(
-            self.function,
-            &self.values,
-            &producers,
-            AskedOf::TeardownArrays,
-        );
-        let kept_alone = element
-            .sole_owners_with_params(self.function, &params, OwnArgs::Keep)
-            .params;
-        asked
-            .into_iter()
-            .filter(|array| kept_alone.contains(&array.param))
-            .map(|array| array.slot)
-            .collect()
+        if bodies.is_empty() || callees.retains_arg(target, position) {
+            return false;
+        }
+        bodies.into_iter().all(|body| self.contains(body, position))
     }
 }
-
-#[cfg(test)]
-mod tests;
