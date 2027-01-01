@@ -46,7 +46,9 @@ use axle_sema_facts::ownership::sole_use_params::SoleUseParams;
 use axle_sema_facts::place::escape::{trivial_struct_types, FrameEscapes, FrameFacts};
 
 use crate::hir_passes::memory::caller_reach::{FieldPart, FieldWriters, ViewLife};
+use crate::hir_passes::memory::drop_insertion::elements::lent_array_params::LentArrayParams;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
+use crate::hir_passes::memory::drop_insertion::elements::reclaim_lends::LentObjects;
 use crate::hir_passes::memory::drop_insertion::elements::reclaim_proof::{
     NamedSlot, OwnershipScan, Place,
 };
@@ -65,13 +67,14 @@ pub(in super::super) struct ElementProofInputs<'a> {
     pub(in super::super) returns_fresh: &'a [ReturnedStorage],
     pub(in super::super) dispatch: &'a TraitDispatch,
     pub(in super::super) owned_arrays: &'a OwnedArrayProducers,
+    pub(in super::super) lent_arrays: &'a LentArrayParams,
     pub(in super::super) clean_move_ins: &'a CleanMoveIns,
     pub(in super::super) writers: &'a FieldWriters,
 }
 
 impl OwnershipScan<'_> {
     /// The places `function` may release while it still reads one of their objects by
-    /// name, or walks them in a loop.
+    /// name, walks them in a loop, or runs a body they are lent to.
     fn places_lost_in(self, function: FunctionId, life: &mut ViewLife) -> Vec<Place> {
         let mut lost = Vec::new();
         for slot in self.named {
@@ -82,6 +85,11 @@ impl OwnershipScan<'_> {
         for (name, place) in self.walks {
             if place.may_be_replaced_under(function, name, life) {
                 lost.push(place);
+            }
+        }
+        for lend in self.lent {
+            if lend.may_be_lost(life) {
+                lost.push(Place::Field(lend.field));
             }
         }
         lost
@@ -116,6 +124,16 @@ impl NamedSlot {
         let slot = FieldPart::Element(field);
         self.place.may_be_replaced_under(function, self.name, life)
             || life.may_rebind_under(function, self.name, slot)
+    }
+}
+
+impl LentObjects {
+    /// Whether the callee may release, while it runs, an object it was lent: by a store into
+    /// the field, or with the holder of it.
+    fn may_be_lost(&self, life: &mut ViewLife) -> bool {
+        life.may_release_a_holder(self.callee)
+            || life.may_rebind(self.callee, FieldPart::Whole(self.field))
+            || life.may_rebind(self.callee, FieldPart::Element(self.field))
     }
 }
 
@@ -166,6 +184,7 @@ impl ElementProofInputs<'_> {
             returns_fresh,
             dispatch,
             owned_arrays,
+            lent_arrays,
             clean_move_ins,
             writers,
         } = self;
@@ -197,12 +216,14 @@ impl ElementProofInputs<'_> {
                 candidates,
                 callees,
                 owned_arrays,
+                lent_arrays,
                 slot_values: SlotValues::of(callees, clean_move_ins.in_body(f), own_params.ids()),
                 rejected: &mut rejected,
                 body_returns_unit: matches!(f.return_type, HirType::Unit),
                 at_body: true,
                 escapes: &escapes,
                 named: Vec::new(),
+                lent: Vec::new(),
                 stored_here: HashSet::new(),
                 walked_arrays: f.locals_in_role(LocalRole::WalkedArray),
                 walks: HashMap::new(),
@@ -231,6 +252,7 @@ impl LocalElementOwners {
         f: &HirFunction,
         seeds: &HashSet<LocalId>,
         callees: CalleeReturns<'_>,
+        lent_arrays: &LentArrayParams,
         clean_temps: &HashSet<LocalId>,
     ) -> Self {
         if seeds.is_empty() {
@@ -254,12 +276,14 @@ impl LocalElementOwners {
             callees,
             // Only a store over a whole field reads them.
             owned_arrays: &OwnedArrayProducers::default(),
+            lent_arrays,
             slot_values: SlotValues::of(callees, clean_temps, own_params.ids()),
             rejected: &mut rejected,
             body_returns_unit: matches!(f.return_type, HirType::Unit),
             at_body: true,
             escapes: &escapes,
             named: Vec::new(),
+            lent: Vec::new(),
             stored_here: HashSet::new(),
             walked_arrays: HashSet::new(),
             walks: HashMap::new(),
@@ -449,7 +473,7 @@ mod tests {
             dispatch: &TraitDispatch::default(),
         };
         let clean = clean_move_in_locals(f, ownership, &callees);
-        LocalElementOwners::of(f, seeds, callees, &clean)
+        LocalElementOwners::of(f, seeds, callees, &LentArrayParams::default(), &clean)
     }
 
     fn destinations(f: &HirFunction) -> HashSet<LocalId> {
@@ -634,6 +658,7 @@ mod tests {
                 returns_fresh: &[],
                 dispatch: &TraitDispatch::default(),
                 owned_arrays: &OwnedArrayProducers::default(),
+                lent_arrays: &LentArrayParams::default(),
                 clean_move_ins: &CleanMoveIns::of(program, &ownership, &NoPremises),
                 writers: &writers,
             },

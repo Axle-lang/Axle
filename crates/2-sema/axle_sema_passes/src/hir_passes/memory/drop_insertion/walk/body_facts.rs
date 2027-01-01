@@ -104,7 +104,8 @@ impl<'a> ElementOwners<'a> {
             .params;
 
         let seeds = Self::reached_by_one_name(f, &locals);
-        let reclaimed_at_overwrite = LocalElementOwners::of(f, &seeds, callees, &clean_temps);
+        let reclaimed_at_overwrite =
+            LocalElementOwners::of(f, &seeds, callees, tables.lent_arrays, &clean_temps);
         Self {
             awaited: values.awaited,
             locals,

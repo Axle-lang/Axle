@@ -33,6 +33,8 @@ pub(super) mod element_reclaim;
 pub(super) mod fresh_arrays;
 pub(super) mod lent_array_params;
 #[cfg(test)]
+mod lent_objects_tests;
+#[cfg(test)]
 mod named_slot_tests;
 pub(super) mod owned_array_producers;
 pub(super) mod param_elements;

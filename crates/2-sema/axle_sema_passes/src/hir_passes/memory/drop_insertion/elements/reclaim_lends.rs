@@ -5,15 +5,36 @@
 //! Entry: one expression of the body [`OwnershipScan`] is walking. Exit: the
 //! operands still owed a visit. Both uses end inside the expression that makes
 //! them, so no view of a slot outlives it for a later store to dangle.
+//!
+//! What runs during the lend is another matter. The array of a field can be reached twice:
+//!
+//! ```text
+//!  look(shelf.cells, mut shelf)         fn look(cells : Cell[], mut shelf : Shelf)
+//!        │              │                   let first = cells[0];
+//!        └── the array  └── its holder      shelf.cells[0] = new Cell(2);   releases `first`
+//!                                           return first.value;             reads it
+//! ```
+//!
+//! So a lend of objects is noted with the bodies it runs ([`LentObjects`]), and the caller of
+//! the proof asks whether one of them may replace what it was lent.
 
 use std::ptr;
 
+use axle_hir_core::ids::FunctionId;
 use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
+use super::lent_array_params::CallRuns;
 use super::reclaim_proof::{OwnershipScan, Place};
+
+/// The objects of an array field, in the hands of `callee` for the length of a call.
+pub(super) struct LentObjects {
+    pub(super) field: FieldSlot,
+    pub(super) callee: FunctionId,
+}
 
 impl OwnershipScan<'_> {
     /// `Some((place, slot index, inner index))` when `expr` reads a scalar
@@ -46,8 +67,8 @@ impl OwnershipScan<'_> {
         Some((slot_idx, through.index?))
     }
 
-    /// The positions of `call` that lend a candidate's whole buffer to a callee
-    /// that keeps nothing (`CalleeReturns::lends_buffer_of`).
+    /// The positions of `call` that lend a candidate's whole buffer to a callee that keeps
+    /// nothing of it (`LentArrayParams::lends`). A launch is walked as any other read.
     ///
     /// A result that may name an object of the buffer (`let n = first(arr)`) ends the
     /// lend: a later store into the slot would release the object `n` still names.
@@ -56,14 +77,35 @@ impl OwnershipScan<'_> {
             .callees
             .facts
             .arguments_named_by_result(call, result_ty);
-        call.args
-            .iter()
-            .enumerate()
-            .filter(|(_, arg)| self.place(arg).is_some())
-            .filter(|(i, arg)| self.callees.lends_buffer_of(&arg.ty, &call.target, *i))
-            .filter(|(_, arg)| !named.iter().any(|named| ptr::eq(*named, *arg)))
-            .map(|(position, _)| position)
-            .collect()
+        let may_be_the_result = |arg: &HirExpr| named.iter().any(|named| ptr::eq(*named, arg));
+        let is_lent = |position: usize| {
+            self.lent_arrays
+                .lends(self.callees, call, position, CallRuns::ToItsEnd)
+        };
+
+        let mut lent = Vec::new();
+        for (position, arg) in call.args.iter().enumerate() {
+            if self.place(arg).is_some() && is_lent(position) && !may_be_the_result(arg) {
+                lent.push(position);
+            }
+        }
+        lent
+    }
+
+    /// Note each body that holds the objects of the field `array` while `call` runs. One that
+    /// no table names may replace them, so it refuses the field. A local array needs no note:
+    /// no other body releases one of its objects.
+    fn note_lent_objects(&mut self, call: &HirCallExpr, array: &HirExpr) {
+        let Some(Place::Field(field)) = self.place(array) else {
+            return;
+        };
+        let Some(bodies) = self.callees.every_body_run_by(&call.target) else {
+            return self.reject(Place::Field(field));
+        };
+        let lent = bodies
+            .into_iter()
+            .map(|callee| LentObjects { field, callee });
+        self.lent.extend(lent);
     }
 
     /// Walk what `expr` holds, stepping over an array lent whole to a call —
@@ -85,8 +127,9 @@ impl OwnershipScan<'_> {
             return walk_hir_expr(self, expr);
         }
         for (position, arg) in call.args.iter().enumerate() {
-            if !lent.contains(&position) {
-                self.visit_expr(arg);
+            match lent.contains(&position) {
+                true => self.note_lent_objects(call, arg),
+                false => self.visit_expr(arg),
             }
         }
     }

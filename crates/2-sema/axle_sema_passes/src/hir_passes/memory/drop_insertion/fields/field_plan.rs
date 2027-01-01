@@ -76,6 +76,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::{
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
     ElementProofInputs, FieldElementOwners,
 };
+use crate::hir_passes::memory::drop_insertion::elements::lent_array_params::LentArrayParams;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
     CalleeReturns, TraitDispatch,
@@ -98,6 +99,8 @@ pub(in super::super) struct FieldPlanInputs<'a> {
     pub(in super::super) dispatch: &'a TraitDispatch,
     /// The callees that hand back an array with its objects.
     pub(in super::super) owned_arrays: &'a OwnedArrayProducers,
+    /// The callees that keep no object of an array they borrow.
+    pub(in super::super) lent_arrays: &'a LentArrayParams,
     pub(in super::super) clean_move_ins: &'a CleanMoveIns,
     /// The calls proven to mint their `string`: what a struct literal's temps
     /// are read against, as the release side reads them.
@@ -114,6 +117,7 @@ impl<'a> FieldPlanInputs<'a> {
             returns_fresh: self.returns_owned_fresh,
             dispatch: self.dispatch,
             owned_arrays: self.owned_arrays,
+            lent_arrays: self.lent_arrays,
             clean_move_ins: self.clean_move_ins,
             writers: self.writers,
         }
@@ -317,6 +321,7 @@ impl FieldEvidence {
             dispatch,
             // The element proof reads them, once the evidence admits a field.
             owned_arrays: _,
+            lent_arrays: _,
             clean_move_ins,
             strings,
             writers,
@@ -540,6 +545,7 @@ mod tests {
             returns_owned_fresh: &fresh,
             dispatch: &dispatch,
             owned_arrays: &OwnedArrayProducers::default(),
+            lent_arrays: &LentArrayParams::default(),
             clean_move_ins: &CleanMoveIns::of(p, ownership, &callees),
             strings: &OwnedStringProducers::build(p),
             writers: &FieldWriters::of(p, ownership),

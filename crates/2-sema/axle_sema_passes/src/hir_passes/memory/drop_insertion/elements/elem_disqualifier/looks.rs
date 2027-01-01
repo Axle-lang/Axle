@@ -21,7 +21,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_match_arm, HirVisit};
 
 use crate::hir_passes::memory::drop_insertion::elements::unrowed_kinds::expr_kinds_without_row;
 
-use super::stores::CallRuns;
+use super::super::lent_array_params::CallRuns;
 use super::Disqualifier;
 
 impl Disqualifier<'_> {

@@ -16,6 +16,7 @@ Paths are under `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_inser
 | May a slot take a value over? | `elements/slot_values.rs` | `SlotValues::moves_in` |
 | Which appearance disqualifies a buffer? | `elements/elem_disqualifier.rs` | the appearance walk |
 | May a store release the displaced object? | `elements/element_reclaim.rs`, `elements/reclaim_proof.rs` | the two candidate sets |
+| Does a call keep nothing of an array? | `elements/lent_array_params.rs` | `LentArrayParams::lends` |
 | Where is the release emitted? | `walk/element_store.rs` | `Walker::reclaim_element_store` |
 | Does a callee hand back owned slots? | `elements/owned_array_producers.rs` | `OwnedArrayProducers` |
 
@@ -53,13 +54,13 @@ The uses that leave a buffer the only route to its elements are an allowlist, an
 a statement-position store of a unique owner, `arr.length`, a field read or written through a slot
 (`arr[i].f`, `arr[i].f = v`), a scalar read or written through the buffer a `T[][]` slot holds (`arr[i][j]`,
 `arr[i].length`, `arr[i][j] = v`), an element lent to a parameter proven to keep nothing, and the whole
-buffer [lent to one](#an-array-lent-to-a-function). The stricter reclaim proof clears that last lend only when the
-slots hold values (`OwnershipFacts::slots_hold_values`), a scalar read or written through a buffer an element holds (`arr[i].buf[k]`,
-`arr[i].buf.length`, or the slot's own buffer `arr[i][k]`, `arr[i][k] = v`), and a store at an index that is
-arithmetic over names and literals.
+buffer [lent to one](#an-array-lent-to-a-function). The stricter reclaim proof clears that last lend
+unless [the callee may replace the objects](#a-store-after-the-lend). It also clears a scalar read or written
+through a buffer an element holds (`arr[i].buf[k]`, `arr[i].buf.length`, or the slot's own buffer `arr[i][k]`,
+`arr[i][k] = v`), and a store at an index that is arithmetic over names and literals.
 
-The lend of a buffer whose slots hold values is decided in one place, `CalleeReturns::lends_buffer_of`
-(`program/callee_returns.rs`): the callee keeps nothing. Each walk only asks whether the argument is one of *its*
+The lend of a whole buffer is decided in one place, `LentArrayParams::lends`: the callee keeps neither
+the buffer nor one of its objects. Each walk only asks whether the argument is one of *its*
 candidates (a `LocalId` for the teardown walk, a `Place` for the reclaim walk), so the two proofs cannot
 conclude differently about the same array. What a slot takes over is also one answer (below). The walks share no
 other row table: the reclaim walk is keyed by `Place` and refuses more (a second name, a storage-naming projection),
@@ -170,7 +171,8 @@ so `elements/element_reclaim.rs` admits a buffer only when its slots are
   `arr[i].buf.length`): the buffer's address is used and dropped inside the
   expression;
 - the whole array lent to a parameter proven to keep nothing, when its slots
-  hold values (`OwnershipFacts::slots_hold_values`) and the call's result cannot name
+  hold values (`OwnershipFacts::slots_hold_values`) or objects the callee leaves in
+  place (`LentArrayParams`), and the call's result cannot name
   one of its objects: after `let n = first(arr)`, a store into the slot would release
   what `n` names. A launch (`spawn read(arr)`) is no such lend: the task reads the array
   until it is awaited, and a store may run meanwhile;
@@ -345,8 +347,36 @@ as lent, one that fails is struck out, and the bodies that relied on it are read
  round 4   nothing changes: settled
 ```
 
-Only the release at the end of the scope counts on it. A store that displaces an element of
-an array lent somewhere still leaves the old object (`elements/reclaim_lends.rs`).
+### A store after the lend
+
+A store into a slot, or over the whole array of a field, releases what it displaces, and the
+same proof answers for the lends before it (`elements/reclaim_lends.rs`). It runs mid-scope,
+so for a field it asks one question more: may the function replace an object while it still
+reads it?
+
+```text
+ look(shelf.cells, mut shelf)         fn look(cells : Cell[], mut shelf : Shelf)
+       │              │                   let first = cells[0];
+       └── the array  └── its holder      shelf.cells[0] = new Cell(2);   would release `first`
+                                          return first.value;
+```
+
+| While the function runs, it, or what it calls, may | The displaced objects are |
+|---|---|
+| do none of the following | released |
+| store into the field, into a slot of it, or into a slot of the array it borrows | left: a leak |
+| release an object that may hold the field | left: a leak |
+| run code nobody can name | left: a leak |
+
+`caller_reach` answers, by class: a function that replaces the array of another `Shelf`
+counts too. Only its own body releases an object of a local array, so it owes no such
+question.
+
+Not covered: the object a function displaces itself in a slot of an array it **borrows**
+(`fn renew(mut cells : Cell[]) { cells[0] = new Cell(1); }`) is left.
+
+Guards: `elements/lent_objects_tests.rs`, and
+`compile_pass/memory/the_objects_of_an_array_lent_to_a_function_are_released_when_replaced.axle`.
 
 ## A part of an element
 

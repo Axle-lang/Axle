@@ -1,0 +1,72 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: lent 32 local 10 bad 0
+// ALLOC_BALANCED
+//
+// The objects of an array are released when the array is replaced, or when a store takes
+// their slot, whichever functions the array was lent to before.
+
+class Cell {
+    pub value : i32;
+    Cell(value : i32) { self.value = value; }
+}
+
+class Shelf {
+    pub cells : Cell[];
+    Shelf() { self.cells = [new Cell(1), new Cell(2)]; }
+    pub fn refill(mut self) : void { self.cells = [new Cell(3), new Cell(4)]; }
+    pub fn change(mut self, value : i32) : void { self.cells[0] = new Cell(value); }
+    pub fn sum(self) : i32 { return total(self.cells); }
+}
+
+trait Reader { fn read(self, cells : Cell[]) : i32; }
+class First : Reader {
+    First() { }
+    pub fn read(self, cells : Cell[]) : i32 { return cells[0].value; }
+}
+class Last : Reader {
+    Last() { }
+    pub fn read(self, cells : Cell[]) : i32 { return cells[cells.length - 1].value; }
+}
+
+fn total(cells : Cell[]) : i32 {
+    var sum = 0;
+    for (cell of cells) { sum = sum + cell.value; }
+    return sum;
+}
+
+fn through(cells : Cell[]) : i32 { return total(cells); }
+
+fn down(cells : Cell[], n : i32) : i32 {
+    if (n == 0) { return cells[0].value; }
+    return down(cells, n - 1);
+}
+
+fn ask(reader : Reader, cells : Cell[]) : i32 { return reader.read(cells); }
+
+fn lent() : i32 {
+    var shelf = new Shelf();
+    var sum = total(shelf.cells) + through(shelf.cells) + down(shelf.cells, 3);
+    shelf.refill();
+    sum = sum + shelf.sum() + ask(new First(), shelf.cells) + ask(new Last(), shelf.cells);
+    shelf.change(7);
+    return sum + total(shelf.cells);
+}
+
+fn local() : i32 {
+    let cells = new Cell[2];
+    cells[0] = new Cell(1);
+    cells[1] = new Cell(2);
+    let before = total(cells);
+    cells[0] = new Cell(5);
+    return before + total(cells);
+}
+
+fn main() : i32 {
+    var bad = 0;
+    for (round of 0..20) {
+        if (lent() != 32) { bad = bad + 1; }
+        if (local() != 10) { bad = bad + 1; }
+    }
+    println("lent ${lent()} local ${local()} bad ${bad}");
+    return 0;
+}
