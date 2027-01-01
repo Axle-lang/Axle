@@ -82,11 +82,14 @@ fn test_diagnostics_a_folder_is_not_the_module_of_an_item() {
     assert!(shown[0].message.contains("folder of modules"));
 }
 
-/// The compiler finds `Disc` in a file of the folder, whatever the path says.
+/// The path stops at a file named as the item it declares, which is where the compiler
+/// looks. The case is the same on both sides, since a file system may tell them apart.
 #[test]
-fn test_diagnostics_an_item_found_through_its_folder_is_silent() {
-    let text = "use crate::shapes::Disc;\nfn size(_d : Disc) : i32 { return 1; }\n";
-    let shown = Package::create("found").diagnostics_of("src/probe.axle", text);
+fn test_diagnostics_an_item_in_a_file_of_its_own_name_is_silent() {
+    let text = "use crate::shapes::Ring;\nfn size(_r : Ring) : i32 { return 1; }\n";
+    let package = Package::create("found");
+    package.write("src/shapes/Ring.axle", "pub struct Ring { pub r : i32 }\n");
+    let shown = package.diagnostics_of("src/probe.axle", text);
     assert!(shown.is_empty(), "{shown:#?}");
 }
 
