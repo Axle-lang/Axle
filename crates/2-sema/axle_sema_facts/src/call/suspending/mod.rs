@@ -29,6 +29,8 @@ mod site_wait;
 mod stack_needs;
 #[cfg(test)]
 mod suspend_form_tests;
+#[cfg(test)]
+mod twin_wait_tests;
 mod uncuttable_wait;
 mod waits;
 

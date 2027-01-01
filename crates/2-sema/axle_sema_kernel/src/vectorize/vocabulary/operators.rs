@@ -99,3 +99,67 @@ pub enum TrapRisk {
     /// Traps on some operand (an integer division by anything but a safe literal).
     May,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EVERY_BINARY: [BinaryOp; 11] = [
+        BinaryOp::Add,
+        BinaryOp::Sub,
+        BinaryOp::Mul,
+        BinaryOp::Div,
+        BinaryOp::Rem,
+        BinaryOp::And,
+        BinaryOp::Or,
+        BinaryOp::Xor,
+        BinaryOp::ShiftLeft,
+        BinaryOp::ShiftRight,
+        BinaryOp::ShiftRightLogical,
+    ];
+
+    #[test]
+    fn test_binary_op_bitwise_holds_for_the_bit_operators_and_the_shifts_only() {
+        let bitwise: Vec<BinaryOp> = EVERY_BINARY
+            .into_iter()
+            .filter(|op| op.is_bitwise())
+            .collect();
+        assert_eq!(
+            bitwise,
+            [
+                BinaryOp::And,
+                BinaryOp::Or,
+                BinaryOp::Xor,
+                BinaryOp::ShiftLeft,
+                BinaryOp::ShiftRight,
+                BinaryOp::ShiftRightLogical,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_binary_op_shift_is_the_three_shifts_and_no_bit_operator() {
+        let shifts: Vec<BinaryOp> = EVERY_BINARY
+            .into_iter()
+            .filter(|op| op.is_shift())
+            .collect();
+        assert_eq!(
+            shifts,
+            [
+                BinaryOp::ShiftLeft,
+                BinaryOp::ShiftRight,
+                BinaryOp::ShiftRightLogical,
+            ]
+        );
+        assert!(!BinaryOp::Xor.is_shift());
+        assert!(!BinaryOp::And.is_shift());
+    }
+
+    #[test]
+    fn test_binary_op_a_shift_is_bitwise_but_an_arithmetic_op_is_neither() {
+        for op in [BinaryOp::Add, BinaryOp::Div, BinaryOp::Rem] {
+            assert!(!op.is_bitwise() && !op.is_shift(), "{op:?}");
+        }
+        assert!(BinaryOp::ShiftRight.is_bitwise() && BinaryOp::ShiftRight.is_shift());
+    }
+}

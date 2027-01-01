@@ -205,4 +205,6 @@ impl OwnershipFacts {
 }
 
 #[cfg(test)]
+mod reading_tests;
+#[cfg(test)]
 mod tests;

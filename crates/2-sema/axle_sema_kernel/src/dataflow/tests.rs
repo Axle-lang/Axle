@@ -615,3 +615,116 @@ fn prop_forward_dataflow_widened_over_a_structured_lattice_converges() {
     assert_eq!(fx.state[1], HashSet::from([0, 1, 2]));
     assert_eq!(fx.state[2], HashSet::from([0, 1, 2]));
 }
+
+// -- propagate_traced: how a node was entered -------------------------------
+
+/// A successor relation over `u32` nodes; a node with no listed edge has none.
+fn graph(edges: Vec<(u32, Vec<u32>)>) -> impl FnMut(u32) -> Vec<u32> {
+    move |node| {
+        edges
+            .iter()
+            .find(|(from, _)| *from == node)
+            .map(|(_, to)| to.clone())
+            .unwrap_or_default()
+    }
+}
+
+/// Follows the entries back from `node` to the seed it came from, counting the steps.
+fn road_to_seed(traced: &HashMap<u32, Entry<u32>>, mut node: u32) -> (u32, usize) {
+    let mut steps = 0;
+    while let Entry::From(previous) = traced[&node] {
+        node = previous;
+        steps += 1;
+    }
+    (node, steps)
+}
+
+#[test]
+fn test_propagate_traced_a_seed_is_entered_as_a_seed() {
+    let traced = propagate_traced([0], graph(vec![(0, vec![1])]));
+    assert_eq!(traced[&0], Entry::Seed);
+    assert_eq!(traced[&1], Entry::From(0));
+}
+
+#[test]
+fn test_propagate_traced_a_seed_reached_from_another_seed_stays_a_seed() {
+    let traced = propagate_traced([0, 1], graph(vec![(0, vec![1])]));
+    assert_eq!(traced[&1], Entry::Seed);
+}
+
+#[test]
+fn test_propagate_traced_a_seed_listed_twice_is_entered_once() {
+    let traced = propagate_traced([2, 2], graph(vec![]));
+    assert_eq!(traced.len(), 1);
+    assert_eq!(traced[&2], Entry::Seed);
+}
+
+#[test]
+fn test_propagate_traced_a_node_reached_by_two_roads_records_the_first_expansion() {
+    let traced = propagate_traced(
+        [0],
+        graph(vec![(0, vec![1, 2]), (1, vec![3]), (2, vec![3])]),
+    );
+    assert_eq!(traced[&3], Entry::From(1));
+}
+
+#[test]
+fn test_propagate_traced_the_seed_order_decides_which_road_is_recorded() {
+    let edges = vec![(1, vec![3]), (2, vec![3])];
+    assert_eq!(
+        propagate_traced([1, 2], graph(edges.clone()))[&3],
+        Entry::From(1)
+    );
+    assert_eq!(propagate_traced([2, 1], graph(edges))[&3], Entry::From(2));
+}
+
+#[test]
+fn test_propagate_traced_a_node_is_entered_from_the_shortest_road_to_it() {
+    let edges = vec![(0, vec![1, 3]), (1, vec![2]), (3, vec![2])];
+    let traced = propagate_traced([0], graph(edges));
+    assert_eq!(road_to_seed(&traced, 2), (0, 2));
+}
+
+#[test]
+fn test_propagate_traced_a_node_off_every_road_from_a_seed_has_no_entry() {
+    let traced = propagate_traced([0], graph(vec![(0, vec![1]), (5, vec![6])]));
+    assert!(!traced.contains_key(&5));
+    assert!(!traced.contains_key(&6));
+}
+
+#[test]
+fn test_propagate_traced_a_cycle_terminates_and_each_node_enters_once() {
+    let traced = propagate_traced([0], graph(vec![(0, vec![1]), (1, vec![0])]));
+    assert_eq!(traced.len(), 2);
+    assert_eq!(traced[&0], Entry::Seed);
+    assert_eq!(traced[&1], Entry::From(0));
+}
+
+#[test]
+fn test_propagate_traced_no_seeds_yield_no_entries() {
+    let traced = propagate_traced(Vec::<u32>::new(), graph(vec![(0, vec![1])]));
+    assert!(traced.is_empty());
+}
+
+#[test]
+fn test_propagate_traced_a_seed_with_no_successors_is_alone() {
+    let traced = propagate_traced([4], graph(vec![]));
+    assert_eq!(traced.len(), 1);
+    assert_eq!(traced[&4], Entry::Seed);
+}
+
+#[test]
+fn test_propagate_traced_a_seed_that_is_a_successor_of_another_is_not_reentered() {
+    let traced = propagate_traced([0, 1], graph(vec![(0, vec![1]), (1, vec![0])]));
+    assert_eq!(traced[&0], Entry::Seed);
+    assert_eq!(traced[&1], Entry::Seed);
+}
+
+#[test]
+fn test_propagate_the_reached_set_is_the_key_set_of_the_traced_walk() {
+    let edges = vec![(0, vec![1, 2]), (1, vec![3]), (5, vec![6])];
+    let traced = propagate_traced([0], graph(edges.clone()));
+    let reached = propagate([0], graph(edges));
+    assert_eq!(reached, traced.keys().copied().collect::<HashSet<u32>>());
+    assert_eq!(reached, HashSet::from([0, 1, 2, 3]));
+}
