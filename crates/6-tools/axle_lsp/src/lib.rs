@@ -35,9 +35,9 @@
 //!   the project unit,
 //! - `textDocument/inlayHint` — `: T` labels on `let` declarations,
 //!   filtered to the visible range,
-//! - `textDocument/semanticTokens/full` — one token per classified
-//!   HIR expression (VARIABLE, PARAMETER, FUNCTION, METHOD, PROPERTY,
-//!   TYPE, STRING, NUMBER) in LSP delta-compressed form,
+//! - `textDocument/semanticTokens/full` — the role of every word, literal
+//!   and annotation of the text in LSP delta-compressed form, one role per
+//!   meaning whatever the place it is written in,
 //! - `textDocument/codeAction` — quick fixes for `E0002`: auto-import
 //!   (`use std::…::Name;`) when the name is a stdlib export, plus the
 //!   Levenshtein-closest user-declared symbol for typos,

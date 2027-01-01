@@ -180,15 +180,15 @@ A type-argument list such as `g<A, B>(x)` is skipped whole:
 |---|---|---|
 | `textDocument/semanticTokens/full` | Implemented | See [below](#textdocumentsemantictokensfull-notes) |
 | `textDocument/semanticTokens/full/delta` | Planned | Always sends the full token vector. |
-| `textDocument/semanticTokens/range` | Implemented | `range: Some(true)`; `semantic_tokens::tokens_in_range` shares the full walk + UTF-16 encoding, filtering to the requested line window. |
+| `textDocument/semanticTokens/range` | Implemented | `range: Some(true)`; `semantic_tokens::tokens_in_range` paints as the full request does, and keeps the requested lines. |
 | `textDocument/inlayHint` | Implemented | See [below](#textdocumentinlayhint-notes) |
 | `inlayHint/resolve` | Not planned | Hints ship fully populated. |
 
 ### `textDocument/semanticTokens/full` notes
 
-- 21 token types + 11 modifiers (see [`semantic-tokens.md`](semantic-tokens.md)), from the HIR plus a lexical layer for keywords, primitive types, annotations and type names in type position.
-- Per-identifier scoping via `HirCallExpr.callee_span` / `HirStructInit.name_span`.
-- Token columns + lengths go through `SourceMap::span_to_lsp_range` (UTF-16 code units), so a multi-byte character before a token doesn't shift it.
+- 21 token types + 11 modifiers (see [`semantic-tokens.md`](semantic-tokens.md)), one per word, from the place the word stands in.
+- Answered before the first analysis: the program only refines the kind of a name declared elsewhere.
+- Columns and lengths count UTF-16 code units, so a multi-byte character before a token does not shift it.
 
 ### `textDocument/inlayHint` notes
 

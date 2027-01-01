@@ -37,6 +37,7 @@ use super::unresolved_import::UnresolvedImport;
 use crate::hover::waiting::WaitFacts;
 use crate::navigation::call_sites::CallSites;
 use crate::navigation::declaration_index::DeclarationIndex;
+use crate::semantic_tokens::names::KnownNames;
 
 /// Successful analysis: HIR + span index ready for hover / goto-def.
 #[derive(Debug)]
@@ -47,6 +48,7 @@ pub struct Analysis {
     call_sites: OnceLock<CallSites>,
     declarations: OnceLock<DeclarationIndex>,
     wait_facts: OnceLock<Option<WaitFacts>>,
+    known_names: OnceLock<KnownNames>,
 }
 
 impl Analysis {
@@ -58,6 +60,7 @@ impl Analysis {
             call_sites: OnceLock::new(),
             declarations: OnceLock::new(),
             wait_facts: OnceLock::new(),
+            known_names: OnceLock::new(),
         }
     }
 
@@ -83,6 +86,12 @@ impl Analysis {
         self.wait_facts
             .get_or_init(|| WaitFacts::of(&self.hir))
             .as_ref()
+    }
+
+    /// What the names declared at the top level stand for, read at the first colour
+    /// asked.
+    pub(crate) fn known_names(&self) -> &KnownNames {
+        self.known_names.get_or_init(|| KnownNames::of(&self.hir))
     }
 }
 

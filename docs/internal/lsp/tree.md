@@ -193,16 +193,19 @@ src/
     selection.rs                              90
     symbol_kind.rs                            17
     workspace_symbols.rs                     154
-  semantic_tokens/                          1338  (8 files)
-    bindings.rs                               79
-    collector.rs                             213
-    decls.rs                                 319
-    encode.rs                                 89
-    exprs.rs                                  55
+  semantic_tokens/                          1675  (11 files)
+    code.rs                                  205
+    encode.rs                                127
+    imports.rs                                56
+    keywords.rs                               79
     legend.rs                                237
-    lexical.rs                               264
-    mod.rs                                    82
-  server/                                   1645  (11 files)
+    mod.rs                                    77
+    name_role.rs                             355
+    names.rs                                 127
+    painter.rs                               182
+    role.rs                                   45
+    scopes.rs                                185
+  server/                                   1635  (11 files)
     backlog.rs                               153
     capabilities.rs                          105
     client_refresh.rs                         76
@@ -210,12 +213,12 @@ src/
     logging.rs                                26
     mod.rs                                    19
     reanalysis.rs                            327
-    requests.rs                              363
+    requests.rs                              353
     requests_nav.rs                           70
     retention.rs                              55
     server.rs                                404
-  session/                                  1725  (13 files)
-    analysis.rs                              352
+  session/                                  1734  (13 files)
+    analysis.rs                              361
     code_tokens.rs                            96
     conversions.rs                           134
     declared_item.rs                         101

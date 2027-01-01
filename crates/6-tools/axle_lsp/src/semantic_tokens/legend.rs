@@ -193,7 +193,7 @@ impl Mod {
     ];
 
     /// The bit this modifier sets in a token's `token_modifiers_bitset`.
-    pub(super) fn bit(self) -> u32 {
+    pub(super) const fn bit(self) -> u32 {
         1 << (self as u32)
     }
 
