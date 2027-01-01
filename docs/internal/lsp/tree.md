@@ -200,22 +200,23 @@ src/
     legend.rs                                237
     lexical.rs                               264
     mod.rs                                    82
-  server/                                   1551  (10 files)
+  server/                                   1666  (11 files)
     backlog.rs                               153
     capabilities.rs                          109
     client_refresh.rs                         76
     dispatch.rs                               47
     logging.rs                                26
-    mod.rs                                    18
-    reanalysis.rs                            270
-    requests.rs                              361
+    mod.rs                                    19
+    reanalysis.rs                            327
+    requests.rs                              363
     requests_nav.rs                           80
+    retention.rs                              55
     server.rs                                411
-  session/                                  1086  (9 files)
+  session/                                  1136  (9 files)
     analysis.rs                              331
     code_tokens.rs                            96
     conversions.rs                           134
-    document.rs                              267
+    document.rs                              317
     imports.rs                                78
     mod.rs                                    11
     stdlib.rs                                 93

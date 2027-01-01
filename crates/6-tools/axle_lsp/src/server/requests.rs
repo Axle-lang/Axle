@@ -298,6 +298,7 @@ impl AxleLanguageServer {
         params: CodeActionParams,
     ) -> LspResult<Option<Vec<CodeActionOrCommand>>> {
         let uri = params.text_document.uri.clone();
+        self.reanalysis.asked_about(&uri);
         let actions = self.with_doc(&uri, Vec::new(), |doc| code_actions::actions(doc, &params));
         Ok(non_empty(actions))
     }
@@ -347,6 +348,7 @@ impl AxleLanguageServer {
         f: impl FnOnce(&Document, &Url, Position) -> Option<R>,
     ) -> Option<R> {
         let uri = &cursor.text_document.uri;
+        self.reanalysis.asked_about(uri);
         self.with_doc(uri, None, |doc| f(doc, uri, cursor.position))
     }
 }

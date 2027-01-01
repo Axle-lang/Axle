@@ -47,7 +47,7 @@ pub struct AxleLanguageServer {
     pub client: Client,
     pub documents: Arc<DashMap<Url, Document>>,
     /// Keeps the analyses of `documents` current.
-    reanalysis: Arc<Reanalysis>,
+    pub(super) reanalysis: Arc<Reanalysis>,
     /// The workers of `reanalysis` start with the session, once.
     workers_started: Once,
     /// Whether the client advertised `completionItem.snippetSupport` at

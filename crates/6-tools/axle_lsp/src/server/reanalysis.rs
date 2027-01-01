@@ -12,6 +12,7 @@
 //! text it holds, and its diagnostics are published. A result computed on a text
 //! that has moved on is dropped.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
@@ -25,8 +26,9 @@ use tower_lsp::Client;
 use super::backlog::{Backlog, Next, Run};
 use super::client_refresh::RefreshSupport;
 use super::dispatch::trapped;
+use super::retention::{to_release, Holding, ProgramKey};
 use crate::diagnostics;
-use crate::session::analysis::{analyze_once, analyze_unit, AnalysisReport, OpenBuffers};
+use crate::session::analysis::{analyze_once, analyze_unit, Analysis, AnalysisReport, OpenBuffers};
 use crate::session::document::{Document, Landing, SnapshotId};
 
 /// How many analyses run at once: the text being typed, and the older one it
@@ -41,6 +43,8 @@ pub(crate) struct Reanalysis {
     /// Signalled when a request is filed or a run finishes.
     changed: Notify,
     refresh: RefreshSupport,
+    /// Orders the questions of the author, see [`Self::asked_about`].
+    questions: AtomicU64,
 }
 
 /// One open document as a run found it.
@@ -64,6 +68,7 @@ impl Reanalysis {
             backlog: Mutex::default(),
             changed: Notify::new(),
             refresh: RefreshSupport::default(),
+            questions: AtomicU64::default(),
         }
     }
 
@@ -81,14 +86,37 @@ impl Reanalysis {
 
     /// The author changed `uri`.
     pub(crate) fn edited(&self, uri: Url) {
+        let _ = self.note_question(&uri);
         self.backlog().edited(uri, Instant::now());
         self.changed.notify_waiters();
     }
 
     /// Read `uri` as soon as nothing runs.
     pub(crate) fn opened(&self, uri: Url) {
+        let _ = self.note_question(&uri);
         self.backlog().refreshed([uri], Instant::now());
         self.changed.notify_waiters();
+    }
+
+    /// The author points at a place of `uri`: it is one of the documents that keep
+    /// their program, and is analysed again when it had given it up.
+    ///
+    /// Only a question about a place counts. Colours and lenses are asked for by
+    /// the editor itself after every analysis, and counting those would make two
+    /// documents take the place of each other without end.
+    pub(crate) fn asked_about(&self, uri: &Url) {
+        if self.note_question(uri) {
+            self.backlog().refreshed([uri.clone()], Instant::now());
+            self.changed.notify_waiters();
+        }
+    }
+
+    /// Whether `uri` has to be analysed before it can answer.
+    fn note_question(&self, uri: &Url) -> bool {
+        let moment = self.questions.fetch_add(1, Ordering::Relaxed) + 1;
+        self.documents
+            .get_mut(uri)
+            .is_some_and(|mut document| document.asked_at(moment))
     }
 
     /// A file changed on disk: every open document may read it. `first` is the
@@ -181,10 +209,14 @@ impl Reanalysis {
             return Vec::new();
         };
         match trapped(|| reports_covering(active, &open, &buffers)) {
-            Ok(reports) => reports
-                .into_iter()
-                .filter_map(|(document, report)| self.land(document, report, run.snapshot))
-                .collect(),
+            Ok(reports) => {
+                let publications = reports
+                    .into_iter()
+                    .filter_map(|(document, report)| self.land(document, report, run.snapshot))
+                    .collect();
+                self.release_the_unread();
+                publications
+            }
             Err(reason) => {
                 // The squiggles on screen describe a text that has since changed;
                 // showing none is the honest answer to an analysis that did not
@@ -196,6 +228,25 @@ impl Reanalysis {
                     diagnostics: Vec::new(),
                 }]
             }
+        }
+    }
+
+    /// Take their program from the documents that do not fit in what the server
+    /// keeps.
+    fn release_the_unread(&self) {
+        let holdings = self
+            .documents
+            .iter()
+            .map(|entry| Holding {
+                uri: entry.key().clone(),
+                programs: entry.programs().into_iter().map(key_of).collect(),
+                last_question: entry.last_question(),
+            })
+            .collect();
+        for uri in to_release(holdings) {
+            let retired = self.documents.get_mut(&uri).map(|mut doc| doc.release());
+            // Dropped here, once the document is unlocked: this frees a program.
+            drop(retired);
         }
     }
 
@@ -238,6 +289,12 @@ impl Reanalysis {
             version: document.version,
             diagnostics,
         })
+    }
+}
+
+fn key_of(program: &Arc<Analysis>) -> ProgramKey {
+    ProgramKey {
+        address: Arc::as_ptr(program) as usize,
     }
 }
 

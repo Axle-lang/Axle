@@ -87,6 +87,7 @@ pub(crate) struct Landing {
 #[must_use = "dropping it may free a program; do it outside the document's lock"]
 pub(crate) struct Retired {
     _report: Option<AnalysisReport>,
+    _analysis: Option<Arc<Analysis>>,
     _last_good: Option<Arc<Analysis>>,
     _before_edit: Option<Box<Document>>,
 }
@@ -116,6 +117,12 @@ pub struct Document {
     before_edit: Option<Box<Document>>,
     /// When the buffers behind `report` were read.
     installed: SnapshotId,
+    /// When the author last asked something inside this document; a later moment
+    /// is greater.
+    last_question: u64,
+    /// Whether [`Document::release`] took the analyses away, so that the next
+    /// question has to ask for one.
+    released: bool,
     /// Source + doc-comment scan cached per rope version. Hover binds
     /// doc comments to declarations by re-reading the source; caching
     /// it here turns a per-request O(len) materialise-and-scan into one
@@ -133,6 +140,8 @@ impl Document {
             last_good_analysis: None,
             before_edit: None,
             installed: SnapshotId::default(),
+            last_question: 0,
+            released: false,
             doc_cache: DocCache::build(text),
         }
     }
@@ -153,6 +162,7 @@ impl Document {
         self.last_good_analysis
             .clone_from(&previous.last_good_analysis);
         self.installed = previous.installed;
+        self.last_question = previous.last_question;
         self.before_edit = match previous.report {
             Some(_) => {
                 previous.before_edit = None;
@@ -183,11 +193,51 @@ impl Document {
             (Some(_) | None, _) => None,
         };
         self.installed = snapshot;
+        self.released = false;
         Ok(Retired {
             _report: self.report.replace(report),
+            _analysis: None,
             _last_good: last_good,
             _before_edit: self.before_edit.take(),
         })
+    }
+
+    /// Every program this document keeps alive, the one before the last edit
+    /// included. Two documents of one project name the same program.
+    pub(crate) fn programs(&self) -> Vec<&Arc<Analysis>> {
+        let current = self.report.as_ref().and_then(|r| r.analysis.as_ref());
+        let before = self.before_edit.as_deref();
+        current
+            .into_iter()
+            .chain(&self.last_good_analysis)
+            .chain(before.map(Self::programs).unwrap_or_default())
+            .collect()
+    }
+
+    /// Give up every program. The text, its version and its place on disk stay, so
+    /// the document can be analysed again, and so do the errors found in it: a
+    /// client that pulls its diagnostics still gets them.
+    pub(crate) fn release(&mut self) -> Retired {
+        self.released = true;
+        Retired {
+            _report: None,
+            _analysis: self.report.as_mut().and_then(|r| r.analysis.take()),
+            _last_good: self.last_good_analysis.take(),
+            _before_edit: self.before_edit.take(),
+        }
+    }
+
+    /// Note that the author asks something inside this document at `moment`, and
+    /// say whether an analysis must be made for it: once after each release.
+    #[must_use = "a released document stays without an analysis until one is asked for"]
+    pub(crate) fn asked_at(&mut self, moment: u64) -> bool {
+        self.last_question = moment;
+        mem::take(&mut self.released)
+    }
+
+    /// When the author last asked something inside this document.
+    pub(crate) fn last_question(&self) -> u64 {
+        self.last_question
     }
 
     /// The document as it was before the edits no analysis has seen yet, and the
@@ -288,6 +338,29 @@ mod tests {
         assert!(doc.report.is_none());
         assert!(doc.install(landing(TEXT, 2, 1)).is_ok());
         assert!(doc.report.is_some());
+    }
+
+    #[test]
+    fn test_release_drops_every_program_and_asks_for_one_once() {
+        let mut doc = Document::new(TEXT, 1);
+        assert!(doc.install(landing(TEXT, 1, 1)).is_ok());
+        doc.replace_all(BROKEN, 2);
+        assert!(!doc.programs().is_empty(), "the last edit keeps a program");
+        let program = Arc::downgrade(doc.programs()[0]);
+
+        drop(doc.release());
+        assert!(doc.programs().is_empty());
+        assert!(program.upgrade().is_none(), "nothing else keeps it alive");
+        assert_eq!(doc.text(), BROKEN);
+
+        assert!(doc.asked_at(7), "the first question asks for an analysis");
+        assert!(!doc.asked_at(8), "the next ones wait for it");
+        assert!(doc.install(landing(BROKEN, 2, 2)).is_ok());
+        assert!(!doc.asked_at(9));
+
+        drop(doc.release());
+        let report = doc.report.as_ref().expect("the errors stay");
+        assert!(!report.parse_errors.is_empty());
     }
 
     #[test]
