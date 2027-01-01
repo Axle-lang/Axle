@@ -213,4 +213,51 @@ fn risky(v : i32) : Node !Exception { return new Node(number(v)); }
         let source = "class Derived extends Base { Derived(n : i32) ! Exception { super(made(1), number(n)); } }";
         assert_eq!(arguments_named_in(source, "Derived::__ctor"), 1);
     }
+
+    /// A part a raise comes before waits for nothing: the raise is never reached.
+    #[test]
+    fn test_part_of_a_literal_raising_before_the_object_waits_for_nothing() {
+        assert_eq!(
+            named_by_job("let e = Slot::Both(risky(n), made(2)); return n;"),
+            0
+        );
+        assert_eq!(
+            named_by_job("let e = Slot::Both(made(1), risky(n)); return n;"),
+            1
+        );
+    }
+
+    /// Every part ahead of the last raise waits, and each object is named.
+    #[test]
+    fn test_parts_of_a_tuple_ahead_of_its_last_raise_are_each_named() {
+        assert_eq!(
+            named_by_job("let t = (made(1), made(2), number(n)); return t.2;"),
+            2
+        );
+    }
+
+    /// A part after the last raise is built with nothing left to wait for.
+    #[test]
+    fn test_part_of_a_tuple_after_its_last_raise_is_not_named() {
+        assert_eq!(
+            named_by_job("let t = (made(1), number(n), made(2)); return t.1;"),
+            1
+        );
+    }
+
+    /// A raise nested in an operand of the argument counts as the raise.
+    #[test]
+    fn test_kept_object_ahead_of_a_raise_nested_in_a_sum_is_named() {
+        let body = "let p = new Pair(made(1), number(n) + number(n + 1)); return p.k;";
+        assert_eq!(named_by_job(body), 1);
+    }
+
+    /// A superclass constructor that nothing raises in does not make the object wait.
+    #[test]
+    fn test_kept_object_given_to_super_with_nothing_raising_is_not_named() {
+        let source = "class Derived extends Base { Derived(n : i32) { super(made(1), calm(n)); } }";
+        assert_eq!(arguments_named_in(source, "Derived::__ctor"), 0);
+        let raising = "class Derived extends Base { Derived(n : i32) ! Exception { super(made(1), number(n)); } }";
+        assert_eq!(arguments_named_in(raising, "Derived::__ctor"), 1);
+    }
 }

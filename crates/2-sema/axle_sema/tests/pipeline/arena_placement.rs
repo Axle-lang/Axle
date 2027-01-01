@@ -329,3 +329,27 @@ fn arena_allocations(functions: &str) -> usize {
     });
     found
 }
+
+/// An element a constructor keeps is allocated, however an index or a call reaches it.
+#[test]
+fn test_element_reached_by_index_or_call_kept_by_a_constructor_stays_off_the_arena() {
+    const HOLDER: &str =
+        "class Hand { pub card : Wrap; Hand(own card : Wrap) { self.card = card; } }
+class Peek { pub value : i64; Peek(cards : Wrap[2]) { self.value = cards[0].value; } }
+@inline(never) fn last(cards : Wrap[2]) : Wrap { return cards[1]; }
+@inline(never) fn back(pair : (i32, Wrap)) : Wrap { return pair.1; }
+";
+    let kept = [
+        "new Hand(last([new Wrap(1), new Wrap(2)]))",
+        "new Hand(own [new Wrap(1), new Wrap(2)][1])",
+        "new Hand(back((1, new Wrap(2))))",
+    ];
+    for made in kept {
+        let once =
+            format!("{HOLDER}fn once() : i64 {{ let hand = {made}; return hand.card.value; }}");
+        assert_eq!(arena_allocations(&once), 0, "{made}");
+    }
+    let lent =
+        format!("{HOLDER}fn once() : i64 {{ let peek = new Peek([new Wrap(1), new Wrap(2)]); return peek.value; }}");
+    assert!(arena_allocations(&lent) > 0);
+}

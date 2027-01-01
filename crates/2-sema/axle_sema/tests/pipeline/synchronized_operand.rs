@@ -64,3 +64,20 @@ fn test_synchronized_operand_that_is_a_place_is_not_named() {
     }
     assert_eq!(counted("pick(m, new Node(3))", declares_a_lock), 1);
 }
+
+#[test]
+fn test_synchronized_operand_that_is_a_choice_is_named_whole() {
+    for operand in [
+        "k == 0 ? m : pick(m, new Node(5))",
+        "match (k) { 0 => m, _ => pick(m, new Node(6)) }",
+    ] {
+        assert_eq!(counted(operand, declares_a_lock), 1, "`{operand}`");
+    }
+    assert_eq!(counted("m", declares_a_lock), 0);
+}
+
+#[test]
+fn test_synchronized_operand_that_is_a_name_releases_nothing() {
+    assert_eq!(counted("m", releases_an_object), 0);
+    assert_eq!(counted("pick(m, new Node(3))", releases_an_object), 1);
+}

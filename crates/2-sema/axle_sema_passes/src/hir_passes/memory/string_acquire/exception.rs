@@ -153,3 +153,7 @@ impl Rewriter<'_> {
         ctor.is_none_or(|fid| self.facts.ownership.ctor_keep_of_fid(fid, index).retains())
     }
 }
+
+#[cfg(test)]
+#[path = "exception_tests.rs"]
+mod tests;

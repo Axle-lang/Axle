@@ -76,6 +76,15 @@ pub fn count_stmts(
     count.n
 }
 
+/// How many array releases (`FreeArray`) `function` holds in `source`, which needs no
+/// `main` of its own.
+pub fn array_releases_in(function: &str, source: &str) -> usize {
+    let program = analyze_code_uninlined(&format!("{source}fn main() : i32 {{ return 0; }}\n"));
+    count_stmts(&program, function, |kind| {
+        matches!(kind, HirStmtKind::FreeArray { .. })
+    })
+}
+
 /// A class whose constructor calls a method of its own, which only writes the
 /// receiver's fields: the call lends `self` and keeps no copy of it. The tests
 /// that ask what the constructor retains and where its allocation lives append

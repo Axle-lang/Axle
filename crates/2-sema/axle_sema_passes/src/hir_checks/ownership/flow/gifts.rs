@@ -296,4 +296,30 @@ fn wrap(own n : Node) : Holder { return new Holder(own n); }
     fn test_two_gifts_of_two_objects_are_accepted() {
         assert_accepted("let a = new Node(4); let b = new Node(4); return eat_two(own a, own b);");
     }
+
+    /// A gift of one object leaves every name of another object readable.
+    #[test]
+    fn test_gift_of_one_object_leaves_a_name_of_another_readable() {
+        assert_accepted("let a = new Node(4); let b = new Node(4); eat(own b); return a.v[1];");
+    }
+
+    /// An alias read after its object was given away is a read of a released name.
+    #[test]
+    fn test_read_through_a_name_after_its_alias_was_given_away_is_refused() {
+        let source = in_main("let a = new Node(4); let b = a; eat(own b); return a.v[1];");
+        assert!(!accepts(&source), "the object went to `eat`");
+    }
+
+    /// A holder that took the object keeps it readable through its own name.
+    #[test]
+    fn test_gift_into_an_owner_leaves_the_owner_readable() {
+        assert_accepted("let a = new Node(4); let h = wrap(own a); return eat_holder(own h);");
+    }
+
+    /// The object handed to the holder is not read through the name it left.
+    #[test]
+    fn test_read_through_a_name_given_into_an_owner_is_refused() {
+        let source = in_main("let a = new Node(4); let h = wrap(own a); return a.v[1];");
+        assert!(!accepts(&source), "the object went into `h`");
+    }
 }

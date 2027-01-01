@@ -41,3 +41,9 @@ pub(super) mod split_store;
 pub(super) mod surrendered_scrutinees;
 pub(super) mod transferred;
 pub(super) mod value_positions;
+
+#[cfg(test)]
+mod owned_array_exit_tests;
+
+#[cfg(test)]
+mod owner_path_twin_tests;

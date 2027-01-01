@@ -25,7 +25,11 @@ pub(super) mod for_function;
 #[cfg(test)]
 mod handed_back_operand_tests;
 pub(super) mod inline_elements;
+#[cfg(test)]
+mod loop_exit_tests;
 pub(super) mod loops;
+#[cfg(test)]
+mod match_block_twin_tests;
 pub(super) mod nested_blocks;
 pub(super) mod return_exit;
 pub(super) mod rewrite;
@@ -35,3 +39,6 @@ pub(super) mod strong_count;
 pub(super) mod throw_exit;
 pub(super) mod walker;
 pub(super) mod walker_ops;
+
+#[cfg(test)]
+mod try_defer_closure_tests;

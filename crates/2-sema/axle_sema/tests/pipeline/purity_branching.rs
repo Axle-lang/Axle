@@ -234,3 +234,67 @@ class Mid {
         assert_eq!(summary_of(&program, "f").memory_effect, claimed, "{reader}");
     }
 }
+
+const ARGUMENT_TYPES: &str = "class Leaf { pub v : i32; pub s : string; Leaf(v : i32, s : string) { self.v = v; self.s = s; } }
+class Mid {
+    pub leaf : Leaf; pub t : (i32, i32); pub g : i32[2]; pub xs : i32[];
+    Mid(own leaf : Leaf) { self.leaf = leaf; self.t = (1, 2); self.g = [1, 2]; self.xs = new i32[2]; }
+}
+";
+
+/// The memory effect `f` claims, for `reader` as its body over the fixture classes.
+fn claimed_effect_of(reader: &str) -> MemoryEffect {
+    let source =
+        format!("{ARGUMENT_TYPES}@inline(never)\n{reader}\nfn main() : i32 {{ return 0; }}");
+    let program = analyze_code_without_transforms(&source, &[Transform::InlineTrivial])
+        .expect("the fixture compiles");
+    summary_of(&program, "f").memory_effect
+}
+
+/// Reads through an index or a fixed field stay in the storage the argument holds.
+#[test]
+fn test_purity_index_and_fixed_field_reads_claim_argument_memory() {
+    let readers = [
+        "fn f(xs : i32[2], i : i32) : i32 { return xs[i] + xs[0]; }",
+        "fn f(m : Mid) : i32 { return m.t.1 + m.t.0; }",
+        "fn f(a : Leaf, b : Leaf) : i32 { return a.v + b.v; }",
+        "fn f(m : Leaf, k : i32) : i32 { if (k == 0) { return m.v; } return 3; }",
+    ];
+    for reader in readers {
+        assert_eq!(
+            claimed_effect_of(reader),
+            MemoryEffect::ArgMemRead,
+            "{reader}"
+        );
+    }
+}
+
+/// One read that crosses a pointer loaded from an argument makes the whole body a plain read.
+#[test]
+fn test_purity_one_pointer_hop_beside_argument_reads_claims_plain_read() {
+    let readers = [
+        "fn f(m : Mid) : i32 { return m.xs[0] + m.leaf.v; }",
+        "fn f(m : Mid, i : i32) : i32 { return m.xs[i] + m.g[i]; }",
+        "fn f(a : string, b : Leaf) : bool { return a == b.s; }",
+        "fn f(m : Mid, k : i32) : i32 { return k == 0 ? m.leaf.v : m.t.0; }",
+    ];
+    for reader in readers {
+        assert_eq!(
+            claimed_effect_of(reader),
+            MemoryEffect::ReadOnly,
+            "{reader}"
+        );
+    }
+}
+
+/// A body that touches no pointer parameter claims no memory at all.
+#[test]
+fn test_purity_scalar_only_bodies_claim_no_memory() {
+    let readers = [
+        "fn f(a : i32, b : i32, c : i32) : i32 { return a * b - c; }",
+        "fn f(flag : bool, k : i32) : i32 { return flag ? k : 0; }",
+    ];
+    for reader in readers {
+        assert_eq!(claimed_effect_of(reader), MemoryEffect::None, "{reader}");
+    }
+}

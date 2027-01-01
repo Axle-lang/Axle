@@ -145,3 +145,12 @@ fn test_held_handles_follows_a_call_that_runs_on_each_turn_or_on_one_path() {
     assert_held("var k : i64 = 0; while (replace(mut h, h.node) < k) { k += 1; } return k;");
     assert_held("return h.plain.v > 1 ? replace(mut h, h.node) : 0;");
 }
+
+/// A callee that stores over no holder releases nothing the caller reads through.
+#[test]
+fn test_held_handles_a_read_no_callee_releases_is_lent() {
+    assert_lent_as_it_is("return peek(h.node);");
+    assert_lent_as_it_is("return peek_with(h.node, 3);");
+    assert_lent_as_it_is("return peek(h.many[1]);");
+    assert_held("return replace(mut h, h.node);");
+}

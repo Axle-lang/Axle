@@ -118,4 +118,33 @@ fn digits(ns : i32[2]) : i32 { return ns[0] + ns[1]; }
             assert_eq!(named_by_job(body), 0, "{body}");
         }
     }
+
+    /// Arrays of numbers own nothing, however deeply a call nests them.
+    #[test]
+    fn test_array_of_numbers_nested_in_calls_is_never_named() {
+        let bodies = [
+            "return digits([n, digits([n, 2])]);",
+            "return far(Point { x: n, y: digits([n, 1]) });",
+            "return digits([digits([1, n]), 2]);",
+        ];
+        for body in bodies {
+            assert_eq!(named_by_job(body), 0, "{body}");
+        }
+        assert_eq!(named_by_job("return read(Slot::Full(new Node(n)));"), 1);
+    }
+
+    /// Each owning argument takes its own name, whichever of the calls it reaches.
+    #[test]
+    fn test_owning_arguments_of_separate_calls_each_take_a_name() {
+        let cases = [
+            (
+                "return read(Slot::Full(new Node(n))) + pair([new Node(n), made(2)]);",
+                2,
+            ),
+            ("return sum(Pack { node: made(n), k: digits([n, 2]) });", 1),
+        ];
+        for (body, expected) in cases {
+            assert_eq!(named_by_job(body), expected, "{body}");
+        }
+    }
 }

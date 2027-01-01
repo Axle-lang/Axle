@@ -80,3 +80,12 @@ fn test_emptied_slot_declines_an_array_the_index_replaces() {
     let body = "var a = new Node[4]; drop a[size(a = new Node[2])]; return 0;";
     assert_eq!(named_indices("i32", body), 0);
 }
+
+/// A read of one field of an element takes nothing out of its slot.
+#[test]
+fn test_emptied_slot_of_a_field_read_from_an_element_is_left_alone() {
+    let body = "var a = new Node[4]; let x = a[next(n)].v; return x;";
+    assert_eq!(named_indices("i32", body), 0);
+    let twin = "var a = new Node[4]; drop a[next(n)]; return 0;";
+    assert_eq!(named_indices("i32", twin), 1);
+}

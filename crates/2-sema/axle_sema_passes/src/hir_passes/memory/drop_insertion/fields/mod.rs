@@ -9,6 +9,10 @@
 mod accessor_views;
 #[cfg(test)]
 mod array_view_tests;
+#[cfg(test)]
+mod buffer_field_store_tests;
+#[cfg(test)]
+mod carried_view_store_tests;
 pub(super) mod decline;
 mod disqualifier;
 #[cfg(test)]
@@ -33,6 +37,8 @@ mod snapshot;
 mod store_order_tests;
 pub(super) mod store_rule;
 #[cfg(test)]
+mod struct_field_replace_tests;
+#[cfg(test)]
 mod struct_field_tests;
 pub(super) mod taken_field;
 #[cfg(test)]
@@ -43,3 +49,6 @@ mod written_counted_fields_tests;
 pub(super) mod written_fields;
 #[cfg(test)]
 mod written_fields_tests;
+
+#[cfg(test)]
+mod nullable_slot_tests;

@@ -364,3 +364,19 @@ fn test_result_may_borrow_arguments_by_result_shape() {
         "a plain non-`Future` result reads the same way"
     );
 }
+
+/// A handle rebound to another fresh launch still resolves to an object its awaiter owns.
+#[test]
+fn test_awaited_values_fresh_launch_rebound_to_another_fresh_launch_is_owned() {
+    assert!(awaited_is_owned(
+        "fn consume() : i32 {
+    var f : Future<Node> = spawn fresh(3);
+    f = spawn fresh(4);
+    var n : Node = await f;
+    return n.v - 4;
+}
+fn main() : i32 { return consume() - 0; }
+",
+        "consume",
+    ));
+}
