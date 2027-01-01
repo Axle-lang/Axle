@@ -500,7 +500,7 @@ src/
     result.rs                                 64
     shape.rs                                 306
     spelling.rs                               77
-  verdict/                                  5884  (86 files)
+  verdict/                                  5895  (86 files)
     mod.rs                                   109
     abi/                                     419  (8 files)
       mod.rs                                  17
@@ -552,10 +552,10 @@ src/
       mod.rs                                  11
       summary.rs                             118
       writes.rs                              106
-    function/                                469  (6 files)
+    function/                                480  (6 files)
       hints.rs                               212
       hints_tests.rs                          90
-      kind.rs                                 90
+      kind.rs                                101
       local_role.rs                           42
       mod.rs                                  15
       reach.rs                                20
@@ -720,7 +720,7 @@ src/
       mod.rs                                 291
       ops.rs                                  45
       stmt.rs                                434
-  program/                                  8065  (67 files)
+  program/                                  8061  (67 files)
     analyses_run.rs                          150
     doors.rs                                 197
     fact_doors.rs                            295
@@ -738,7 +738,7 @@ src/
     mint/                                    121  (2 files)
       mod.rs                                   7
       node_id_alloc.rs                       114
-    model/                                  3744  (25 files)
+    model/                                  3740  (25 files)
       declared_types.rs                       87
       mod.rs                                  17
       bindings/                              420  (4 files)
@@ -746,13 +746,13 @@ src/
         binding_doors.rs                     144
         mod.rs                                 6
         param_rights.rs                       81
-      functions/                            1715  (8 files)
+      functions/                            1711  (8 files)
         analysis_doors.rs                    424
         annotation_value.rs                   92
         function.rs                          466
         function_doors.rs                    181
         function_inline_gate.rs               69
-        function_methods.rs                  426
+        function_methods.rs                  422
         function_windows.rs                   45
         mod.rs                                12
       type_defs/                             772  (6 files)

@@ -69,7 +69,7 @@ use axle_sema_facts::ownership::sole_use_params::SoleUseParams;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;
 use axle_sema_ownership::sharing::{Arity, Sharing};
 
-use crate::hir_passes::memory::caller_reach::{FieldWriters, ViewLife};
+use crate::hir_passes::memory::caller_reach::{FieldWriters, SeparateObjects, ViewLife};
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::{
     LiteralSources, SoleUseTemps,
 };
@@ -327,6 +327,7 @@ impl FieldEvidence {
             dispatch,
         };
         let enum_types = program.type_ids_where(|def| matches!(def, HirTypeDef::Enum { .. }));
+        let separate = SeparateObjects::of(program, callees);
 
         let mut stored = HashSet::new();
         let mut disqualified = HashSet::new();
@@ -348,6 +349,7 @@ impl FieldEvidence {
                         callees,
                     },
                 },
+                separate: &separate,
                 walked: f,
                 release_copies: f.locals_in_role(LocalRole::FieldReleaseCopy),
                 walked_arrays: f.locals_in_role(LocalRole::WalkedArray),
@@ -1118,13 +1120,11 @@ mod tests {
     }
 
     #[test]
-    fn test_field_plan_returned_accessor_view_disqualifies() {
-        assert_bound_view_disqualifies(
-            vec![HirStmt::new(
-                HirStmtKind::Return(Some(accessor_call())),
-                sp(),
-            )],
-            "a view returned onward reaches a caller this analysis cannot bound",
+    fn test_field_plan_returned_accessor_view_is_left_to_the_callers() {
+        let handed_on = HirStmt::new(HirStmtKind::Return(Some(accessor_call())), sp());
+        assert!(
+            field_survives_user(|_| vec![handed_on]),
+            "the function is an accessor too, and nobody keeps what it returns"
         );
     }
 

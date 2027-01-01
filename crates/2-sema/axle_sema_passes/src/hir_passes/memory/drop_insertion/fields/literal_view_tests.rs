@@ -87,14 +87,37 @@ fn test_literal_view_read_after_a_replacement_keeps_the_buffer() {
     }
 }
 
+/// A function that returns the struct another one gave hands on the same view: the
+/// buffer is kept only for a caller that reads it after the replacement.
+#[test]
+fn test_literal_view_handed_on_is_judged_where_it_is_read() {
+    let relays = [
+        "fn relay(h : Holder) : Pack { return h.pack(); }
+fn cellOf(pack : Pack) : i32 { return pack.cells[0]; }",
+        "fn relay(h : Holder) : i32[] { return h.pack().cells; }
+fn cellOf(cells : i32[]) : i32 { return cells[0]; }",
+    ];
+    for relay in relays {
+        let read_first = job("let seen = cellOf(relay(h)); replace(mut h); return seen;");
+        let read_last = job("let seen = relay(h); replace(mut h); return cellOf(seen);");
+        assert!(releases_the_replaced_buffer(relay), "{relay}");
+        assert!(
+            releases_the_replaced_buffer(&format!("{relay}\n{read_first}")),
+            "{relay}"
+        );
+        assert!(
+            !releases_the_replaced_buffer(&format!("{relay}\n{read_last}")),
+            "{relay}"
+        );
+    }
+}
+
 /// The struct, or what it carries, is handed to something that outlives the function.
 #[test]
 fn test_literal_view_that_leaves_keeps_the_buffer() {
     let users = [
-        "fn job(h : Holder) : Pack { return h.pack(); }",
         "fn job(h : Holder) : i32[] { let p = h.pack(); return p.cells; }",
         "fn job(h : Holder) : i32[] { let p = h.pack(); let cells = p.cells; return cells; }",
-        "fn job(h : Holder) : i32[] { return h.pack().cells; }",
         "fn job(h : Holder) : i32 { let all = [h.pack()]; return all[0].cells[0]; }",
         "class Keeper { pub pack : Pack; Keeper(h : Holder) { self.pack = h.pack(); } }",
     ];

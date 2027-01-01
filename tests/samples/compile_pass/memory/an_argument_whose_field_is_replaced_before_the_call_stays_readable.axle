@@ -2,10 +2,14 @@
 // EXPECTED_STDOUT: field 78 accessor 78 inner 78 receiver 78
 // EXPECTED_STDOUT: array 78 maybe 78 struct 78 enum 78
 // EXPECTED_STDOUT: element 78 twice 148 end 8
+// EXPECTED_STDOUT: same 7 renamed 7 relayed 7 inside 7
 // ALLOC_UNBALANCED: an object a caller still reads is kept by the store that replaces it, in another function
 //
 // Arguments are evaluated in order. The first one looks at an object a field holds, and the
 // second one stores another object over that field, before the function reads the first.
+//
+// The last line lends the array of an object to a function that grows the same object, under
+// one name or two, before it reads the array.
 
 class Part {
     pub v : i32;
@@ -89,6 +93,50 @@ fn slotted(slot : Slot, n : i32) : i32 {
     };
 }
 
+class Buf {
+    data : i32[];
+
+    Buf() {
+        self.data = [7];
+    }
+    pub fn raw(self) : i32[] {
+        return self.data;
+    }
+    @inline(never)
+    pub fn grow(mut self) : void {
+        self.data = [1, 1, 1, 1];
+    }
+}
+
+class Box {
+    pub buf : Buf;
+
+    Box() {
+        self.buf = new Buf();
+    }
+}
+
+@inline(never)
+fn grown(src : i32[], mut out : Buf) : i32 {
+    out.grow();
+    var other = new Buf();
+    other.grow();
+    return src[0];
+}
+
+@inline(never)
+fn grownInside(src : i32[], mut out : Box) : i32 {
+    out.buf.grow();
+    var other = new Buf();
+    other.grow();
+    return src[0];
+}
+
+@inline(never)
+fn relayed(from : Buf, mut out : Buf) : i32 {
+    return grown(from.raw(), mut out);
+}
+
 fn main() : i32 {
     var a = new Holder(7);
     var b = new Holder(7);
@@ -113,5 +161,15 @@ fn main() : i32 {
     print("element ${join(i.parts[0], i.replace(8))} ");
     print("twice ${join(j.part, join(j.part, j.replace(8)))} ");
     println("end ${j.part.v}");
+
+    var k = new Buf();
+    var l = new Buf();
+    let m = l;
+    var n = new Buf();
+    var o = new Box();
+    print("same ${grown(k.raw(), mut k)} ");
+    print("renamed ${grown(m.raw(), mut l)} ");
+    print("relayed ${relayed(n, mut n)} ");
+    println("inside ${grownInside(o.buf.raw(), mut o)}");
     return 0;
 }
