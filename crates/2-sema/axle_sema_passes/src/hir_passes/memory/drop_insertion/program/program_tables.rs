@@ -36,9 +36,12 @@ use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::SoleUseTemps;
 use crate::hir_passes::memory::drop_insertion::bindings::value_positions::PositionFacts;
+use crate::hir_passes::memory::drop_insertion::elements::body_values::BodyValues;
+use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::ElementFacts;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::FieldElementOwners;
 use crate::hir_passes::memory::drop_insertion::elements::lent_array_params::LentArrayParams;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
+use crate::hir_passes::memory::drop_insertion::elements::slot_shapes::AskedOf;
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
 use crate::hir_passes::memory::drop_insertion::walk::exit_retention::ExitRetention;
@@ -227,6 +230,27 @@ impl<'a> ProgramTables<'a> {
         match is_plain_data || self.callee_returns().hands_over_value(value) {
             true => HashSet::new(),
             false => self.exit_retention.locals_kept_by(value),
+        }
+    }
+
+    /// The teardown proof over the arrays of one body: `values` and `clean_temps` are what
+    /// that body says of its own names.
+    pub(in super::super) fn teardown_proof<'b>(
+        &self,
+        values: &'b BodyValues<'a>,
+        clean_temps: &'b HashSet<LocalId>,
+    ) -> ElementFacts<'b, 'a>
+    where
+        'a: 'b,
+    {
+        ElementFacts {
+            callees: self.callee_returns(),
+            slots: self.slots(),
+            values,
+            owned_arrays: self.owned_arrays,
+            lent_arrays: self.lent_arrays,
+            clean_temps,
+            asked_of: AskedOf::TeardownArrays,
         }
     }
 

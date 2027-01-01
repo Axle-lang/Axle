@@ -35,6 +35,7 @@ use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::bindings::departing::DepartureWatch;
 use crate::hir_passes::memory::drop_insertion::bindings::departure_kinds::BodyDepartures;
 use crate::hir_passes::memory::drop_insertion::decision::table::SiteDecisions;
+use crate::hir_passes::memory::drop_insertion::elements::kept_arrays::arrays_owning_while_kept;
 use crate::hir_passes::memory::drop_insertion::fields::store_rule::FieldStoreRule;
 use crate::hir_passes::memory::drop_insertion::fields::taken_field::TakenFields;
 use crate::hir_passes::memory::drop_insertion::fields::written_fields::WrittenFields;
@@ -88,6 +89,8 @@ impl<'a> Walker<'a> {
         let leaving = LeavingNames::of(f, &tables, &elements);
         let stores = StoreReleases::of(f, &tables, &leaving.moved.all);
         let exits = ExitReleases::of(f, &tables, &leaving, &stores.null_starts);
+        let owning_while_kept =
+            arrays_owning_while_kept(f, &tables, &exits.drop_flags, &elements.locals);
         let shared = SharedNames::of(f, &tables, &local_tys, leaving.index_only.rebound());
 
         let handle_stores = HandleStores::of(f);
@@ -167,6 +170,7 @@ impl<'a> Walker<'a> {
             ),
             reclaim_flow_sites: stores.at_these_stores,
             sole_object_owners: elements.locals,
+            owning_while_kept,
             placed_in_slots: leaving.placed_in_slots,
             slots_left: HashSet::new(),
             sole_closure_names: ClosureNames::of(f, tables.closure_returns()).kept_to_themselves(),

@@ -315,6 +315,34 @@ allowlist.
 | `return arr[i]` at a stable object slot of an array the body names (`names_a_slot_of_a_binding`) | cleared | the walk takes the object out of its slot before the teardown ([A returned element](#a-returned-element)); any other spelling of the slot is an element read |
 | `let b = arr`, or `let b = c ? arr : other`, `b` immutable | cleared, `b` a candidate too | a second name of the buffer, which `b` alone reaches once `arr` is re-bound ([A second name](#a-second-name)); the two names are judged as one group, so a refusal of either refuses both |
 
+## An array given away on some paths
+
+The rows read the body whole, so a store into a field refuses the array it gives away. Its
+release runs under a [drop flag](drop-flags.md#drop-flags) though, and only where the array
+stayed:
+
+```text
+ let k = new Card[1];
+ k[0] = new Card(4);
+ if (c) { hand.cards = k; }        flag set: the field holds the objects
+ if (!__moved$k) { release(k) }    flag clear: nobody but `k` does
+```
+
+`elements/kept_arrays.rs` asks the same proof of a copy of the body where each
+[door](drop-flags.md#the-doors) `k` leaves by reads `null` instead
+(`bindings/doors_taken_out.rs`). What is left is what the body does with an array it keeps.
+
+| The body also | On the path that keeps the array |
+|---|---|
+| reads, lends or names an object of it | the objects are released |
+| fills a slot with somebody else's object (`k[0] = h.card`) | the slots are left: a leak |
+| places a name in a literal of the array, that keeps its own release | the slots are left to that name |
+
+The answer holds for a release behind the flag and for no other: `Walker::owns_its_slots`
+asks for both. An array no door of which can be marked has no flag, and keeps its slots.
+
+Guard: `elements/kept_arrays_tests.rs`.
+
 ## An array lent to a function
 
 A borrowed array is still the caller's, objects included, unless the function stores one of

@@ -21,6 +21,7 @@ under **Breaking**.
 
 - **A `let` written through its address reads the same at every optimisation level.** After `let a = 5; unsafe { *(&a) = 6; }`, `a` was 6 at `-O 0` and 5 from `-O 1`.
 - **A struct replaced in an array held by a field is released.** `shelf.rows[0] = Row { numbers: new i32[4] };` left the numbers of the old row in memory each time, and so did replacing the whole array. An array of structs in a local variable was already right.
+- **An array given away on one path releases its objects on the others.** After `if (c) { hand.cards = k; }`, the objects in `k` stayed in memory each time `c` was false. The same held for an array given to a function that takes it with `own`, to a constructor or to an enum value.
 
 ## [0.26.2] - 2027-01-01 — Eight memory fixes for arrays, objects and recursion, and better hovers, colours and import errors in the editors
 

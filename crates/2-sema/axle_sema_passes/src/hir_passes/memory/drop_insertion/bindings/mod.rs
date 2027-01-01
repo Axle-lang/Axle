@@ -16,6 +16,7 @@ pub(super) mod departure_doors;
 pub(super) mod departure_kinds;
 pub(super) mod door_marks;
 pub(super) mod door_tally;
+pub(super) mod doors_taken_out;
 pub(super) mod drop_flags;
 pub(super) mod explicit_free;
 pub(super) mod flag_candidates;

@@ -13,6 +13,9 @@
 //!       │         │
 //!       ▼         ▼
 //!  ExitReleases     which names an exit releases, and when it does not
+//!       │
+//!       ▼
+//!  kept_arrays      who owns the objects of an array on the paths that do not give it away
 //!
 //!  SharedNames      which names stand for a value another one holds
 //! ```
@@ -50,12 +53,10 @@ use crate::hir_passes::memory::drop_insertion::bindings::result_names::withheld_
 use crate::hir_passes::memory::drop_insertion::elements::appearance_modes::OwnArgs;
 use crate::hir_passes::memory::drop_insertion::elements::array_aliases::ArrayAliases;
 use crate::hir_passes::memory::drop_insertion::elements::body_values::BodyValues;
-use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::ElementFacts;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
     LocalElementOwners, LocalProofInputs,
 };
 use crate::hir_passes::memory::drop_insertion::elements::placed_names::names_placed_in_slots;
-use crate::hir_passes::memory::drop_insertion::elements::slot_shapes::AskedOf;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan, Withheld};
 use crate::hir_passes::memory::drop_insertion::ledger::release_order::shared_alias_roots;
 use crate::hir_passes::memory::drop_insertion::ledger::withheld::{
@@ -84,15 +85,7 @@ impl<'a> ElementOwners<'a> {
         // Asked of this body as folded: the program's table read the one the
         // author wrote.
         let clean_temps = clean_move_in_locals(f, callees.facts, &callees);
-        let element = ElementFacts {
-            callees,
-            slots: tables.slots(),
-            values: &values,
-            owned_arrays: tables.owned_arrays,
-            lent_arrays: tables.lent_arrays,
-            clean_temps: &clean_temps,
-            asked_of: AskedOf::TeardownArrays,
-        };
+        let element = tables.teardown_proof(&values, &clean_temps);
 
         let locals = element.sole_object_owners(f);
         let handed_by_callers: Vec<ParamId> = f

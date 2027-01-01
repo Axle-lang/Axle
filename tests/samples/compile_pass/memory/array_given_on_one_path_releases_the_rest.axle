@@ -1,0 +1,108 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+//
+// An array of objects leaves on one path only. On the others nobody else holds its
+// objects, so they are released with it; where it left, its new holder releases them.
+// Each `drop()` counts itself, so an object released twice or never changes the result.
+
+class Tally { pub dropped : i32; Tally() { self.dropped = 0; } }
+
+class Card {
+    pub v : i32;
+    tally : Shared<Tally>;
+    Card(v : i32, tally : Shared<Tally>) { self.v = v; self.tally = tally; }
+    drop() { self.tally.dropped = self.tally.dropped + 1; }
+}
+
+class Hand {
+    pub cards : Card[];
+    Hand(own cards : Card[]) { self.cards = cards; }
+}
+
+enum Deal { Full(Card[]), Empty }
+exception Refused {}
+
+@inline(never)
+fn eat(own cards : Card[]) : i32 { return cards[0].v; }
+
+@inline(never)
+fn eatOrRaise(own cards : Card[], n : i32) : i32 ! Refused {
+    if (n > 1) { throw Refused("too many"); }
+    return cards[0].v;
+}
+
+@inline(never)
+fn byArgument(c : bool, n : i32, tally : Shared<Tally>) : i32 {
+    let k = new Card[1];
+    k[0] = new Card(n, tally);
+    if (c) { return eat(own k); }
+    return k[0].v;
+}
+
+@inline(never)
+fn bySecondName(c : bool, n : i32, tally : Shared<Tally>) : i32 {
+    let k = new Card[1];
+    k[0] = new Card(n, tally);
+    let j = k;
+    if (c) { return eat(own j); }
+    return j[0].v;
+}
+
+@inline(never)
+fn byConstructor(c : bool, n : i32, tally : Shared<Tally>) : i32 {
+    let k = new Card[1];
+    k[0] = new Card(n, tally);
+    if (c) { let h = new Hand(own k); return h.cards[0].v; }
+    return n;
+}
+
+@inline(never)
+fn byPayload(c : bool, n : i32, tally : Shared<Tally>) : i32 {
+    let k = new Card[1];
+    k[0] = new Card(n, tally);
+    let d = c ? Deal::Full(k) : Deal::Empty;
+    return match (d) { Deal::Full(cards) => cards[0].v, Deal::Empty => n };
+}
+
+@inline(never)
+fn byField(mut h : Hand, c : bool, n : i32, tally : Shared<Tally>) : i32 {
+    let k = new Card[1];
+    k[0] = new Card(n, tally);
+    if (c) { h.cards = k; }
+    return n;
+}
+
+@inline(never)
+fn byRaise(c : bool, n : i32, tally : Shared<Tally>) : i32 {
+    let k = new Card[1];
+    k[0] = new Card(n, tally);
+    var got = n;
+    if (c) {
+        try { got = eatOrRaise(own k, n); } catch e : Refused { got = n; }
+    }
+    return got;
+}
+
+@inline(never)
+fn play(tally : Shared<Tally>) : i32 {
+    let first = new Card[1];
+    first[0] = new Card(0, tally);
+    var h = new Hand(own first);
+    var sum = 0;
+    for (n of 1..5) {
+        for (side of 0..2) {
+            let c = side == 1;
+            sum = sum + byArgument(c, n, tally) + bySecondName(c, n, tally);
+            sum = sum + byConstructor(c, n, tally) + byPayload(c, n, tally);
+            sum = sum + byField(mut h, c, n, tally) + byRaise(c, n, tally);
+        }
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    let tally = share new Tally();
+    // Six functions, four numbers, two paths: 120 in all, out of 48 objects and the first one.
+    if (play(tally) != 120) { return 1; }
+    return tally.dropped == 49 ? 0 : 2;
+}

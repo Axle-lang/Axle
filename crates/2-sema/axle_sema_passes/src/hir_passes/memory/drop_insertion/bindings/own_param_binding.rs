@@ -71,7 +71,7 @@ use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_sema_facts::ownership::param::capture::MatchOverParam;
 
 use super::departing::an_exit_goes_without;
-use super::departure_doors::DepartureDoors;
+use super::doors_taken_out::DoorsTakenOut;
 use super::flag_candidates::{flag_candidates, Departures};
 use super::hand_release::DroppedLocals;
 use super::null_start::NullStarts;
@@ -248,38 +248,27 @@ impl HandedOnParamBinder<'_> {
             return false;
         }
         trial.body.stmts.remove(0);
+        let names = HashSet::from([local]);
         let mut taken_out = DoorsTakenOut {
             doors,
-            local,
-            param,
+            names: &names,
         };
         taken_out.visit_block(&mut trial.body);
+        ReadAsParam { local, param }.visit_block(&mut trial.body);
         let facts = self.tables.exit_retention.facts;
         !own_params::captured_by_body(&trial, facts, MatchOverParam::HandsItOn).contains(&param)
     }
 }
 
-/// Every door operand naming `local` replaced by a value that names nothing,
-/// and every other read of `local` turned back into a read of `param`: what is
-/// left hands the parameter on only where no door does.
-struct DoorsTakenOut<'a> {
-    doors: DepartureDoors<'a>,
+/// Turns every read of `local` back into a read of `param`. Once the doors are taken out,
+/// what is left hands the parameter on only where no door does.
+struct ReadAsParam {
     local: LocalId,
     param: ParamId,
 }
 
-impl HirVisitMut for DoorsTakenOut<'_> {
+impl HirVisitMut for ReadAsParam {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
-        // Asked before the operands are visited, while they still name `local`.
-        for door in self.doors.at(expr) {
-            if door.local != self.local {
-                continue;
-            }
-            if let Some(operand) = door.operand_to_replace(expr) {
-                let (span, ty) = (operand.span, operand.ty.clone());
-                *operand = HirExpr::new(HirNodeId::SYNTHETIC, span, ty, HirExprKind::NullLiteral);
-            }
-        }
         if matches!(expr.kind, HirExprKind::Local(local) if local == self.local) {
             expr.kind = HirExprKind::Param(self.param);
         }

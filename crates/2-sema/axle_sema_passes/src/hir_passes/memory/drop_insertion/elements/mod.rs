@@ -17,6 +17,9 @@
 //! `placed_names` is the other half of the teardown answer: the names a proven array
 //! took the objects of, which leave through its slots (`bindings::departure_doors`).
 //!
+//! `kept_arrays` asks the teardown proof again of an array given away on some paths only,
+//! for the release its drop flag guards.
+//!
 //! `slot_departures` names the array **fields** an object leaves its slot of, for the
 //! destructor that would release it again.
 //!
@@ -35,6 +38,7 @@ pub(super) mod elem_ownership;
 mod element_losses;
 pub(super) mod element_reclaim;
 pub(super) mod fresh_arrays;
+pub(super) mod kept_arrays;
 pub(super) mod lent_array_params;
 #[cfg(test)]
 mod lent_objects_tests;
