@@ -33,6 +33,9 @@
 //! Language-agnostic (L0, R-09): node ids are bare `usize` and the payload `N`
 //! is a caller generic.
 
+use std::collections::HashSet;
+
+use crate::dataflow;
 use crate::graph::dominators::{invert, BlockId, DomTree};
 
 /// A finished control-flow graph: predecessor lists, per-node payloads, the
@@ -141,6 +144,15 @@ impl<N> BuiltCfg<N> {
         invert(&self.preds, self.nodes.len())
     }
 
+    /// Every node control can come from to arrive at `node`, itself included. A node the
+    /// graph does not have is reached by itself alone.
+    #[must_use]
+    pub fn reaching(&self, node: usize) -> HashSet<usize> {
+        dataflow::propagate([node], |at| {
+            self.preds.get(at).into_iter().flatten().copied()
+        })
+    }
+
     /// The per-node mask that is `true` exactly at `members`.
     fn mask_of(&self, members: &[usize]) -> Vec<bool> {
         let mut mask = vec![false; self.nodes.len()];
@@ -211,6 +223,26 @@ mod tests {
         let g = chain();
         assert_eq!(g.seeds(), &[0]);
         assert_eq!(g.entry_seeded(), vec![true, false, false]);
+    }
+
+    #[test]
+    fn test_reaching_follows_the_back_edge_and_counts_the_node_itself() {
+        let g = chain();
+        assert_eq!(g.reaching(0), HashSet::from([0]), "nothing precedes it");
+        assert_eq!(g.reaching(1), HashSet::from([0, 1, 2]), "the latch too");
+        assert_eq!(g.reaching(2), HashSet::from([0, 1, 2]));
+    }
+
+    #[test]
+    fn test_reaching_leaves_out_the_other_arm_of_a_branch() {
+        let g = BuiltCfg::new(
+            vec![vec![], vec![0], vec![0]],
+            vec!["test", "then", "else"],
+            vec![1, 2],
+            Vec::new(),
+            vec![0],
+        );
+        assert_eq!(g.reaching(2), HashSet::from([0, 2]));
     }
 
     #[test]

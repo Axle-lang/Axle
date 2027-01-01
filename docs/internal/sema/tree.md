@@ -1339,7 +1339,7 @@ src/
       return_type.rs                         123
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              92130  (588 files)
+  hir_passes/                              92441  (593 files)
     config.rs                                295
     mod.rs                                    68
     temp_local.rs                            164
@@ -1521,7 +1521,7 @@ src/
         mod.rs                                73
         rewrite.rs                           282
         transform.rs                         225
-    memory/                                58694  (392 files)
+    memory/                                59005  (397 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                            95
       arg_owner_tests.rs                      99
@@ -1554,7 +1554,7 @@ src/
         sole_names.rs                        352
         view_life.rs                         225
         view_life_tests.rs                   205
-      drop_insertion/                      35572  (247 files)
+      drop_insertion/                      35883  (252 files)
         awaited_tests.rs                     375  [test]
         chosen_names_tests.rs                 75  [test]
         driver.rs                            159
@@ -1564,7 +1564,7 @@ src/
         outlived_names_tests.rs              409  [test]
         test_support.rs                      230  [test]
         tests.rs                            2030  [test]
-        bindings/                          10068  (56 files)
+        bindings/                          10379  (61 files)
           beyond_use.rs                      226
           borrow_alias.rs                     97
           call_moves.rs                      278
@@ -1593,7 +1593,6 @@ src/
           owned_array_exit_tests.rs          141  [test]
           owner_path_twin_tests.rs           122  [test]
           owner_set.rs                        60
-          parked_locals.rs                   381
           partly_owned_choice.rs             107
           read_past_store.rs                 299
           read_past_store_tests.rs           188
@@ -1624,6 +1623,13 @@ src/
             held_by_literals_tests.rs        216  [test]
             narrowed_tests.rs                147  [test]
             walk.rs                          230
+          parked_locals/                     692  (6 files)
+            before_return.rs                 212
+            before_return_tests.rs           254  [test]
+            mod.rs                            93
+            renames.rs                        69
+            scan.rs                          318
+            tests.rs                         625  [test]
         decision/                           1011  (7 files)
           facts.rs                           181
           heap_site.rs                       169

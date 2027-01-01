@@ -1003,14 +1003,14 @@ src/
       sets.rs                                291
       spec.rs                                126
       tests.rs                               817  [test]
-  graph/                                    2226  (14 files)
+  graph/                                    2238  (14 files)
     cfg.rs                                   228
     dominators.rs                            322
     mod.rs                                    19
     structured.rs                            324
-    build/                                   790  (6 files)
+    build/                                   802  (6 files)
       builder.rs                             292
-      built.rs                               174
+      built.rs                               186
       frontier.rs                            139
       mod.rs                                  63
       shape.rs                               122

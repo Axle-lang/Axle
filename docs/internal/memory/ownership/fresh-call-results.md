@@ -25,7 +25,7 @@ All paths are under `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_i
 | The verdict and its fixpoint | `program/returns_fresh.rs` |
 | What each `return` hands over | `program/return_paths.rs`, `program/path_verdict.rs` |
 | Rewritten locals | `program/fresh_locals.rs` |
-| Names parked elsewhere | `bindings/parked_locals.rs` |
+| Names parked elsewhere | `bindings/parked_locals/`: `scan.rs` (the appearances), `renames.rs`, `before_return.rs` (the paths) |
 | Which operands an exit keeps | `walk/exit_retention.rs` |
 
 ## The fixpoint
@@ -167,11 +167,35 @@ The caller then registers no release, and the receiver's teardown is the block's
 
 The rule covers a handed-back `own` parameter and a local re-bound from one too: `fn park(mut self, own b : i8[]) : i8[] { self.buf = b; return b; }` is not a transfer. A rename joins both names, so parking either parks both.
 
+**Only a path that returns the name counts.** Parked on one path and returned on another, a name is the caller's: where it is returned, nobody else ever held it.
+
+```text
+   fn f(own c : Card, n : i32) : Card
+   ┌──────────────┐  n == 0   ┌──────────────────────────────┐
+   │ test         ├──────────►│ eat(own c); return new Card  │   parks c, returns another object
+   └──────┬───────┘           └──────────────────────────────┘
+          │ otherwise         ┌──────────────────────────────┐
+          └──────────────────►│ return c                     │   no path comes here from above
+                              └──────────────────────────────┘   ─► c is the caller's
+```
+
+`before_return.rs` reads it off the body's flow graph (`cfg::descent`, `HandlerWiring::FromEveryRaise`): a name stays parked when a point that parks it reaches a `return` that can hand it out.
+
+| The `return` hands a name out when | Example |
+|---|---|
+| it reads the name | `return c;` |
+| it reads another name of the same block | `let d = c; … return d;` |
+| it reads a name filled with it, at any depth | `let pack = Pack { card: c }; return pack;` |
+
+Every parked name counts, on whichever path, when the graph does not show all the paths: a `finally`, a `defer`, or a `break` / `return` inside a value. That side leaks and never frees twice.
+
+Guards: `test_before_return_*`, and `compile_pass/memory/a_name_given_away_on_one_path_is_returned_on_another.axle`.
+
 - The shapes above are refused upstream: reading a local after a field store or
   an `own` argument took it is E0501, so no accepted source reaches this
   analysis with them.
 - `parked_locals` is the defence in depth for what the flow check does not see.
-  Its guards are the unit tests in `returns_fresh.rs` and `parked_locals.rs`
+  Its guards are the unit tests in `returns_fresh.rs` and `parked_locals/tests.rs`
   (`test_returns_fresh_*_parked_*`, `test_parked_locals_*`); the bulk-statement half
   also has `compile_pass/memory/field_replaced_by_an_idiom_copy_releases_the_old_buffer.axle`.
 

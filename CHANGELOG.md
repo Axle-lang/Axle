@@ -28,6 +28,7 @@ under **Breaking**.
 - **An array replaced in a field is released even when functions pass on what a getter returned.** With `fn cellsOf(r : Ring) : i32[] { return r.raw(); }` anywhere in the program, or one call through a trait that returns text, an array or an object, each `self.cells = bigger;` in a class with a getter for `cells` kept the old array until the program ended. Only a result still read after the replacement keeps it now.
 - **An array replaced in a field is released when a constructor only reads it.** With `Reader(items : i64[]) { self.n = items.length; }` and `new Reader(list.items)` anywhere in the program, each `self.items = bigger;` kept the old array, and everything it held, until the program ended.
 - **Reading one buffer while filling another no longer keeps the arrays they grew out of.** One call such as `pack(from.data, mut out)`, in any function, even one that never runs, was enough to keep every replaced array of that class. They are now released when `from` and `out` cannot be the same object.
+- **An object given away on one path and returned on another is released by the caller.** With `fn pick(own c : Card, n : i32) : Card { if (n == 0) { return same(own c); } return c; }`, every object it returned stayed allocated until the program ended, whichever path ran. The same happened when the other path stored the object in a field, and with a name declared in the function.
 
 ## [0.26.1] - 2027-01-01 — Large programs build fast again, a wrong read at `-O 2` is gone, and six memory fixes
 
