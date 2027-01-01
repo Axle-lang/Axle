@@ -1,5 +1,8 @@
-//! Give a name to an argument whose life nothing else holds: an owned rvalue, so a
-//! release can be filed against it, and a counted handle the call may release.
+//! Give a name to an operand whose life nothing else holds: an owned rvalue or a text, so
+//! a release can be filed against it, and a counted handle the call may release.
+//!
+//! It is the one pass that moves an operand ahead of its statement, so it alone answers
+//! for the order operands are evaluated in.
 //!
 //! `drop_insertion` recognises sole ownership only in initialiser position, so a
 //! value that never becomes a local is never released. This pass decides nothing
@@ -15,7 +18,9 @@ mod given_by_an_arm;
 mod held_handles;
 mod held_objects;
 mod held_views;
+mod holds;
 mod in_place;
+mod made_texts;
 mod opened_block;
 mod operand;
 mod operands;
@@ -40,6 +45,7 @@ use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
 use self::held_views::ViewingBody;
+use self::made_texts::MadeTexts;
 use super::arg_owner::ArgsOwner;
 use super::caller_reach::{CallerReach, FieldWriters, ViewLife};
 use crate::hir_passes::LocalMinter;
@@ -98,6 +104,8 @@ struct Binder<'a> {
     minter: LocalMinter,
     /// What the function does with the names it gives to views.
     viewing: ViewingBody,
+    /// Whether the texts the function makes still need a name.
+    texts: MadeTexts,
     /// The bindings of the function whose value a call can change through a
     /// pointer: a lifted call may run before a read of one of them that the
     /// source evaluated first.
@@ -119,6 +127,7 @@ impl<'a> Binder<'a> {
             ids,
             minter: LocalMinter::for_function(function),
             viewing,
+            texts: MadeTexts::of(function),
             address_taken: addr_taken::collect(&function.body),
             waiting_at_entry: Vec::new(),
         };
@@ -362,6 +371,9 @@ impl HirStmtRewrite for Binder<'_> {
         if let Some(operand) = stmt.once_evaluated_operand_mut() {
             let decls = self.lift_operand(operand);
             out.extend(decls);
+        }
+        if let HirStmtKind::Throw(throw) = &mut stmt.kind {
+            out.extend(self.lift_operand(&mut throw.value));
         }
         if let HirStmtKind::SuperCall(call) = &mut stmt.kind {
             out.extend(self.bind_super_args(call));
@@ -630,6 +642,7 @@ mod tests {
             ids: &mut ids,
             minter: LocalMinter::from_seed(10),
             viewing: ViewingBody::default(),
+            texts: MadeTexts::Unnamed,
             address_taken: address_taken.clone(),
             waiting_at_entry: Vec::new(),
         };
@@ -1032,7 +1045,7 @@ fn main() : i32 { return chain() - 3; }
     /// allocation first. Only its name goes ahead.
     #[test]
     fn test_bind_args_fills_in_place_past_a_receiver_that_can_throw() {
-        let mut call = a_made_argument_after_a_slot_of(HirType::String);
+        let mut call = a_made_argument_after_a_slot_of(HirType::I64.or_null());
         assert_waits_at_null(&bind(&mut call));
     }
 

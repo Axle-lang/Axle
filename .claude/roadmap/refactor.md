@@ -604,7 +604,7 @@ would move the problem. R-09 forbids the kernel from speaking in `HirType`.
 
 **Deferred adoptions** (identical semantics when done, low gain):
 `LocalMinter` (`crates/2-sema/axle_sema_passes/src/hir_passes/temp_local.rs`, exists; still to
-reconfirm the adoption by drop_insertion / materialize_temps);
+reconfirm the adoption by drop_insertion / own_arg_temps);
 `snapshot_then_stamp` (6 analyses, borrow guarantee); the seed / write-back
 of `LowerCtx` (borrow + double counter); `stamp_each_function`; the
 owned-string-decl near-duplicate collector (leak-critical); on the codegen side,

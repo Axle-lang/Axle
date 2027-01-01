@@ -211,7 +211,7 @@ src/
   strength_reduce.rs                          94
   vectorize.rs                                51
   word.rs                                     54
-  word_access.rs                             210
+  word_access.rs                             217
   abi/                                      3983  (30 files)
     alloc_report.rs                           61
     atomic_symbol.rs                          65
@@ -623,18 +623,18 @@ src/
     type_id_rewrite.rs                       353
     type_id_rewrite/                           0  (1 files)
       tests.rs                              1177  [test]
-  expr/                                    10524  (74 files)
+  expr/                                    10538  (74 files)
     kind.rs                                  463
     mod.rs                                    79
     node.rs                                   64
     predicates.rs                            444
     predicates_tests.rs                      105
     project.rs                               410
-    calls/                                  1805  (10 files)
+    calls/                                  1819  (10 files)
       arg_mem.rs                             173
       argument_reach.rs                       47
       call_effect.rs                         355
-      call_target.rs                         390
+      call_target.rs                         404
       call_target_shape_tests.rs             113
       closure.rs                             203
       function_value.rs                       93

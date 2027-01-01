@@ -21,6 +21,8 @@
 //! What cannot move is named where it stands: what an operand is made from by
 //! [`super::in_place`], an owed operand itself by [`super::filled_in_place`].
 
+use std::collections::HashSet;
+
 use axle_hir_core::naming;
 
 use axle_hir::expr::{Binding, HirExpr, HirExprKind, HirLValue};
@@ -28,7 +30,7 @@ use axle_hir::query::BindingWrites;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::HirStmtRewrite;
 
-use super::held_handles::HolderDuringUse;
+use super::holds::HolderDuringUse;
 use super::operand::{Hold, Operand, ReleasedBy, Residue, Turn};
 use super::{ArgsOwner, Binder};
 
@@ -95,6 +97,7 @@ impl Binder<'_> {
         }
         let receivers = self.receivers_of_arguments(call);
         let releasers = self.argument_releasers(call);
+        let read_at_use = Self::arguments_read_at_use(call);
         let holders = self.holders_during(call);
         let Some((args, _)) = Self::root_args(call) else {
             return Vec::new();
@@ -103,7 +106,9 @@ impl Binder<'_> {
             .iter_mut()
             .zip(receivers)
             .zip(releasers)
-            .map(|((expr, receiver), released_by)| Operand {
+            .enumerate()
+            .filter(|(index, _)| !read_at_use.contains(index))
+            .map(|(_, ((expr, receiver), released_by))| Operand {
                 expr,
                 handed_to: Some(receiver),
                 released_by,
@@ -133,6 +138,18 @@ impl Binder<'_> {
                 true => ReleasedBy::Callee,
                 false => ReleasedBy::Caller,
             })
+            .collect()
+    }
+
+    /// The positions of the arguments `call` reads itself, after it evaluated the others.
+    /// They wait for nobody, so they take no place in the order.
+    fn arguments_read_at_use(call: &HirExpr) -> HashSet<usize> {
+        let HirExprKind::Call(call) = &call.kind else {
+            return HashSet::new();
+        };
+        let positions = 0..call.args.len();
+        positions
+            .filter(|&index| call.target.reads_at_use(index))
             .collect()
     }
 
@@ -168,7 +185,7 @@ impl Binder<'_> {
                 self.open_block(expr)
             }
             HirExprKind::Unary(u) => self.lift_operand(&mut u.operand),
-            HirExprKind::Cast(c) => self.lift_operand(&mut c.expr),
+            HirExprKind::Cast(c) => self.lift_read(vec![Operand::read(&mut c.expr)]),
             // The awaited call's arguments are evaluated ahead of the `await`,
             // whatever the handle's owner does with them after.
             HirExprKind::Await(awaited) => match &mut awaited.future.kind {
@@ -204,16 +221,27 @@ impl Binder<'_> {
             | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. } => self.lift_parts(expr),
 
-            // Shapes whose operand order this walk does not model.
-            HirExprKind::TupleAccess { .. }
-            | HirExprKind::RangeBinary(_)
-            | HirExprKind::StringConcat { .. }
-            | HirExprKind::ArenaAlloc(_)
+            HirExprKind::StringConcat { parts } => {
+                self.lift_read(parts.iter_mut().map(Operand::read).collect())
+            }
+            HirExprKind::TupleAccess { base, .. } => self.lift_read(vec![Operand::read(base)]),
+            HirExprKind::TypeCheck(test) => self.lift_read(vec![Operand::read(&mut test.expr)]),
+            HirExprKind::RangeBinary(range) => self.lift_both(&mut range.lo, &mut range.hi),
+            HirExprKind::ArenaAlloc(_)
             | HirExprKind::NewArray(_)
             | HirExprKind::ArrayConcat { .. }
-            | HirExprKind::ArrayRepeat { .. }
-            | HirExprKind::MatchType(_)
-            | HirExprKind::TypeCheck(_) => {
+            | HirExprKind::ArrayRepeat { .. } => self.lift_texts_among_operands(expr),
+
+            // An operation on a handle or a place reads what its one operand computed.
+            HirExprKind::Deref(operand)
+            | HirExprKind::AddrOf(operand)
+            | HirExprKind::ShareOwned(operand)
+            | HirExprKind::Downgrade(operand)
+            | HirExprKind::UpgradeWeak(operand) => self.lift_operand(operand),
+            HirExprKind::TryUnwrapShared(unwrap) => self.lift_operand(&mut unwrap.inner),
+
+            // A choice of a type: only one arm is ever compiled.
+            HirExprKind::MatchType(_) => {
                 self.name_inside_operands(expr);
                 Vec::new()
             }
@@ -238,14 +266,8 @@ impl Binder<'_> {
             | HirExprKind::Error
             | HirExprKind::Closure(_)
             | HirExprKind::IncDec(_)
-            | HirExprKind::Deref(_)
-            | HirExprKind::AddrOf(_)
-            | HirExprKind::ShareOwned(_)
-            | HirExprKind::Downgrade(_)
-            | HirExprKind::UpgradeWeak(_)
             | HirExprKind::WeakDec(_)
             | HirExprKind::Spawn(_)
-            | HirExprKind::TryUnwrapShared(_)
             | HirExprKind::RefcountInc { .. }
             | HirExprKind::RefcountDec { .. }
             | HirExprKind::HandleIsDone(_)
@@ -351,16 +373,20 @@ impl Binder<'_> {
         }
         let owed = released_by == ReleasedBy::Caller
             && handed_to.is_some_and(|owner| self.owes_release(owner, expr));
-        if owed && Self::can_start_at_null(&expr.ty) {
+        let waits_at_null = owed && Self::can_start_at_null(&expr.ty);
+        if waits_at_null || self.is_an_unnamed_text(expr) {
             return Some(self.fill_in_place(expr));
         }
         self.name_inside(expr);
         None
     }
 
-    /// What an operand lifts: itself when it is an owed argument, otherwise whatever
-    /// its own operands owe.
+    /// What an operand lifts: itself when it is an owed argument or a text, otherwise
+    /// whatever its own operands owe.
     fn lift_at(&mut self, expr: &mut HirExpr, handed_to: Option<ArgsOwner>) -> Vec<HirStmt> {
+        if self.is_an_unnamed_text(expr) {
+            return self.name_owed(expr);
+        }
         let Some(owner) = handed_to else {
             return self.lift_operand(expr);
         };
@@ -390,7 +416,7 @@ impl Binder<'_> {
     /// named value is itself built from: that is operand position too, and
     /// nothing else names it.
     pub(super) fn name_owed(&mut self, owed: &mut HirExpr) -> Vec<HirStmt> {
-        let mut decl = self.bind_to_temp(owed, naming::own_argument_temp);
+        let mut decl = self.bind_to_temp(owed, self.spelling_for(owed));
         if let Some(filling) = self.filling_of_the_receiver(&mut decl) {
             return self.rewrite_each(filling);
         }

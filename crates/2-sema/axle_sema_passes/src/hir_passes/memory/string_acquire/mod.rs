@@ -29,7 +29,7 @@
 //! The opposite error — handing over a surviving source — would let the holder
 //! free a buffer someone else holds.
 //!
-//! Entry: before `materialize_temps`, whose hoist would make a producer and a
+//! Entry: before `own_arg_temps`, whose names would make a producer and a
 //! surviving name both look like a `Local` and erase the distinction.
 
 mod container;

@@ -96,8 +96,7 @@ run_recovering()
      │                         param_passing, for_of_range_end, const_fold … ctor_inline,
      │                         returns_owned_string → escape_analyse → escape_promote,
      │                         upsert_idiom → string_acquire
-     │                         → returns_owned_string_after_acquire → param_keeps_after_acquire
-     │                         → materialize_temps)
+     │                         → returns_owned_string_after_acquire → param_keeps_after_acquire)
      ├─ reach, first verdict  (before the checks: drops the bodies they are not asked to judge)
      ├─ blocking checks       (⟂ rows are mutating transforms; the last row stamps ffi_string_ownership)
      └─ gate 2: no errors after the blocking checks?
@@ -244,13 +243,13 @@ earlier tables, because their matcher needs a pre-rewrite HIR shape:
 
 | Stamp | Row of | Must run before |
 |---|---|---|
-| `returns_owned_string` | the pre-check table | `materialize_temps` hoists owned-string calls |
+| `returns_owned_string` | the pre-check table | `string_acquire` decides which texts to copy |
 | `ffi_string_ownership` | the blocking table, last row | machine lowering rewrites `let x = <native call>` into a frame-field store |
 
 Both still flip their `analyses_run` bit, so `assert_analyses_ran` holds.
 
-Three **transforms** stand among the rows that close the pre-check table, for
-the same reason: `upsert_idiom`, `string_acquire` and `materialize_temps`.
+Two **transforms** stand among the rows that close the pre-check table, for
+the same reason: `upsert_idiom` and `string_acquire`.
 
 ### `upsert_idiom`
 
@@ -276,7 +275,7 @@ producer's buffer over bare.
 | Position | Reason |
 |---|---|
 | after `returns_owned_string` | it reads that verdict |
-| before `materialize_temps` | after the hoist a producer and a surviving name are both a `Local`, and the distinction it rests on is gone |
+| before `own_arg_temps` | once it has named them, a producer and a surviving name are both a `Local`, and the distinction it rests on is gone |
 | before the blocking checks | the consumption it introduces is what `ownership::check` and `drop_insertion` see: the clone's result is the container's payload, the caller's binding is untouched |
 
 **An exception's `message`.** The same rule serves the other holder that

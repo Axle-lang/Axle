@@ -20,11 +20,12 @@ pub(crate) fn compute(program: &mut HirProgram) {
 }
 
 fn annotate(f: &mut HirFunction, facts: &OwnedStringFacts) {
-    let candidates = collect_candidates(f, facts);
+    let owning = collect_candidates(f, facts);
+    let candidates = owning.all();
     if candidates.is_empty() {
         return;
     }
-    let disqualified = disqualified_locals(f, &candidates, facts);
+    let disqualified = disqualified_locals(f, &owning, facts);
     for local in f.locals.iter_mut() {
         if candidates.contains(&local.id) && !disqualified.contains(&local.id) {
             local.set_owns_ffi_string(true);

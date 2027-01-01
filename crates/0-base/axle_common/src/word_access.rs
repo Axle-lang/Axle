@@ -19,6 +19,13 @@ use WordGuard::{Checked, Unchecked};
 use WordOp::{Get, Set};
 use WordWidth::{W16, W32, W64};
 
+/// The position of the buffer among the arguments of a word builtin: the buffer, the byte
+/// index, the length of the buffer, then the value a [`WordOp::Set`] writes.
+pub const BUFFER_ARGUMENT: usize = 0;
+
+/// The position of the length of the buffer, a second read of [`BUFFER_ARGUMENT`].
+pub const LENGTH_ARGUMENT: usize = 2;
+
 /// Whether the access reads or writes the word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum WordOp {

@@ -3,7 +3,7 @@
 //
 // `j.toString()` allocates; its result is consumed by a `.length` read
 // nested inside an addition. Nothing names the buffer, so nothing frees it
-// unless `hir_passes::materialize_temps` reaches it — and it reaches it only by
+// unless `hir_passes::own_arg_temps` reaches it — and it reaches it only by
 // descending the **arithmetic** operand. A whitelist of "eager" operator shapes
 // omitted that one, and the buffer leaked: 32 980 Ko of
 // RSS over 1 000 000 iterations against a 1 700 Ko floor.

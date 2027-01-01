@@ -293,6 +293,8 @@ A store writes the buffer, so a parameter it writes is declared `mut`, as for
   read an unsigned word at a byte index; `setU16LE` … `setU64BE` write one. A
   stored value is any integer of the word's width, or a narrower one that widens
   to it.
+- The index and the stored value are evaluated first, then the buffer is read: a call among
+  them that replaces the buffer makes the access go to the new one.
 - Each access checks its **whole span**: it traps unless every byte of the word
   lies in the buffer. Inside a counted loop the check is hoisted like an
   element guard's, once for the loop.

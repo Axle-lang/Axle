@@ -20,7 +20,7 @@ Index: [`../effects.md`](../effects.md). Read next: [FFI string ownership](ffi-s
 
 | Question | Answer |
 |---|---|
-| Where is it scheduled? | two rows of the pre-check table (`hir_passes/transforms_schedule/pre_check.rs`): `returns_owned_string` (before `materialize_temps` hoists such calls), then `returns_owned_string_after_acquire` |
+| Where is it scheduled? | two rows of the pre-check table (`hir_passes/transforms_schedule/pre_check.rs`): `returns_owned_string` (`string_acquire` reads it), then `returns_owned_string_after_acquire` |
 | What engine? | `axle_sema_kernel::dataflow::shrink_fixpoint`: every function that returns a text is a candidate, and leaves when one of its `return`s contradicts it |
 | Who shares the predicate? | `ffi_string_ownership`, so "who owns this string" cannot differ between the two |
 

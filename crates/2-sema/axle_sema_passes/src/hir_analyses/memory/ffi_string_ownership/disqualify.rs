@@ -30,17 +30,18 @@ use axle_sema_facts::place::addr_taken;
 use axle_sema_facts::place::escape::{FrameEscapes, FrameFacts};
 use axle_sema_ownership::reach::Reach;
 
-use super::candidates::produces_owned_string;
+use super::candidates::{produces_owned_string, OwningNames};
 use super::facts::OwnedStringFacts;
 
-/// The members of `candidates` whose buffer may outlive its scope in `f`.
+/// The names of `owning` whose buffer may outlive its scope in `f`.
 pub(super) fn disqualified_locals(
     f: &HirFunction,
-    candidates: &HashSet<LocalId>,
+    owning: &OwningNames,
     facts: &OwnedStringFacts,
 ) -> HashSet<LocalId> {
     let mut walk = Disqualifier {
         facts,
+        filled_later: &owning.filled_later,
         escapes: FrameEscapes::of(
             f,
             &FrameFacts {
@@ -59,11 +60,13 @@ pub(super) fn disqualified_locals(
     walk_hir_function(&mut walk, f);
     walk.leaving.extend(addr_taken::collect(&f.body).locals);
     let withdrawn = walk.stands_for.closure_of(walk.leaving);
-    withdrawn.intersection(candidates).copied().collect()
+    withdrawn.intersection(&owning.all()).copied().collect()
 }
 
 struct Disqualifier<'a> {
     facts: &'a OwnedStringFacts,
+    /// The names whose one store is what makes them owners, not a second value.
+    filled_later: &'a HashSet<LocalId>,
     /// Which locals leave the frame, so that a candidate stored into an
     /// aggregate leaves it only when the aggregate does.
     escapes: FrameEscapes,
@@ -122,6 +125,21 @@ impl Disqualifier<'_> {
         self.leaving.extend(names);
     }
 
+    /// Withdraw the names `block` yields. One filled later and declared around the block
+    /// outlives it: whoever reads the block answers for it, as for any value it reads.
+    fn withdraw_tail(&mut self, block: &HirBlock) {
+        let Some(tail) = &block.result else {
+            return;
+        };
+        let declares = |name: LocalId| {
+            let mut declared = block.stmts.iter().filter_map(HirStmt::as_variable_decl);
+            declared.any(|decl| decl.local == name)
+        };
+        let mut names = self.names_of(tail);
+        names.retain(|name| !self.filled_later.contains(name) || declares(*name));
+        self.leaving.extend(names);
+    }
+
     /// Withdraw every local read to compute `kept`, which a longer-lived value now
     /// holds. A number leaves the buffers it was computed from behind.
     fn withdraw_kept(&mut self, kept: &HirExpr) {
@@ -170,7 +188,9 @@ impl Disqualifier<'_> {
     // The arms are the hand-offs; `kept_operands` enumerates every variant.
     #[allow(clippy::wildcard_enum_match_arm)]
     fn withdraw_handed_on(&mut self, expr: &HirExpr) {
-        self.leaving.extend(expr.written_local());
+        let rewritten = expr.written_local();
+        self.leaving
+            .extend(rewritten.filter(|name| !self.filled_later.contains(name)));
         for operand in self.operands_kept_by(expr) {
             self.withdraw_kept(operand);
         }
@@ -200,9 +220,7 @@ impl Disqualifier<'_> {
 
 impl HirVisit for Disqualifier<'_> {
     fn visit_block(&mut self, block: &HirBlock) {
-        if let Some(tail) = &block.result {
-            self.withdraw_value(tail);
-        }
+        self.withdraw_tail(block);
         walk_hir_block(self, block);
     }
 

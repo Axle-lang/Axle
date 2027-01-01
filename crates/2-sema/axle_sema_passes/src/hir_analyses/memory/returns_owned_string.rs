@@ -19,10 +19,10 @@
 //! (`return pad(n - 1);`) is thus judged by its other paths. A set grown from empty would wait
 //! for that function's own stamp, and nobody would release its text.
 //!
-//! Entry: the program before `materialize_temps`, which adds `let`s and changes no answer. Exit:
-//! [`HirFunction::returns_owned_string`], read by [`super::ffi_string_ownership`] and by
-//! `materialize_temps`. The accumulators are those of [`super::string_accumulator`], the
-//! predicate `drop_insertion` releases them by.
+//! Entry: the program before `own_arg_temps`, which adds `let`s and changes no answer. Exit:
+//! [`HirFunction::returns_owned_string`], read by [`super::ffi_string_ownership`]. The
+//! accumulators are those of [`super::string_accumulator`], the predicate `drop_insertion`
+//! releases them by.
 //!
 //! [`HirFunction::returns_owned_string`]: axle_hir::program::HirFunction::returns_owned_string
 

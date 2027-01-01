@@ -22,7 +22,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::dataflow::{propagate, propagate_bounded};
 
-use super::field_writers::{BodyRun, FieldPart, FieldWriters};
+use super::field_writers::{ActingFunctions, BodyRun, FieldPart, FieldWriters, Freed};
 
 /// What running each function of a program may do to the objects others hold.
 pub(in crate::hir_passes::memory) struct CallerReach<'a> {
@@ -32,11 +32,13 @@ pub(in crate::hir_passes::memory) struct CallerReach<'a> {
     doing_anything: Vec<bool>,
     /// The functions that may release an object, beside those.
     releasing: Releasing,
+    /// The functions that may free any storage, beside those.
+    freeing_storage: Releasing,
     /// The functions that may store into each part asked about, beside those.
     rebinding: HashMap<FieldPart, HashSet<FunctionId>>,
 }
 
-/// The functions that may release an object they did not allocate, by whose it is.
+/// The functions that may release what they did not allocate, by whose it is.
 #[derive(Default)]
 struct Releasing {
     /// Anybody's: whoever runs them feels it.
@@ -58,13 +60,27 @@ impl<'a> CallerReach<'a> {
                 |function| writers.runners_of(function).collect::<Vec<FunctionId>>(),
             ),
             releasing: Releasing::default(),
+            freeing_storage: Releasing::default(),
             rebinding: HashMap::new(),
         };
-        reach.releasing = Releasing {
-            of_anyone: reach.runners(&writers.releasers.anywhere),
-            of_their_object: reach.callers(&writers.releasers.own_object),
-        };
+        reach.releasing = reach.reached_from(&writers.releasers);
+        reach.freeing_storage = reach.reached_from(&writers.storage_releasers);
         reach
+    }
+
+    /// `releasers`, with every function that runs one.
+    fn reached_from(&self, releasers: &ActingFunctions) -> Releasing {
+        Releasing {
+            of_anyone: self.runners(&releasers.anywhere),
+            of_their_object: self.callers(&releasers.own_object),
+        }
+    }
+
+    fn releasing(&self, freed: Freed) -> &Releasing {
+        match freed {
+            Freed::Object => &self.releasing,
+            Freed::Storage => &self.freeing_storage,
+        }
     }
 
     /// Whether running `function` may store into `part`.
@@ -92,13 +108,18 @@ impl<'a> CallerReach<'a> {
 
     /// Whether running `function` may release an object it did not allocate.
     pub(in crate::hir_passes::memory) fn may_release_a_holder(&self, function: FunctionId) -> bool {
-        self.may_build_and_release(function) || self.releasing.of_their_object.contains(&function)
+        self.running_may_free(function, Freed::Object)
     }
 
-    /// Whether running the constructor `function` on a new object may release an object
-    /// it did not allocate.
-    fn may_build_and_release(&self, function: FunctionId) -> bool {
-        self.may_do_anything(function) || self.releasing.of_anyone.contains(&function)
+    fn running_may_free(&self, function: FunctionId, freed: Freed) -> bool {
+        let of_their_object = &self.releasing(freed).of_their_object;
+        self.building_may_free(function, freed) || of_their_object.contains(&function)
+    }
+
+    /// Whether running the constructor `function` on a new object may free what it did not
+    /// allocate.
+    fn building_may_free(&self, function: FunctionId, freed: Freed) -> bool {
+        self.may_do_anything(function) || self.releasing(freed).of_anyone.contains(&function)
     }
 
     /// Whether running `constructor` on the object being built may release an object a
@@ -107,7 +128,7 @@ impl<'a> CallerReach<'a> {
         &self,
         constructor: Option<FunctionId>,
     ) -> bool {
-        constructor.is_none_or(|constructor| self.may_build_and_release(constructor))
+        constructor.is_none_or(|constructor| self.building_may_free(constructor, Freed::Object))
     }
 
     /// Whether `call`, a call or a `new`, may release an object a place of its caller
@@ -117,15 +138,18 @@ impl<'a> CallerReach<'a> {
         call: &HirExpr,
         facts: &OwnershipFacts,
     ) -> bool {
+        self.call_may_free(call, Freed::Object, facts)
+    }
+
+    fn call_may_free(&self, call: &HirExpr, freed: Freed, facts: &OwnershipFacts) -> bool {
         match self.writers.body_run_by(call, facts) {
             BodyRun::Nothing => false,
-            BodyRun::Called(callee) => self.may_release_a_holder(callee),
-            BodyRun::OneOf(callees) => callees
-                .into_iter()
-                .any(|callee| self.may_release_a_holder(callee)),
-            BodyRun::Building(constructor) => {
-                self.construction_releases_a_holder(Some(constructor))
+            BodyRun::Called(callee) => self.running_may_free(callee, freed),
+            BodyRun::OneOf(callees) => {
+                let mut callees = callees.into_iter();
+                callees.any(|callee| self.running_may_free(callee, freed))
             }
+            BodyRun::Building(constructor) => self.building_may_free(constructor, freed),
             BodyRun::Unnamed => true,
         }
     }
@@ -133,8 +157,15 @@ impl<'a> CallerReach<'a> {
     /// Whether evaluating `expr` itself, its operands aside, may release an object some
     /// place holds.
     pub(super) fn node_releases_a_holder(&self, expr: &HirExpr, facts: &OwnershipFacts) -> bool {
-        FieldWriters::releases_a_holder_itself(expr, facts)
-            || self.call_releases_a_holder(expr, facts)
+        self.node_may_free(expr, Freed::Object, facts)
+    }
+
+    fn node_may_free(&self, expr: &HirExpr, freed: Freed, facts: &OwnershipFacts) -> bool {
+        let frees_itself = match freed {
+            Freed::Object => FieldWriters::releases_a_holder_itself(expr, facts),
+            Freed::Storage => FieldWriters::frees_storage_itself(expr, facts),
+        };
+        frees_itself || self.call_may_free(expr, freed, facts)
     }
 
     /// Whether evaluating `expr` itself, its operands aside, may store into the field
@@ -157,14 +188,16 @@ impl<'a> CallerReach<'a> {
         }
     }
 
-    /// Whether evaluating the whole of `expr` may release an object some place holds.
-    pub(in crate::hir_passes::memory) fn evaluation_releases_a_holder(
+    /// Whether evaluating the whole of `expr` may take `freed` away from some place.
+    pub(in crate::hir_passes::memory) fn evaluation_may_free(
         &self,
         expr: &HirExpr,
+        freed: Freed,
         facts: &OwnershipFacts,
     ) -> bool {
         let mut evaluation = Evaluation {
             reach: self,
+            freed,
             facts,
             releases: false,
         };
@@ -219,6 +252,7 @@ impl<'a> CallerReach<'a> {
 /// The walk of one expression, stopped at the first node that may release.
 struct Evaluation<'a> {
     reach: &'a CallerReach<'a>,
+    freed: Freed,
     facts: &'a OwnershipFacts,
     releases: bool,
 }
@@ -234,7 +268,7 @@ impl HirVisit for Evaluation<'_> {
             return;
         }
         self.releases = expr.kind.hands_off_to_another_task()
-            || self.reach.node_releases_a_holder(expr, self.facts);
+            || self.reach.node_may_free(expr, self.freed, self.facts);
         walk_hir_expr(self, expr);
     }
 }

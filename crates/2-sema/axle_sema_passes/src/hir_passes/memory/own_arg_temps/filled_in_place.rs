@@ -12,7 +12,8 @@
 //! both(h.view(), { t = made(2); t });     made after h.view(), as written
 //! ```
 //!
-//! A path that leaves before the store releases the null, which frees nothing.
+//! A path that leaves before the store releases the null, which frees nothing. A text needs
+//! no null: its name is declared without a value, and frees nothing until it has one.
 //!
 //! The name is released by its type, as an object of the heap, so whatever it is
 //! given is built there ([`Binder::store_into`]). An object left in the frame or in
@@ -51,30 +52,44 @@ impl Binder<'_> {
         !matches!(ty.peel_nullable(), HirType::User(_))
     }
 
+    /// How the name of an operand is spelled.
+    pub(super) fn spelling_for(&self, operand: &HirExpr) -> fn(LocalId) -> String {
+        match self.is_an_unnamed_text(operand) {
+            true => naming::string_temp_name,
+            false => naming::own_argument_temp,
+        }
+    }
+
     /// Name `owed` where it stands, and return the declaration of the name.
     pub(super) fn fill_in_place(&mut self, owed: &mut HirExpr) -> HirStmt {
         let (span, ty) = (owed.span, owed.ty.clone());
-        let nullable = ty.clone().or_null();
-        let name_of = naming::own_argument_temp;
-        let name = self.minter.fresh(name_of, nullable.clone(), span);
+        let (waiting, start) = match ty.is_string() {
+            true => (ty.clone(), None),
+            false => {
+                let nullable = ty.clone().or_null();
+                let null = self.build_expr(span, nullable.clone(), HirExprKind::NullLiteral);
+                (nullable, Some(null))
+            }
+        };
+        let name_of = self.spelling_for(owed);
+        let name = self.minter.fresh(name_of, waiting.clone(), span);
 
         let mut filling = self.lift_operand(owed);
-        let mut read = self.build_expr(span, nullable.clone(), HirExprKind::Local(name));
-        if ty != nullable {
+        let mut read = self.build_expr(span, waiting.clone(), HirExprKind::Local(name));
+        if ty != waiting {
             read.read_as_present(self.ids);
         }
         let mut value = mem::replace(owed, read);
-        value.lift_into_nullable(self.ids, &nullable);
+        value.lift_into_nullable(self.ids, &waiting);
         filling.push(self.store_into(name, value));
         self.yield_after(filling, owed);
 
-        let null = self.build_expr(span, nullable.clone(), HirExprKind::NullLiteral);
         HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local: name,
                 name: name_of(name),
-                ty: nullable,
-                init: Some(null),
+                ty: waiting,
+                init: start,
                 mutability: Mutability::Mutable,
             }),
             span,

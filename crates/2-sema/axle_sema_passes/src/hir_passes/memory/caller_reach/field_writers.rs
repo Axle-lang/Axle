@@ -35,7 +35,7 @@ use std::collections::{HashMap, HashSet};
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::verdict::{FieldSlot, HirFunctionKind};
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{ExprWrite, HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
@@ -61,6 +61,15 @@ impl ActingFunctions {
             Target::UnderConstruction => self.own_object.insert(function),
         };
     }
+}
+
+/// What the running of some code may take away from a place it does not own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::hir_passes::memory) enum Freed {
+    /// An object, which its counted handles or the place that owns it kept alive.
+    Object,
+    /// Any storage: an object, an array of numbers or a text as well.
+    Storage,
 }
 
 /// Whose object a write lands on.
@@ -137,6 +146,8 @@ pub(in crate::hir_passes::memory) struct FieldWriters {
     /// overwrites a pointer-carrying place, runs a release statement or passes a
     /// pointer to a callee that takes it over.
     pub(super) releasers: ActingFunctions,
+    /// Those, and the functions that overwrite an array or a text some place holds.
+    pub(super) storage_releasers: ActingFunctions,
 }
 
 impl FieldWriters {
@@ -177,6 +188,9 @@ impl FieldWriters {
         if Self::releases_a_holder_itself(expr, facts) {
             self.releasers.note(function, target);
         }
+        if Self::frees_storage_itself(expr, facts) {
+            self.storage_releasers.note(function, target);
+        }
         match self.body_run_by(expr, facts) {
             BodyRun::Nothing => {}
             BodyRun::Called(callee) => self.add_edge(function, callee),
@@ -215,17 +229,21 @@ impl FieldWriters {
         }
         if stmt.kind.releases_what_a_place_holds() {
             self.releasers.note(function, Target::OfAnyone);
+            self.storage_releasers.note(function, Target::OfAnyone);
         }
     }
 
     /// Whether evaluating `expr` itself, its operands and the body it runs aside, may
     /// release an object some other place holds: a store over a value that can keep
     /// one alive, or a call that takes such a value over. A store of `null` has the type
-    /// of the literal, and the place it empties the type of the store.
+    /// of the literal, and the place it empties the type of the store. A struct of plain
+    /// data keeps nothing alive.
     pub(super) fn releases_a_holder_itself(expr: &HirExpr, facts: &OwnershipFacts) -> bool {
         if let HirExprKind::Assign(store) = &expr.kind {
             let types = [&store.value.ty, &expr.ty];
-            return types.iter().any(|ty| ty.may_keep_an_object_alive());
+            return types
+                .into_iter()
+                .any(|ty| ty.may_keep_an_object_alive() && !facts.names_no_storage(ty));
         }
         let HirExprKind::Call(call) = &expr.kind else {
             return false;
@@ -233,6 +251,24 @@ impl FieldWriters {
         call.args.iter().enumerate().any(|(index, arg)| {
             arg.ty.may_keep_an_object_alive() && !facts.lends_arg(&call.target, index, &expr.ty)
         })
+    }
+
+    /// Whether evaluating `expr` itself, its operands and the body it runs aside, may free
+    /// an object, an array or a text some other place holds.
+    ///
+    /// A store over a name frees what that name had alone, which no other place holds.
+    pub(super) fn frees_storage_itself(expr: &HirExpr, facts: &OwnershipFacts) -> bool {
+        let overwrites_storage = match expr.kind.write() {
+            Some(ExprWrite::Place(
+                HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_),
+            )) => !facts.names_no_storage(&expr.ty),
+            Some(
+                ExprWrite::Place(HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error)
+                | ExprWrite::AddrOf(_),
+            )
+            | None => false,
+        };
+        overwrites_storage || Self::releases_a_holder_itself(expr, facts)
     }
 
     /// Which body evaluating `expr` itself runs, its operands aside.

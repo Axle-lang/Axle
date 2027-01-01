@@ -56,8 +56,8 @@ pub(crate) use memory::returned_choice;
 pub(crate) use memory::string_array_release;
 pub(crate) use memory::synth_destructors;
 pub use memory::{
-    drop_insertion, escape, materialize_temps, own_arg_temps, ptr_offset, refcount_balance,
-    slot_class, string_acquire, unzeroed_alloc,
+    drop_insertion, escape, own_arg_temps, ptr_offset, refcount_balance, slot_class,
+    string_acquire, unzeroed_alloc,
 };
 
 pub(crate) use nullability::local_nullability;

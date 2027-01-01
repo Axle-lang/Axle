@@ -37,7 +37,7 @@ mod separate_objects;
 mod sole_names;
 mod view_life;
 
-pub(in crate::hir_passes::memory) use field_writers::{FieldPart, FieldWriters};
+pub(in crate::hir_passes::memory) use field_writers::{FieldPart, FieldWriters, Freed};
 pub(in crate::hir_passes::memory) use name_lives::{
     BodySteps, Life, NameLives, NamesLedInto, Step,
 };
