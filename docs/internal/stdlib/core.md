@@ -64,11 +64,10 @@ Shared byte-level primitives for the pure-Axle stdlib: the low-level toolbox tha
 
 The buffer travels as a pointer rather than an `i64`, so each access keeps the provenance of its allocation. An address carried as an integer would force a `(buffer + offset) as ptr<i8>` cast at every access. The resulting `inttoptr` is a pointer that alias analysis must assume can point anywhere.
 
-`bytePtrFromAddr` is the one confined adapter from a raw address. It is used where scratch space is a stack `i32[N]` array, the one shape that cannot decay to a pointer.
+A scratch buffer on the stack is an `i32[N]`, the one shape that does not decay to a pointer. Its function takes the address itself, `(&scratch) as ptr<i8>`, inside `unsafe`.
 
 | fn | sig | role |
 |---|---|---|
-| `bytePtrFromAddr(addr)` | `(i64) : ptr<i8>` | the confined adapter from a raw address to an indexable byte pointer |
 | `putByte(buffer, offset, value)` | `(ptr<i8>, i64, i32) : void` | write one byte into a scratch buffer |
 | `getByte(buffer, offset)` | `(ptr<i8>, i64) : i32` | read one byte, `0..255` |
 | `putStr(buffer, offset, lit)` | `(ptr<i8>, i64, string) : i64` | copy a literal's bytes; returns the next offset |

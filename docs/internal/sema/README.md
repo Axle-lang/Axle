@@ -244,7 +244,7 @@ pre-check   owning_tuples
             returns_owned_string · launched_parts
             escape (escape_analyse, escape_promote)
             upsert_idiom · string_acquire · returns_owned_string_after_acquire
-            param_keeps_after_acquire · materialize_temps
+            param_keeps_after_acquire
 
 post-check  inline_trivial · self_tail_call · const_fold_cleanup · peephole_cleanup
             safe_field_narrow · div_guard · gather_literal · gather_addresses

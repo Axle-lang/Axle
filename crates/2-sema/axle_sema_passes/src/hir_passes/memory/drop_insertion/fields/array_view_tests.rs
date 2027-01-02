@@ -271,7 +271,8 @@ fn read(raw : i64[]) : i64 { let c = new Counter(); unsafe { return raw[0] + *(&
 /// it: an address taken beside that changes nothing.
 #[test]
 fn test_array_kept_by_its_reader_drops_the_displaced_release() {
-    let handed_back = "fn read(raw : i64[], n : i64) : i64[] { let at = &n; return raw; }
+    let handed_back =
+        "fn read(raw : i64[], n : i64) : i64[] { unsafe { let at = &n; } return raw; }
 fn show(mut r : Ring) : i64 {
     let c = read(r.cells, 1);
     r.grow(8);
@@ -280,7 +281,7 @@ fn show(mut r : Ring) : i64 {
 fn main() : i32 { return 0; }
 ";
     let replaced = "fn read(raw : i64[], mut r : Ring, n : i64) : i64 {
-    let at = &n;
+    unsafe { let at = &n; }
     r.grow(8);
     return raw[0];
 }
@@ -299,9 +300,11 @@ fn test_array_view_pointed_into_across_a_store_drops_the_displaced_release() {
         displaced_buffer_is_released(&format!(
             "fn stale(mut r : Ring) : i64 {{
     let c : i64[] = r.cells;
-    let at = &c[0];
-    {between}
-    unsafe {{ return *at; }}
+    unsafe {{
+        let at = &c[0];
+        {between}
+        return *at;
+    }}
 }}
 fn main() : i32 {{ return 0; }}
 "

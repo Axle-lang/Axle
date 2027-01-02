@@ -18,8 +18,8 @@ use super::support::{emit_ir_raw, workspace_root};
 
 /// A producer whose result nothing binds — `acc + I64::toString(j).length`.
 ///
-/// `materialize_temps` must reach it through the arithmetic operand to bind it at
-/// all; before it descended those, the buffer had no local and nothing freed it.
+/// `own_arg_temps` must reach it through the arithmetic operand: a buffer with no name
+/// has nobody to free it.
 const UNBOUND_PRODUCER: &str =
     "tests/samples/compile_pass/memory/string_temp_in_an_operand_is_released.axle";
 

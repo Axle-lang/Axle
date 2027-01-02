@@ -1,0 +1,120 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 15 15 20 3 6
+// EXPECTED_STDOUT: 15
+// EXPECTED_STDOUT: dropped 25
+// ALLOC_BALANCED
+//
+// `price(h.cards[0])` and `h.cards[0].cost()` lend one object of an array. A later store into
+// the slot releases the object it displaces, since nobody else has it.
+
+class Tally {
+    pub n : i32;
+    Tally() { self.n = 0; }
+}
+
+class Card {
+    pub v : i32;
+    tally : Shared<Tally>;
+
+    Card(v : i32, tally : Shared<Tally>) { self.v = v; self.tally = tally; }
+    drop() { self.tally.n += 1; self.v = -100; }
+    pub fn cost(self) : i32 { return self.v; }
+    pub fn grow(mut self) : void { self.v += 1; }
+}
+
+struct Row { numbers : i32[]; }
+
+class Hand {
+    pub cards : Card[];
+    pub rows : Row[];
+    pub tally : Shared<Tally>;
+
+    Hand(tally : Shared<Tally>) {
+        self.cards = new Card[1];
+        self.rows = new Row[1];
+        self.tally = tally;
+    }
+
+    pub fn deal(mut self, v : i32) : void { self.cards[0] = new Card(v, self.tally); }
+}
+
+@inline(never)
+fn price(card : Card) : i32 { return card.v; }
+
+@inline(never)
+fn first(row : Row) : i32 { return row.numbers[0]; }
+
+@inline(never)
+fn risky(card : Card) : i32 ! Exception {
+    if (card.v == 3) { throw Exception("three"); }
+    return card.v;
+}
+
+@inline(never)
+fn lent_to_a_function(mut h : Hand) : i32 {
+    var sum = 0;
+    for (i of 1..6) { h.deal(i); sum += price(h.cards[0]); }
+    return sum;
+}
+
+@inline(never)
+fn lent_to_a_method(mut h : Hand) : i32 {
+    var sum = 0;
+    for (i of 1..6) { h.deal(i); sum += h.cards[0].cost(); }
+    return sum;
+}
+
+@inline(never)
+fn changed_by_a_method(mut h : Hand) : i32 {
+    var sum = 0;
+    for (i of 1..6) { h.deal(i); h.cards[0].grow(); sum += price(h.cards[0]); }
+    return sum;
+}
+
+@inline(never)
+fn lent_to_a_function_that_raises(mut h : Hand) : i32 {
+    var caught = 0;
+    for (i of 1..6) {
+        h.deal(i);
+        try { risky(h.cards[0]); } catch e : Exception { caught += h.cards[0].cost(); }
+    }
+    return caught;
+}
+
+@inline(never)
+fn a_struct_lent(mut h : Hand) : i32 {
+    var sum = 0;
+    for (i of 1..4) {
+        h.rows[0] = Row { numbers: new i32[1] };
+        h.rows[0].numbers[0] = i;
+        sum += first(h.rows[0]);
+    }
+    return sum;
+}
+
+fn run(tally : Shared<Tally>) : void {
+    var h = new Hand(tally);
+    let a = lent_to_a_function(mut h);
+    let b = lent_to_a_method(mut h);
+    let c = changed_by_a_method(mut h);
+    let d = lent_to_a_function_that_raises(mut h);
+    let e = a_struct_lent(mut h);
+    println("${a} ${b} ${c} ${d} ${e}");
+}
+
+// A local array: a store in its own body is the only one that releases.
+@inline(never)
+fn a_local_array(tally : Shared<Tally>) : i32 {
+    let mine = new Card[1];
+    var sum = 0;
+    for (i of 1..6) { mine[0] = new Card(i, tally); sum += price(mine[0]); }
+    return sum;
+}
+
+fn main() : i32 {
+    let tally = share new Tally();
+    run(tally);
+    println("${a_local_array(tally)}");
+    println("dropped ${tally.n}");
+    return 0;
+}

@@ -158,7 +158,7 @@ dependencies = [
 
 [[package]]
 name = "axle_ast"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_common",
  "axle_diagnostics",
@@ -166,7 +166,7 @@ dependencies = [
 
 [[package]]
 name = "axle_bench"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_common",
  "blondie",
@@ -182,7 +182,7 @@ dependencies = [
 
 [[package]]
 name = "axle_cli"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "ariadne",
  "axle_ast",
@@ -214,7 +214,7 @@ dependencies = [
 
 [[package]]
 name = "axle_codegen"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_codegen_llvm_kernel",
  "axle_codegen_lowering",
@@ -233,11 +233,11 @@ dependencies = [
 
 [[package]]
 name = "axle_codegen_kernel"
-version = "0.26.2"
+version = "0.26.3"
 
 [[package]]
 name = "axle_codegen_llvm_kernel"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_common",
  "cc",
@@ -247,7 +247,7 @@ dependencies = [
 
 [[package]]
 name = "axle_codegen_lowering"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_codegen_kernel",
  "axle_codegen_llvm_kernel",
@@ -263,21 +263,21 @@ dependencies = [
 
 [[package]]
 name = "axle_common"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "axle_diagnostics"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "axle_doc"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_lexer",
  "axle_parser",
@@ -288,7 +288,7 @@ dependencies = [
 
 [[package]]
 name = "axle_doccheck"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "clap",
  "regex",
@@ -301,7 +301,7 @@ dependencies = [
 
 [[package]]
 name = "axle_fmt"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_ast",
  "axle_common",
@@ -312,7 +312,7 @@ dependencies = [
 
 [[package]]
 name = "axle_hir"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_common",
  "axle_diagnostics",
@@ -325,7 +325,7 @@ dependencies = [
 
 [[package]]
 name = "axle_hir_core"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_common",
  "axle_interval",
@@ -335,7 +335,7 @@ dependencies = [
 
 [[package]]
 name = "axle_hir_exports"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_common",
  "axle_hir",
@@ -346,7 +346,7 @@ dependencies = [
 
 [[package]]
 name = "axle_internal_lint"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_ast",
  "axle_lexer",
@@ -360,14 +360,14 @@ dependencies = [
 
 [[package]]
 name = "axle_interval"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_common",
 ]
 
 [[package]]
 name = "axle_lexer"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_diagnostics",
  "logos",
@@ -375,7 +375,7 @@ dependencies = [
 
 [[package]]
 name = "axle_link"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_common",
  "thiserror",
@@ -383,7 +383,7 @@ dependencies = [
 
 [[package]]
 name = "axle_lsp"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_ast",
  "axle_common",
@@ -413,7 +413,7 @@ dependencies = [
 
 [[package]]
 name = "axle_mcp"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_ast",
  "axle_codegen",
@@ -439,7 +439,7 @@ dependencies = [
 
 [[package]]
 name = "axle_parser"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_ast",
  "axle_common",
@@ -448,7 +448,7 @@ dependencies = [
 
 [[package]]
 name = "axle_project"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_ast",
  "axle_common",
@@ -462,7 +462,7 @@ dependencies = [
 
 [[package]]
 name = "axle_reactor"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_common",
  "polling",
@@ -470,7 +470,7 @@ dependencies = [
 
 [[package]]
 name = "axle_runtime"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_ast",
  "axle_codegen",
@@ -490,7 +490,7 @@ dependencies = [
 
 [[package]]
 name = "axle_sema"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_ast",
  "axle_common",
@@ -515,7 +515,7 @@ dependencies = [
 
 [[package]]
 name = "axle_sema_core"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_common",
  "axle_diagnostics",
@@ -528,7 +528,7 @@ dependencies = [
 
 [[package]]
 name = "axle_sema_decisions"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_common",
  "axle_hir_core",
@@ -536,7 +536,7 @@ dependencies = [
 
 [[package]]
 name = "axle_sema_facts"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_common",
  "axle_diagnostics",
@@ -554,7 +554,7 @@ dependencies = [
 
 [[package]]
 name = "axle_sema_kernel"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_common",
  "axle_interval",
@@ -562,7 +562,7 @@ dependencies = [
 
 [[package]]
 name = "axle_sema_lowering"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_ast",
  "axle_common",
@@ -581,14 +581,14 @@ dependencies = [
 
 [[package]]
 name = "axle_sema_ownership"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_hir_core",
 ]
 
 [[package]]
 name = "axle_sema_passes"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_common",
  "axle_diagnostics",
@@ -605,7 +605,7 @@ dependencies = [
 
 [[package]]
 name = "axle_sema_testkit"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_hir",
  "axle_hir_core",
@@ -619,7 +619,7 @@ dependencies = [
 
 [[package]]
 name = "axle_stdlib"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_ast",
  "axle_codegen",
@@ -648,14 +648,14 @@ dependencies = [
 
 [[package]]
 name = "axle_stdlib_drift"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "axle_stdlib",
 ]
 
 [[package]]
 name = "axle_stdlib_macros"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "quote",
  "syn 3.0.10",
@@ -663,7 +663,7 @@ dependencies = [
 
 [[package]]
 name = "axle_tls"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "rustls",
  "rustls-pki-types",
@@ -672,7 +672,7 @@ dependencies = [
 
 [[package]]
 name = "axle_toolchain"
-version = "0.26.2"
+version = "0.26.3"
 dependencies = [
  "clap",
  "indicatif",

@@ -36,6 +36,7 @@ use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
 use crate::hir_passes::memory::drop_insertion::elements::fresh_arrays::FreshArrayProducers;
 use crate::hir_passes::memory::drop_insertion::elements::lent_array_params::LentArrayParams;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
+use crate::hir_passes::memory::drop_insertion::elements::payload_arrays;
 use crate::hir_passes::memory::drop_insertion::elements::unique_array_params::UniqueArrayParams;
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::{FieldPlan, FieldPlanInputs};
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
@@ -335,6 +336,14 @@ impl ProgramFacts {
     /// before it lets the parameter's teardown walk the slots.
     pub(in super::super) fn stamp_caller_elements(&self, functions: &mut [HirFunction]) {
         self.elements.unique_array_params.stamp(functions);
+    }
+
+    /// Stamp the enum payloads whose array may share an object. Reads the verdicts
+    /// [`Self::stamp_caller_elements`] wrote.
+    pub(in super::super) fn stamp_shared_payload_arrays(&self, program: &mut HirProgram) {
+        let tables = self.tables(&program.types, &program.stdlib_handle_teardowns);
+        let shared = payload_arrays::shared_payload_arrays(program, &tables);
+        program.set_shared_payload_arrays(shared);
     }
 
     /// Stamp each constructor's raising-path owner, now that the field plan

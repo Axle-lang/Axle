@@ -14,7 +14,7 @@ use axle_hir::program::{HirProgram, HirTypeDef};
 
 use crate::hir_passes::memory::slot_tables::SlotTables;
 
-/// The array fields of `program` whose slots each release an object.
+/// The array fields of `program` whose slots each release an object, or what a struct holds.
 pub(super) fn candidate_fields(
     program: &HirProgram,
     destructors: &HashSet<TypeId>,
@@ -33,7 +33,7 @@ pub(super) fn candidate_fields(
         };
         let declared = FieldIndex::numbered(def.declared_fields());
         for (index, field) in declared.skip(first_own) {
-            if slots.release_an_object_each(&field.ty) {
+            if slots.release_what_each_holds(&field.ty) {
                 let origin = *origin;
                 candidates.insert(FieldSlot { origin, index });
             }

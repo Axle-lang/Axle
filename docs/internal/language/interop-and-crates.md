@@ -303,9 +303,10 @@ have another signature, may not point at code at all.
 
 `ptr<T>` is the FFI bridge and is **unchecked**.
 
-Three operations are only allowed inside an `unsafe { … }` block, each **E0707** otherwise:
-dereferencing a `ptr<T>`, casting `i64 ↔ ptr<T>`, and casting between a `ptr` and a thin C function
-pointer in either direction (`f as ptr` above, and the `addr as extern "C" (…) => …` beside it).
+Four operations are only allowed inside an `unsafe { … }` block, each **E0707** otherwise:
+taking an address with `&`, dereferencing it or a `ptr<T>`, casting `i64 ↔ ptr<T>`, and casting
+between a `ptr` and a thin C function pointer in either direction (`f as ptr` above, and the
+`addr as extern "C" (…) => …` beside it).
 
 The two bounds-guard-skipping intrinsics carry the sibling gate (**E0708**). The gate is on those
 operations and **not on the call**: a direct call to a top-level `extern "C" fn` — libc's `getpid()`

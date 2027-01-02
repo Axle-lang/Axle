@@ -154,6 +154,7 @@ impl HirProgram {
         let OwnershipProofs {
             sharing_witnesses,
             field_payloads,
+            shared_payload_arrays,
         } = ownership_proofs;
 
         // Declarations. The type table carries the layout a class was written
@@ -191,6 +192,7 @@ impl HirProgram {
         unordered(enum_teardowns, h);
         unordered(tuple_structs, h);
         ordered(sharing_witnesses, h);
+        unordered(shared_payload_arrays, h);
         field_payloads.is_some().hash(h);
         if let Some(FieldPayloadOwnership {
             owned_strings,

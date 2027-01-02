@@ -488,7 +488,7 @@ class Table {
         return self.keys[slot];
     }
 }
-fn alias_mask(t : Table) : void { var p = &t.mask; }
+fn alias_mask(t : Table) : void { unsafe { var p = &t.mask; } }
 fn main() : i32 {
     var t : Table = new Table();
     alias_mask(t);

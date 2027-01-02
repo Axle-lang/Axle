@@ -1,7 +1,7 @@
-//! Candidate discovery: which `let x : String = <producer>` declarations bind a
-//! buffer this scope freshly owns, before any disqualifier runs.
+//! Candidate discovery: which names are given a buffer this scope freshly owns, at their
+//! declaration or by the one store that fills them, before any disqualifier runs.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
@@ -9,23 +9,41 @@ use axle_hir_core::ty::HirType;
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirVariableDecl};
-use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use super::super::launch_result::AwaitedValues;
 use super::facts::OwnedStringFacts;
 
-/// Every local declared `let x : String = <owning producer>`
-/// ([`produces_owned_string`]), before any is disqualified.
-pub(super) fn collect_candidates(f: &HirFunction, facts: &OwnedStringFacts) -> HashSet<LocalId> {
+/// The locals of one body that own the buffer of a producer, before any is disqualified.
+pub(super) struct OwningNames {
+    /// Declared `let x : String = <owning producer>` ([`produces_owned_string`]).
+    pub(super) from_the_start: HashSet<LocalId>,
+    /// Declared without a value, which frees nothing, and given one by a single store.
+    pub(super) filled_later: HashSet<LocalId>,
+}
+
+impl OwningNames {
+    pub(super) fn all(&self) -> HashSet<LocalId> {
+        self.from_the_start
+            .union(&self.filled_later)
+            .copied()
+            .collect()
+    }
+}
+
+/// The locals of `f` a producer hands its buffer to.
+pub(super) fn collect_candidates(f: &HirFunction, facts: &OwnedStringFacts) -> OwningNames {
     let mut candidates = Candidates {
         sources: StringSources {
             facts,
             awaited: AwaitedValues::of(f, facts.result_proofs()),
         },
-        locals: HashSet::new(),
+        from_the_start: HashSet::new(),
+        empty: HashSet::new(),
+        stores: HashMap::new(),
     };
     walk_hir_block(&mut candidates, &f.body);
-    candidates.locals
+    candidates.into_names()
 }
 
 /// Whether `expr` allocates a fresh `String` buffer this scope owns.
@@ -42,17 +60,63 @@ pub(crate) fn produces_owned_string(expr: &HirExpr, facts: &OwnedStringFacts) ->
 
 struct Candidates<'a> {
     sources: StringSources<'a>,
-    locals: HashSet<LocalId>,
+    from_the_start: HashSet<LocalId>,
+    /// The texts declared without a value.
+    empty: HashSet<LocalId>,
+    /// What each name is given after its declaration.
+    stores: HashMap<LocalId, Stores>,
+}
+
+/// What a name is given after its declaration.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stores {
+    /// One buffer of its own.
+    OneBuffer,
+    /// Several values, or one somebody else may hold.
+    Others,
+}
+
+impl Candidates<'_> {
+    fn into_names(self) -> OwningNames {
+        let mut filled_later = self.empty;
+        filled_later.retain(|name| self.stores.get(name) == Some(&Stores::OneBuffer));
+        OwningNames {
+            from_the_start: self.from_the_start,
+            filled_later,
+        }
+    }
+
+    /// Note that `expr` writes `name`.
+    fn note_store(&mut self, name: LocalId, expr: &HirExpr) {
+        let given = match &expr.kind {
+            HirExprKind::Assign(store) if self.sources.hand_over(&store.value) => Stores::OneBuffer,
+            _ => Stores::Others,
+        };
+        let stores = self.stores.entry(name);
+        stores
+            .and_modify(|known| *known = Stores::Others)
+            .or_insert(given);
+    }
 }
 
 impl HirVisit for Candidates<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let Some(decl) = stmt.as_variable_decl() {
             if self.sources.fill(decl) {
-                self.locals.insert(decl.local);
+                self.from_the_start.insert(decl.local);
+            }
+            if decl.init.is_none() && decl.ty.is_string() {
+                self.empty.insert(decl.local);
             }
         }
         walk_hir_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if let Some(name) = expr.written_local() {
+            self.note_store(name, expr);
+        }
+        walk_hir_expr(self, expr);
     }
 }
 

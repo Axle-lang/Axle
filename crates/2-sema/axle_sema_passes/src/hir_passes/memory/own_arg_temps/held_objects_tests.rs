@@ -14,16 +14,24 @@ const PROGRAM: &str = "class Part {
 }
 struct Pack { part : Part; k : i64; }
 struct Point { x : i64; y : i64; }
+struct Row { numbers : i64[]; }
 enum Slot { Empty, Full(Part) }
 class Holder {
     pub part : Part; pub maybe : Part | null; pub parts : Part[]; pub names : string[];
     pub pack : Pack; pub point : Point; pub slot : Slot; pub shared : Shared<Part>; pub text : string;
+    pub numbers : i64[]; pub row : Row; pub maybe_numbers : i64[] | null;
     Holder() {
         self.part = new Part(1); self.maybe = null; self.parts = [new Part(2)]; self.names = [\"n\"];
         self.pack = Pack { part: new Part(3), k: 1 }; self.point = Point { x: 1, y: 2 };
         self.slot = Slot::Empty; self.shared = share new Part(4); self.text = \"t\";
+        self.numbers = [1]; self.row = Row { numbers: [1] }; self.maybe_numbers = null;
     }
     pub fn replace(mut self, v : i64) : i64 { self.part = new Part(turns(v)); return v; }
+    pub fn renumber(mut self, v : i64) : i64 { self.numbers = [turns(v)]; return v; }
+    pub fn rename(mut self, v : i64) : i64 { self.text = \"${turns(v)}\"; return v; }
+    pub fn renamed(mut self, v : i64) : string { self.rename(v); return \"!\"; }
+    pub fn recount(mut self, v : i64) : i64 { self.point = Point { x: turns(v), y: v }; return v; }
+    pub fn view(self) : i64[] { turns(1); return self.numbers; }
     pub fn count(self) : i64 { return turns(self.part.v); }
     pub fn look(self) : Part { turns(1); return self.part; }
     pub fn made(self) : Part { return new Part(turns(5)); }
@@ -41,6 +49,10 @@ fn of_point(p : Point, n : i64) : i64 { return turns(p.x) + n; }
 fn of_slot(p : Slot, n : i64) : i64 { return turns(1) + n; }
 fn of_shared(p : Shared<Part>, n : i64) : i64 { return turns(p.v) + n; }
 fn of_text(p : string, n : i64) : i64 { return turns(p.length) + n; }
+fn of_numbers(p : i64[], n : i64) : i64 { return turns(p[0]) + n; }
+fn of_row(p : Row, n : i64) : i64 { return turns(p.numbers[0]) + n; }
+fn of_maybe_numbers(p : i64[] | null, n : i64) : i64 { return turns(p?.length ?? 0) + n; }
+fn own_name(n : i64) : i64 { var text = \"a\"; text = \"${turns(n)}\"; return text.length; }
 fn with(n : i64, p : Part) : i64 { return turns(p.v) + n; }
 fn swapping(mut h : Holder, p : Part) : i64 { h.replace(3); return p.v; }
 ";
@@ -127,8 +139,48 @@ fn test_held_objects_leaves_a_look_nothing_releases() {
     }
 }
 
-/// A name already looks at the object, a number and plain data are copied, a text is
-/// copied by whoever keeps it.
+/// An array of numbers and a text hold no object, and are freed by the store over them.
+#[test]
+fn test_held_objects_names_an_array_or_a_text_a_later_operand_replaces() {
+    for body in [
+        "return of_numbers(h.numbers, h.renumber(8));",
+        "return of_numbers(h.view(), h.renumber(8));",
+        "return of_numbers(h.row.numbers, h.renumber(8));",
+        "return of_maybe_numbers(h.maybe_numbers, h.renumber(8));",
+        "return of_row(h.row, h.renumber(8));",
+        "return of_text(h.text, h.rename(8));",
+        "return of_text(h.names[0], h.rename(8));",
+        "return h.numbers[h.renumber(8)];",
+        "return h.text == h.renamed(8) ? 1 : 0;",
+    ] {
+        assert_named(1, body);
+    }
+}
+
+/// The parts of a concatenation are all evaluated before they are joined.
+#[test]
+fn test_held_objects_names_a_text_joined_to_one_that_replaces_it() {
+    assert_named(1, "return (h.text + h.renamed(8)).length;");
+    assert_named(1, "return \"${h.text}|${h.rename(8)}\".length;");
+    assert_named(2, "return (h.text + h.names[0] + h.renamed(8)).length;");
+    assert_named(0, "h.rename(1); return (h.renamed(8) + h.text).length;");
+    assert_named(0, "h.rename(1); return (h.text + h.names[0]).length;");
+}
+
+/// A number, plain data and a name of the callee's own free nothing another place holds.
+#[test]
+fn test_held_objects_leaves_a_look_when_only_numbers_or_names_are_written() {
+    for body in [
+        "return of_numbers(h.numbers, h.recount(8));",
+        "return of_text(h.text, h.recount(8));",
+        "h.rename(1); return of_text(h.text, own_name(8));",
+        "return join(h.part, h.recount(8));",
+    ] {
+        assert_named(0, body);
+    }
+}
+
+/// A name already looks at the object, and a number or plain data is copied.
 #[test]
 fn test_held_objects_leaves_what_is_no_look() {
     for body in [
@@ -136,7 +188,6 @@ fn test_held_objects_leaves_what_is_no_look() {
         "let q = h.part; return join(q, h.replace(8));",
         "return h.part.v + h.replace(8);",
         "return of_point(h.point, h.replace(8));",
-        "return of_text(h.text, h.replace(8));",
     ] {
         assert_named(0, body);
     }

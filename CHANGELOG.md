@@ -13,6 +13,23 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.26.3] - 2027-01-02 — Eight memory and evaluation fixes, and `&x` only in `unsafe`
+
+### Breaking
+
+- **`&x` needs an `unsafe` block.** Taking the address of a variable, a field or an array element was accepted anywhere, and so was the `*` that reads or writes through it, though nothing checks that the value is still there. Both are refused outside `unsafe { … }` with `E0707`, as a `ptr<T>` is. To migrate, pass the value itself, since an object or an array passed to a function is lent and not copied, or put the lines in `unsafe { … }` when the address is for a C function. `*handle` on a `Shared<T>` stays allowed everywhere.
+
+### Fixed
+
+- **A `let` written through its address reads the same at every optimisation level.** After `let a = 5; unsafe { *(&a) = 6; }`, `a` was 6 at `-O 0` and 5 from `-O 1`.
+- **A part of a shared object can no longer be given to a second owner.** With `s : Shared<Spare>`, `self.one = s.card()` was accepted when `card` returns a field of the object, and the card was freed twice. It is now refused with `E0513`, as it already was without the `Shared`. Keep the `Shared` itself, or store a new object made from the card.
+- **An enum that carries an array no longer frees objects that belong to somebody else.** After `k[0] = hand.cards[0]; let d = Deal::Full(k);`, the card was freed with `d` and again with `hand`, or read after it was freed. The enum now frees the objects only when every array given to it was their only holder.
+- **An argument is read before the text written after it is made.** `show(counter.n, counter.rename())` ran `rename` first, so `show` received the new `n`. Every operand is now evaluated from left to right, whether or not one of them makes a text. Code that relied on the old order prints another value.
+- **An array or a text keeps its value when a later operand replaces it.** In `look(note.numbers, note.renumber())`, the function read freed memory when `renumber` stored a new array into `numbers`. So did `note.text + note.rename()`, a text in `==` or in `"${...}"`, and a struct whose array was replaced. Each now reads the value it was given. As long as a program has such a call, every array replaced in that field stays in memory until the program ends (#804). To avoid it, pass a copy: `look([...note.numbers], note.renumber())`.
+- **An object passed to a function out of an array no longer stops the array from releasing what is replaced.** With `price(hand.cards[0])` or `hand.cards[0].cost()` anywhere in a program, each `hand.cards[0] = new Card(i);` left the old card in memory. It is now released, unless the function keeps the card or something may replace it during the call.
+- **A struct replaced in an array held by a field is released.** `shelf.rows[0] = Row { numbers: new i32[4] };` left the numbers of the old row in memory each time, and so did replacing the whole array. An array of structs in a local variable was already right.
+- **An array given away on one path releases its objects on the others.** After `if (c) { hand.cards = k; }`, the objects in `k` stayed in memory each time `c` was false. The same held for an array given to a function that takes it with `own`, to a constructor or to an enum value.
+
 ## [0.26.2] - 2027-01-01 — Eight memory fixes for arrays, objects and recursion, and better hovers, colours and import errors in the editors
 
 ### Changed

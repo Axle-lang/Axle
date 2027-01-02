@@ -776,7 +776,7 @@ marks the slots a site it cannot see may reach; `CallerHandovers::solve` returns
 
 | A slot is refused when | `HandoverRefusal` |
 |---|---|
-| no call site was recorded | `NoCallSite` |
+| no call site was recorded, and the consumer does not list them all (`list_every_site`) | `NoCallSite` |
 | a site outside the walk may reach it | `OpaqueEntry` |
 | one site handed an unproven value | `SiteUnproven` |
 | a site forwards a slot that is itself refused | `ForwardedUnproven` |

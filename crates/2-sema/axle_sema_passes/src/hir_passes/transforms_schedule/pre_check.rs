@@ -326,8 +326,8 @@ pub(super) fn pre_check_schedule(
         // Which functions hand their caller a fresh `string` buffer. Read off
         // the bodies as written, whose return paths no later row reshapes;
         // ahead of the escape stamp, which gives a launch the objects its
-        // `string` result cannot name, of `string_acquire`, which consults the
-        // verdict, and of `materialize_temps`, which hoists the calls it names.
+        // `string` result cannot name, and of `string_acquire`, which consults the
+        // verdict.
         Row {
             label: "returns_owned_string",
             tier: PassTier::Lower,
@@ -389,9 +389,9 @@ pub(super) fn pre_check_schedule(
         }
         .into_entry(),
         // Hand-over or copy, decided where a holder takes a `string`. Ahead of
-        // `materialize_temps`: once hoisted, a fresh producer and a surviving
-        // name are both a `Local`, and the decision rests on telling them
-        // apart.
+        // `own_arg_temps`, a row of the next table: once named, a fresh producer
+        // and a surviving name are both a `Local`, and the decision rests on
+        // telling them apart.
         Row {
             label: "string_acquire",
             tier: PassTier::Lower,
@@ -422,17 +422,6 @@ pub(super) fn pre_check_schedule(
             requires: &["param_keeps", "string_acquire"],
             gate: |_, _| true,
             body: RowBody::Stamp(param_keeps::run_on_texts),
-        }
-        .into_entry(),
-        // Names each nested owned-string temporary, so the cleanup rows of the
-        // next table have a binding to free.
-        Row {
-            label: "materialize_temps",
-            tier: PassTier::Lower,
-            destroys: FactSet::NONE,
-            requires: &["returns_owned_string_after_acquire"],
-            gate: |_, _| true,
-            body: RowBody::Rewrite(materialize_temps::run),
         }
         .into_entry(),
     ])

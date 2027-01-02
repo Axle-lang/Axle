@@ -131,7 +131,7 @@ The catalogue is organised by concern, not by phase:
 | `E0759`         | `Template::method(...)` on a generic class given no type arguments — only an instantiation carries bodies |
 | `E0760`         | A `struct` field default the expression alone does not settle (a name, a call) — the default is lowered at each literal's site, so it would mean different things in different functions |
 | `E0700`–`E0705` | Unimplemented language features (a lambda referencing `self`, or a nested capturing lambda; a nested type declaration — and a `let` or `use` in a position that takes one statement is refused the same way, E0705). Every other lambda lowers fully — see [Lambdas](../language/tour.md#lambdas). `E0701`–`E0703` are unused slots in this range, never emitted |
-| `E0707`         | Raw-pointer operation outside `unsafe` — a `ptr<T>` dereference or an `i64 ↔ ptr<T>` cast must sit inside an `unsafe { … }` block |
+| `E0707`         | Raw-pointer operation outside `unsafe` — `&x`, a `ptr<T>` dereference or an `i64 ↔ ptr<T>` cast must sit inside an `unsafe { … }` block |
 | `E0708`         | `getUnchecked` / `setUnchecked`, or an unchecked word access (`getU32BEUnchecked`, …), outside an `unsafe { … }` block — the bounds guard is skipped, so the block is where that is signed for |
 | `E0709`         | A trait-typed field whose trait has a genuine class declarer — the field's ownership qualifier is dropped in lowering, so a class stored in it would leak |
 | `E0710`–`E0713` | `spawn` dispatch — ABI mismatch, stdlib handle method, handle constructor, non-supported call shape |

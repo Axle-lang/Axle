@@ -51,6 +51,13 @@ impl SemanticError {
     );
 
     def_error!(
+        address_of_outside_unsafe() = E0707,
+        "`&` takes the address of a value, which is allowed only inside `unsafe {{ … }}`",
+        hint = "Use the value itself: an object or an array passed to a function is lent, \
+                not copied. Keep `&` for a C function, inside `unsafe {{ … }}`."
+    );
+
+    def_error!(
         word_access_not_a_byte_array(name: &str, ty_pretty: &str) = E0763,
         "`{name}` works on an array of bytes, but this value is `{ty_pretty}`",
         hint = "Pass a `u8[]` or an `i8[]`: one access covers several bytes, and the \

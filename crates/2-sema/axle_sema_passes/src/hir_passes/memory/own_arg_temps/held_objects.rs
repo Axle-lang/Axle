@@ -1,5 +1,5 @@
-//! The operands that are only a look at an object a place holds, while a later operand of
-//! the same operation may release that object.
+//! The operands that are only a look at what a place holds (an object, an array, a text),
+//! while a later operand of the same operation may free it.
 //!
 //! ```text
 //! join(h.part, h.replace(8))          `replace` stores over `h.part` and frees Part 7,
@@ -26,24 +26,26 @@ use super::operand::{reads_a_stored_handle, Operand, ReleasedBy};
 use super::{ArgsOwner, Binder};
 
 impl Binder<'_> {
-    /// Whether `operand` is lent and names an object it does not own: read out of a place,
-    /// or handed back by a call that may answer one of its own arguments.
+    /// Whether `operand` is lent or read by an operator, and names storage it does not own:
+    /// read out of a place, or handed back by a call that may answer one of its own
+    /// arguments.
     ///
-    /// A text is left out: whoever keeps one takes a copy of it. So is an argument the
-    /// callee or the object being built takes over.
-    pub(super) fn is_a_look_at_a_stored_object(&self, operand: &Operand<'_>) -> bool {
-        let is_lent = operand.released_by == ReleasedBy::Caller
-            && matches!(operand.handed_to, Some(ArgsOwner::Call | ArgsOwner::Method));
-        is_lent
-            && self.names_an_object(&operand.expr.ty)
+    /// An argument the callee or the object being built takes over is left out.
+    pub(super) fn is_a_look_at_stored_storage(&self, operand: &Operand<'_>) -> bool {
+        let is_taken_over = match operand.handed_to {
+            Some(ArgsOwner::Call | ArgsOwner::Method) | None => false,
+            Some(ArgsOwner::Constructor) => true,
+        };
+        operand.released_by == ReleasedBy::Caller
+            && !is_taken_over
+            && self.names_uncounted_storage(&operand.expr.ty)
             && self.may_look_into_a_place(operand.expr)
     }
 
-    /// Whether a value of type `ty` names an object, a buffer or something that holds one,
-    /// with no count of its own.
-    fn names_an_object(&self, ty: &HirType) -> bool {
-        let is_text = ty.peel_nullable().is_string();
-        !is_text && !ty.is_strong_refcounted() && !self.known.facts.names_no_storage(ty)
+    /// Whether a value of type `ty` names an object, a buffer, a text or something that
+    /// holds one, with no count of its own.
+    fn names_uncounted_storage(&self, ty: &HirType) -> bool {
+        !ty.is_strong_refcounted() && !self.known.facts.names_no_storage(ty)
     }
 
     /// Whether `value` may be, on one path at least, something a place holds. The payload

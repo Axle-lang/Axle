@@ -178,7 +178,7 @@ fn test_address_taken_bounded_divisor_keeps_both_divisions() {
     let found = divisions(
         "fn f(x : i32) : i32 {\n\
              var d : i32<1..9> = 3;\n\
-             var p = &d;\n\
+             unsafe { var p = &d; }\n\
              var acc : i32 = 0;\n\
              for (i of 0..4) {\n\
                  acc = acc + x / d + x / d + i;\n\

@@ -1,0 +1,27 @@
+// EXPECT_ERROR: E0513
+//
+// A method hands back a part of its receiver, and the receiver is the object of a
+// `Shared<T>`. The last handle releases that part: a field that took it would release it a
+// second time. Written without the `Shared`, `h.one = s.card()` is refused the same way.
+
+class Card {
+    pub v : i32;
+    Card(v : i32) { self.v = v; }
+}
+
+class Spare {
+    one : Card;
+    Spare() { self.one = new Card(1); }
+    pub fn card(self) : Card { return self.one; }
+}
+
+class Holder {
+    pub one : Card;
+    Holder(s : Shared<Spare>) { self.one = s.card(); }
+}
+
+fn main() : i32 {
+    let spare = share new Spare();
+    let holder = new Holder(spare);
+    return holder.one.v;
+}

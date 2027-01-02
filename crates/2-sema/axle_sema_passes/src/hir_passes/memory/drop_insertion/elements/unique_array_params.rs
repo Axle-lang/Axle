@@ -21,10 +21,11 @@
 //! | the caller's own stamped parameter, cleared the same way | forwarded |
 //! | anything else, or a call under a `spawn`, or a call from a body this pass does not read | unproven |
 //!
-//! A slot no direct call names, or one a site outside this walk may reach
-//! ([`EnumeratedCalls`]: a function value, an override, a trait slot, a
-//! library build), is refused. The verdict is the kernel's
-//! ([`CallerHandovers`]): one unproven caller refuses the slot for all.
+//! A slot that a site outside this walk may reach ([`EnumeratedCalls`]: a function
+//! value, an override, a trait slot, a library build) is refused. The verdict is the kernel's
+//! ([`CallerHandovers`]): one unproven caller refuses the slot for all. A function that
+//! nothing calls is handed nothing, so its slots are proven: refused, they would refuse
+//! in turn whatever its body gives them to (`super::payload_arrays`).
 //!
 //! # Which way it errs
 //!
@@ -71,8 +72,9 @@ impl UniqueArrayParams {
         let mut handovers = CallerHandovers::default();
         let enumerated = EnumeratedCalls::build(program);
         for slot in slots.keys() {
-            if !enumerated.complete(slot.function) {
-                handovers.reach_opaquely(*slot);
+            match enumerated.complete(slot.function) {
+                true => handovers.list_every_site(*slot),
+                false => handovers.reach_opaquely(*slot),
             }
         }
         if !slots.is_empty() {

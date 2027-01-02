@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: lent five1
+// EXPECTED_STDOUT: joined five1!
+// EXPECTED_STDOUT: interpolated five1|0
+// EXPECTED_STDOUT: compared true
+//
+// Operands are evaluated in order. Here a later one stores over the text the first one was
+// read from, so the first operand must keep reading the value it was given.
+
+class Note {
+    pub text : string;
+
+    Note(n : i32) { self.text = "five${n}"; }
+
+    pub fn rename(mut self, n : i32) : i32 { self.text = "nine${n}"; return 0; }
+    pub fn renamed(mut self, n : i32) : string { self.rename(n); return "!"; }
+    pub fn old_name(mut self, n : i32) : string { self.rename(n); return "five${n}"; }
+}
+
+@inline(never)
+fn shown(text : string, n : i32) : string { return "${text}"; }
+
+@inline(never)
+fn run(n : i32) : void {
+    var note = new Note(n);
+    println("lent ${shown(note.text, note.rename(n))}");
+    note.text = "five${n}";
+    println("joined ${note.text + note.renamed(n)}");
+    note.text = "five${n}";
+    println("interpolated ${note.text}|${note.rename(n)}");
+    note.text = "five${n}";
+    println("compared ${note.text == note.old_name(n)}");
+}
+
+fn main() : i32 {
+    run(1);
+    return 0;
+}

@@ -30,7 +30,7 @@ use axle_hir::stmt::HirStmt;
 
 use axle_sema_facts::cfg::unwind;
 
-use super::held_handles::HolderDuringUse;
+use super::holds::HolderDuringUse;
 use super::operand::{Operand, ReleasedBy};
 use super::{ArgsOwner, Binder};
 
@@ -43,12 +43,16 @@ pub(super) fn quiet_functions(program: &HirProgram) -> HashSet<FunctionId> {
 
 impl Binder<'_> {
     /// Name the parts of `literal` that wait, with the declarations that keep the order. A
-    /// literal none of whose parts waits stays whole.
+    /// literal none of whose parts waits or makes a text stays whole.
     pub(super) fn lift_parts(&mut self, literal: &mut HirExpr) -> Vec<HirStmt> {
         let parts = Self::parts_of(literal);
         let last_raise = self.last_that_may_raise(&parts);
         let waiting = &parts[..last_raise.unwrap_or(0)];
-        if waiting.iter().any(Self::is_kept_by_the_object_made) {
+        let one_waits = waiting.iter().any(Self::is_kept_by_the_object_made);
+        let one_makes_a_text = parts
+            .iter()
+            .any(|part| self.makes_an_unnamed_text(part.expr));
+        if one_waits || one_makes_a_text {
             return self.lift_in_order(parts, HolderDuringUse::Stays);
         }
         self.name_inside_operands(literal);

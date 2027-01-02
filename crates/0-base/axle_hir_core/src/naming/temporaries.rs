@@ -177,8 +177,8 @@ pub fn shared_read_temp_name(id: LocalId) -> String {
     format!("__shr{}", id)
 }
 
-/// Temporary minted by the materialize-temps pass to hoist an owned
-/// string subexpression into its own local (`let __strtmpN = …;`).
+/// Temporary minted by `own_arg_temps` to name a string made inside an
+/// expression (`let __strtmpN = …;`).
 pub fn string_temp_name(id: LocalId) -> String {
     format!("__strtmp{}", id)
 }

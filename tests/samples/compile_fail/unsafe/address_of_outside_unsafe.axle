@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0707
+// `&` gives an address that nothing checks afterwards, so taking one is an `unsafe`
+// operation even when the program never reads through it.
+fn main() : i32 {
+    let a = 5;
+    let p = &a;
+    return a;
+}

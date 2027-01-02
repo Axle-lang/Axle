@@ -12,9 +12,18 @@
 //!  }
 //! ```
 //!
-//! The borrowed object is a parameter that is not `own`, or the receiver. Two checks read
-//! this: `lent_result` (E0513, a new owner) and `launch_borrow` (E0509, a task). They
-//! differ in what they refuse, never in what a value names.
+//! The borrowed object is a parameter that is not `own`, or the receiver. So is the object
+//! of a `Shared<T>`, whoever holds the handle: its handles release it, and a second owner
+//! would too.
+//!
+//! ```text
+//!  let s = share new Box();
+//!  s.cell                        `s.cell`
+//!  s.get()                       a part of `s`: the call reads the object of the handle
+//! ```
+//!
+//! Two checks read this: `lent_result` (E0513, a new owner) and `launch_borrow` (E0509, a
+//! task). They differ in what they refuse, never in what a value names.
 //!
 //! Which results still belong to an argument is read from [`LentResults`], and what a local
 //! is bound to from [`PlaceAliases`]. The reader walks the body as an [`AliasWalk`] and
@@ -36,12 +45,15 @@ use axle_hir::stmt::HirVariableDecl;
 use axle_sema_facts::ownership::retention::lent_results::LentResults;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
-use self::borrowed::Within;
+use self::borrowed::{Keeper, Within};
 use super::place_aliases::PlaceAliases;
 
 pub(super) use self::borrowed::{Borrowed, NewOwner, Place};
 
 mod borrowed;
+
+/// How a message names a handle no name was given to: `made().get()`.
+const UNNAMED_HANDLE: &str = "Shared<T>";
 
 /// What the values of one function name of the objects it borrows, at one point of a walk.
 pub(super) struct BorrowedValues<'a> {
@@ -88,6 +100,10 @@ impl<'a> BorrowedValues<'a> {
     /// Everything `value` may name of a borrowed object. A choice carries what each of its
     /// values names, and a literal what it is made of.
     pub(super) fn named_by(&self, value: &HirExpr) -> Vec<Borrowed> {
+        if let Some(handle) = value.shared_view_handle() {
+            let objects = self.holders_behind(handle).into_iter();
+            return objects.map(Borrowed::kept_by_handles).collect();
+        }
         let value = value.peel_object_casts();
         if let Some(parts) = Self::literal_parts(value) {
             let parts = parts.into_iter();
@@ -135,7 +151,7 @@ impl<'a> BorrowedValues<'a> {
 
     fn named_by_a_read(&self, value: &HirExpr) -> Vec<Borrowed> {
         if let HirExprKind::Field(read) | HirExprKind::SafeField(read) = &value.kind {
-            let holders = self.named_by(&read.receiver).into_iter();
+            let holders = self.holders_behind(&read.receiver).into_iter();
             return holders
                 .filter_map(|holder| holder.field(read.slot()))
                 .collect();
@@ -157,11 +173,51 @@ impl<'a> BorrowedValues<'a> {
             true => self.function.receiver_param().map(Binding::Param),
             false => Binding::named_by(value),
         };
-        match binding {
+        let borrowed = match binding {
             Some(Binding::Local(local)) => self.aliases.places(local).to_vec(),
             Some(Binding::Param(param)) => self.borrowed_param(param).into_iter().collect(),
             None => Vec::new(),
+        };
+        match binding {
+            Some(handle) if borrowed.is_empty() && value.ty.is_strong_refcounted() => {
+                vec![Self::counted_object(self.name_of(handle))]
+            }
+            Some(_) | None => borrowed,
         }
+    }
+
+    /// What a field of `receiver` is read out of. A handle leads to the object it counts,
+    /// wherever the handle itself was read from.
+    fn holders_behind(&self, receiver: &HirExpr) -> Vec<Borrowed> {
+        let named = self.named_by(receiver);
+        if !receiver.ty.is_strong_refcounted() {
+            return named;
+        }
+        if named.is_empty() {
+            return vec![Self::counted_object(UNNAMED_HANDLE)];
+        }
+        let named = named.into_iter();
+        named.map(Borrowed::behind_a_handle).collect()
+    }
+
+    fn counted_object(handle: &str) -> Borrowed {
+        Borrowed::in_place(Place {
+            owner: handle.to_owned(),
+            kept_by: Keeper::Handles,
+            fields: Vec::new(),
+        })
+    }
+
+    fn name_of(&self, handle: Binding) -> &str {
+        let name = match handle {
+            Binding::Local(local) => self.function.local(local).map(|local| &local.name),
+            Binding::Param(param) => {
+                let mut params = self.function.params.iter();
+                let declared = params.find(|declared| declared.id == param);
+                declared.map(|declared| &declared.name)
+            }
+        };
+        name.map_or(UNNAMED_HANDLE, String::as_str)
     }
 
     /// `param` as an object the caller still owns, which one declared `own` is not.
@@ -172,6 +228,7 @@ impl<'a> BorrowedValues<'a> {
         (!is_given).then(|| {
             Borrowed::in_place(Place {
                 owner: declared.name.clone(),
+                kept_by: Keeper::Caller,
                 fields: Vec::new(),
             })
         })
@@ -224,7 +281,7 @@ impl<'a> BorrowedValues<'a> {
 
     /// The place whose value `store` replaces, when it is one place of a borrowed object.
     fn place_replaced_by(&self, store: FieldWrite<'_>) -> Option<Place> {
-        let holders = self.named_by(store.receiver);
+        let holders = self.holders_behind(store.receiver);
         let [holder] = holders.as_slice() else {
             return None;
         };

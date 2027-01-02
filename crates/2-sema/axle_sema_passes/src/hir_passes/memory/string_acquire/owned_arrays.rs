@@ -12,7 +12,7 @@
 //! array is the caller's storage, and copying it would cost an allocation the
 //! caller's release already pays for.
 //!
-//! Entry: the function before `materialize_temps`. Exit: a predicate over a
+//! Entry: the function before `own_arg_temps`. Exit: a predicate over a
 //! value leaf; the copy is the caller's to wrap.
 
 use std::collections::HashSet;

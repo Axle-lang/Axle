@@ -26,7 +26,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_common::Mutability;
 use axle_hir_core::ids::{GlobalId, LocalId};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
@@ -299,9 +298,8 @@ impl HirVisitMut for ConstFolder {
 /// binding's declared type, so the substituted literal is the value the running
 /// program would hold.
 ///
-/// A `let` qualifies outright: sema rejects re-binding it (E0004) and an integer
-/// has nothing else to write. A `var` qualifies only when `written` shows the
-/// body never writes it, which is the same guarantee reached by proof.
+/// The binding qualifies when `written` shows that the body never writes it. A `let`
+/// is asked too: E0004 refuses `a = 6`, and nothing refuses `*(&a) = 6`.
 fn record_const_local_binding(
     stmt: &HirStmt,
     written: &HashSet<LocalId>,
@@ -310,9 +308,7 @@ fn record_const_local_binding(
     let HirStmtKind::VariableDecl(decl) = &stmt.kind else {
         return;
     };
-    let may_change =
-        matches!(decl.mutability, Mutability::Mutable) && written.contains(&decl.local);
-    if may_change || !decl.ty.is_integer() {
+    if written.contains(&decl.local) || !decl.ty.is_integer() {
         return;
     }
     let Some(init) = &decl.init else {

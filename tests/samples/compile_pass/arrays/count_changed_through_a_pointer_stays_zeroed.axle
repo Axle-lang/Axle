@@ -4,13 +4,15 @@
 // buffer therefore keeps its zero-fill: a slot the loop never reached reads 0.
 fn grownThroughPointer() : i32 {
     var n : i64 = 100000;
-    var p = &n;
-    var a : i32[] = new i32[n];
-    unsafe { *p = 10; }
-    for (i of 0..n) { a[i] = 7; }
-    let r = a[50];
-    drop a;
-    return r;
+    unsafe {
+        var p = &n;
+        var a : i32[] = new i32[n];
+        *p = 10;
+        for (i of 0..n) { a[i] = 7; }
+        let r = a[50];
+        drop a;
+        return r;
+    }
 }
 fn main() : i32 {
     return grownThroughPointer();

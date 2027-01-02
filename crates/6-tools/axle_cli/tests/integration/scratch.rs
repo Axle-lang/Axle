@@ -15,10 +15,10 @@
 //! Entry: [`ScratchExe::new`] (adopt a path) / [`ScratchExe::path`], and
 //! [`unique_nonce`] for the per-run part of a scratch name.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+use std::{fs, process};
 
 /// A compiled test executable that deletes itself when dropped.
 pub(crate) struct ScratchExe {
@@ -57,13 +57,16 @@ impl Drop for ScratchExe {
 /// same nanosecond, and would then write and read each other's file.
 static SCRATCH_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-/// A suffix no other scratch name of this run carries: the clock in
+/// A suffix no other scratch name carries: the process, the clock in
 /// nanoseconds, then a per-process sequence number.
+///
+/// The process is named because a runner may start each test in its own: the
+/// sequence then starts over in every one, and the clock alone can tie.
 pub(crate) fn unique_nonce() -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or_default();
     let sequence = SCRATCH_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    format!("{nanos}_{sequence}")
+    format!("{}_{nanos}_{sequence}", process::id())
 }

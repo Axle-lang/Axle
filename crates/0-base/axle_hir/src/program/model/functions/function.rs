@@ -203,7 +203,7 @@ pub struct HirFunction {
     ///
     /// A monotone call-graph fixpoint from
     /// `axle_sema_passes::hir_analyses::returns_owned_string::compute`, read by
-    /// `ffi_string_ownership` and `materialize_temps`. Defaults to `false`:
+    /// `ffi_string_ownership`. Defaults to `false`:
     /// before the analysis, no caller frees a value not proven owned.
     #[serde(default)]
     pub returns_owned_string: bool,

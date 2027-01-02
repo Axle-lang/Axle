@@ -3,13 +3,14 @@
 // EXPECTED_STDOUT: array 78 maybe 78 struct 78 enum 78
 // EXPECTED_STDOUT: element 78 twice 148 end 8
 // EXPECTED_STDOUT: same 7 renamed 7 relayed 7 inside 7
+// EXPECTED_STDOUT: numbers 5 accessor 5 maybe 5 names five1 struct 5 inner 5
 // ALLOC_UNBALANCED: an object a caller still reads is kept by the store that replaces it, in another function
 //
 // Arguments are evaluated in order. The first one looks at an object a field holds, and the
 // second one stores another object over that field, before the function reads the first.
 //
-// The last line lends the array of an object to a function that grows the same object, under
-// one name or two, before it reads the array.
+// The fourth line lends the array of an object to a function that grows the same object, under
+// one name or two, before it reads the array. The last one reads arrays that hold no object.
 
 class Part {
     pub v : i32;
@@ -94,7 +95,7 @@ fn slotted(slot : Slot, n : i32) : i32 {
 }
 
 class Buf {
-    data : i32[];
+    pub data : i32[];
 
     Buf() {
         self.data = [7];
@@ -137,6 +138,79 @@ fn relayed(from : Buf, mut out : Buf) : i32 {
     return grown(from.raw(), mut out);
 }
 
+struct Row {
+    numbers : i32[];
+}
+
+class Note {
+    pub numbers : i32[];
+    pub maybe : i32[] | null;
+    pub names : string[];
+    pub row : Row;
+    pub inner : Buf;
+
+    Note(n : i32) {
+        self.numbers = [5];
+        self.maybe = [5];
+        self.names = ["five${n}"];
+        self.row = Row { numbers: [5] };
+        self.inner = new Buf();
+        self.inner.data = [5];
+    }
+    pub fn view(self) : i32[] {
+        return self.numbers;
+    }
+    @inline(never)
+    pub fn replace(mut self, n : i32) : i32 {
+        self.numbers = [9];
+        self.maybe = null;
+        self.names = ["nine${n}"];
+        self.row.numbers = [9];
+        self.inner.data = [9];
+        return 0;
+    }
+}
+
+@inline(never)
+fn number(numbers : i32[], n : i32) : i32 {
+    return numbers[0] + n;
+}
+
+@inline(never)
+fn numberOrNone(numbers : i32[] | null, n : i32) : i32 {
+    if (numbers != null) {
+        return numbers[0] + n;
+    }
+    return -1;
+}
+
+@inline(never)
+fn numberOfRow(row : Row, n : i32) : i32 {
+    return row.numbers[0] + n;
+}
+
+@inline(never)
+fn name(names : string[], n : i32) : string {
+    return names[n];
+}
+
+@inline(never)
+fn numbersReplaced(n : i32) : void {
+    var a = new Note(n);
+    var b = new Note(n);
+    var c = new Note(n);
+    print("numbers ${number(a.numbers, a.replace(n))} ");
+    print("accessor ${number(b.view(), b.replace(n))} ");
+    print("maybe ${numberOrNone(c.maybe, c.replace(n))} ");
+
+    var d = new Note(n);
+    var e = new Note(n);
+    var f = new Note(n);
+    print("names ${name(d.names, d.replace(n))} ");
+    print("struct ${numberOfRow(e.row, e.replace(n))} ");
+    println("inner ${number(f.inner.data, f.replace(n))}");
+}
+
 fn main() : i32 {
     var a = new Holder(7);
     var b = new Holder(7);
@@ -171,5 +245,7 @@ fn main() : i32 {
     print("renamed ${grown(m.raw(), mut l)} ");
     print("relayed ${relayed(n, mut n)} ");
     println("inside ${grownInside(o.buf.raw(), mut o)}");
+
+    numbersReplaced(1);
     return 0;
 }

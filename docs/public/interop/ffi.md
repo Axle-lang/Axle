@@ -171,11 +171,32 @@ fn norm(xs : ptr<f64>, n : i64) : f64 {
 }
 ```
 
-> **Enforcement.** Raw-pointer operations — dereferencing a `ptr<T>`
-> and `i64 ↔ ptr<T>` casts — are rejected outside an `unsafe { }`
-> block with **E0707** at semantic-analysis time. The block itself
+> **Enforcement.** Raw-pointer operations — taking an address with `&`,
+> dereferencing it or a `ptr<T>`, and `i64 ↔ ptr<T>` casts — are
+> rejected outside an `unsafe { }` block with **E0707** at semantic-analysis time. The block itself
 > lowers to an ordinary block at codegen; it carries no runtime cost,
 > it only marks the unchecked region the gate allows.
+
+## The address of a value — `&x`
+
+`&x` gives the address of a variable, a field or an array element. Nothing
+checks that the value is still there when the address is used, so `&` needs an
+`unsafe { }` block, like the `*` that reads or writes through it.
+
+```axle
+fn main() : i32 {
+    let a = 5;
+    unsafe {
+        let p = &a;
+        *p = 6;
+    }
+    return a;      // 6, at every optimisation level
+}
+```
+
+Axle code does not need `&` to share a value: an object or an array passed to a
+function is lent, not copied. `*handle` on a `Shared<T>` lends the object it
+holds, and needs no `unsafe`.
 
 ## Indexing a `ptr<T>` — `p[i]`
 
@@ -272,6 +293,8 @@ A store writes the buffer, so a parameter it writes is declared `mut`, as for
   read an unsigned word at a byte index; `setU16LE` … `setU64BE` write one. A
   stored value is any integer of the word's width, or a narrower one that widens
   to it.
+- The index and the stored value are evaluated first, then the buffer is read: a call among
+  them that replaces the buffer makes the access go to the new one.
 - Each access checks its **whole span**: it traps unless every byte of the word
   lies in the buffer. Inside a counted loop the check is hoisted like an
   element guard's, once for the loop.

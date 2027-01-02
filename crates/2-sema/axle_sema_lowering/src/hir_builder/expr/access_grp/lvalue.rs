@@ -183,21 +183,12 @@ fn index_access_lvalue(
 
 fn deref_lvalue(ctx: &mut LowerCtx, inner: &AstExpression, span: Span) -> HirLValue {
     let inner_hir = convert_expression(ctx, inner);
-    // Writing through a raw `ptr<T>` is an unchecked store — only legal
-    // inside `unsafe` (mirror of the read gate in
-    // `pointer_ops::dereference`).
-    if matches!(inner_hir.ty, HirType::Ptr(_)) && !ctx.in_unsafe() {
-        ctx.err(SemanticError::raw_ptr_op_outside_unsafe(
-            "writing through a `ptr<T>`",
-            span,
-        ));
-    }
     // Symmetry with `pointer_ops::dereference`: a non-dereferenceable
     // operand must diagnose, never produce a `Deref` that codegen
     // would hand to `into_pointer_value()` (an inkwell panic, not a
     // typed error). `Unit` / `Error` are post-error sentinels and skip
     // the cascade — the operand already failed upstream.
-    match Pointee::of(&ctx.program, &inner_hir.ty) {
+    match Pointee::behind(ctx, &inner_hir, "writing through a pointer", span) {
         Some(Pointee::Stored(_)) => HirLValue::Deref(Box::new(inner_hir)),
         // The store would write the new object's address over the old one's fields.
         Some(Pointee::Itself | Pointee::Lent) => {
@@ -550,8 +541,12 @@ mod tests {
             sp(),
             NodeId::new(0),
         );
-        let lv = convert(&mut ctx, &e);
+        let lv = ctx.with_unsafe(|ctx| convert(ctx, &e));
         assert!(matches!(lv, HirLValue::Deref(_)));
         assert!(ctx.errors.is_empty(), "got {:?}", ctx.errors);
+
+        let refused = convert(&mut ctx, &e);
+        assert!(matches!(refused, HirLValue::Deref(_)));
+        assert!(matches!(&ctx.errors[..], [one] if one.code == ErrorCode::E0707));
     }
 }

@@ -106,13 +106,17 @@ fn main() : i32 {{
     assert_eq!(slot_walks(&program, "total"), 1);
 }
 
+/// No run fills the parameter, and a refusal would spread to what the body gives it to.
 #[test]
-fn test_unique_array_params_uncalled_function_is_unproven() {
+fn test_unique_array_params_uncalled_function_is_proven() {
     let program = tests::analyze_code_uninlined(&format!(
         "{ITEM}{TOTAL}fn main() : i32 {{
     return 0;
 }}
 "
     ));
-    assert_eq!(caller_elements(&program, "total"), CallerElements::Unproven);
+    assert_eq!(
+        caller_elements(&program, "total"),
+        CallerElements::SolelyOwned
+    );
 }

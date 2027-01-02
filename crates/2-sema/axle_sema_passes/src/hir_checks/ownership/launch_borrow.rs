@@ -24,7 +24,8 @@
 //!
 //! Which way it errs: a field of an object the frame itself owns (`job.state`
 //! for a local `job`) is accepted: the frame owns it and the launch's handover
-//! decides its fate. Only an object whose owner is somebody else is refused.
+//! decides its fate. Only an object whose owner is somebody else is refused. The object
+//! of a `Shared<T>` is accepted the same way: its handles decide when it goes.
 //!
 //! The sibling of `borrow_escape` (E0513), which refuses a borrow that leaves
 //! through a return or a store; a launch is a third way out. The address of a
@@ -78,8 +79,9 @@ impl LaunchBorrow<'_> {
             if !self.program.is_launch_object(&arg.ty) {
                 continue;
             }
-            if let Some(borrowed) = self.values.named_by(arg).first() {
-                let place = borrowed.place();
+            let named = self.values.named_by(arg);
+            let mut places = named.iter().map(Borrowed::place);
+            if let Some(place) = places.find(|place| place.is_kept_by_the_caller()) {
                 let path = place.spelled(self.program);
                 let refusal =
                     SemanticError::launch_argument_borrowed(&path, &place.owner, arg.span);

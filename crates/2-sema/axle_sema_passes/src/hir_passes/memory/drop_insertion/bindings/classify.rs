@@ -118,8 +118,9 @@ impl Walker<'_> {
     /// A local `T[]` of an owned class is `Owned` exactly when
     /// `elements::elem_ownership` proved this binding the only route to the
     /// objects its slots hold — the buffer's own initialiser, every store a
-    /// fresh owner, and no appearance that could hand a slot on. The same set
-    /// answers both: it holds a `string[]` only by the join.
+    /// fresh owner, and no appearance that could hand a slot on
+    /// ([`Self::owns_its_slots`]). The same set answers both: it holds a
+    /// `string[]` only by the join.
     ///
     /// Which way it runs: withheld evidence abandons the elements at teardown
     /// (a leak); granted evidence that was wrong is two `free`s on one
@@ -131,14 +132,23 @@ impl Walker<'_> {
         elem: &HirType,
         local: LocalId,
     ) -> ArrayElementCleanup {
-        let slots = if self.sole_object_owners.contains(&local) {
-            SlotOwnership::Owned
-        } else {
-            SlotOwnership::Borrowed
+        let slots = match self.owns_its_slots(local) {
+            true => SlotOwnership::Owned,
+            false => SlotOwnership::Borrowed,
         };
         self.tables
             .slots()
             .cleanup_of(elem, ElementOwnership::of_every_slot(slots))
+    }
+
+    /// Whether a release of the array `local` is the only one of what its slots hold.
+    ///
+    /// An array given away on some paths owns them on the others alone, where its drop flag
+    /// is clear: without a flag, its release is not told from the one of the new holder.
+    fn owns_its_slots(&self, local: LocalId) -> bool {
+        let owns_while_kept = self.owning_while_kept.contains(&local);
+        self.sole_object_owners.contains(&local)
+            || (owns_while_kept && self.flag_of(local).is_some())
     }
 
     /// Record `local` when `given`, what is done with its slots, leaves what they hold.

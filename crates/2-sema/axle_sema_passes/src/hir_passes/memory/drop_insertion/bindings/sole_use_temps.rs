@@ -12,7 +12,7 @@
 //! producer; a struct literal meets the question always.
 //!
 //! The producer is a concatenation or a call proven to mint its `string` —
-//! the same producers `materialize_temps` parks and the field-ownership scan
+//! the same producers `own_arg_temps` names and the field-ownership scan
 //! (`synth_destructors::owned_string_fields`) follows a temp to, so a field the
 //! destructor releases is one the literal is credited with.
 //!
@@ -31,9 +31,9 @@ use std::collections::{HashMap, HashSet};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, StorageOrigin};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue, StorageOrigin};
 use axle_hir::program::HirFunction;
-use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::stmt::HirStmt;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::provenance::{NoPremises, Premises};
@@ -51,9 +51,9 @@ pub(in crate::hir_passes) struct SoleUseTemps<'a> {
 }
 
 impl<'a> SoleUseTemps<'a> {
-    /// Scan `f` for them: a `string` binding whose initialiser is a fresh
-    /// owned allocation — or a call `strings` proves mints one — and which the
-    /// body reads exactly once.
+    /// Scan `f` for them: a `string` binding given nothing but fresh owned
+    /// allocations, or calls `strings` proves mint one, by its declaration or by a
+    /// store (`{ t = concat(a, b); t }`), and which the body reads exactly once.
     ///
     /// Exactly once, not at most once: a local nothing reads is not a temp
     /// anything took over, and counting it would say a literal obtained
@@ -67,13 +67,14 @@ impl<'a> SoleUseTemps<'a> {
             ownership,
             strings,
             fresh: HashSet::new(),
+            given_another_value: HashSet::new(),
             reads: HashMap::new(),
         };
         walk_hir_function(&mut scan, f);
         SoleUseTemps {
             ids: scan
                 .fresh
-                .iter()
+                .difference(&scan.given_another_value)
                 .copied()
                 .filter(|id| scan.reads.get(id).copied() == Some(1))
                 .collect(),
@@ -132,11 +133,25 @@ impl Premises for LiteralSources<'_> {
 struct Scan<'a> {
     ownership: &'a OwnershipFacts,
     strings: &'a OwnedStringProducers,
+    /// The locals given a buffer nothing else names.
     fresh: HashSet<LocalId>,
+    /// The locals given a value another owner may hold.
+    given_another_value: HashSet<LocalId>,
     reads: HashMap<LocalId, usize>,
 }
 
 impl Scan<'_> {
+    /// Note that `local` is given `value`, when it is a text.
+    fn note_given(&mut self, local: LocalId, value: &HirExpr) {
+        if !value.ty.is_string() {
+            return;
+        }
+        match self.mints_a_buffer(value) {
+            true => self.fresh.insert(local),
+            false => self.given_another_value.insert(local),
+        };
+    }
+
     /// `true` when `init` hands the binding a buffer nothing else names.
     fn mints_a_buffer(&self, init: &HirExpr) -> bool {
         if let StorageOrigin::Call(call) = init.storage_origin() {
@@ -150,13 +165,9 @@ impl Scan<'_> {
 
 impl HirVisit for Scan<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-            if matches!(decl.ty, HirType::String) {
-                if let Some(init) = decl.init.as_ref() {
-                    if self.mints_a_buffer(init) {
-                        self.fresh.insert(decl.local);
-                    }
-                }
+        if let Some(decl) = stmt.as_variable_decl() {
+            if let Some(init) = &decl.init {
+                self.note_given(decl.local, init);
             }
         }
         walk_hir_stmt(self, stmt);
@@ -169,6 +180,11 @@ impl HirVisit for Scan<'_> {
         if let HirExprKind::Local(id) = &expr.kind {
             if matches!(expr.ty, HirType::String) {
                 *self.reads.entry(*id).or_insert(0) += 1;
+            }
+        }
+        if let HirExprKind::Assign(store) = &expr.kind {
+            if let HirLValue::Local(local) = store.target {
+                self.note_given(local, &store.value);
             }
         }
         walk_hir_expr(self, expr);

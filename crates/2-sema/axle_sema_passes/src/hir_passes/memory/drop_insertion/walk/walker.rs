@@ -353,6 +353,10 @@ pub(in super::super) struct Walker<'a> {
     /// object another owner still holds. The per-slot walk is the one release
     /// [`Self::releases`] cannot arbitrate: a slot's pointer is a runtime value.
     pub(in super::super) sole_object_owners: HashSet<LocalId>,
+    /// The arrays given away on some paths only that own what their slots hold on the
+    /// others (`elements::kept_arrays`). Read through [`Self::owns_its_slots`], which asks
+    /// for the flag that tells the paths apart.
+    pub(in super::super) owning_while_kept: HashSet<LocalId>,
     /// The names whose objects those arrays release (`elements::placed_names`).
     pub(in super::super) placed_in_slots: HashSet<LocalId>,
     /// The arrays released, or left to the frame, with what their slots hold still

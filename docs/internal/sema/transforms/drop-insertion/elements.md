@@ -34,7 +34,9 @@ the slot itself (`ArrayElementCleanup::ValueDtor`): the buffer's teardown runs t
 struct's destructor on each slot's address, and an overwriting store runs it on the
 slot it is about to write. A value stored into such a slot is a unique owner when
 it is a call proven to hand its result over, or a literal whose fields hold only
-storage obtained at that literal, on every path that yields it.
+storage obtained at that literal, on every path that yields it. A field asks it as a local
+does: `shelf.rows[0] = Row { numbers: new i32[4] };` frees the numbers of the row it replaces.
+Guard: `elements/struct_slot_tests.rs`.
 
 A slot of a local **`T[][]`** holds a buffer, and owes the same release once the
 binding is proven the one route to it (`ArrayElementCleanup::FreeBuffer`, under
@@ -57,8 +59,8 @@ a statement-position store of a unique owner, `arr.length`, a field read or writ
 `arr[i].length`, `arr[i][j] = v`), an element lent to a parameter proven to keep nothing, and the whole
 buffer [lent to one](#an-array-lent-to-a-function). The stricter reclaim proof clears that last lend
 unless [the callee may replace the objects](#a-store-after-the-lend). It also clears a scalar read or written
-through a buffer an element holds (`arr[i].buf[k]`, `arr[i].buf.length`, or the slot's own buffer `arr[i][k]`,
-`arr[i][k] = v`), and a store at an index that is arithmetic over names and literals.
+through a buffer an element holds (`arr[i].buf[k]`, `arr[i].buf.length`, `arr[i].buf[k] = v`, or the slot's own
+buffer `arr[i][k]`, `arr[i][k] = v`), and a store at an index that is arithmetic over names and literals.
 
 The lend of a whole buffer is decided in one place, `LentArrayParams::lends`: the callee keeps neither
 the buffer nor one of its objects. Each walk only asks whether the argument is one of *its*
@@ -166,11 +168,11 @@ so `elements/element_reclaim.rs` admits a buffer only when its slots are
 **written, never read**:
 
 - `arr.length`;
-- a scalar field of a slot's object (`arr[i].v`);
+- a scalar field of a slot's object, at any depth (`arr[i].v`, `arr[i].part.v`);
 - a write of one of its fields through the slot (`arr[i].v = …`);
-- a scalar read through a buffer a slot's value holds (`arr[i].buf[k]`,
-  `arr[i].buf.length`): the buffer's address is used and dropped inside the
-  expression;
+- a scalar read or written through a buffer a slot's value holds (`arr[i].buf[k]`,
+  `arr[i].buf.length`, `arr[i].buf[k] = …`): the buffer's address is used and dropped
+  inside the expression;
 - the whole array lent to a parameter proven to keep nothing, when its slots
   hold values (`OwnershipFacts::slots_hold_values`) or objects the callee leaves in
   place (`LentArrayParams`), and the call's result cannot name
@@ -313,6 +315,34 @@ allowlist.
 | `return arr[i]` at a stable object slot of an array the body names (`names_a_slot_of_a_binding`) | cleared | the walk takes the object out of its slot before the teardown ([A returned element](#a-returned-element)); any other spelling of the slot is an element read |
 | `let b = arr`, or `let b = c ? arr : other`, `b` immutable | cleared, `b` a candidate too | a second name of the buffer, which `b` alone reaches once `arr` is re-bound ([A second name](#a-second-name)); the two names are judged as one group, so a refusal of either refuses both |
 
+## An array given away on some paths
+
+The rows read the body whole, so a store into a field refuses the array it gives away. Its
+release runs under a [drop flag](drop-flags.md#drop-flags) though, and only where the array
+stayed:
+
+```text
+ let k = new Card[1];
+ k[0] = new Card(4);
+ if (c) { hand.cards = k; }        flag set: the field holds the objects
+ if (!__moved$k) { release(k) }    flag clear: nobody but `k` does
+```
+
+`elements/kept_arrays.rs` asks the same proof of a copy of the body where each
+[door](drop-flags.md#the-doors) `k` leaves by reads `null` instead
+(`bindings/doors_taken_out.rs`). What is left is what the body does with an array it keeps.
+
+| The body also | On the path that keeps the array |
+|---|---|
+| reads, lends or names an object of it | the objects are released |
+| fills a slot with somebody else's object (`k[0] = h.card`) | the slots are left: a leak |
+| places a name in a literal of the array, that keeps its own release | the slots are left to that name |
+
+The answer holds for a release behind the flag and for no other: `Walker::owns_its_slots`
+asks for both. An array no door of which can be marked has no flag, and keeps its slots.
+
+Guard: `elements/kept_arrays_tests.rs`.
+
 ## An array lent to a function
 
 A borrowed array is still the caller's, objects included, unless the function stores one of
@@ -379,6 +409,33 @@ Not covered: the object a function displaces itself in a slot of an array it **b
 Guards: `elements/lent_objects_tests.rs`, and
 `compile_pass/memory/the_objects_of_an_array_lent_to_a_function_are_released_when_replaced.axle`.
 
+### One object lent out of its slot
+
+`price(hand.cards[0])` and `hand.cards[0].cost()` lend the object, not the array. The same proof
+clears them when the callee keeps nothing of it (`OwnershipFacts::lends_arg`), and the table
+above judges what the callee does meanwhile.
+
+The object is in hand one step earlier than an array would be: from the moment the slot is read.
+So the arguments **after** it count as well (`elements/operand_runs.rs`).
+
+```text
+ add(hand.cards[0], hand.deal())
+          │               └── stores into `cards[0]` before `add` starts
+          └── read first, still to be used
+```
+
+| A later argument | The displaced objects are |
+|---|---|
+| reads, computes, or calls a function that replaces nothing | released |
+| calls a function that may replace one, or that nobody can name | left: a leak |
+| stores, releases, launches or constructs in place | left: a leak |
+
+An argument before it is over when the slot is read, and owes nothing. A result that may name
+the object (`hand.cards[0].me()`) is no lend, and the objects are left.
+
+Guards: `elements/lent_slot_tests.rs`, and
+`compile_pass/memory/an_object_lent_out_of_its_slot_is_released_when_replaced.axle`.
+
 ## A part of an element
 
 An object read out of an element belongs to that element, whose destructor releases
@@ -436,9 +493,9 @@ slots.
    hands `Forwarded` for the caller's own parameter cleared the same way. A call
    under a `spawn`, from a body the pass does not read, or through any other
    spelling is unproven, and so is a slot `EnumeratedCalls` does not list
-   completely. The kernel's `ownership::handover` solves the least fixpoint: one
-   unproven site refuses the slot for all callers, and a relay cycle with no
-   proven entry stays refused. The verdict is stamped on
+   completely. A function nothing calls is handed nothing: its slot is proven. The
+   kernel's `ownership::handover` solves the least fixpoint: one unproven site refuses
+   the slot for all callers, and a relay cycle with no proven entry stays refused. The verdict is stamped on
    `HirParameter::caller_elements` by `set_caller_elements`.
 2. **The callee.** `ElementFacts::sole_owners_with_params` runs the same proof
    over a copy of the body where the stamped parameter's readings are retargeted
@@ -448,6 +505,37 @@ slots.
 
 A refusal anywhere leaves the slots unwalked: a leak, never a release of an object
 a caller still reaches.
+
+## An array inside an enum
+
+The teardown of an enum belongs to its type: every value of it releases the same way. So one
+array that shares an object refuses the payload for all of them.
+
+```text
+ let k = new Card[1];                 enum Deal { Full(Card[]), Empty }
+ k[0] = h.cards[0];                                     ▲
+ let d = Deal::Full(k);  ── the card is `h`'s ──────────┘  refused:
+                                                           the array is freed, its cards stay
+```
+
+`elements/payload_arrays.rs` reads every body once:
+
+| In the body | Must show |
+|---|---|
+| `Deal::Full(value)` | each array `value` may be (a name, a literal, a call, an arm of a choice) is the only holder of its objects |
+| `Deal::Full(a) => …` | `a`, the array read back, still is when the arm ends: `a[0] = h.card` and `h.card = a[0]` refuse |
+| `Deal::Full(a) => Other::Held(a)` | a refusal of `Full` refuses `Held` too |
+
+It is the proof of a local array, asked of a copy of the body where an array that leaves whole
+is gone ([An array given away on some paths](#an-array-given-away-on-some-paths)). An `own`
+parameter stands for what its callers gave, once `caller_elements` says they proved it.
+
+The refused payloads are kept on `OwnershipProofs::shared_payload_arrays`, and
+`HirProgram::derive_enum_teardown` reads them. A library refuses every payload: it does not see
+what its users build. So does a body the stdlib build already decided.
+
+Guards: `elements/payload_arrays_tests.rs`, and the sample
+`compile_pass/memory/enum_array_shares_an_object.axle`.
 
 ## A returned element
 

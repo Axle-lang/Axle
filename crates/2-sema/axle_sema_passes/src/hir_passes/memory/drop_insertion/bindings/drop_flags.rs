@@ -272,7 +272,7 @@ impl DropFlags {
     }
 
     /// `true` when `local` is the owner or an alias of a planned set.
-    fn is_member(&self, local: LocalId) -> bool {
+    pub(in super::super) fn is_member(&self, local: LocalId) -> bool {
         self.candidates.contains(&local) || self.aliases.contains(&local)
     }
 

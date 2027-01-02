@@ -5,6 +5,8 @@ use std::collections::HashSet;
 
 use axle_hir_core::verdict::FieldSlot;
 
+use super::enum_teardown::PayloadField;
+
 /// The ownership claims sema concludes once and several passes and lowerers
 /// consult, kept together on [`crate::program::HirProgram::ownership_proofs`].
 #[derive(Debug, Clone, Default)]
@@ -25,6 +27,14 @@ pub struct OwnershipProofs {
     ///
     /// [`HirProgram::set_field_payloads`]: crate::program::HirProgram::set_field_payloads
     pub field_payloads: Option<FieldPayloadOwnership>,
+    /// The enum payloads whose array may hold an object another owner releases, so the
+    /// enum frees the array and leaves its slots. Decided by `drop_insertion` before it
+    /// releases any enum; empty until then, which a reader of what a release *may* run
+    /// takes as the widest answer. Written through
+    /// [`HirProgram::set_shared_payload_arrays`].
+    ///
+    /// [`HirProgram::set_shared_payload_arrays`]: crate::program::HirProgram::set_shared_payload_arrays
+    pub shared_payload_arrays: HashSet<PayloadField>,
 }
 
 /// The two payload facts a field's teardown reads beyond its type, keyed by

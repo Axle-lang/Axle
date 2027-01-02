@@ -136,13 +136,13 @@ fn test_view_life_a_trait_call_after_the_last_read_releases() {
 #[test]
 fn test_view_life_an_address_in_the_name_keeps_the_part() {
     let bodies = [
-        "let p = h.part; let at = &p.value; replace(mut h); unsafe { return *at; }",
-        "let p = h.piece(); let at = &p.value; replace(mut h); unsafe { return *at; }",
-        "let p = h.part; let at = &p; replace(mut h); unsafe { return (*at).value; }",
+        "let p = h.part; unsafe { let at = &p.value; replace(mut h); return *at; }",
+        "let p = h.piece(); unsafe { let at = &p.value; replace(mut h); return *at; }",
+        "let p = h.part; unsafe { let at = &p; replace(mut h); return (*at).value; }",
         // Through a second name.
-        "let p = h.part; let q = p; let at = &q.value; replace(mut h); unsafe { return *at; }",
+        "let p = h.part; let q = p; unsafe { let at = &q.value; replace(mut h); return *at; }",
         // On one path only.
-        "let p = h.part; if (c) { let at = &p.value; replace(mut h); unsafe { return *at; } } return 0;",
+        "let p = h.part; if (c) { unsafe { let at = &p.value; replace(mut h); return *at; } } return 0;",
     ];
     for body in bodies {
         assert!(!releases_the_replaced_part(body), "{body}");
@@ -153,12 +153,12 @@ fn test_view_life_an_address_in_the_name_keeps_the_part() {
 #[test]
 fn test_view_life_the_address_of_another_name_releases() {
     let bodies = [
-        "var n : i32 = 1; let p = h.part; let at = &n; let v = p.value; replace(mut h); unsafe { return v + *at; }",
-        "var n : i32 = 1; let at = &n; let p = h.part; let v = p.value; replace(mut h); unsafe { return v + *at; }",
-        "let other = new Part(3); let p = h.part; let at = &other.value; let v = p.value; replace(mut h); unsafe { return v + *at; }",
+        "var n : i32 = 1; let p = h.part; unsafe { let at = &n; let v = p.value; replace(mut h); return v + *at; }",
+        "var n : i32 = 1; unsafe { let at = &n; let p = h.part; let v = p.value; replace(mut h); return v + *at; }",
+        "let other = new Part(3); let p = h.part; unsafe { let at = &other.value; let v = p.value; replace(mut h); return v + *at; }",
         // The loop that takes it is over when the part is replaced.
         "var n : i32 = 1; let p = h.part; var s = 0;
-         for i of 0..3 { let at = &n; unsafe { s = s + p.value + *at; } } replace(mut h); return s;",
+         for i of 0..3 { unsafe { let at = &n; s = s + p.value + *at; } } replace(mut h); return s;",
     ];
     for body in bodies {
         assert!(releases_the_replaced_part(body), "{body}");
@@ -168,7 +168,7 @@ fn test_view_life_the_address_of_another_name_releases() {
 /// The address of the name is harmless while nothing the function runs replaces the part.
 #[test]
 fn test_view_life_an_address_in_the_name_nothing_replaces_releases() {
-    let body = "let p = h.part; let at = &p.value; unsafe { h.part.value = 4; return *at; }";
+    let body = "let p = h.part; unsafe { let at = &p.value; h.part.value = 4; return *at; }";
     assert!(releases_the_replaced_part(body));
 }
 
@@ -187,7 +187,7 @@ fn renew(mut two : Pair) : void { two.left = new Part(3); }
         let program = tests::analyze_code_uninlined(&format!(
             "{HOLDER}{pair}fn job(mut two : Pair) : i32 {{
                 let p = two.left;
-                let at = &two.{taken};
+                unsafe {{ let at = &two.{taken}; }}
                 return p.value;
             }}
             fn main() : i32 {{ return 0; }}"

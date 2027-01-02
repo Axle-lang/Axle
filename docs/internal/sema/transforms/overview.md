@@ -94,7 +94,6 @@ The LSP preset (`for_lsp` in `hir_passes/config.rs`), which keeps user expressio
 | 25 | `string_acquire` | `memory/string_acquire/` | Copies a `string` where its holder must own it and the source survives; hands a producer's buffer over bare. Requires the two rows above. No toggle. |
 | 26 | `returns_owned_string_after_acquire` | `hir_analyses/memory/returns_owned_string.rs` | The `returns_owned_string` stamp, read again over the copies `string_acquire` added. No toggle. |
 | 27 | `param_keeps_after_acquire` | `memory/param_keeps.rs` | The `param_keeps` stamp of each text, read again: a body that kept a text now keeps a copy of it. No toggle. |
-| 28 | `materialize_temps` | `memory/materialize_temps.rs` | Binds each nested owned-`string` temporary to a `__strtmpN` local, so the cleanup rows have a name to free. No toggle. |
 
 The `escape_analyse` / `escape_promote` split is deliberate. The stamp is the
 fact `drop_insertion` needs, and it runs at every level. The promotion acts on
@@ -332,7 +331,6 @@ Per-row constraints beyond the table:
   - `string_acquire` requires `returns_owned_string` and `upsert_idiom`.
   - `returns_owned_string_after_acquire` requires `string_acquire`.
   - `param_keeps_after_acquire` requires `param_keeps` and `string_acquire`.
-  - `materialize_temps` requires the second reading of `returns_owned_string`.
   - `for_of_range_end` requires `param_passing` (the address-taken set it reads holds the `&place` arguments that pass lends).
   - `machine_clone` requires `native_launch`, and `lent_arguments` requires `machine_clone`: a clone's calls create coroutines too.
   - `escape_analyse` requires `ctor_inline` (a verdict taken before the constructor's stores are spliced in is about another program), `returns_owned_string` (a launch takes an object over only when its `string` result cannot name it) and `launched_parts` (the verdict is given to names).
@@ -448,7 +446,7 @@ Their order and justification are in
 ## The `string` hand-over rows
 
 Four rows close the pre-check table: `upsert_idiom`, `string_acquire`,
-`returns_owned_string_after_acquire` and `materialize_temps`. No toggle gates
+`returns_owned_string_after_acquire` and `param_keeps_after_acquire`. No toggle gates
 them. The last three each declare the row they follow in `requires`;
 `upsert_idiom` depends on no row:
 
@@ -457,9 +455,9 @@ them. The last three each declare the row they follow in `requires`;
   Running first means the `put` that `string_acquire` sees is already the one
   inside the miss arm, so the copy lands on the insert path without either pass
   moving anything.
-- `string_acquire` precedes `materialize_temps`, which binds nested
-  temporaries to names. Reversing the pair would mean finding a clone, moving it
-  into a branch, and keeping its release in step.
+- `string_acquire` precedes [`own_arg_temps`](own-arg-temps.md), a row of the blocking
+  checks, which binds nested temporaries to names. Reversing the pair would mean finding a
+  clone, moving it into a branch, and keeping its release in step.
 
 ## See also
 

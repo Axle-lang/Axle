@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0707
+// The address of a field outlives no check either: the object can be gone before it is read.
+class Counter {
+    pub value : i32;
+
+    Counter() {
+        self.value = 1;
+    }
+}
+
+fn main() : i32 {
+    let counter = new Counter();
+    let at = &counter.value;
+    return counter.value;
+}

@@ -181,12 +181,12 @@ Guard: `ownership::strings`' unit pair and
 `compile_pass/ownership/map_takes_its_own_copy_of_a_borrowed_getter_result.axle`,
 which aborts without the exclusion.
 
-### `hir_passes/memory/materialize_temps.rs` — the binding this pass needs
+### The binding this pass needs
 
-An owned buffer with no binding has nothing to flag. `materialize_temps` hoists
-each nested `string` producer into `let __strtmpN = …`, ahead of the statement for an
-operand that always runs. One that may not run gets a block of its own, so the text is
-made and freed only on the path that needs it:
+An owned buffer with no binding has nothing to flag.
+[`own_arg_temps`](../../transforms/own-arg-temps.md#a-text-made-on-the-way) gives each nested
+`string` producer a name, `__strtmpN`, in the order the operands are written. One that may
+not run gets a block of its own, so the text is made and freed only on the path that needs it:
 
 ```text
  size(made(i))                 ──►   let t = made(i);  size(t)
@@ -196,13 +196,21 @@ made and freed only on the path that needs it:
  match k { 0 => size(made(i)), … }   the same block, inside the arm
 ```
 
-| Point | Detail |
-|---|---|
-| operands | enumerated by `walk_hir_expr_mut`; `HirExprKind::operand_run` says which may not run (short-circuit, `??`, ternary, match arms, lambda bodies) |
-| not covered | the scrutinee of a `match`, which a pattern may bind and an arm hand out, and a loop's condition, evaluated again each turn |
-| why that polarity | a whitelist of eager shapes omitting arithmetic leaves `acc + j.toString().length` unbound and never freed |
-| left in place | a statement's root value and an **assignment's right-hand side**, which land in a place of their own; binding the latter would erase the shape `string_array_release` matches on |
-| skipped | `carried_body` functions, as `drop_insertion` does: a temp minted there would be freed on top of the carried body's own cleanup |
+Two declarations make a name an owner (`candidates.rs`, `OwningNames`):
+
+| The name | Is the owner when | Before that, its slot |
+|---|---|---|
+| `let t = made();` | the value is a producer's | does not exist |
+| `let t : string;` then one store `t = made();` | the one store takes a producer's | is null, and freeing it does nothing |
+
+The second is how a text is named behind an operand that cannot move. The store is what makes
+it an owner, so it does not withdraw it; a second store does. Nor does the block that fills it
+and yields it: whoever reads that block answers for the name.
+
+```text
+ let t : string;                            null
+ both(h.view(), { t = made(); t });         filled after `h.view()`, freed with the statement's scope
+```
 
 ## See also
 

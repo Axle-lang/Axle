@@ -99,7 +99,7 @@ impl EnumeratedCalls {
 ///
 /// A library build sees none of its callers, so no parameter fact can be
 /// concluded from the call sites it happens to contain.
-fn is_final_binary(program: &HirProgram) -> bool {
+pub(crate) fn is_final_binary(program: &HirProgram) -> bool {
     program.functions.iter().any(|f| f.is_program_entry())
 }
 

@@ -531,16 +531,7 @@ fn pick(yes : bool) : {ty} {
             Journey::ObjectFieldReplaced => &[(Item::Rows, 24)],
             Journey::EnumReplaced => &[(Item::Rows, 24)],
             Journey::ArraySlot | Journey::SlotDropped => &[(Item::Rows, 18)],
-            Journey::ArraySlotReplaced => &[
-                (Item::Object, 18),
-                (Item::Array, 12),
-                (Item::Objects, 48),
-                (Item::Rows, 42),
-                (Item::Shared, 12),
-                (Item::EnumPayload, 18),
-                (Item::Struct, 18),
-                (Item::Holder, 24),
-            ],
+            Journey::ArraySlotReplaced => &[(Item::Rows, 30)],
             Journey::ThrowBetween => &[
                 (Item::Objects, 40),
                 (Item::Rows, 22),

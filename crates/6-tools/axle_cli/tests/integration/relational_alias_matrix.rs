@@ -212,10 +212,12 @@ fn test_relational_size_store_through_a_pointer_drops_the_size_relation() {
         "@inline(never)
 fn probe(mut b : Bag, i : i64) : i64 {
     var got : i64 = 0;
-    var p = &b.len;
-    if (i >= 0 && i < b.size()) {
-        *p = 0;
-        got = b.get(i) ?? 7;
+    unsafe {
+        var p = &b.len;
+        if (i >= 0 && i < b.size()) {
+            *p = 0;
+            got = b.get(i) ?? 7;
+        }
     }
     return got;
 }

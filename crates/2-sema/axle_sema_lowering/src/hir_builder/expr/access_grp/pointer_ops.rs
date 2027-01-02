@@ -35,6 +35,9 @@ use crate::hir_builder::expr::mem::{shared_array, shared_object};
 
 pub(crate) fn address_of(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
+    if !ctx.in_unsafe() {
+        ctx.err(SemanticError::address_of_outside_unsafe(span));
+    }
     // `&x` is a write channel: a later store through the pointer can move `x`
     // past a proof made earlier, so the facts keyed on that binding go.
     if let Some(binding) = Binding::named_by(&inner) {
@@ -46,17 +49,7 @@ pub(crate) fn address_of(ctx: &mut LowerCtx, operand: &AstExpression, span: Span
 
 pub(crate) fn dereference(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
-    // Dereferencing a raw `ptr<T>` is an unchecked read — only legal
-    // inside `unsafe`. Managed pointers (`T*`, `Shared<T>`) and the
-    // compiler-inserted refcount wrappers carry no `HirType::Ptr` and
-    // are not gated here.
-    if matches!(inner.ty, HirType::Ptr(_)) && !ctx.in_unsafe() {
-        ctx.err(SemanticError::raw_ptr_op_outside_unsafe(
-            "dereferencing a `ptr<T>`",
-            span,
-        ));
-    }
-    let ty = match Pointee::of(&ctx.program, &inner.ty) {
+    let ty = match Pointee::behind(ctx, &inner, "reading through a pointer", span) {
         Some(Pointee::Itself) => return inner,
         Some(Pointee::Lent) => return lent_payload(ctx, inner, span),
         Some(Pointee::Stored(value)) => value,
@@ -150,8 +143,17 @@ mod tests {
     #[test]
     fn address_of_i32_is_heap_owned_i32() {
         let mut ctx = LowerCtx::new();
+        let e = ctx.with_unsafe(|ctx| address_of(ctx, &int(1), sp()));
+        assert_eq!(e.ty, HirType::HeapOwned(Box::new(HirType::I32)));
+    }
+
+    #[test]
+    fn test_address_of_outside_unsafe_is_refused_once() {
+        let mut ctx = LowerCtx::new();
         let e = address_of(&mut ctx, &int(1), sp());
         assert_eq!(e.ty, HirType::HeapOwned(Box::new(HirType::I32)));
+        let codes: Vec<_> = ctx.errors.iter().map(|error| error.code).collect();
+        assert_eq!(codes, [ErrorCode::E0707]);
     }
 
     // CONV-033 error case: an `&<undefined>` operand errors upstream
@@ -166,7 +168,7 @@ mod tests {
             sp(),
             NodeId::new(0),
         );
-        let e = address_of(&mut ctx, &ghost, sp());
+        let e = ctx.with_unsafe(|ctx| address_of(ctx, &ghost, sp()));
         assert!(matches!(e.kind, HirExprKind::AddrOf(_)));
         assert!(
             !ctx.errors.is_empty(),
@@ -177,7 +179,7 @@ mod tests {
     #[test]
     fn dereference_peels_one_level() {
         let mut ctx = LowerCtx::new();
-        let addr = address_of(&mut ctx, &int(1), sp());
+        let addr = ctx.with_unsafe(|ctx| address_of(ctx, &int(1), sp()));
         let peeled = addr.ty.peel_pointer().cloned().unwrap();
         let e = ctx.make_expr(sp(), peeled, HirExprKind::Deref(Box::new(addr)));
         assert_eq!(e.ty, HirType::I32);

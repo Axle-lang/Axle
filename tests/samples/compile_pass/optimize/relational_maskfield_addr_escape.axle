@@ -24,8 +24,10 @@ class Ring {
         self.buf = new i64[newCap];
     }
     fn poison(mut self) : void {
-        var p = &self.mask;
-        *p = -1;
+        unsafe {
+            var p = &self.mask;
+            *p = -1;
+        }
     }
     pub fn probe(self, h : i64) : i64 {
         var probed : i64 = 0;

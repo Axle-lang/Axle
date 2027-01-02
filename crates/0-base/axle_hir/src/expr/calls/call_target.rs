@@ -9,7 +9,7 @@
 
 use std::sync::OnceLock;
 
-use axle_common::word_access::WordGuard;
+use axle_common::word_access::{self, WordGuard};
 use axle_hir_core::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, ParamId, TypeId};
 use axle_hir_core::positions::{FieldIndex, TraitMethodIndex};
 use axle_hir_core::stamp::Stamped;
@@ -185,6 +185,20 @@ impl HirCallTarget {
             return false;
         };
         word_intrinsic(*id).is_some_and(|word| word.access.guard == WordGuard::Checked)
+    }
+
+    /// Whether argument `index` is read by the operation itself, once the others are
+    /// evaluated: the buffer of a word access and its length, two reads of one place that an
+    /// argument may reassign.
+    pub fn reads_at_use(&self, index: usize) -> bool {
+        let HirCallTarget::Builtin(id) = self else {
+            return false;
+        };
+        let is_read_last = matches!(
+            index,
+            word_access::BUFFER_ARGUMENT | word_access::LENGTH_ARGUMENT
+        );
+        is_read_last && word_intrinsic(*id).is_some()
     }
 
     /// `true` when this call is `__string_byte_len(..)`, the header read behind

@@ -1,6 +1,6 @@
 //! What a call hands back of a borrowed object, given away and kept as a look.
 
-use crate::tests::{accepts, raised_codes};
+use crate::tests::{accepts, analyze_code, raised_codes};
 
 /// `s` is borrowed and `h` is the new owner in every fixture.
 const TYPES: &str = "class Card { pub v : i32; pub next : Card | null;
@@ -13,6 +13,7 @@ class Spare {
     pub fn again(self) : Card { return self.get(); }
     pub fn all(self) : Card[] { return self.cards; }
     pub fn first(self) : Card { return self.cards[0]; }
+    pub fn twin(self) : Shared<Spare> { return share new Spare(); }
     pub fn made(self) : Card { return new Card(self.card.v); } }
 class Holder {
     pub one : Card; pub cards : Card[];
@@ -32,6 +33,21 @@ const E0513: &str = "E0513";
 /// A function that runs `body` with a borrowed `s` and a `mut` holder `h`.
 fn job(body: &str) -> String {
     format!("{TYPES}fn job(mut h : Holder, s : Spare, c : bool) : void {{ {body} }}")
+}
+
+/// A function that runs `body` with a borrowed handle `s`, one of its own `o`, and a
+/// `rack` of handles.
+fn shared_job(body: &str) -> String {
+    let rack = "class Rack { pub spare : Shared<Spare>; pub all : Shared<Spare>[];
+    Rack() { self.spare = share new Spare(); self.all = [self.spare]; } }
+fn look(c : Card) : i32 { return c.v; }";
+    format!(
+        "{TYPES}{rack}
+fn job(mut h : Holder, s : Shared<Spare>, own o : Shared<Spare>, rack : Rack, c : bool) : void {{
+    h.one.v = 0;
+    {body}
+}}"
+    )
 }
 
 /// A method of a class that owns two cards, running `body`.
@@ -269,6 +285,79 @@ fn test_lent_result_accepts_handing_it_back_to_the_caller() {
     for source in accepted {
         assert!(accepts(&format!("{TYPES}{source}")), "{source}");
     }
+}
+
+/// The object of a `Shared<T>` belongs to its handles, wherever the handle comes from.
+#[test]
+fn test_lent_result_out_of_a_shared_object_is_refused() {
+    let handles = [
+        ("", "s", "s"),
+        ("let t = s;", "t", "s"),
+        ("let t = share new Spare();", "t", "t"),
+        ("let t = c ? s : share new Spare();", "t", "s"),
+        ("", "s.twin().twin()", "Shared<T>"),
+        ("", "rack.spare", "rack"),
+        ("let r = new Rack();", "r.spare", "Shared<T>"),
+        ("", "rack.all[0]", "rack"),
+        ("", "o", "o"),
+    ];
+    let gifts = [
+        "h.one = HANDLE.get();",
+        "h.one = HANDLE.again();",
+        "h.one = HANDLE.get().me();",
+        "h.one = HANDLE.card.me();",
+        "h.one = c ? new Card(1) : HANDLE.get();",
+        "let k = HANDLE.get(); h.one = k;",
+        "let a = [HANDLE.get()]; h.one = a[0];",
+        "h.put(HANDLE.get());",
+        "eat(HANDLE.get());",
+        "eat(HANDLE.first());",
+        "let n = new Holder(HANDLE.get()); h.one.v = n.one.v;",
+    ];
+    for (declared, handle, owner) in handles {
+        for gift in gifts {
+            let body = format!("{declared} {}", gift.replace("HANDLE", handle));
+            let told = format!("this value still belongs to `{owner}`");
+            let errors = analyze_code(&shared_job(&body)).expect_err("a second owner");
+            let [refusal] = errors.as_slice() else {
+                panic!("{body}: {errors:?}");
+            };
+            assert_eq!(refusal.code.stable_id(), E0513, "{body}");
+            assert!(refusal.message.starts_with(&told), "{body}: {refusal:?}");
+        }
+    }
+}
+
+/// A look, a new object, a handle and a result handed back keep one owner.
+#[test]
+fn test_lent_result_accepts_a_look_into_a_shared_object() {
+    let accepted = [
+        "h.one.v = s.get().v;",
+        "h.one.v = look(s.get());",
+        "let k = s.get(); h.one.v = k.v + look(k);",
+        "h.one = s.made();",
+        "h.one = copied(s.get());",
+        "h.one = new Card(s.get().v);",
+        "var k = s.get(); k = new Card(3); h.one = k;",
+        "var r = new Rack(); r.spare = s;",
+        "var r = new Rack(); r.spare = s.twin();",
+        "let a = [s.get(), s.card]; h.one.v = a[1].v;",
+    ];
+    for body in accepted {
+        assert_eq!(raised_codes(&shared_job(body)), [""; 0], "{body}");
+    }
+    let handed_back = "fn f(s : Shared<Spare>) : Card { return s.get(); }";
+    assert!(accepts(&format!("{TYPES}{handed_back}")));
+}
+
+/// The list of a shared object takes its first element off like any other.
+#[test]
+fn test_lent_result_put_back_in_a_shared_object_is_accepted() {
+    let list = "class List { pub head : Card | null; List() { self.head = null; } }
+fn after(c : Card) : Card | null { return c.next; }
+fn f(mut s : Shared<List>) : void { let l = s.head; if (l != null) { s.head = after(l); } }
+fn g() : void { let s = share new List(); let l = s.head; if (l != null) { s.head = after(l); } }";
+    assert_eq!(raised_codes(&format!("{TYPES}{list}")), [""; 0]);
 }
 
 /// A counted handle is shared by whoever receives it.

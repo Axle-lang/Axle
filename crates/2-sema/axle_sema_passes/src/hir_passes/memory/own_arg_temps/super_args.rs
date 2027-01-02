@@ -10,7 +10,7 @@
 
 use axle_hir::stmt::{HirStmt, HirSuperCall};
 
-use super::held_handles::HolderDuringUse;
+use super::holds::HolderDuringUse;
 use super::operand::{Operand, ReleasedBy};
 use super::Binder;
 
@@ -20,7 +20,7 @@ impl Binder<'_> {
         let receivers = self.receivers_in_constructor(call.base_ctor, &call.args);
         let reach = &self.known.reach;
         let holders =
-            HolderDuringUse::of_call(reach.construction_releases_a_holder(call.base_ctor));
+            HolderDuringUse::while_running(reach.construction_releases_a_holder(call.base_ctor));
         let operands = call
             .args
             .iter_mut()

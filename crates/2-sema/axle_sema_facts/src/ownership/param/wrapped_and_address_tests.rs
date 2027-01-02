@@ -40,7 +40,7 @@ fn channels_of(source: &str, function: &str) -> HashMap<ParamId, CaptureChannel>
 
 #[test]
 fn test_capture_the_address_of_the_parameter_itself_is_captured() {
-    let source = "fn note(own xs : i64[]) : i64 { let at = &xs; return 0; }";
+    let source = "fn note(own xs : i64[]) : i64 { unsafe { let at = &xs; } return 0; }";
     let channels = channels_of(source, "note");
     assert_eq!(
         channels.get(&ParamId::new(0)),
@@ -50,7 +50,7 @@ fn test_capture_the_address_of_the_parameter_itself_is_captured() {
 
 #[test]
 fn test_capture_the_address_of_another_parameter_keeps_nothing_of_this_one() {
-    let source = "fn note(xs : i64[], ys : i64[]) : i64 { let at = &ys; return 0; }";
+    let source = "fn note(xs : i64[], ys : i64[]) : i64 { unsafe { let at = &ys; } return 0; }";
     let channels = channels_of(source, "note");
     assert!(!channels.contains_key(&ParamId::new(0)));
     assert_eq!(

@@ -18,8 +18,10 @@ field can be released by the callee that reads it.
 | Struct, enum or `T[N]` that owns | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/owned_value.rs` ([below](#a-struct-an-enum-or-a-fixed-array-built-in-the-argument)) |
 | Arguments of `super(…)` | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/super_args.rs` ([below](#the-arguments-of-super)) |
 | Index of an emptied slot | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/emptied_slot.rs` ([below](#the-index-of-an-emptied-slot)) |
-| Handles held | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/held_handles.rs` for an operand, `held_views.rs` beside it for a name; both ask `crates/2-sema/axle_sema_passes/src/hir_passes/memory/caller_reach/` |
+| What an operand needs to stay readable | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/holds.rs`, one answer per operand ([below](#an-object-a-later-argument-may-free)) |
+| Handles held | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/held_handles.rs` for an operand, `held_views.rs` beside it for a name; both follow `crates/2-sema/axle_sema_passes/src/hir_passes/memory/caller_reach/` |
 | Plain objects held | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/held_objects.rs`: an argument a later one may free ([below](#an-object-a-later-argument-may-free)) |
+| Texts made on the way | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/made_texts.rs` ([below](#a-text-made-on-the-way)) |
 | Row | a blocking-checks schedule row, after `ownership` and before `drop_insertion`, whose vocabulary it widens |
 
 ## Why it exists
@@ -61,6 +63,36 @@ meets it: `super_args.rs` hands its operands to the same ordered walk.
 
 Without the name, the count the value was made with has no owner, and the object the field
 holds outlives the derived object.
+
+## A text made on the way
+
+A text made by a call, a `+` or an `await` is a buffer of its own. Read as an operand, it goes
+back to nobody: `size(made())`, `made().length`, `made() == "x"`. It takes a name whatever the
+operation is, and [`ffi_string_ownership`](../analyses/effects/ffi-string-ownership.md) frees
+the name when the buffer is proven to be the frame's.
+
+This pass is the only one that moves an operand, so the operands on the left of a text are
+still evaluated before it:
+
+```text
+ show(h.n, h.rename())     `rename` changes `n`
+
+ let n = h.n;              a number that acts is copied first
+ let t = h.rename();
+ show(n, t);
+```
+
+| The text | Named |
+|---|---|
+| an operand of a call, an operator, an index, a length, a concatenation, a literal, a `throw` | yes |
+| on a side that may not run, or in a condition asked at each turn | yes, in a block where it stands |
+| behind an operand that cannot move | yes, [declared without a value](#behind-a-pin-the-name-and-the-value-part) and filled where it stands |
+| the value of a `let`, of a store, of a `return`, or the scrutinee of a `match` | no: it has a receiver |
+| a literal, a name, a field | no: it has an owner. A later operand may still free it: see [below](#an-object-a-later-argument-may-free) |
+| in a body carried from the library's own build | no: its releases are already written |
+
+Guards: `own_arg_temps/made_texts_tests.rs` and
+`tests/samples/compile_pass/strings/an_argument_is_read_before_the_text_written_after_it.axle`.
 
 ## A closure written in the argument
 
@@ -127,7 +159,7 @@ a statement's expression:
   condition;
 - below those, the operands of arithmetic, comparison and bitwise operations, a
   unary, a cast, the awaited call of an `await`, the receiver of a read (a field,
-  an element, a length) then the index of an element,
+  an element, a length) then the index of an element, the parts of a concatenation,
   the value of a store into a place reached without acting, the arguments of a
   call, and the condition or left side of `?:`, `&&` and `||`;
 - the arguments of an `await spawn f(new T())` whose result may name one of
@@ -156,7 +188,7 @@ One walk decides between the two, operand by operand:
   │
   ├─ operands in a known order ──► lift_in_order
   │     call, new, arithmetic,       │
-  │     field, element, length       │
+  │     field, element, length, +    │
   │                                  ├─ nothing pinned yet ──► lifted ahead of the statement
   │                                  └─ behind a pin ────────► name_behind_a_pin
   │
@@ -168,6 +200,7 @@ One walk decides between the two, operand by operand:
  name_behind_a_pin(operand)
   │
   ├─ it owes its release, to the caller ──► fill_in_place    name ahead, value in place
+  ├─ it is a text made there ─────────────► fill_in_place    the same, the name without a value
   └─ anything else ───────────────────────► name_inside
 
  name_inside(value)
@@ -181,8 +214,7 @@ One walk decides between the two, operand by operand:
 | the right side of `&&`, `||` and `??`, an arm of `?:`, a guard or an arm of `match` | it runs on some paths only |
 | the condition of a `while`, a `do … while` or a `for` | it runs on every turn, a declaration ahead of the loop runs once |
 | what an operand is made from, behind an acting one that cannot be copied ([below](#the-order-rule)) | it would run ahead of that operand |
-| an operand of string interpolation | the walk does not model their order |
-| a part of a literal none of whose objects waits | the literal stays whole |
+| a part of a literal none of whose objects waits and none of whose parts makes a text | the literal stays whole |
 | the value of a store whose place must be found first ([below](#the-value-of-a-store)) | the place is evaluated first |
 
 A block yields its value after its statements and before its releases:
@@ -248,7 +280,8 @@ So the name goes ahead, at null, and the value stays where it was written.
 
 `drop_insertion` already owns a variable that starts at null
 ([`drop-insertion/ledger.md`](drop-insertion/ledger.md)), so nothing else is needed.
-A struct has no null to start at: one made behind a pin is declined.
+A struct has no null to start at: one made behind a pin is declined. A text needs none:
+`let t : string;` frees nothing until its one store.
 
 A `new` that an earlier pass placed in the frame or in the arena goes back on the heap here
 (`build_on_the_heap`), and the decision journal says so. The name is released by its type, as an
@@ -459,12 +492,16 @@ over it, and the store gives back the only count.
 | `n`, `n.leaf`, `n` being a local or a parameter | nothing | the name has a count of its own |
 | `h.node.v`, a number | nothing | it is copied before the call |
 
+A word access (`setU32BE(self.data, 0, self.swap())`) lends nothing: it looks for its buffer
+once its arguments are evaluated, and writes into the one the field holds by then
+(`HirCallTarget::reads_at_use`). The buffer and its length wait for nobody and take no name.
+
 A count is taken only when something releases an object between the read and its use
 (`HolderDuringUse`):
 
 - the callee, or any function it runs (`CallerReach::call_releases_a_holder`);
 - an operand evaluated after this one: `f(h.node, swap(mut h))`
-  (`CallerReach::evaluation_releases_a_holder`).
+  (`CallerReach::evaluation_may_free`).
 
 Storing a number, a string or an array of either releases no object, so a method that only
 updates such fields is called on the field directly. A body the call cannot name (a trait
@@ -528,8 +565,8 @@ A `for` over an array is covered by the same rule, being a loop over
 
 ## An object a later argument may free
 
-Arguments are evaluated in order. A plain object read out of a field is only a look at it, and
-a later argument may store over that field:
+Arguments are evaluated in order. A plain object, an array or a text read out of a field is only
+a look at it, and a later argument may store over that field:
 
 ```text
  join(h.part, h.replace(8))       h.part ──► Part 7
@@ -543,26 +580,53 @@ a later argument may store over that field:
 The name owns nothing. A field that a name may still look at is refused its release at the
 store ([`drop-insertion/reclaim.md`](drop-insertion/reclaim.md)), and an argument that is
 already evaluated is a look no name shows. The price is the one `let p = h.part;` pays: the
-object the store displaces is not released.
+object or the array the store displaces is not released, and neither is what any other store
+into that field displaces, in the whole program. A text is released all the same.
 
 `Binder::holds_of` gives each operand one answer:
 
 | `Hold` | The operand | Named |
 |---|---|---|
-| `Nothing` | nothing is released before its use, or it is a copy, a text, or taken over by the callee | as the rest of this page says |
+| `Nothing` | nothing is freed before its use, or it is a copy, or taken over by the callee | as the rest of this page says |
 | `ItsHandle` | is read through a counted handle that a place holds | the handle |
-| `Itself` | is a plain object, an array or a struct that a place holds, and a later operand may release it | the operand, and the handle it is read through |
+| `Itself` | is a plain object, an array, a text or a struct that a place holds, and a later operand may free it | the operand, and the handle it is read through |
 
 | The first argument | A look at a stored object |
 |---|---|
 | `h.part`, `h.parts[i]`, `c ? h.part : other` | yes |
 | `h.look()`, a call that may hand back one of its arguments | yes |
-| `new Part(1)`, a local, a number, a text | no |
+| `h.numbers`, `h.text`, `h.row.numbers` | yes |
+| `new Part(1)`, a local, a number, a struct of plain data | no |
+
+Two questions are asked of a later operand, since a look can be lost to more than a handle can
+(`Freed`, `caller_reach/field_writers.rs`):
+
+| The question | Yes for a store into a field, a slot or through a pointer of | Asked for |
+|---|---|---|
+| `Freed::Object` | an object, or what may hold one | a counted handle |
+| `Freed::Storage` | those, an array of numbers, a text | a look |
+
+A store over a name frees what the name had alone, and answers no to the second.
+
+The operands of `==`, of an index and of a concatenation are looks too. A concatenation reads its
+parts once all of them are evaluated:
+
+```text
+ h.text + h.rename()              h.text ──► "five"
+                                  `rename` frees "five" and stores "nine"
+                                  the join reads freed memory
+
+ let a = h.text;                  a name that looks at "five", which no store frees then
+ let b = h.rename();
+ a + b                            both are read while they live
+```
 
 A store the callee does itself (`swap(mut h, h.part)`) needs no name here: the parameter that
 received the part is already a name for it, in the body where the store stands.
 
-Guard: `tests/samples/compile_pass/memory/an_argument_whose_field_is_replaced_before_the_call_stays_readable.axle`.
+Guards: `own_arg_temps/held_objects_tests.rs`,
+`tests/samples/compile_pass/memory/an_argument_whose_field_is_replaced_before_the_call_stays_readable.axle`,
+and `tests/samples/compile_pass/memory/a_text_replaced_by_a_later_argument_stays_readable.axle`.
 
 ## What is not named
 

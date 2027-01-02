@@ -1032,6 +1032,36 @@ mod tests {
     /// parked in a temp the literal then takes over. `fid 0` is the native
     /// `string` producer, `fid 1` the function under test.
     fn struct_over_parked_producer() -> HirProgram {
+        struct_over_temp(vec![temp_declared(Some(call_to(0, HirType::String)))])
+    }
+
+    /// `var t : string = <init>;`, `t` being local 0.
+    fn temp_declared(init: Option<HirExpr>) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "t".into(),
+                ty: HirType::String,
+                init,
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        )
+    }
+
+    /// `t = <value>;`, `t` being local 0.
+    fn temp_filled(value: HirExpr) -> HirStmt {
+        let store = HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(LocalId::new(0)),
+            value: Box::new(value),
+        });
+        let store = HirExpr::new(HirNodeId::new(0), sp(), HirType::String, store);
+        HirStmt::new(HirStmtKind::Expression(store), sp())
+    }
+
+    /// `fn mk() : Rec { <given> return Rec { name: t }; }`, `given` declaring and filling
+    /// `t`, local 0.
+    fn struct_over_temp(given: Vec<HirStmt>) -> HirProgram {
         let rec = TypeId::new(1);
         let mut p = HirProgram::new();
         p.push_function(HirFunction {
@@ -1043,16 +1073,6 @@ mod tests {
             span: sp(),
             ..Default::default()
         });
-        let temp = HirStmt::new(
-            HirStmtKind::VariableDecl(HirVariableDecl {
-                local: LocalId::new(0),
-                name: "t".into(),
-                ty: HirType::String,
-                init: Some(call_to(0, HirType::String)),
-                mutability: Mutability::Mutable,
-            }),
-            sp(),
-        );
         let literal = HirExpr::new(
             HirNodeId::new(0),
             sp(),
@@ -1072,15 +1092,14 @@ mod tests {
                 name_span: sp(),
             }),
         );
+        let mut stmts = given;
+        stmts.push(HirStmt::new(HirStmtKind::Return(Some(literal)), sp()));
         p.push_function(HirFunction {
             id: FunctionId::new(1),
             name: "mk".into(),
             kind: HirFunctionKind::Free,
             return_type: HirType::User(rec),
-            body: HirBlock::new(
-                vec![temp, HirStmt::new(HirStmtKind::Return(Some(literal)), sp())],
-                sp(),
-            ),
+            body: HirBlock::new(stmts, sp()),
             span: sp(),
             ..Default::default()
         });
@@ -1101,6 +1120,42 @@ mod tests {
             compute(&p, &facts, &TraitDispatch::of(&p))[1],
             ReturnedStorage::FreshAlloc
         );
+    }
+
+    /// What `mk` hands back when `given` declares and fills its temp.
+    fn verdict_of_temp(given: Vec<HirStmt>) -> ReturnedStorage {
+        let p = struct_over_temp(given);
+        let facts = OwnershipFacts::build(&p);
+        compute(&p, &facts, &TraitDispatch::of(&p))[1]
+    }
+
+    /// A name declared empty and filled by a store holds what the store gives it.
+    #[test]
+    fn test_returns_fresh_struct_literal_over_a_temp_filled_by_a_store_is_fresh() {
+        let made = || call_to(0, HirType::String);
+        let once = vec![temp_declared(None), temp_filled(made())];
+        assert_eq!(verdict_of_temp(once), ReturnedStorage::FreshAlloc);
+
+        let twice = vec![temp_declared(Some(made())), temp_filled(made())];
+        assert_eq!(verdict_of_temp(twice), ReturnedStorage::FreshAlloc);
+    }
+
+    /// One value another owner may hold is enough: the literal may have taken that one.
+    #[test]
+    fn test_returns_fresh_struct_literal_over_a_temp_given_another_value_is_unproven() {
+        let made = || call_to(0, HirType::String);
+        let borrowed = || {
+            let param = HirExprKind::Param(ParamId::new(0));
+            HirExpr::new(HirNodeId::new(0), sp(), HirType::String, param)
+        };
+        let bodies = [
+            vec![temp_declared(Some(made())), temp_filled(borrowed())],
+            vec![temp_declared(Some(borrowed())), temp_filled(made())],
+            vec![temp_declared(None), temp_filled(borrowed())],
+        ];
+        for given in bodies {
+            assert_eq!(verdict_of_temp(given), ReturnedStorage::Unproven);
+        }
     }
 
     /// The control: the same body read with no temps proves nothing.

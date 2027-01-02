@@ -79,12 +79,11 @@
 │      so it need not move)                                  │
 │    → string_acquire (clone a container element's or an     │
 │      exception message's string where its source           │
-│      survives — before the hoist erases producer vs. name) │
+│      survives — before a name hides which one made it)     │
 │    → returns_owned_string_after_acquire (the same stamp,   │
 │      read again over the copies string_acquire added)      │
 │    → param_keeps_after_acquire (the param_keeps stamp of   │
 │      each text, read again: a kept text is now a copy)     │
-│    → materialize_temps (hoist owned-str temps)             │
 ├────────────────────────────────────────────────────────────┤
 │ 2.5 reach, first verdict (reach::drop_unjudged)            │
 │     drops, before the checks, the dependency bodies a      │

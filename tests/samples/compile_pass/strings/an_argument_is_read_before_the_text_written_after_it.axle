@@ -1,0 +1,84 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: number 5/b6
+// EXPECTED_STDOUT: calls 7/b8
+// EXPECTED_STDOUT: between 9/b10/11
+// EXPECTED_STDOUT: interpolated 11b12
+// EXPECTED_STDOUT: compared true
+// EXPECTED_STDOUT: added 18
+// EXPECTED_STDOUT: on one path 13/b14
+// EXPECTED_STDOUT: each turn 3
+// EXPECTED_STDOUT: stored 3 0
+// EXPECTED_STDOUT: refused 1:b2
+// ALLOC_BALANCED
+//
+// Each `bump` changes the number the operand on its left read, and hands back a text. The
+// operands are evaluated as they are written, and each text is freed by who reads it.
+class Counter {
+    pub n : i32;
+    Counter(n : i32) { self.n = n; }
+
+    pub fn bump(mut self) : string {
+        self.n += 1;
+        return "b${self.n}";
+    }
+
+    pub fn next(mut self) : i32 {
+        self.n += 1;
+        return self.n;
+    }
+}
+
+@inline(never)
+fn show(n : i32, t : string) : string {
+    return "${n}/${t}";
+}
+
+@inline(never)
+fn between(a : i32, t : string, b : i32) : string {
+    return "${a}/${t}/${b}";
+}
+
+@inline(never)
+fn size(t : string) : i32 {
+    return t.length as i32;
+}
+
+fn refuse(mut counter : Counter) : void ! Exception {
+    throw Exception("${counter.n}:" + counter.bump());
+}
+
+fn main() : i32 {
+    var counter = new Counter(5);
+    println("number ${show(counter.n, counter.bump())}");
+    println("calls ${show(counter.next(), counter.bump())}");
+    println("between ${between(counter.next(), counter.bump(), counter.next())}");
+    println("interpolated ${counter.n}${counter.bump()}");
+
+    let compared = show(counter.n, "") == "12/" && counter.bump() == "b${counter.n}";
+    println("compared ${compared}");
+    println("added ${counter.n + size(show(1, counter.bump()))}");
+
+    counter.n = 13;
+    let chosen = compared ? show(counter.n, counter.bump()) : "none";
+    println("on one path ${chosen}");
+
+    counter.n = 7;
+    var turns = 0;
+    while (size(counter.bump()) < 3) {
+        turns += 1;
+    }
+    println("each turn ${turns + 1}");
+
+    counter.n = 0;
+    var row = new i32[4];
+    row[counter.next()] = size(counter.bump()) + 1;
+    println("stored ${row[1]} ${row[2]}");
+
+    counter.n = 1;
+    try {
+        refuse(mut counter);
+    } catch e : Exception {
+        println("refused ${e.message}");
+    }
+    return 0;
+}

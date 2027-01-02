@@ -544,8 +544,10 @@ class Bag {
         o.len = 0;
     }
     pub fn emptyThroughPointer(mut self) : void {
-        var p = &self.len;
-        *p = 0;
+        unsafe {
+            var p = &self.len;
+            *p = 0;
+        }
     }
     pub fn clearOther(mut self, mut other : Bag) : void { emptied(mut other); }
     pub fn touchOtherCap(mut self, mut other : Bag) : void { capped(mut other); }

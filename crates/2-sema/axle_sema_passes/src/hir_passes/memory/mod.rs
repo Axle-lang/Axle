@@ -13,7 +13,6 @@ mod arm_ends;
 mod caller_reach;
 pub(crate) mod exception_message;
 pub(crate) mod launched_parts;
-pub mod materialize_temps;
 pub mod own_arg_temps;
 pub(crate) mod owning_tuples;
 pub(crate) mod param_keeps;

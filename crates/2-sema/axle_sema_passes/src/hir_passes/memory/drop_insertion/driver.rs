@@ -62,6 +62,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     facts.stamp_returned_storage(&mut program.functions);
     facts.stamp_unwind_owners(&mut program.functions, &program.types);
     facts.stamp_caller_elements(&mut program.functions);
+    facts.stamp_shared_payload_arrays(program);
     let tables = facts.tables(&program.types, &program.stdlib_handle_teardowns);
     tables.stamp_returned_arrays(&mut program.functions);
     let mut rewriter = FunctionRewriter {

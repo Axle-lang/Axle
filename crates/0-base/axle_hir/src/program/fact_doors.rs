@@ -16,7 +16,7 @@ use axle_interval::Interval;
 use axle_sema_kernel::relational::Dbc;
 
 use super::facts::class_invariant::HirClassInvariant;
-use super::facts::enum_teardown::EnumTeardown;
+use super::facts::enum_teardown::{EnumTeardown, PayloadField};
 use super::facts::loop_guard::HirLoopGuardRanges;
 use super::model::dispatch_tables::{ImplMethod, TraitDefaultImpl, TraitEdgeArgs};
 use super::model::type_def::HirTypeDef;
@@ -40,6 +40,13 @@ impl HirProgram {
     /// before the destructors that read it exist.
     pub fn set_field_payloads(&mut self, payloads: crate::program::FieldPayloadOwnership) {
         self.ownership_proofs.field_payloads = Some(payloads);
+    }
+
+    /// Record the enum payloads whose array may share an object — the one write door of
+    /// [`crate::OwnershipProofs::shared_payload_arrays`]. `drop_insertion` alone calls it,
+    /// before it releases any enum.
+    pub fn set_shared_payload_arrays(&mut self, shared: HashSet<PayloadField>) {
+        self.ownership_proofs.shared_payload_arrays = shared;
     }
 
     /// Record the type arguments a class states for a generic trait it lists.
